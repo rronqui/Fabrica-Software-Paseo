@@ -1,5 +1,7 @@
 # Entrega da Fábrica
 
+[Início](../README.md) · [Uso no Paseo](paseo.md) · [Arquitetura](arquitetura.md)
+
 O repositório privado é [rronqui/Fabrica-Software-Paseo](https://github.com/rronqui/Fabrica-Software-Paseo). A branch padrão é `main`. O pacote Node é privado e o fluxo não publica no npm. A unidade de versão é a raiz. O pacote inicial usa a versão `0.1.0`.
 
 ## Preparar um clone
@@ -18,6 +20,8 @@ npm run test:bootstrap
 O instalador preserva hooks de terceiros e exige que o destino seja a raiz Git. O hook de commit valida Conventional Commits. O de push bloqueia a branch padrão como origem e como destino. A criação inicial da referência remota precede a instalação desse bloqueio no primeiro checkout.
 
 ## Entregar uma mudança
+
+Este guia trata de contribuir com a própria Fábrica. Para entregar mudanças em outro projeto, confira a configuração e os controles do alvo. O modo `git` da CLI da Fábrica registra quem assume a entrega. A publicação usa o [procedimento Ship](../ship/SKILL.md) e o escopo autorizado.
 
 1. Abra uma issue e trabalhe em uma branch própria. Use `fix:` para correção, `feat:` para funcionalidade e `!` ou `BREAKING CHANGE:` para quebra de compatibilidade. Use o mesmo padrão no título do PR.
 2. Inclua `Closes #N` na descrição, substituindo N pelo número da issue local. O [CI](../.github/workflows/ci.yml) verifica a referência e executa a auditoria de dependências, a busca de segredos, as suítes e a verificação do pacote no Linux e no Windows. A prova do instalador roda no Linux e pode ser reproduzida no Windows homologado.
