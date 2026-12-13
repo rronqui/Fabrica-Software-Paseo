@@ -1,129 +1,158 @@
 # Fábrica de Software com Paseo
 
-O [plano](plan.md), os [critérios](spec.md), o [contrato](contracts/interface-contract.md) e o [backlog](tasks.md) definem o escopo. Consulte a [situação dos gates](docs/execucao.md) antes de adotar o fluxo.
+A Fábrica coordena agentes de código para levar uma demanda dos critérios de aceite até uma revisão verificável. O coordenador escolhe o que delegar. O Paseo executa as sessões. O núcleo em Node.js registra o que aconteceu e confere se o trabalho pode avançar.
 
-## Execução local
+**[Primeira demanda](#primeira-demanda) · [Uso no Paseo](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/paseo.md) · [42 capacidades, 10 skills e 12 papéis](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/catalogo.md) · [Arquitetura e compatibilidade](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/arquitetura.md)**
 
-Confira a versão com `node bin/factory.mjs --version`. Para contribuir em um clone Git, rode `npm ci --ignore-scripts` e `npm run hooks:install` na raiz. O guia `docs/releases.md` do repositório descreve as regras de PR, o CI e a publicação de versões.
+| Quero… | Por onde começar |
+|---|---|
+| Pedir uma mudança no meu projeto | Abra **o projeto que receberá a mudança** no Paseo e use o [pedido de exemplo](#primeira-demanda). |
+| Entender como os agentes cooperam | Veja o [fluxo de uma mudança](#fluxo-de-uma-mudança) e o [contrato de execução](contracts/interface-contract.md). |
+| Escolher um modelo ou avaliar outro ADE | Consulte a [matriz de compatibilidade](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/arquitetura.md#compatibilidade). |
+| Retomar uma demanda interrompida | Consulte [estado e retomada](#estado-e-retomada) antes de reenviar trabalho. |
+| Contribuir com a própria Fábrica | Veja [desenvolvimento](#desenvolvimento) e o [guia de releases](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/releases.md). |
 
-Use a versão de Node aceita em [package.json](package.json). A validação deste projeto usa `npm ci --ignore-scripts` e `npm test`. A CLI da fábrica usa módulos nativos do Node e o adaptador do Paseo. A máquina de referência tem um único daemon local e o Paseo Desktop no caminho padrão do Windows.
+## O que está disponível
 
-Escolha um alvo descartável ou previamente autorizado. Aprove os arquivos, comandos, provedores, opções e limite de envios antes de começar. As instruções limitam o trabalho solicitado. Não oferecem isolamento de sistema. Só declare capacidades verificadas no ambiente. Não use dados sensíveis. Os testes executam código do alvo com as permissões do processo.
+A versão [0.1.0](package.json) foi adotada para **demandas locais acompanhadas**. O piloto verificou a integridade de um pacote e detectou uma cópia alterada em um único bit. Consulte o [histórico das provas](docs/execucao.md) e a [decisão de adoção](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/piloto.md).
 
-Guarde o plano de execução local fora do produto. Exemplo para uma mudança comportamental curta, com um novo teste Node e uma implementação.
+- **Escolha por demanda.** Os papéis descrevem responsabilidades. O plano informa as opções permitidas de provedor, modelo e esforço. O adaptador consulta o catálogo do Paseo antes de delegar.
+- **Execução recuperável.** Cada envio tem identidade, escopo e revisão. O registro local permite investigar uma interrupção ou entregar a coordenação a outra pessoa.
+- **Qualidade verificável.** Na mudança comportamental, o teste precisa falhar pelo motivo esperado e passar após a implementação. Dois revisores examinam a mesma revisão sob ângulos diferentes. Uma terceira instância valida as provas.
+- **Entrega controlada.** O modo local funciona sem Git. O modo Git transfere o resultado ao [Ship](ship/SKILL.md). Publicação, release, implantação e operação de host têm autorizações próprias.
 
-```json
-{
-  "runId": "exemplo-1",
-  "capacity": 2,
-  "limit": 5,
-  "allowedProviders": ["PROVEDOR_AUTORIZADO"],
-  "options": [{
-    "provider": "PROVEDOR_AUTORIZADO",
-    "model": "MODELO_DISPONIVEL",
-    "effort": "ESFORCO_SUPORTADO",
-    "mode": "MODO_AUTORIZADO",
-    "capabilities": ["read", "write", "test"],
-    "profile": "development"
-  }],
-  "demand": {
-    "goal": "Descrever a interface e o comportamento desejado",
-    "criteria": ["Exemplo de entrada e resultado esperado"],
-    "risk": "low",
-    "delivery": "local"
-  },
-  "tests": ["feature.test.mjs"],
-  "sources": ["feature.mjs"]
-}
+A CLI executa uma fatia de comportamento por demanda com testes Node `*.test.mjs`. O projeto oferece procedimentos adicionais para diagnóstico, arquitetura e operação. O único adaptador de execução incluído é o [Paseo](adapters/paseo.mjs). Há provas com Codex e OpenCode em Windows. Para outros ambientes, confira a matriz antes de assumir suporte.
+
+## Primeira demanda
+
+### Se a Fábrica já está disponível na sessão
+
+Abra a pasta do **alvo** no Paseo. Se o harness reconhecer o atalho `$fabrica`, use-o no início do pedido. Caso contrário, indique ao coordenador o caminho da Fábrica e peça que leia este README e a [skill de alinhamento](alignment/SKILL.md). Exemplo para uma função que já existe no alvo:
+
+> Use a Fábrica neste projeto. A função `ativos(itens)` em `ativos.mjs` hoje retorna a lista inteira. Quero uma lista nova apenas com os itens cujo campo `ativo` seja `true`, na mesma ordem e sem modificar a entrada. Uma lista vazia deve produzir outra lista vazia.
+>
+> Antes de enviar trabalho, mostre as opções disponíveis no Paseo, os modos de acesso e o limite de envios. Restrinja as alterações a `ativos.mjs` e `ativos.test.mjs`. Use dados fictícios e execute `node --test ativos.test.mjs`. Entrega local. Pare se faltar autorização, se o requisito mudar ou se a revisão bloquear.
+
+Confira o plano e autorize apenas as opções necessárias. O pedido em linguagem natural orienta o coordenador. A execução da CLI começa quando ele registra o plano. O [passo a passo no Paseo](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/paseo.md) traz o JSON, os comandos e os resultados esperados.
+
+### Se você acabou de clonar o repositório
+
+Use uma versão do Node aceita por [`engines`](package.json). A referência de teste é Node 22.23.2. Na raiz da Fábrica, confira a versão e o catálogo disponível. Para a consulta ao catálogo, tenha o [Paseo](https://paseo.sh/docs) em execução com a CLI acessível e um provedor configurado.
+
+```sh
+node --version
+node bin/factory.mjs --version
+paseo --json provider ls
 ```
 
-Substitua os valores conforme o catálogo do ambiente. Adicione opções de leitura com perfil `review` para priorizar sessões independentes. Preço desconhecido elimina uma opção quando existe teto monetário. O limite de envios inclui intenções não reconciliadas.
+A CLI da Fábrica usa módulos nativos do Node. Você pode executá-la a partir do clone. Em Windows, o adaptador usa o Paseo Desktop instalado no local padrão do usuário. O instalador abaixo é opcional e copia a distribuição para uma **pasta real já existente**, separada do código-fonte e do alvo. Substitua `DESTINO` pelo caminho escolhido.
 
-Execute da pasta da fábrica, substituindo `ALVO` e `PLANO.json`. Um pedido bloqueado por dúvidas aceita `answer ALVO exemplo-1 respostas.json` com uma lista de objetos `question` e `answer`.
-
-```text
-node bin/factory.mjs begin ALVO exemplo-1 PLANO.json
-node bin/factory.mjs request ALVO exemplo-1 RED
-node bin/factory.mjs collect ALVO exemplo-1 SliceRED
-```
-
-Aguarde a conclusão antes de avançar. Examine o teste e o motivo da falha. Identifique o revisor independente do teste. A confirmação executa os testes autorizados novamente. Após GREEN, registre o motivo para dispensar uma refatoração sem benefício.
-
-```text
-node bin/factory.mjs accept ALVO exemplo-1 RED "Justificativa do parecer" "Identidade do revisor"
-node bin/factory.mjs request ALVO exemplo-1 GREEN
-node bin/factory.mjs collect ALVO exemplo-1 SliceGREEN
-node bin/factory.mjs accept ALVO exemplo-1 GREEN "Justificativa da decisão"
-```
-
-## Retomada
-
-Use `node bin/factory.mjs status ALVO exemplo-1`. Confira a pergunta pendente, o último resultado e a revisão antes de agir. Para uma atribuição ativa ou desconhecida, repita apenas `collect` com seu identificador. A consulta busca a execução original. Uma listagem vazia mantém a reserva. Sem prova de término ou rejeição definitiva, não faça outro envio. Preserve o diretório `.factory/runs` ao transferir a execução. A retomada automática pressupõe a mesma pasta e o mesmo ambiente. Não edite checkpoints manualmente.
-
-## Revisar e concluir uma onda local
-
-Um resultado de agente ainda precisa de conferência. Se uma tentativa terminal de RED ou GREEN exigir ajuste, repita `request` com a fase e um motivo explícito entre aspas. Use o novo identificador retornado para a coleta. A reentrada conta uma vez. Ao atingir o limite, preserve as provas e solicite decisão sobre o bloqueio.
-
-Após aceitar GREEN, confira a lista de arquivos. O fluxo curto integra uma fatia já presente na árvore local. Inicie os dois eixos juntos apenas com capacidade para duas leituras simultâneas. Com capacidade unitária, acrescente `technical` ou `requirements` ao comando de revisão e finalize cada coleta antes da próxima solicitação.
-
-```text
-node bin/factory.mjs integrate ALVO exemplo-1
-node bin/factory.mjs review ALVO exemplo-1
-node bin/factory.mjs collect ALVO exemplo-1 Review-technical
-node bin/factory.mjs collect ALVO exemplo-1 Review-requirements
-node bin/factory.mjs validate ALVO exemplo-1
-node bin/factory.mjs collect ALVO exemplo-1 Validate
-node bin/factory.mjs promote ALVO exemplo-1
-node bin/factory.mjs summary ALVO exemplo-1
-```
-
-Confirme `completed`, resultado válido e aprovação aplicável antes de cada transição. Verifique o campo `current` da síntese. Uma entrega histórica pode ter ficado desatualizada. Se aparecer `STALE`, preserve as mudanças e o histórico, investigue a diferença e repita os controles afetados sobre a nova revisão. A aprovação da rota curta significa entrega local. Os procedimentos complementares têm escopo e gates próprios.
-
-Para preservar o histórico de um fluxo anterior em um identificador novo, use `node bin/factory.mjs import ALVO novo-id progresso.json`. Consulte `status` para verificar o documento 2.3, as provas preservadas e os controles reabertos. A importação registra uma passagem para reconciliação. O histórico não autoriza promover a revisão atual. O fluxo de origem continua disponível.
-
-Se uma execução terminal de validação falhar, use `validate ALVO exemplo-1 "Motivo da nova validação"` dentro dos limites e colete o identificador retornado. O validador deve devolver o objeto `gates` completo. Para recuperar um registro ordenado do retorno original, o núcleo também reconhece uma única linha final iniciada por `Gates: ` com os dez controles na ordem da política, cada um com nome, PASS ou NA, travessão e evidência, separados por ponto e vírgula e espaço. Uma chave ausente, ordem divergente, duplicata ou formato ambíguo impede a recuperação. FAIL exige origem no objeto estruturado. A entrega conserva o formato e o hash do retorno.
-
-## Rota completa e entrega
-
-Em demanda estrutural ou com ambiguidade de interpretação material, registre `requiresAnalysis: true` dentro de `demand`. O risco alto também aciona a rota completa. Resolva perguntas materiais antes de escrever. No plano, declare `documents` como cinco caminhos relativos distintos, na ordem exemplificada abaixo.
-
-```json
-["spec.md", "plan.md", "tasks.md", "contracts/interface-contract.md", "README.md"]
-```
-
-O quinto caminho é o guia funcional. Reserve três envios adicionais. Depois de `begin`, execute `prepare ALVO ID draft` e `collect ALVO ID draft`. Com o retorno completo, execute `prepare` e `collect` para `requirements` e `architecture`. Use instâncias independentes, simultâneas se houver capacidade. Pare se a documentação divergir, se o parecer estiver incompleto ou se surgir decisão material. A revisão documental vigente passa para RED. Confira os documentos reais na [crítica de arquitetura](architecture/references/spec-review.md).
-
-Use `implementer` igual a `frontend-developer` quando a implementação for de interface. O padrão é `backend-developer`. Selecione os controles de [interface](tdd-orchestrator/references/frontend-design.md) conforme a mudança. A CLI executa testes comportamentais Node em arquivos .test.mjs. Outras provas, como a observação no navegador, acompanham a revisão e a validação.
-
-O modo `git` identifica o responsável pela entrega externa. Nenhum comando da CLI da fábrica publica o resultado. Para o [Ship](ship/SKILL.md), confira a revisão corrente, o relatório de qualidade e o contexto aprovado independentemente. O planejamento usa caminhos relativos ao alvo.
-
-```text
-node ship/bin/ship.mjs plan --root ALVO --target BRANCH --report .factory/runs/ID/quality.json --context .factory/runs/ID/quality-context.json
-```
-
-O resultado contém sete passos sem execução. A preparação em [release-bootstrap](release-bootstrap/SKILL.md) e toda ação externa dependem de autorização específica. O procedimento de [hospedagem Linux](secure-linux-web-hosting/SKILL.md) é separado. Atribuições de aplicação não concedem permissão de acesso a hosts.
-
-## Instalar, verificar e reverter
-
-Use uma pasta de distribuição existente, separada da árvore de origem e do produto que receberá as mudanças. A lista de arquivos do pacote está em `package.json`. A instalação não modifica o perfil original do UsefulSkills. As dependências de desenvolvimento são necessárias para executar a suíte na árvore de origem. O pacote distribuído contém a CLI e os procedimentos operacionais.
-
-```text
+```sh
 node install.mjs --dest DESTINO --check
 node install.mjs --dest DESTINO
 node install.mjs --dest DESTINO --check
-node install.mjs --dest DESTINO --rollback
 ```
 
-O primeiro comando aponta divergências sem gravar e pode devolver código 1 se os arquivos ainda não foram instalados. Leia o diagnóstico em caso de erro. Verifique o destino após a instalação. Preserve o manifesto de posse e os backups em `.factory-install` até concluir a reversão. Arquivos adicionais pertencem ao usuário.
+A primeira conferência pode sair com código 1 por arquivos ausentes. Leia o diagnóstico antes de instalar. A segunda deve indicar ausência de divergências. O instalador não registra automaticamente o comando `fabrica`, o atalho `$fabrica` ou as skills em cada harness. De dentro da distribuição, use `node bin/factory.mjs`. Para reverter a instalação, preserve `.factory-install` e execute `node install.mjs --dest DESTINO --rollback` a partir da origem.
 
-## Selecionar recursos e transferir a entrega
+<details>
+<summary>Referência rápida da CLI para quem está com a distribuição local</summary>
 
-- Acrescente em `specialties` apenas os identificadores pertinentes, como `["react-next"]` ou `["postgresql"]`. A seleção exige indícios na tecnologia do alvo. A fábrica anexa os guias aplicáveis à atribuição.
-- O revisor padrão é `deep-reviewer`. Se estiver indisponível, use `review ALVO ID both "motivo"` para a rodada completa com `peer-reviewer`. Para uma leitura por vez, substitua `both` pelo eixo inicial. O segundo eixo preserva a escolha.
-- Forneça a base autorizada para leitura junto aos arquivos atuais. Se um leitor retornar `BLOCKED` sem achados por falta de evidência, disponibilize o material verificado e use `review ALVO ID technical --retry "motivo e localização da prova"` ou o eixo `requirements`. Recolha a nova atribuição com `collect` pelo ID retornado. Há uma única repetição por eixo, antes da validação e sem mudar o produto.
-- Ao receber uma execução Git da fábrica, use `node ship/bin/ship.mjs plan --root ALVO --target BRANCH --run ID`. Esse modo requer promoção vigente, relatório de qualidade e contexto aprovado por fonte independente, com a mesma demanda, revisão e baseline. O modo de caminhos explícitos sem `--run` permanece disponível para verificação de relatórios anteriores. Um plano bem-sucedido não publica artefatos.
-- A [retrospectiva](retro/SKILL.md) tem um único responsável. Use `node bin/factory.mjs retro ALVO ID triagem.json`. O chamador é `tdd` após a entrega local e `ship` após a entrega externa revalidada. Consulte o [protocolo](retro/references/protocol.md) para os campos e gatilhos. Uma aprovação anterior não acompanha outro conteúdo.
+Comece com uma pasta separada e uma função já importável em `ativos.mjs`, como `export function ativos(itens) { return itens; }`. Salve o plano fora do alvo. Substitua as opções em maiúsculas pelo que foi autorizado e verificado com `paseo --json provider models -- PROVEDOR`. Este exemplo usa uma opção elegível para todas as fases. Prefira acrescentar uma opção restrita a leitura com perfil `review` para as revisões.
 
-## Onde ficam os projetos
+```json
+{
+  "runId": "ativos-1",
+  "capacity": 2,
+  "limit": 5,
+  "allowedProviders": ["PROVEDOR"],
+  "options": [
+    {
+      "provider": "PROVEDOR",
+      "model": "MODELO",
+      "effort": "ESFORCO",
+      "mode": "MODO",
+      "capabilities": ["read", "write", "test"],
+      "profile": "development"
+    }
+  ],
+  "demand": {
+    "goal": "Filtrar itens em ativos(itens) de ativos.mjs. Base original autorizada apenas para leitura em .factory/runs/ativos-1/base/ativos.mjs.",
+    "criteria": ["Manter só ativo === true, em ordem, numa lista nova sem modificar a entrada, inclusive vazia."],
+    "risk": "low",
+    "delivery": "local"
+  },
+  "tests": ["ativos.test.mjs"],
+  "sources": ["ativos.mjs"]
+}
+```
 
-O código da fábrica, as dez skills e os doze papéis ficam juntos. Os registros locais de validação do desenvolvimento ficam em `.omp/state/execucao`. Um alvo atendido pela fábrica possui seu próprio progresso em `.factory/runs`. Laboratórios temporários usados para provar isolamento e concorrência podem aparecer como projetos na lista do Paseo. O pacote não depende desses diretórios. O histórico de evidências deve ser preservado antes de arquivar um laboratório.
+Prefixe cada ação com `node bin/factory.mjs`. Execute uma etapa por vez. O limite cobre cinco envios sem repetição. Os nomes de atribuição abaixo correspondem à primeira tentativa.
+
+| Ação | Decisão antes de avançar |
+|---|---|
+| `begin ALVO ativos-1 PLANO.json` | Exigir `READY`. Se houver perguntas, usar `answer ALVO ativos-1 respostas.json` com pares de pergunta e resposta em uma lista. |
+| `status ALVO ativos-1` | Antes do RED, copie o `ativos.mjs` original para `.factory/runs/ativos-1/base/ativos.mjs` dentro do alvo, sem sobrescrever arquivos. Compare o SHA-256 da cópia com `baseline.files["ativos.mjs"]`. O leitor precisa dessa base dentro da pasta autorizada. |
+| `request ALVO ativos-1 RED` e `collect ALVO ativos-1 SliceRED` | Conferir a falha por asserção e obter revisão independente do teste. |
+| `accept ALVO ativos-1 RED "PARECER" "REVISOR"` | Informar a justificativa e a identidade reais. A prova executa os testes autorizados. |
+| `request ALVO ativos-1 GREEN` e `collect ALVO ativos-1 SliceGREEN` | Conferir o escopo e o mesmo teste aprovado. |
+| `accept ALVO ativos-1 GREEN "MOTIVO"` e `integrate ALVO ativos-1` | Conferir a revisão integrada antes de solicitar leituras. |
+| `review ALVO ativos-1` | Usar `collect ALVO ativos-1 ATRIBUICAO` para `Review-technical` e `Review-requirements`. Ambos devem aprovar. |
+| `validate ALVO ativos-1` e `collect ALVO ativos-1 Validate` | Conferir os dez controles e as provas do validador. |
+| `promote ALVO ativos-1` e `summary ALVO ativos-1` | Exigir `current.status` igual a `APPROVED`. |
+
+Para a rota completa, consulte o [contrato](contracts/interface-contract.md) e as [instruções do orquestrador](tdd-orchestrator/SKILL.md) antes do primeiro envio.
+
+</details>
+
+## Fluxo de uma mudança
+
+```mermaid
+flowchart TD
+  A[Objetivo e critérios de aceite] --> B{Alinhamento}
+  B -->|Questão aberta| C[Registrar decisão]
+  C --> B
+  B -->|Rota curta| D[Teste RED]
+  B -->|Rota completa| E[Especificação e análise independente]
+  E --> D
+  D --> F[Revisar teste e implementar GREEN]
+  F --> G[Integrar a revisão local]
+  G --> H[Revisão técnica]
+  G --> I[Revisão de requisitos]
+  H --> J[Validação independente]
+  I --> J
+  J --> K{Promover revisão aprovada}
+  K -->|local| L[Entrega no alvo]
+  K -->|git| M[Passagem ao Ship]
+```
+
+- **Rota curta** para uma mudança localizada de baixo risco com critérios claros. **Rota completa** se o risco for alto ou a demanda pedir análise. A segunda acrescenta especificação, plano, tarefas, contrato e guia antes do primeiro teste.
+- **Documentação simples** pode seguir a via direta do Ship, com revisão e evidências proporcionais. Para defeitos, comece pelo [diagnóstico](bug-diagnosis/SKILL.md). O diagrama descreve a rota comportamental.
+- **Limites** de escrita, orçamento e concorrência precisam ser definidos antes do envio. As instruções ajudam a controlar o trabalho. O isolamento real depende das permissões do ambiente. Testes executam código do alvo.
+
+## Estado e retomada
+
+Na raiz da Fábrica, substitua `ALVO` pelo caminho original do projeto atendido e `ID` pelo identificador da demanda.
+
+```sh
+node bin/factory.mjs summary ALVO ID
+node bin/factory.mjs status ALVO ID
+```
+
+Consulte `current.status` e `handoff.nextAction` na síntese. Um resultado histórico pode estar desatualizado. Se houver envio pendente, use `collect ALVO ID ATRIBUICAO` com o identificador registrado. Em caso de `STALE`, investigue a diferença antes de reutilizar provas.
+
+O estado oficial fica em `ALVO/.factory/runs/ID/`. Preserve a pasta e o caminho do alvo. O painel Progress, quando usado pelo coordenador, ajuda a acompanhar o trabalho. Os checkpoints da CLI guardam a execução. Não publique o histórico operacional ou dados confidenciais.
+
+## Desenvolvimento
+
+No clone da Fábrica, execute `npm ci --ignore-scripts`, `npm run hooks:install` e `npm test`. A prova isolada dos hooks usa `npm run test:bootstrap`. O pacote é privado. Para seguir a entrega, consulte o [guia de contribuição e versões](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/releases.md).
+
+| Documento | O que consultar |
+|---|---|
+| [Especificação e matriz de paridade](spec.md) | Critérios de aceite e decisões sobre cada capacidade do UsefulSkills. |
+| [Plano](plan.md) e [tarefas](tasks.md) | Sequência de fases, dependências e condições de encerramento. |
+| [Contrato](contracts/interface-contract.md) | Responsabilidades, compatibilidade, concorrência e transferência de uma entrega. |
+| [Política de qualidade](tdd-orchestrator/references/quality-policy.md) | Provas exigidas, documentação, segurança e revisão. |
+| [Licença](LICENSE) e [atribuições](NOTICE) | Origem dos materiais e condições de uso. |
+
+Os guias complementares do GitHub exigem acesso a este repositório privado. Os links relativos acima continuam disponíveis na distribuição.

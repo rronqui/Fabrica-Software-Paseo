@@ -1,5 +1,9 @@
 # Execução do plano
 
+**Situação consolidada em 13/12/2026** — G2 aprovado nos ambientes declarados e G3 aprovado para demandas locais acompanhadas. O [piloto de integridade](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/piloto.md) encerrou o plano de adoção. As ressalvas abaixo registram o que se sabia em cada fase. A decisão não inclui operação em produção ou homologação de todos os harnesses.
+
+Para escolher uma combinação de ferramentas, consulte a [matriz de compatibilidade](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/arquitetura.md#compatibilidade). Os links do laboratório de validação referem-se a um repositório privado separado e dependem da disponibilidade desse ambiente.
+
 Este registro acompanha o [backlog](../tasks.md) e a [especificação](../spec.md). A referência é o UsefulSkills 0.5.0 na revisão 946bb59. Os comprovantes locais ficam em `.omp/state/execucao/`, fora do pacote. O progresso das demandas processadas pela fábrica fica em cada alvo, em `.factory/runs/`.
 
 ## G-SDD e G0 aprovados
@@ -28,7 +32,7 @@ A referência original permanece disponível. Nenhuma autorização de publicaç
 A revisão do código encontrou decisões de alinhamento ausentes nas instruções e bloqueio incompleto da terceira reentrada. Ambos foram corrigidos e reavaliados. O guia de uso e retomada está no [README](../README.md).
 O revisor e o validador independentes aprovaram AC-007 a AC-013 no recorte local. A suíte final registrou 51 testes Node e 529 Vitest aprovados. Um teste de link simbólico foi ignorado por falta de privilégio no Windows. O teste de junction passou. Ver `F1/g1-tests.log`.
 
-## F2 em validação
+## F2 · Histórico da validação
 
 O laboratório privado [fabrica-validacao-01a26fac](https://github.com/rronqui/fabrica-validacao-01a26fac) recebeu somente o catálogo de exemplo, testes e arquivos de suporte. A proteção da branch encontrada pela API exige PR e o controle quality. O [PR funcional](https://github.com/rronqui/fabrica-validacao-01a26fac/pull/2) fechou a primeira issue. O [PR de versão](https://github.com/rronqui/fabrica-validacao-01a26fac/pull/4) atualizou o manifesto e o lockfile. Ambos passaram nos jobs de segurança, Windows, Ubuntu e quality antes da decisão de merge. A [pré-release 0.1.0-rc.1](https://github.com/rronqui/fabrica-validacao-01a26fac/releases/tag/v0.1.0-rc.1) aponta para o commit validado ec5527a. Os PRs, merges e a pré-release foram conduzidos pelo coordenador com o conector e a CLI do GitHub. Naquele momento, o auto-merge e o Release Please ainda estavam desligados.
 
