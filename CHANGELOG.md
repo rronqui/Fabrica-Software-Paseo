@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.2.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.1.0...v0.2.0) (2026-12-13)
+## [0.2.0](https://github.com/rronqui/Fabrica-Software-Paseo/commits/e7eb3d6e54c76395ff14860e7d412719363d4a91) (2026-12-13)
 
 
 ### Features
