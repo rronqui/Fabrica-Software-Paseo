@@ -1,0 +1,10 @@
+{
+  "dbPath": null,
+  "buildCommand": null,
+  "stopCommand": null,
+  "startCommand": null,
+  "versionCheckUrl": null,
+  "qualityPolicyVersion": 1,
+  "qualityReport": ".factory/runs/ID_DA_DEMANDA/quality.json",
+  "qualityContext": ".factory/runs/ID_DA_DEMANDA/quality-context.json"
+}

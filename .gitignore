@@ -1,0 +1,11 @@
+node_modules/
+.omp/
+/.factory/runs/
+.test-temp/
+.env
+.env.*
+!.env.example
+*.tgz
+/.factory-install/
+/.workflow-runs/
+/docs/inventario-de-artefatos.md

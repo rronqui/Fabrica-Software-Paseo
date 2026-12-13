@@ -1,0 +1,26 @@
+name: Feature
+description: Propor uma melhoria no projeto
+title: "[feat] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema / motivação
+      description: Que lacuna ou dor a proposta resolve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Proposta
+      description: O que deve mudar e como se integra ao comportamento atual.
+    validations:
+      required: true
+  - type: textarea
+    id: aceite
+    attributes:
+      label: Critérios de aceite
+      description: Como saber que está pronto.
+    validations:
+      required: false

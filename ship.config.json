@@ -1,0 +1,10 @@
+{
+  "dbPath": null,
+  "buildCommand": null,
+  "stopCommand": null,
+  "startCommand": null,
+  "versionCheckUrl": null,
+  "qualityPolicyVersion": 1,
+  "qualityReport": ".factory/runs/release-bootstrap/quality.json",
+  "qualityContext": ".factory/runs/release-bootstrap/quality-context.json"
+}

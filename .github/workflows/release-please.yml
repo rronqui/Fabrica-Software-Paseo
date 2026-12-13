@@ -1,0 +1,37 @@
+name: release-please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      native:
+        description: Usar a identidade temporária do GitHub Actions nesta execução
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN != '' }}
+    steps:
+      - name: Informar automação inativa sem credencial dedicada
+        if: env.HAS_RELEASE_TOKEN != 'true' && inputs.native != true
+        run: echo "::notice::Sem RELEASE_PLEASE_TOKEN. Nenhuma versão gerada. Use o disparo manual com native para usar o GitHub Actions."
+      - name: Preparar PR de versão ou publicar versão já aprovada
+        if: env.HAS_RELEASE_TOKEN == 'true' || inputs.native == true
+        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
+        with:
+          token: ${{ inputs.native && github.token || secrets.RELEASE_PLEASE_TOKEN }}

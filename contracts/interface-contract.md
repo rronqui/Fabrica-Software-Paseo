@@ -1,0 +1,115 @@
+# Contrato mínimo de execução
+
+**Referência v0.3** · [Situação da execução](../docs/execucao.md) · [Plano](../plan.md) · [Critérios](../spec.md) · [Tarefas](../tasks.md)
+
+Os campos abaixo definem o significado dos dados necessários. Em G0, escolher a interface e mapear os nomes reais do provedor. Conservar os formatos existentes quando suficientes.
+
+## 1. Quem decide e quem executa
+
+| Responsável | Atribuição | Limite |
+|---|---|---|
+| Responsável pelo produto | Define escopo, orçamento, dados permitidos, prioridades e adoção | Uma aprovação não amplia o escopo de outra |
+| Agente coordenador | Interpreta requisitos, propõe arquitetura, decompõe tarefas, avalia risco e escolhe entre candidatos elegíveis | Solicita ações e interpreta falhas. Não pode substituir os controles de avanço por uma opinião |
+| Núcleo determinístico | Filtra candidatos pelas restrições verificáveis, confere dependências, recursos, tentativas, autoria, revisão e provas. Registra e autoriza transições válidas | Único escritor do progresso oficial. Verifica a existência e validade do parecer sem arbitrar seu mérito técnico |
+| Adaptador Paseo | Descobre recursos, traduz dados, despacha após autorização, observa, recupera ou cancela a execução | Único ponto que conhece comandos, caminhos e eventos próprios do Paseo. Preserva a origem das observações |
+| Executor especializado | Implementa, revisa ou valida conforme a atribuição | Não aprova trabalho próprio, não altera o progresso nem amplia permissões |
+
+**Fluxo de decisão.** O coordenador propõe uma ação. O núcleo verifica a proposta contra o estado atual e registra a intenção antes do despacho. O adaptador executa e devolve observações. O núcleo confere essas observações e os pareceres necessários antes de promover a tarefa. As decisões de adoção e as permissões externas permanecem com o responsável. Em F0, o responsável técnico usa as ferramentas e os validadores disponíveis para avaliar esse fluxo. Em F1, a decisão técnica precisa ser verificável no código.
+
+**Escolha em G0.** Começar com as operações existentes do Paseo. Avaliar uma interface por vez. Se a integração escolhida recuperar identidade, resultado e estado após interrupção, encerrar a comparação. Se faltar uma informação necessária, testar a alternativa oficial apenas para essa lacuna. A CLI documenta que a opção de resposta por esquema não pode ser combinada com a opção de retorno imediato. Não presumir que todo provedor ou interface suporta os mesmos campos. Referências para conferência no piloto — [orquestração](https://paseo.sh/docs/orchestration.md), [CLI](https://paseo.sh/docs/cli.md), [perfis](https://paseo.sh/docs/agent-profiles.md) e [SDK de agentes](https://paseo.sh/docs/sdk/agents.md).
+
+## 2. Tarefa, fase e execução
+
+Uma tarefa pode passar por várias fases e envolver vários agentes na mesma tentativa. A chave `runId`, `taskId` e `attempt` identifica o ciclo da tarefa. Dentro dele, distinguir a fase e o ID da atribuição, inclusive quando dois revisores atuam na mesma fase. Registrar essa associação antes do envio e vinculá-la à instância e à execução observadas quando chegarem.
+
+Reutilizar IDs, estado e evidências existentes. Os campos abaixo são informações recuperáveis em conjunto. Não exigir que cada agente repita o contrato nem acrescentar chaves a formatos fechados.
+
+| Campo lógico | Origem e regra |
+|---|---|
+| `runId` | Identidade estável da demanda em execução, preservada na retomada |
+| `taskId` | Tarefa do plano, ligada aos critérios, dependências e escopo de escrita |
+| `attempt` | Contador de reentradas da tarefa no progresso TDD, iniciado em zero |
+| `phase` | Etapa atual, como RED, GREEN ou REVIEW. Vincular o retorno à fase que originou o trabalho |
+| `assignmentId` | Identidade da atribuição planejada, distinta por responsabilidade e partição. Mantida ao reconectar |
+| `role` | Função atribuída. O papel identifica a especialidade e o ID de instância identifica quem executou |
+| `executionId` | Trabalho efetivo identificado pelo adaptador, correlacionado ao host, workspace e instância. Se o turno não for identificável, usar sessão exclusiva para aquele despacho. Sem correlação inequívoca, bloquear reenvio |
+| `status` | Estado de execução observado. Manter separados o estado técnico, a validação do resultado e a aprovação da tarefa |
+| `revision` | Referência exata ao conteúdo. Conservar a base da atribuição e o resultado produzido. Parecer e validação apontam para o resultado avaliado |
+| `artifacts` | Arquivos, alterações ou parecer esperados para o papel, com localizadores verificáveis |
+| `evidence` | Referências à saída, verificação ou revisão que sustenta a decisão, sem dados privados desnecessários |
+| `blockers` | Impedimentos conhecidos e próxima ação. Uma lista vazia sozinha não comprova sucesso |
+
+**Contadores preservados do UsefulSkills 0.5.0**
+
+| Escopo | Quando muda | Limite |
+|---|---|---|
+| Progresso da tarefa | Incrementar uma vez por reentrada de correção ou repetição prevista no protocolo, independentemente da causa. Uma transição normal, reconexão ou coleta repetida mantém o valor | Ao atingir 3, registrar `BLOCKED`, preservar diagnóstico e aguardar decisão explícita |
+| Histórico de execução | Ao usar o validador de execução original, o primeiro registro da tarefa de execução tem índice 1. Uma repetição autorizada após término ganha nova instância e novo job | Até três registros por tarefa de execução. Preservar o histórico e o vínculo com a tarefa TDD |
+| Integração da onda | Incrementar `integration.attempt` a cada integração, separadamente das tarefas | A terceira integração pode ser aprovada. Se não passar, bloquear as tarefas afetadas e escalar |
+
+**Exemplo.** RED → GREEN → REVIEW → VALIDATE pode envolver quatro agentes com `task.attempt = 0`. Se o parecer exigir correção, a reentrada eleva o contador para 1. Reabrir o coordenador para recolher o resultado mantém 1. Os despachos de fases diferentes não são repetições da mesma tarefa de execução. Em T-010, mapear esses escopos separadamente, sem copiar o índice do histórico para o progresso nem criar IDs para contornar limites.
+
+Fontes da referência congelada — [validação do progresso](https://github.com/rronqui/UsefulSkills/blob/946bb59e554bcfc871d724861c07aca67a3d1b44/tdd-orchestrator/lib/state.mjs#L551), [integração da onda](https://github.com/rronqui/UsefulSkills/blob/946bb59e554bcfc871d724861c07aca67a3d1b44/tdd-orchestrator/lib/state.mjs#L686) e [histórico de execução](https://github.com/rronqui/UsefulSkills/blob/946bb59e554bcfc871d724861c07aca67a3d1b44/tdd-orchestrator/lib/execution.mjs).
+
+**Três decisões distintas.** Primeiro, o adaptador informa se a execução terminou. Depois, o núcleo confere origem, formato, identidade, revisão, resultados esperados e artefatos. Por fim, a tarefa só avança com os critérios, parecer independente e validação aplicáveis. Um agente pode terminar com um resultado válido que relata testes falhos. Nesse caso, preservar o diagnóstico e impedir a aprovação.
+
+**Exemplo.** O desenvolvedor entrega B e o parecer cobre A. Mesmo com testes verdes em B, falta o parecer de B. Se apenas o registro operacional mudou, a revisão do produto continua a mesma.
+
+## 3. Escolha de modelo e esforço
+
+Os perfis são preferências reutilizáveis. O papel canônico especifica o trabalho e os recursos necessários. A associação com um modelo concreto ocorre no ambiente de execução.
+
+| Perfil opcional | Quando preferir |
+|---|---|
+| `economy` | Trabalho delimitado de baixo risco |
+| `development` | Desenvolvimento, testes e refatoração |
+| `reasoning` | Decisões arquiteturais, diagnóstico complexo ou alta incerteza |
+| `review` | Revisão crítica independente com permissões apropriadas |
+
+1. Respeitar provedores, dados, permissões, orçamento e preferências definidos pelo usuário. Classificar o risco e a capacidade necessária para a tarefa.
+2. Consultar perfis locais e opções disponíveis. Se não houver perfil adequado, usar o catálogo permitido. O núcleo elimina combinações incompatíveis. Disponibilidade no catálogo por si só não comprova execução.
+3. O coordenador escolhe entre as alternativas elegíveis. Com capacidade e preferências equivalentes, preferir o menor custo conhecido comparável. Sem preço confiável, registrar a incerteza e respeitar o limite verificável. Se o teto for monetário e não puder ser garantido, suspender o despacho.
+4. Registrar o solicitado, o resolvido e o observado, incluindo esforço quando exposto. Manter desconhecido o que não foi observado. Só elevar esforço ou trocar de modelo por motivo explícito. Acesso, cota e configuração pedem diagnóstico próprio. Antes de mudar de provedor, revalidar a autorização para os dados e o orçamento.
+
+## 4. Retomada sem duplicação
+
+Persistir a intenção e os recursos reservados antes de chamar o adaptador. Registrar a identidade retornada assim que disponível. Se o coordenador parar entre esses dois eventos, procurar a execução pela correlação disponível. Não inventar uma identidade, presumir cancelamento ou repetir a chamada às cegas.
+
+| Situação observada | Decisão do núcleo |
+|---|---|
+| Ativa, inclusive esperando permissão | Reconectar e acompanhar a mesma tentativa. Manter a reserva |
+| Terminada, inclusive com falha ou cancelamento | Recuperar e validar o resultado uma vez. Só liberar recursos após confirmar o término. Aplicar as regras de repetição quando cabíveis |
+| Ausência comprovada de execução para a intenção | Registrar o fato e permitir novo despacho dentro dos limites, após revalidar as precondições |
+| Desconhecida, ambígua ou com sinais contraditórios | Bloquear o reenvio, manter a reserva e reconciliar. Outras tarefas independentes podem continuar |
+
+Tempo esgotado ou ausência em uma listagem parcial não comprovam inexistência. Um retorno repetido idêntico da mesma execução não produz novo avanço. Dois resultados conflitantes bloqueiam a decisão. Aplicar os limites de cada escopo da [seção 2](#2-tarefa-fase-e-execução). Retomar não reinicia contadores.
+
+## 5. Estado, concorrência e integração
+
+Manter o progresso em uma única fonte durável, inicialmente em arquivos locais. Preservar a compatibilidade com o estado TDD 2.3 e as migrações já suportadas quando aplicáveis. Separar resultado de execução de aprovação da tarefa. O registro de passagem é uma síntese do estado, sem autoridade adicional.
+
+O inventário atual ignora somente .git, .omp e node_modules. Para o piloto, manter a evidência operacional fora da árvore inventariada quando o consumidor permitir. Para o produto, decidir em T-007 como separar o estado sem excluir código ou documentos do inventário. Conferir captura, comparação com a baseline e leitura das provas em T-007. Revalidar o consumo pelo Ship em T-018.
+
+Programar em paralelo apenas tarefas prontas, independentes, com capacidade observada e benefício esperado. Se o custo de coordenar superar o ganho provável, executar em série. Conferir diretórios reais, arquivos compartilhados, portas, bancos, caches e saídas de teste pertinentes. Worktrees separam árvores Git. Recursos compartilhados em conflito exigem serialização. Se faltar uma restrição obrigatória de permissão, bloquear a atribuição.
+
+Promover a onda apenas com todos os resultados esperados, sem duplicatas ou revisões obsoletas, integração concluída, revisão independente e validação do conjunto. O integrador resolve conflitos mecânicos. Mudança de comportamento volta ao responsável com o teste correspondente. O núcleo confere o escopo autorizado antes de qualquer commit ou publicação pelo fluxo.
+
+## 6. Qualidade e entrega
+
+Aplicar os controles originais de testes, rastreabilidade, Spec Kit, cobertura, lint, tipos, build, segurança, contrato e integridade Git conforme o trabalho. Reutilizar relatórios da mesma revisão e contexto. Uma única execução pode suprir vários controles. Inaplicabilidade exige motivo objetivo. A indisponibilidade de uma ferramenta necessária deixa o controle pendente.
+
+Para mudanças funcionais, confrontar a baseline com o delta real, critérios, testes e documentação afetada. Manter revisão técnica e de requisitos separáveis, com cobertura dos arquivos atribuídos e revisão fixada. No caminho Ship, até duas rodadas automáticas de correção e revisão. Persistindo P0/P1 válido, interromper a entrega e registrar a decisão necessária.
+
+Em modo local, nenhuma publicação implícita. No modo externo, o TDD entrega ao Ship o resultado e suas provas. O Ship revalida o conteúdo antes dos efeitos autorizados. O PR de release mantém decisão manual. Após a entrega revalidada, apenas um responsável conduz a triagem de retrospectiva.
+
+## 7. Reversão
+
+Preservar o original e trabalhar em destino separado. Antes de mudar a adoção, guardar revisão do produto, trabalho pendente, versão do pacote e evidência de validação. Para voltar, interromper novos despachos, reconciliar os ativos, preservar alterações e retomar pelo fluxo original no último ponto compatível. Quando o estado não puder ser importado, fornecer a passagem documentada e revalidar o necessário. Não apagar histórico nem presumir retomada automática entre formatos incompatíveis.
+
+## 8. Preparação estrutural e passagem para entrega
+
+Se faltar evidência de leitura numa revisão, a coordenação fornece o material autorizado e registra o motivo. Uma segunda instância pode repetir apenas o eixo com retorno terminal BLOCKED sem achados, na mesma revisão e antes da validação. A nova atribuição conserva o papel, guarda a ligação com a anterior e consome os limites da tarefa e da demanda. Achados, aprovação prévia e alteração do produto impedem essa repetição.
+
+**Decisão da F2 para AC-014, AC-015 e AC-018.** A rota completa mantém uma única fonte de progresso. A opção de produzir documentação em um segundo projeto foi descartada porque separaria o parecer da revisão implementada. No mesmo alvo autorizado, `documents` identifica os quatro artefatos SDD e o guia. O autor documental escreve nesse escopo. O leitor de requisitos e o arquiteto avaliam a mesma revisão em instâncias independentes. O primeiro verifica significado e exemplos. O segundo verifica contratos, consumidores, falhas e reversão. Os pareceres devem ser completos e a mesma documentação deve acompanhar a implementação. Divergência ou ausência impede iniciar RED.
+
+A rota curta dispensa essa preparação. Ambas propagam decisões do alinhamento até os consumidores. A implementação pode usar frontend ou backend. A revisão por eixo usa o revisor dedicado quando disponível e conserva o fallback de pares para a rodada inteira. O modo Git transfere a revisão local e as provas ao Ship. A promoção da onda não executa efeitos no servidor. A configuração anterior continua legível, inclusive para o planejamento fora de Git. Para reverter, preserve o registro e reconcile os resultados em andamento antes de retomar na última revisão compatível.

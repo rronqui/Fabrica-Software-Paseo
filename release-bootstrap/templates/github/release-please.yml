@@ -1,0 +1,22 @@
+name: release-please
+# O runtime da Action é independente do Node usado pela suíte do projeto.
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    if: github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+    steps:
+      # O segredo dedicado permite disparar o CI sem a aprovação de execução
+      # que pode ser exigida em PRs criados pela identidade do próprio job.
+      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}

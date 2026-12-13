@@ -1,0 +1,186 @@
+import {inventory} from './store.mjs';
+import {change,dispatch,delta} from './dispatch.mjs';
+import {context,verifyProof} from './slice.mjs';
+import {checkReview} from './review.mjs';
+import {checkGates,gateNames,readGates} from './validation.mjs';
+import {nextIntegrationAttempt} from './scheduler.mjs';
+
+const axes=['technical','requirements'];
+const reviewId=axis=>'Review-'+axis;
+const validatorId='Validate';
+const expected=[...axes.map(reviewId),validatorId];
+
+function checkSlice(state) {
+  if (state.progress.some(p=>p.blocked)) throw Error('Blocked task');
+  context(state);
+  verifyProof(state,'RED');
+  verifyProof(state,'GREEN');
+  const current=inventory(state.root);
+  if (state.green.revision!==current.digest ||
+      JSON.stringify(delta(state.baseline,current))!==JSON.stringify(state.files) ||
+      state.files.some(file=>![...state.sources,...state.tests,...(state.documents ?? [])].includes(file)))
+    throw Error('Stale revision or unexpected delta');
+  return current.digest;
+}
+
+// One local slice is already in the target tree. Freeze that exact inventory for both axes.
+export function integrate(run) {
+  return change(run,state=>{
+    const revision=checkSlice(state);
+    if (state.integration.revision) throw Error('Wave already integrated');
+    const attempt=nextIntegrationAttempt(state.integration.attempt);
+    if (!attempt || state.jobs.some(job=>!['completed','absent','failed'].includes(job.state)))
+      throw Error('Cannot integrate pending work');
+    state.integration={attempt,revision,status:'PENDING',expected};
+    for (const taskId of expected) state.tasks.push({taskId,cwd:state.root,writes:[],dependencies:[],resources:[]});
+    return state.integration;
+  });
+}
+
+function integrated(state) {
+  const revision=checkSlice(state);
+  if (state.integration.revision!==revision) throw Error('Integration required');
+  return revision;
+}
+
+function describe(state) {
+  return context(state)+'\nRevisão local integrada '+state.green.revision+
+    ', base '+state.baseline.digest+'. Arquivos alterados: '+state.files.join(', ')+
+    '. Teste na base com o novo caso: '+state.red.evidence+' No conjunto integrado: '+state.green.evidence+
+    ' Leia pessoalmente os arquivos de código e teste do alvo. As ferramentas de leitura local estão autorizadas.'+
+    ' Confira o escopo e os recursos locais. Nenhuma publicação está autorizada.';
+}
+
+function blockedReader(job,revision) {
+  return job?.valid && job.state==='completed' && job.executionId && job.revision===revision &&
+    job.output===revision && job.delta.length===0 && job.result.assignment===job.assignmentId &&
+    job.result.revision===revision && job.result.status==='BLOCKED' &&
+    Array.isArray(job.result.findings) && job.result.findings.length===0;
+}
+
+export async function requestReview(run,adapter,axis,fallbackReason,retryReason) {
+  if (!axes.includes(axis)) throw Error('Unknown review axis');
+  const state=run.read().value, revision=integrated(state);
+  const taskId=reviewId(axis);
+  const history=state.jobs.filter(j=>j.taskId===taskId);
+  const last=history.findLast(j=>j.state!=='absent');
+  function checkRequest(current) {
+    const jobs=current.jobs.filter(j=>j.taskId===taskId && j.state!=='absent');
+    if (current.jobs.some(j=>j.phase==='VALIDATE') || (retryReason===undefined ? jobs.length :
+        !retryReason.trim() || jobs.length!==1 || jobs[0].assignmentId!==last?.assignmentId ||
+        !blockedReader(jobs[0],revision))) throw Error('Review retry requires a blocked reader without findings');
+  }
+  checkRequest(state);
+  const retry=last ? {retryReason,reentryId:last.assignmentId} : {};
+  const prior=state.jobs.find(j=>j.phase==='REVIEW');
+  const reason=prior?.fallbackReason ?? fallbackReason?.trim() ?? null;
+  const role=prior?.role ?? (reason?'peer-reviewer':'deep-reviewer');
+  if (fallbackReason && role!=='peer-reviewer') throw Error('Cannot switch reviewer mid-round');
+  const instruction=describe(state)+'\nAtue exclusivamente no eixo '+axis+
+    '. A execução do teste já está comprovada acima pelo coordenador. Faça a revisão em leitura, sem executar comandos de teste.'+
+    ' Informe status PASS ou BLOCKED e inclua no JSON findings como lista, vazia quando não houver achados.'+
+    ' Cada achado deve ter title,body,priority (0-3),confidence (0-1),file_path,line_start,line_end.'+
+    (last ? '\nEvidência adicional para a nova leitura: '+retryReason : '');
+  const assignmentId=history.length ? taskId+(history.length+1) : taskId;
+  return dispatch(run,adapter,{assignmentId,taskId,axis,phase:'REVIEW',...retry,
+    role,fallbackReason:reason,profile:'review',files:state.files,revision,writes:[],instruction,outputFields:{findings:[]}},
+    current=>{
+      integrated(current);
+      checkRequest(current);
+      if (current.jobs.some(job=>job.phase==='REVIEW' && job.role!==role)) throw Error('Inconsistent reviewer round');
+    });
+}
+
+function observed(state,id) {
+  const jobs=state.jobs.filter(job=>job.taskId===id && job.state!=='absent');
+  const job=jobs.at(-1);
+  if (job?.phase==='REVIEW' && (jobs.length>2 || (jobs.length===2 &&
+      (!blockedReader(jobs[0],state.integration.revision) || jobs[0].role!==job.role || jobs[0].axis!==job.axis))))
+    throw Error('Invalid review history: '+id);
+  if (!job?.valid || job.state!=='completed' || !job.executionId ||
+      job.revision!==state.integration.revision || job.output!==job.revision || job.delta.length ||
+      job.result.assignment!==job.assignmentId || job.result.revision!==job.revision ||
+      jobs.some((entry,index)=>index>0 && (entry.reentryId!==jobs[index-1].assignmentId || !entry.retryReason)) ||
+      job.attempt!==state.progress.find(p=>p.taskId===id)?.attempt) throw Error('Missing or stale result: '+id);
+  return job;
+}
+
+function reviewed(state) {
+  const revision=integrated(state);
+  const reports=axes.map(axis=>observed(state,reviewId(axis)));
+  const review=checkReview({revision,files:state.files,
+    authors:state.jobs.filter(job=>job.writes.length && job.executionId).map(job=>job.executionId),
+    assignments:reports.map(({assignmentId,axis,role,files})=>({assignmentId,axis,role,files})),
+    returns:reports.map(({assignmentId,executionId,result})=>({...result,assignmentId,executionId}))});
+  if (!review.ok) throw Error('Review blocked');
+  return review;
+}
+
+export async function requestValidation(run,adapter,retryReason) {
+  const state=run.read().value;
+  reviewed(state);
+  const history=state.jobs.filter(job=>job.taskId===validatorId);
+  const last=history.at(-1);
+  let passed=false;
+  if (last?.valid && last.result.status==='PASS') {
+    try { passed=checkGates(readGates(last.result)); }
+    catch { /* Malformed responses require a separate, justified validation. */ }
+  }
+  if (last && (!retryReason?.trim() || !['completed','failed'].includes(last.state) || passed))
+    throw Error('Validation retry requires a terminal failure and a reason');
+  const retry=last ? {retryReason,reentryId:last.assignmentId} : {};
+  const assignmentId=last ? validatorId+(history.length+1) : validatorId;
+  const instruction=describe(state)+'\nAmbos os pareceres independentes foram aprovados nesta revisão.'+
+    ' Autoriza-se o shell local para leitura e execução dos testes indicados. Execute-os pessoalmente.'+
+    ' Registre em gates um objeto com as dez chaves '+gateNames.join(', ')+
+    '. Cada valor é um objeto com status PASS, NA ou FAIL e evidence string concreta, com motivo de eventual NA.'+
+    ' Apenas em FAIL inclua também origin. tests, traceability, spec_kit, security e contract são obrigatórios.'+
+    ' Na raiz do JSON informe status PASS ou BLOCKED e evidence string. Sem emitir texto fora do JSON.'+
+    (last ? '\nMotivo da repetição: '+retryReason : '');
+  return dispatch(run,adapter,{assignmentId,taskId:validatorId,phase:'VALIDATE',role:'validator',...retry,
+    revision:state.green.revision,writes:[],required:['test'],instruction,
+    outputFields:{gates:Object.fromEntries(gateNames.map(name=>[name,{status:'...',evidence:'...'}]))}},reviewed);
+}
+
+function approved(state) {
+  const review=reviewed(state);
+  const validator=observed(state,validatorId);
+  const gates=readGates(validator.result);
+  const executions=state.jobs.filter(j=>j.executionId).map(j=>j.executionId.toLowerCase());
+  const jobs=state.jobs.filter(job=>!['RED','GREEN','SDD'].includes(job.phase));
+  if (new Set(jobs.map(j=>j.taskId)).size!==expected.length || jobs.some(j=>!expected.includes(j.taskId)) ||
+      new Set(executions).size!==executions.length || validator.role!=='validator' ||
+      validator.result.status!=='PASS' || !checkGates(gates))
+    throw Error('Integrated validation blocked');
+  return {status:'APPROVED',revision:state.green.revision,findings:review.findings,validator:validator.executionId,
+    sourceDigest:validator.responseDigest,format:validator.result.gates?'object':'ordered-record',gates};
+}
+
+export function promote(run) {
+  return change(run,state=>{
+    const decision=approved(state);
+    if (state.delivery) throw Error('Already delivered');
+    state.integration.status='PASS';
+    state.completed=state.tasks.map(task=>task.taskId);
+    state.finished=new Date().toISOString();
+    state.delivery=decision;
+    return decision;
+  });
+}
+
+export function status(run) {
+  const {value:state}=run.read();
+  if (state.progress.some(p=>p.blocked)) return {status:'BLOCKED',reason:'Task reentry limit'};
+  if (state.green) {
+    try {
+      checkSlice(state);
+      if (state.delivery) return approved(state);
+      const validation=state.jobs.findLast(j=>j.taskId===validatorId);
+      if (validation && ['failed','completed'].includes(validation.state)) {
+        try { approved(state); }
+        catch (error) { return {status:'BLOCKED',reason:error.message}; }
+      }
+    } catch (error) { return {status:'STALE',reason:error.message}; }
+  }
+  return {status:state.alignment.status==='BLOCKED'?'BLOCKED':'PENDING'};
+}

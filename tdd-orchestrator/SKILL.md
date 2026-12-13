@@ -1,0 +1,35 @@
+---
+name: tdd-orchestrator
+description: Coordena uma fatia de comportamento em TDD com revisão independente, validação e retomada por atribuição.
+---
+
+# Coordenação de TDD
+
+Siga o [contrato de execução](../contracts/interface-contract.md) e a [política compartilhada de qualidade](references/quality-policy.md). O coordenador propõe a sequência e os recursos. Apenas o núcleo grava o progresso e autoriza avanços. O adaptador concentra descoberta, despacho e observação. Nenhum executor aprova o próprio trabalho.
+
+## Entrada e retomada
+
+1. Abra a demanda com `openRun(root, runId).read()` em [store.mjs](../core/store.mjs). A versão zero indica ausência de checkpoint. Se houver histórico, confira a revisão do produto e reconcilie as atribuições pendentes antes de planejar novos envios.
+2. Em uma demanda nova, confirme objetivo, critérios, risco, limites, modo local ou Git e decisões já tomadas. Capture o inventário inicial. Planeje fatias de comportamento verificáveis, dependências e recursos de escrita. Valide o plano antes de iniciar. No modo local, preserve o estado Git.
+3. Use [dispatch.mjs](../core/dispatch.mjs) para registrar intenção e reserva antes do envio. Vincule demanda, tarefa, tentativa, fase, atribuição, papel, revisão e partição à execução observada. Confirme permissões, orçamento e disponibilidade. Registre a escolha e as diferenças observadas. Só execute em paralelo com dependências satisfeitas, capacidade e escopos de escrita disjuntos.
+4. Em `reconcile`, acompanhe a execução ativa e conserve a reserva. Colete o término uma vez, inclusive em caso de falha. Só autorize novo envio após ausência comprovada e revalidação dos limites. Na dúvida, preserve a reserva e bloqueie o reenvio. Tempo esgotado e listagem vazia são inconclusivos.
+
+Preserve as versões em `.factory/runs/<runId>/checkpoints/`. Grave com a versão que leu. Se outro escritor avançou, releia e reconcilie. Se houver corrupção, interrompa o avanço e preserve as provas. O checksum protege a integridade do registro. Confira separadamente a revisão do produto, a origem do retorno e os arquivos alterados.
+
+## Ciclo por comportamento
+
+1. **RED.** O [autor de testes](../agents/test-author.md) liga cada aceite executável a uma asserção observável. Execute antes da solução. Revise a intenção do teste, o comando e a saída. Exija falha pelo comportamento ausente. Erros de preparação, sintaxe ou importação invalidam a prova. Fixe o conteúdo dos testes aprovados. Se já passam, verifique a cobertura e registre o comportamento existente sem alegar uma falha anterior.
+2. **GREEN.** O [desenvolvedor](../agents/backend-developer.md) reproduz o RED, implementa o comportamento completo no escopo permitido e executa os testes. Confira o delta contra o inventário da atribuição e confirme que os testes permaneceram intactos. Registre comandos, resultados, revisão produzida e impacto documental.
+3. **Refatoração e documentação.** Registre o benefício concreto e reconfirme a suíte após refatorar. Se dispensada, registre o motivo. Atualize a documentação afetada antes de fixar a revisão para avaliação. Critérios exclusivamente normativos exigem classificação justificada e validação semântica independente. Separe critérios mistos antes de implementar.
+4. **Revisão.** Aplique o [protocolo dos dois eixos](../deep-review/SKILL.md) à revisão produzida. Verifique inclusive a qualidade dos testes e a correspondência com os aceites. Recuse autoria própria, cobertura incompleta, parecer antigo ou duplicado. P0/P1 bloqueiam. Preserve P2/P3.
+5. **Validação.** O [validador independente](../agents/validator.md) confere os controles da política na mesma revisão. Exija provas atuais de cada controle aplicável antes de avançar. Término técnico, validade do retorno e aprovação são decisões separadas.
+
+## Correções
+
+Preserve o diagnóstico e encaminhe a causa ao responsável. Para corrigir um teste, exija `RED_REVISION` com mapa anterior preservado, novo teste e falha própria vinculada ao aceite antes de `GREEN_FIX`. Em `TOOLING_FIX`, reproduza a falha da ferramenta, limite o delta à configuração ou ferramenta e repita o controle e a suíte. Divergência de contrato exige esclarecimento antes da mudança.
+
+A tentativa da tarefa começa em zero. Cada reentrada de correção ou repetição conta uma vez. Ao atingir três, bloqueie e aguarde decisão explícita. Troca normal de fase, reconexão e coleta repetida preservam o contador. O histórico por tarefa de execução começa em um e admite até três registros. Preserve ambos e o contador separado da integração.
+
+## Referências conforme o escopo
+
+Para uma [fatia comportamental](references/behavior-slices.md), confronte a [especificação com o código](references/spec-code-consistency.md). Em mudanças visuais, leia [design e acessibilidade](references/frontend-design.md). Em aplicações correspondentes, selecione as referências úteis de [React e Next](references/react-next.md) ou [PostgreSQL](references/postgresql.md).

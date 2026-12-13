@@ -1,0 +1,11 @@
+# Protocolo pós-entrega
+
+`triage(run, input)` no [núcleo da Fábrica](../../core/retro.mjs) usa o registro aberto por `openRun`. A rota persistida determina o dono. `local` pertence a `tdd`, com aprovação atual reconstituída pelo controle da onda. Após concluir a entrega `git`, `ship` usa o relatório de qualidade atual e o contexto vindo de fonte independente. O controle confere o vínculo entre execução, revisão, baseline e promoção vigente. Uma chamada pelo outro papel retorna `DEFERRED`.
+
+O input contém `caller` (`tdd` ou `ship`), `reason`, evidências `evidence` com caminhos relativos e SHA-256, e os booleanos explícitos `requested`, `opt_out`, `first_pilot`, `significant_failure`, `significant_rework` e `user_unblock`. Na rota Git, forneça também `reportPath` e `contextPath` previamente autorizados, obtidos da entrega. Preserve somente evidência segura e relevante.
+
+`COMPLETE` exige `delivery_status: PASS` e resulta em `required` booleano. Opt-out prevalece sobre os gatilhos e a decisão preserva o motivo e os gatilhos detectados. Prova ausente ou desatualizada resulta em `INCOMPLETE`, `UNKNOWN` e `required: null`, inclusive com opt-out. Repetir a chamada com a mesma prova reutiliza o registro. Revisões e evidências conflitantes exigem reconciliação da execução.
+
+Quando houver uma decisão completa e exigência de análise, envie opcionalmente `analysis` no formato da ferramenta original. O relatório identifica `run_id`, `delivery_revision`, `status: COMPLETE`, `sources` e `findings` com categoria, evidência, consequência e hipótese de causa. Use `recurrence` apenas para recorrência observada. `proposals` contém de zero a três entradas distintas com `id`, `evidence`, `action`, `priority` e `success_criterion`. Registre `limitations` e `next_action`. Incerteza de custo, duração ou recorrência permanece explícita. O controle confere referências, limite e vínculo com a revisão. A avaliação das causas depende de leitura das evidências.
+
+A decisão e a análise ficam em checkpoints da execução, separadas dos gates de produto. O controle grava dados da retrospectiva. Ações propostas permanecem texto e seu eventual uso segue uma demanda própria. A [biblioteca portátil](../lib/control.mjs) preserva também `triageRetro` e `validateRetro` para consumidores do contrato de relatório original do UsefulSkills.
