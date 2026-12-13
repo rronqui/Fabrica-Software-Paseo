@@ -157,3 +157,23 @@ No clone da Fábrica, execute `npm ci --ignore-scripts`, `npm run hooks:install`
 | [Licença](LICENSE) e [atribuições](NOTICE) | Origem dos materiais e condições de uso. |
 
 Os guias complementares do GitHub exigem acesso a este repositório privado. Os links relativos acima continuam disponíveis na distribuição.
+
+## F4 · Abrir e entregar uma demanda com suas provas
+
+**Proposta em construção.** Use estes exemplos com uma versão que inclua F4 após o aceite. Execute a partir da raiz do alvo. Para a demanda `demanda-a`, prepare `.factory/runs/demanda-a/quality.json` com a prova de planejamento vigente e `quality-context.json` com o digest do contexto do relatório aprovado de forma independente. Inclua no relatório de planejamento os campos do digest da política vigente, entre eles `revision`, `changes`, `documentation`, `security.checks` e `security.findings`. Em um clone da Fábrica que também seja o alvo, abra a demanda.
+
+```powershell
+node ship/bin/ship.mjs new --feat "Melhorar busca" --run demanda-a
+```
+
+Na branch criada, prepare a prova de entrega e seu contexto na mesma pasta, preservando o histórico de planejamento. Confirme o ID, a branch completa no contexto aprovado e a promoção Git vigente da execução antes de entregar.
+
+```powershell
+node ship/bin/ship.mjs ship "Melhorar busca" --run demanda-a
+```
+
+Passe `--run demanda-a` antes ou depois da descrição. Por exemplo, `ship Ajustar --run demanda-a` seleciona a demanda e usa o título `Ajustar`. Se uma chamada legada usava `--run` como parte do texto, passe a descrição literal inteira em um só argumento, como em `ship "Ajustar --run demanda-a"`. Essa forma segue o modo legado. Em `new`, informe a opção em par com o ID. Texto embutido em valores válidos como `--desc "Ajustar --run demanda-a"` permanece literal. Use `--run <id>` uma única vez, com ID válido e sem caminhos explícitos de qualidade na mesma chamada.
+
+Para a próxima demanda, escolha seu próprio ID e seu próprio par de provas. A migração para a opção dispensa editar `ship.config.json`. Se a CLI indicar prova ausente, divergente ou obsoleta, confira o par da execução e a base. Na entrega, confira também a branch e a promoção Git.
+
+Na consolidação de A+B, prepare um relatório que cubra da base de A à saída de B e obtenha seu contexto aprovado de forma independente. Para relatórios independentes ou consolidados, use `plan --target BRANCH --report RELATORIO --context CONTEXTO` para conferir a prova e `ship` com `--quality-report RELATORIO --quality-context CONTEXTO` para a entrega autorizada. `plan --target BRANCH --run ID` continua sendo uma conferência somente leitura de uma execução com promoção Git. Na versão instalada anterior à F4, se o bootstrap antigo bloquear `new`, use a abertura assistida autorizada com a prova de planejamento e a base conferidas. Para a entrega, use os caminhos explícitos e preserve a conferência da promoção quando exigida. Consulte o [contrato do Ship por demanda](contracts/interface-contract.md#9-f4--seleção-de-provas-no-ship) para os bloqueios da proposta.

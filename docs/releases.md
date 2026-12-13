@@ -27,7 +27,26 @@ Este guia trata de contribuir com a própria Fábrica. Para entregar mudanças e
 2. Inclua `Closes #N` na descrição, substituindo N pelo número da issue local. O [CI](../.github/workflows/ci.yml) verifica a referência e executa a auditoria de dependências, a busca de segredos, as suítes e a verificação do pacote no Linux e no Windows. A prova do instalador roda no Linux e pode ser reproduzida no Windows homologado.
 3. Confira o resultado de `quality` na revisão atualizada com a base. O [ruleset](../.github/ruleset.json) exige PR, vincula o check ao GitHub Actions e bloqueia exclusão e atualização sem avanço direto de `main`. Para PRs comuns, habilite o auto-merge no PR quando desejado. Reserve o merge de versão para decisão humana.
 
-O projeto não tem banco, servidor ou build compilado. A CLI lê a versão de `package.json`. O CI verifica a CLI extraída de `npm pack` e o manifesto de versão. No Ship, informe `--report` e `--context` para a demanda real em `.factory/runs/<id>/`. Os caminhos iniciais de `ship.config.json` identificam o bootstrap. Um plano ou uma execução verde do CI não substitui o parecer independente da entrega.
+O projeto não tem banco, servidor ou build compilado. A CLI lê a versão de `package.json`. O CI verifica a CLI extraída de `npm pack` e o manifesto de versão. Um plano ou uma execução verde do CI não substitui o parecer independente da entrega.
+
+### Selecionar as provas da demanda
+
+Em uma versão que inclua F4, execute a partir da raiz do alvo. Coloque o relatório de planejamento em `.factory/runs/demanda-a/quality.json` e o contexto aprovado de forma independente em `.factory/runs/demanda-a/quality-context.json`. Use `context.run_id` igual a `demanda-a`. O Ship aplica a política vigente e revalida as provas após atualizar a branch padrão, antes de abrir a issue. Os caminhos do bootstrap em `ship.config.json` podem ficar intactos.
+
+```sh
+node ship/bin/ship.mjs new --feat "Ajustar" --run demanda-a
+```
+
+Para entregar, prepare o relatório e o contexto de entrega nos mesmos caminhos. A execução precisa de promoção Git vigente. Registre e aprove a branch inteira em `context.environment.branch`, incluindo o número da issue. A branch corrente e a promoção são conferidas a cada revalidação da entrega. A conferência do plano é somente leitura.
+
+```sh
+node ship/bin/ship.mjs plan --target main --run demanda-a
+node ship/bin/ship.mjs ship Ajustar --run demanda-a
+```
+
+Use o seletor uma vez. Em `ship`, o argumento exato `--run` seleciona a demanda antes ou depois da descrição. Na migração de chamadas legadas com esse argumento no texto, passe a descrição inteira em um argumento. Por exemplo, `ship "Ajustar --run demanda-a"` preserva o texto literal e segue o modo legado. Em `new`, use o par `--run ID`. Valores como `--desc "Ajustar --run demanda-a"` são preservados literalmente.
+
+Para consolidar A+B sem uma promoção Git que cubra todo o conjunto, use um relatório da base de A à saída de B com seu contexto aprovado. Confira com `plan --target main --report RELATORIO --context CONTEXTO` e passe os mesmos arquivos a `ship` por `--quality-report RELATORIO --quality-context CONTEXTO`. Use esse modo explícito também para relatórios independentes. A combinação dos caminhos explícitos com `--run` é inválida. Em versões anteriores à F4, siga a [abertura assistida](evolucao.md#primeira-entrega-e-cortes-seguintes) se a prova do bootstrap bloquear `new`.
 
 ## Preparar uma versão
 
