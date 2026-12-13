@@ -32,7 +32,7 @@ Se o comando `fabrica` estiver instalado, ele pode substituir `node bin/factory.
 
 ## 3. Monte um exemplo sem dados reais
 
-Em uma pasta nova fora da Fábrica, crie `ativos.mjs` com o conteúdo abaixo. Guarde uma cópia inicial fora do alvo para os revisores. A função existe desde o começo para que a primeira falha seja uma asserção sobre o filtro.
+Em uma pasta nova fora da Fábrica, crie `ativos.mjs` com o conteúdo abaixo. A função existe desde o começo para que a primeira falha seja uma asserção sobre o filtro.
 
 ```js
 export function ativos(itens) {
@@ -67,7 +67,7 @@ Salve o plano abaixo em `plano.json` **fora do alvo**. Substitua os campos em ma
     }
   ],
   "demand": {
-    "goal": "Filtrar os itens ativos na função exportada ativos(itens) de ativos.mjs.",
+    "goal": "Filtrar os itens ativos na função exportada ativos(itens) de ativos.mjs. Base original autorizada apenas para leitura em .factory/runs/ativos-1/base/ativos.mjs.",
     "criteria": [
       "Incluir somente itens com ativo estritamente igual a true e manter a ordem.",
       "Retornar uma lista nova sem modificar a entrada, inclusive para uma lista vazia."
@@ -95,6 +95,31 @@ node bin/factory.mjs status ALVO ativos-1
 Para uma pergunta material, o plano pode incluir `demand.questions` como lista de textos. Em `BLOCKED`, responda antes de enviar trabalho com `node bin/factory.mjs answer ALVO ativos-1 respostas.json`. O arquivo contém uma lista como `[{"question":"Preservar a ordem?","answer":"Sim"}]`. Reproduza o texto da pergunta registrada. Editar o plano externo depois de `begin` não atualiza o checkpoint.
 
 ## 4. Delegue e confira a mudança
+
+### Preserve a base para os revisores
+
+Logo após `begin` e antes de RED, guarde o original no caminho de leitura informado em `demand.goal`. Os leitores trabalham somente dentro do alvo. O checkpoint informa o hash, mas o revisor também precisa dos bytes anteriores à mudança. Para este exemplo, use a pasta `base` da demanda, separada de `checkpoints` e fora do inventário do produto.
+
+No PowerShell, substitua `ALVO` pelo mesmo caminho que usou em `begin`. Execute uma única vez no alvo de demonstração.
+
+```powershell
+$alvo = (Resolve-Path -LiteralPath 'ALVO' -ErrorAction Stop).Path
+$estado = node bin/factory.mjs status $alvo ativos-1 | ConvertFrom-Json
+$esperado = $estado.baseline.files.'ativos.mjs'
+$origem = Join-Path $alvo 'ativos.mjs'
+$pasta = Join-Path $alvo '.factory/runs/ativos-1/base'
+$copia = Join-Path $pasta 'ativos.mjs'
+if (!$esperado -or (Get-FileHash -LiteralPath $origem -Algorithm SHA256).Hash -ne $esperado) {
+    throw 'O arquivo atual não corresponde à base registrada.'
+}
+[void][IO.Directory]::CreateDirectory($pasta)
+[IO.File]::Copy($origem, $copia, $false)
+if ((Get-FileHash -LiteralPath $copia -Algorithm SHA256).Hash -ne $esperado) {
+    throw 'A cópia não corresponde à base registrada.'
+}
+```
+
+Se a cópia já existir, compare seu hash e preserve-a. Pare diante de divergência. Não substitua o original pelo resultado de GREEN.
 
 Os comandos a seguir são **pontos de decisão**. Depois de cada envio, aguarde a sessão, colete o resultado e examine a prova antes de avançar. Use o `assignmentId` devolvido, que pode mudar em novas tentativas. Um `collect` que retorna `active` ainda não concluiu a atribuição.
 
@@ -127,7 +152,7 @@ node bin/factory.mjs integrate ALVO ativos-1
 
 ### Revisar, validar e promover
 
-Forneça aos leitores a base autorizada para comparação. Com dois lugares livres, solicite as duas leituras da mesma revisão. Um eixo avalia o resultado técnico, o outro confronta os critérios de aceite.
+Reconfira a [cópia de leitura](#preserve-a-base-para-os-revisores) antes do envio. Com dois lugares livres, solicite as duas leituras da mesma revisão. Um eixo avalia o resultado técnico, o outro confronta os critérios de aceite.
 
 ```sh
 node bin/factory.mjs review ALVO ativos-1

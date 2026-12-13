@@ -77,7 +77,7 @@ Comece com uma pasta separada e uma função já importável em `ativos.mjs`, co
     }
   ],
   "demand": {
-    "goal": "Filtrar itens em ativos(itens) de ativos.mjs.",
+    "goal": "Filtrar itens em ativos(itens) de ativos.mjs. Base original autorizada apenas para leitura em .factory/runs/ativos-1/base/ativos.mjs.",
     "criteria": ["Manter só ativo === true, em ordem, numa lista nova sem modificar a entrada, inclusive vazia."],
     "risk": "low",
     "delivery": "local"
@@ -92,6 +92,7 @@ Prefixe cada ação com `node bin/factory.mjs`. Execute uma etapa por vez. O lim
 | Ação | Decisão antes de avançar |
 |---|---|
 | `begin ALVO ativos-1 PLANO.json` | Exigir `READY`. Se houver perguntas, usar `answer ALVO ativos-1 respostas.json` com pares de pergunta e resposta em uma lista. |
+| `status ALVO ativos-1` | Antes do RED, copie o `ativos.mjs` original para `.factory/runs/ativos-1/base/ativos.mjs` dentro do alvo, sem sobrescrever arquivos. Compare o SHA-256 da cópia com `baseline.files["ativos.mjs"]`. O leitor precisa dessa base dentro da pasta autorizada. |
 | `request ALVO ativos-1 RED` e `collect ALVO ativos-1 SliceRED` | Conferir a falha por asserção e obter revisão independente do teste. |
 | `accept ALVO ativos-1 RED "PARECER" "REVISOR"` | Informar a justificativa e a identidade reais. A prova executa os testes autorizados. |
 | `request ALVO ativos-1 GREEN` e `collect ALVO ativos-1 SliceGREEN` | Conferir o escopo e o mesmo teste aprovado. |
