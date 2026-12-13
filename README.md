@@ -150,7 +150,8 @@ No clone da Fábrica, execute `npm ci --ignore-scripts`, `npm run hooks:install`
 | Documento | O que consultar |
 |---|---|
 | [Especificação e matriz de paridade](spec.md) | Critérios de aceite e decisões sobre cada capacidade do UsefulSkills. |
-| [Plano](plan.md) e [tarefas](tasks.md) | Sequência de fases, dependências e condições de encerramento. |
+| [Plano](plan.md) e [tarefas](tasks.md) · F0 a F3 | Da prova de conceito à adoção local acompanhada. |
+| [Evolução proposta](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/evolucao.md) e [tarefas](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/tarefas-evolucao.md) · F4 a F9 | Entregas independentes, trabalho em paralelo, critérios de aceite e publicação por fase. |
 | [Contrato](contracts/interface-contract.md) | Responsabilidades, compatibilidade, concorrência e transferência de uma entrega. |
 | [Política de qualidade](tdd-orchestrator/references/quality-policy.md) | Provas exigidas, documentação, segurança e revisão. |
 | [Licença](LICENSE) e [atribuições](NOTICE) | Origem dos materiais e condições de uso. |
