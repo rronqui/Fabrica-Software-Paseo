@@ -1,6 +1,6 @@
 import {align} from './alignment.mjs';
 import {initialize,dispatch,change,delta} from './dispatch.mjs';
-import {inventory} from './store.mjs';
+import {inventory,checkNewSliceBase,preserveSliceBase} from './store.mjs';
 import {prove} from './proof.mjs';
 import {documentation,planningSteps,preparedRevision} from './planning.mjs';
 
@@ -17,8 +17,12 @@ export function begin(run,root,plan) {
   const tasks=[{taskId:'slice',cwd:root,dependencies:[],resources:[],writes:names}];
   if (documents.length) for (const taskId of planningSteps)
     tasks.push({taskId,cwd:root,dependencies:[],resources:[],writes:taskId==='draft'?documents:[]});
-  return initialize(run,{runId,capacity,limit,options,allowedProviders,maxCost:plan.maxCost ?? null,
+  if (run.read().version) throw Error('Slice already initialized');
+  checkNewSliceBase(root,runId,names);
+  const checkpoint=initialize(run,{runId,capacity,limit,options,allowedProviders,maxCost:plan.maxCost ?? null,
     tests,sources,alignment,tasks,root,documents,implementer,specialties:plan.specialties ?? [],baseline:inventory(root)});
+  preserveSliceBase(checkpoint.value);
+  return checkpoint;
 }
 
 export function answer(run,decisions) {

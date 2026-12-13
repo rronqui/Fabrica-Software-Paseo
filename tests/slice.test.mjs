@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import fs, { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openRun,inventory } from '../core/store.mjs';
 import { answer,begin,requestChange,acceptChange } from '../core/slice.mjs';
-import { reconcile } from '../core/dispatch.mjs';
+import { dispatch, initialize, reconcile } from '../core/dispatch.mjs';
+import { summary } from '../core/summary.mjs';
+import { status } from '../core/wave.mjs';
+
+const baseDir = (root, runId) => join(root, '.factory', 'runs', runId, 'base');
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function example(t) {
   const root=mkdtempSync(join(tmpdir(),'slice-'));
@@ -34,13 +40,22 @@ test('a local slice reproduces RED, requires test review, then freezes the test 
   const {run,adapter,plan,put,root}=example(t);
   begin(run,root,plan);
   await assert.rejects(requestChange(run,adapter,'GREEN'));
-  const red=await requestChange(run,adapter,'RED');
+  const copy = join(baseDir(root, plan.runId), 'value.mjs');
+  assert.ok(fs.existsSync(copy), 'AC5.1: original source must be captured before RED');
+  assert.deepEqual(fs.readFileSync(copy), Buffer.from('export default 0'));
+  assert.equal(Object.hasOwn(run.read().value.baseline.files, 'value.test.mjs'), false);
+  assert.equal(fs.existsSync(join(baseDir(root, plan.runId), 'value.test.mjs')), false);
+  const reopened = openRun(root, plan.runId);
+  const red=await requestChange(reopened,adapter,'RED');
   put('value.test.mjs',"import test from 'node:test'; import assert from 'node:assert/strict'; import value from './value.mjs'; test('value is one',()=>assert.equal(value,1))");
   await reconcile(run,adapter,red.assignmentId);
   assert.throws(()=>acceptChange(run,'RED'));
   acceptChange(run,'RED',{reviewer:'independent',reason:'Checks the contract'});
   const green=await requestChange(run,adapter,'GREEN');
   put('value.mjs','export default 1');
+  assert.ok(fs.existsSync(copy), 'AC5.2: reopening and editing the source must retain the base');
+  assert.deepEqual(fs.readFileSync(copy), Buffer.from('export default 0'));
+  assert.equal(fs.existsSync(join(baseDir(root, plan.runId), 'value.test.mjs')), false);
   await reconcile(run,adapter,green.assignmentId);
   const approved=inventory(root);
   put('value.test.mjs','');
@@ -165,9 +180,30 @@ test('full route fixes its source set before independent checks and invalidates 
   plan.implementer='frontend-developer';
   plan.demand.decisions=[{question:'Which interface?',answer:'Keep numeric API version 1'}];
   plan.documents=['spec.md','plan.md','tasks.md','contracts/interface-contract.md','README.md'];
-  const {mkdirSync}=await import('node:fs');
-  mkdirSync(join(root,'contracts'));
+  fs.mkdirSync(join(root,'contracts'));
+  const originals = {
+    'value.mjs': Buffer.from('export default 0'),
+    'value.test.mjs': Buffer.from('// Original test\r\n'),
+    'contracts/interface-contract.md': Buffer.from('Versão zero\r\n'),
+  };
+  for (const [path, bytes] of Object.entries(originals)) put(path, bytes);
+  put('out-of-scope.md', 'An unrelated file');
+  const initial = inventory(root);
   begin(run,root,plan);
+  const base = baseDir(root, plan.runId);
+  const checkpoint = run.read();
+  assert.equal(checkpoint.version, 1);
+  assert.deepEqual(checkpoint.value.baseline, initial);
+  assert.deepEqual(inventory(root), initial);
+  for (const [path, bytes] of Object.entries(originals)) {
+    const copy = join(base, path);
+    assert.ok(fs.existsSync(copy), `AC5.1: ${path} must be captured before draft`);
+    const captured = fs.readFileSync(copy);
+    assert.deepEqual(captured, bytes);
+    assert.equal(sha256(captured), checkpoint.value.baseline.files[path]);
+  }
+  assert.equal(fs.existsSync(join(base, 'out-of-scope.md')), false);
+  assert.equal(fs.existsSync(join(base, 'spec.md')), false);
   const {prepare}=await import('../core/planning.mjs');
   await assert.rejects(requestChange(run,adapter,'RED'));
   const original=adapter.inspect;
@@ -182,8 +218,11 @@ test('full route fixes its source set before independent checks and invalidates 
   assert.deepEqual(draft.outputFields.sources,plan.documents);
   const docs=['AC1: the value is one','Preserve existing consumers','Verify AC1','value v1 returns one','Use value as a number'];
   plan.documents.forEach((path,index)=>put(path,docs[index]));
+  const contractCopy = join(base, plan.documents[3]);
+  assert.ok(fs.existsSync(contractCopy), 'AC5.2: draft must retain the original contract copy');
+  assert.deepEqual(fs.readFileSync(contractCopy), originals[plan.documents[3]]);
+  assert.equal(fs.existsSync(join(base, 'spec.md')), false);
   await reconcile(run,adapter,draft.assignmentId);
-  const {summary}=await import('../core/summary.mjs');
   const snapshot=run.read().value;
   assert.equal(summary(snapshot).handoff.blockers.length,0);
   snapshot.jobs[0].result.sources=['value.mjs'];
@@ -204,4 +243,211 @@ test('full route fixes its source set before independent checks and invalidates 
   assert.equal(red.role,'test-author');
   assert.match(red.instruction,/interface-contract/);
   assert.equal(run.read().value.implementer,'frontend-developer');
+});
+
+test('AC5.2 rejects an identical orphan copy before creating a checkpoint', async t => {
+  const { run, adapter, root, plan } = example(t);
+  const base = baseDir(root, plan.runId);
+  const copy = join(base, 'value.mjs');
+  const original = fs.readFileSync(join(root, 'value.mjs'));
+  fs.mkdirSync(base, { recursive: true });
+  writeFileSync(copy, original);
+  const timestamp = new Date('2020-01-01T00:00:00Z');
+  fs.utimesSync(copy, timestamp, timestamp);
+  const mtime = fs.statSync(copy).mtimeMs;
+  const initial = run.read();
+  assert.equal(initial.version, 0);
+  assert.equal(sha256(fs.readFileSync(copy)), inventory(root).files['value.mjs']);
+  let sends = 0;
+  adapter.start = async () => { sends++; };
+
+  assert.throws(() => begin(run, root, plan), 'AC5.2: identical orphan copy must be refused');
+  assert.deepEqual(run.read(), initial);
+  assert.ok(fs.existsSync(copy), 'the preexisting orphan copy must survive rejection');
+  assert.deepEqual(fs.readFileSync(copy), original);
+  assert.equal(fs.statSync(copy).mtimeMs, mtime);
+  await assert.rejects(requestChange(run, adapter, 'RED'));
+  assert.equal(sends, 0);
+  assert.deepEqual(run.read(), initial);
+});
+
+test('AC5.2 retains checkpoint 1 and the first copy when capture is interrupted', async t => {
+  const { run, adapter, root, plan, put } = example(t);
+  put('value.test.mjs', '// Original test');
+  const expected = inventory(root);
+  const base = baseDir(root, plan.runId);
+  const copies = [...plan.tests, ...plan.sources].map(path => join(base, path));
+  const openSync = fs.openSync;
+  let firstCopy;
+  let missingCopy;
+  let checkpointBeforeCopy;
+  fs.openSync = (file, flags, mode) => {
+    const writing = typeof flags === 'number'
+      ? flags & (fs.constants.O_WRONLY | fs.constants.O_RDWR)
+      : /[wa+]/.test(flags);
+    if (writing && copies.includes(file) && file !== firstCopy) {
+      if (firstCopy) {
+        missingCopy = file;
+        throw Error('simulated base copy interruption');
+      }
+      checkpointBeforeCopy = run.read();
+      firstCopy = file;
+    }
+    return openSync(file, flags, mode);
+  };
+  try {
+    assert.throws(() => begin(run, root, plan), /simulated base copy interruption/,
+      'AC5.2: begin must fail when the second original cannot be copied');
+  } finally {
+    fs.openSync = openSync;
+  }
+
+  const reopened = openRun(root, plan.runId);
+  const retained = reopened.read();
+  assert.equal(retained.version, 1);
+  assert.deepEqual(retained, checkpointBeforeCopy);
+  assert.equal(retained.value.runId, plan.runId);
+  assert.deepEqual(retained.value.baseline, expected);
+  assert.deepEqual(retained.value.tests, plan.tests);
+  assert.deepEqual(retained.value.sources, plan.sources);
+  assert.equal(retained.value.jobs.length, 0);
+  assert.ok(firstCopy && fs.existsSync(firstCopy), 'the first copy must survive the interruption');
+  const originalPath = [...plan.tests, ...plan.sources].find(path => join(base, path) === firstCopy);
+  assert.equal(sha256(fs.readFileSync(firstCopy)), expected.files[originalPath]);
+  assert.ok(missingCopy && !fs.existsSync(missingCopy), 'the failed copy must remain absent');
+  assert.ok(status(reopened).status);
+  assert.equal(summary(retained.value).runId, plan.runId);
+  assert.throws(() => begin(reopened, root, plan));
+
+  let sends = 0;
+  adapter.start = async () => { sends++; };
+  await assert.rejects(requestChange(reopened, adapter, 'RED'));
+  assert.equal(sends, 0);
+  assert.deepEqual(reopened.read(), retained);
+  assert.ok(fs.existsSync(firstCopy), 'retry must retain the first original copy');
+  assert.equal(sha256(fs.readFileSync(firstCopy)), expected.files[originalPath]);
+  assert.equal(fs.existsSync(missingCopy), false);
+});
+
+test('AC5.2/AC5.3 reject case aliases before classifying absence or writing a copy', async t => {
+  await t.test('target spelling is not an initial absence', t => {
+    const { run, root, plan, put } = example(t);
+    put('value.test.mjs', '// Original test');
+    plan.tests = ['Value.test.mjs'];
+    assert.equal(Object.hasOwn(inventory(root).files, plan.tests[0]), false);
+    assert.throws(() => begin(run, root, plan), 'AC5.3: target case alias must be refused');
+    assert.equal(run.read().version, 0);
+    assert.equal(fs.existsSync(join(baseDir(root, plan.runId), 'value.mjs')), false);
+  });
+
+  await t.test('divergent prefixes are rejected even when the directory is absent', t => {
+    const { run, root, plan } = example(t);
+    plan.tests = ['Novo/valor.test.mjs'];
+    plan.sources = ['novo/valor.mjs'];
+    assert.equal(fs.readdirSync(root).some(name => name.toLowerCase() === 'novo'), false);
+    assert.throws(() => begin(run, root, plan), 'AC5.3: divergent absent directory prefixes must be refused');
+    assert.equal(run.read().version, 0);
+    assert.equal(fs.existsSync(join(root, '.factory')), false);
+  });
+
+  await t.test('destination spelling is validated before writing', t => {
+    const { run, root, plan } = example(t);
+    const runDir = join(root, '.factory', 'runs', plan.runId);
+    const alias = join(runDir, 'Base');
+    fs.mkdirSync(alias, { recursive: true });
+    assert.throws(() => begin(run, root, plan), 'AC5.3: destination case alias must be refused');
+    assert.deepEqual(fs.readdirSync(alias), []);
+    assert.equal(fs.readdirSync(runDir).includes('base'), false);
+  });
+});
+
+test('AC5.3 rejects divergent absent prefixes when resuming a legacy 0.2.0 slice', async t => {
+  const { initialize } = await import('../core/dispatch.mjs');
+  const { align } = await import('../core/alignment.mjs');
+  const { run, adapter, root, plan } = example(t);
+  const tests = ['Novo/valor.test.mjs'];
+  const sources = ['novo/valor.mjs'];
+  const baseline = inventory(root);
+  assert.equal(fs.readdirSync(root).some(name => name.toLowerCase() === 'novo'), false);
+  for (const path of [...tests, ...sources]) {
+    assert.equal(Object.hasOwn(baseline.files, path), false);
+  }
+
+  initialize(run, {
+    ...plan, root, baseline, tests, sources, documents: [],
+    alignment: align(plan.demand),
+    tasks: [{ taskId: 'slice', cwd: root, dependencies: [], resources: [], writes: [...tests, ...sources] }],
+  });
+
+  const reopened = openRun(root, plan.runId);
+  const before = reopened.read();
+  assert.equal(before.version, 1);
+  assert.equal(before.value.jobs.length, 0);
+  assert.equal(fs.existsSync(baseDir(root, plan.runId)), false);
+  const beforeStatus = status(reopened);
+  const summaryTime = new Date(before.value.started);
+  const beforeSummary = summary(before.value, summaryTime);
+  const start = adapter.start;
+  let sends = 0;
+  adapter.start = async request => {
+    sends++;
+    return start(request);
+  };
+
+  await assert.rejects(requestChange(reopened, adapter, 'RED'), /conflicting path prefix/i,
+    'AC5.3: legacy RED must reject divergent absent directory prefixes');
+  const after = reopened.read();
+  assert.equal(after.value.jobs.length, 0);
+  assert.equal(sends, 0);
+  assert.equal(after.version, before.version);
+  assert.deepEqual(after, before);
+  assert.deepEqual(status(reopened), beforeStatus);
+  assert.deepEqual(summary(after.value, summaryTime), beforeSummary);
+});
+
+test('AC5.3 dispatches a generic read after reopening a plan with slice-like metadata', async t => {
+  const {run, adapter, root, plan: fixture} = example(t);
+  const {runId, capacity, limit, allowedProviders, options} = fixture;
+  const plan = {
+    runId, capacity, limit, allowedProviders, options,
+    tasks: [{taskId: 'A', cwd: root, dependencies: [], resources: [], writes: []}],
+    alignment: {}, tests: [], sources: [],
+  };
+
+  assert.doesNotThrow(() => initialize(run, plan), 'AC5.3: generic initialize must accept task.cwd alone');
+  assert.equal(run.read().version, 1);
+
+  const reopened = openRun(root, runId);
+  const job = await dispatch(reopened, adapter, {
+    taskId: 'A', assignmentId: 'GenericCheck', phase: 'CHECK', role: 'peer-reviewer',
+    instruction: 'Read the current revision', writes: [], revision: inventory(root).digest,
+  });
+  assert.equal(job.executionId, 'id-GenericCheck');
+  assert.equal(job.state, 'active');
+});
+
+
+test('AC5.3 reopens and dispatches a generic slice-named read without creating a base', async t => {
+  const {run, adapter, root, plan: fixture} = example(t);
+  const {runId, capacity, limit, allowedProviders, options, tests, sources} = fixture;
+  const baseline = inventory(root);
+  initialize(run, {
+    runId, capacity, limit, allowedProviders, options, root, baseline,
+    alignment: {}, tests, sources,
+    tasks: [{taskId: 'slice', cwd: root, dependencies: [], resources: [], writes: []}],
+  });
+  const base = baseDir(root, runId);
+  assert.equal(fs.existsSync(base), false);
+
+  const reopened = openRun(root, runId);
+  const dispatched = dispatch(reopened, adapter, {
+    taskId: 'slice', assignmentId: 'GenericSliceCheck', phase: 'CHECK', role: 'peer-reviewer',
+    instruction: 'Read the current revision', writes: [], revision: baseline.digest,
+  });
+  await assert.doesNotReject(() => dispatched,
+    'AC5.3: a generic read task named slice must dispatch without a preserved base');
+  const job = await dispatched;
+  assert.equal(job.executionId, 'id-GenericSliceCheck');
+  assert.equal(job.state, 'active');
+  assert.equal(fs.existsSync(base), false);
 });

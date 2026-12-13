@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { relative } from 'node:path';
-import { inventory } from './store.mjs';
+import { inventory, verifySliceBase } from './store.mjs';
 import { selectCandidate } from './selection.mjs';
 import { validatePlan, canReserve, nextExecutionAttempt, advanceTaskAttempt } from './scheduler.mjs';
 
@@ -118,11 +118,13 @@ export async function dispatch(run,adapter,request,guard) {
   const task=plan.tasks.find(t=>t.taskId===request.taskId);
   if (!task || !id(request.role)) throw Error('Unknown task or role');
   if (request.role.toLowerCase()==='host-operator') throw Error('Host operation requires a separate authorized environment');
+  verifySliceBase(plan);
   const role=roleContext(plan,request);
   const choice=await resolveOption(adapter,plan,request);
   const workspace=await adapter.workspace(task.cwd);
   const job=change(run,state=>{
     guard?.(state);
+    verifySliceBase(state);
     return reserve(state,request,workspace,choice);
   });
   if (!job) throw Error('BLOCKED: task retry limit');

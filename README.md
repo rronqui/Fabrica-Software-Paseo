@@ -29,7 +29,7 @@ A CLI executa uma fatia de comportamento por demanda com testes Node `*.test.mjs
 
 Abra a pasta do **alvo** no Paseo. Se o harness reconhecer o atalho `$fabrica`, use-o no início do pedido. Caso contrário, indique ao coordenador o caminho da Fábrica e peça que leia este README e a [skill de alinhamento](alignment/SKILL.md). Exemplo para uma função que já existe no alvo:
 
-> Use a Fábrica neste projeto. A função `ativos(itens)` em `ativos.mjs` hoje retorna a lista inteira. Quero uma lista nova apenas com os itens cujo campo `ativo` seja `true`, na mesma ordem e sem modificar a entrada. Uma lista vazia deve produzir outra lista vazia.
+> Use a Fábrica neste projeto. Para a função `ativos(itens)` em `ativos.mjs`, quero uma lista nova apenas com os itens cujo campo `ativo` seja `true`, na mesma ordem e sem modificar a entrada. Uma lista vazia deve produzir outra lista vazia.
 >
 > Antes de enviar trabalho, mostre as opções disponíveis no Paseo, os modos de acesso e o limite de envios. Restrinja as alterações a `ativos.mjs` e `ativos.test.mjs`. Use dados fictícios e execute `node --test ativos.test.mjs`. Entrega local. Pare se faltar autorização, se o requisito mudar ou se a revisão bloquear.
 
@@ -58,12 +58,12 @@ A primeira conferência pode sair com código 1 por arquivos ausentes. Leia o di
 <details>
 <summary>Referência rápida da CLI para quem está com a distribuição local</summary>
 
-Comece com uma pasta separada e uma função já importável em `ativos.mjs`, como `export function ativos(itens) { return itens; }`. Salve o plano fora do alvo. Substitua as opções em maiúsculas pelo que foi autorizado e verificado com `paseo --json provider models -- PROVEDOR`. Este exemplo usa uma opção elegível para todas as fases. Prefira acrescentar uma opção restrita a leitura com perfil `review` para as revisões.
+Use este roteiro com a candidata da F5 em ambiente isolado para validação ou com uma versão que inclua F5 após o aceite. Comece com uma pasta separada e uma função já importável em `ativos.mjs`, como `export function ativos(itens) { return itens; }`. Deixe `ativos.test.mjs` ausente no alvo inicial para o cenário de arquivo novo. Salve o plano fora do alvo. Substitua as opções em maiúsculas pelo que foi autorizado e verificado com `paseo --json provider models -- PROVEDOR`. Este exemplo usa uma opção elegível para todas as fases. Prefira acrescentar uma opção restrita a leitura com perfil `review` para as revisões.
 
 ```json
 {
   "runId": "ativos-1",
-  "capacity": 2,
+  "capacity": 1,
   "limit": 5,
   "allowedProviders": ["PROVEDOR"],
   "options": [
@@ -77,7 +77,7 @@ Comece com uma pasta separada e uma função já importável em `ativos.mjs`, co
     }
   ],
   "demand": {
-    "goal": "Filtrar itens em ativos(itens) de ativos.mjs. Base original autorizada apenas para leitura em .factory/runs/ativos-1/base/ativos.mjs.",
+    "goal": "Filtrar itens em ativos(itens) de ativos.mjs.",
     "criteria": ["Manter só ativo === true, em ordem, numa lista nova sem modificar a entrada, inclusive vazia."],
     "risk": "low",
     "delivery": "local"
@@ -92,16 +92,19 @@ Prefixe cada ação com `node bin/factory.mjs`. Execute uma etapa por vez. O lim
 | Ação | Decisão antes de avançar |
 |---|---|
 | `begin ALVO ativos-1 PLANO.json` | Exigir `READY`. Se houver perguntas, usar `answer ALVO ativos-1 respostas.json` com pares de pergunta e resposta em uma lista. |
-| `status ALVO ativos-1` | Antes do RED, copie o `ativos.mjs` original para `.factory/runs/ativos-1/base/ativos.mjs` dentro do alvo, sem sobrescrever arquivos. Compare o SHA-256 da cópia com `baseline.files["ativos.mjs"]`. O leitor precisa dessa base dentro da pasta autorizada. |
+| `status ALVO ativos-1` | Confira a execução. No início da fatia, a Fábrica registra o escopo no checkpoint, preserva automaticamente os originais e identifica as ausências iniciais pelo inventário. Se a preparação falhar, siga [estado e retomada](#estado-e-retomada). |
 | `request ALVO ativos-1 RED` e `collect ALVO ativos-1 SliceRED` | Conferir a falha por asserção e obter revisão independente do teste. |
 | `accept ALVO ativos-1 RED "PARECER" "REVISOR"` | Informar a justificativa e a identidade reais. A prova executa os testes autorizados. |
 | `request ALVO ativos-1 GREEN` e `collect ALVO ativos-1 SliceGREEN` | Conferir o escopo e o mesmo teste aprovado. |
 | `accept ALVO ativos-1 GREEN "MOTIVO"` e `integrate ALVO ativos-1` | Conferir a revisão integrada antes de solicitar leituras. |
-| `review ALVO ativos-1` | Usar `collect ALVO ativos-1 ATRIBUICAO` para `Review-technical` e `Review-requirements`. Ambos devem aprovar. |
+| `review ALVO ativos-1 technical` | Usar `collect ALVO ativos-1 Review-technical` e reconciliar a atribuição antes do próximo eixo. |
+| `review ALVO ativos-1 requirements` | Usar `collect ALVO ativos-1 Review-requirements`. Conferir os dois pareceres na mesma revisão antes de validar. |
 | `validate ALVO ativos-1` e `collect ALVO ativos-1 Validate` | Conferir os dez controles e as provas do validador. |
 | `promote ALVO ativos-1` e `summary ALVO ativos-1` | Exigir `current.status` igual a `APPROVED`. |
 
-Para a rota completa, consulte o [contrato](contracts/interface-contract.md) e as [instruções do orquestrador](tdd-orchestrator/SKILL.md) antes do primeiro envio.
+A Fábrica informa a ambos os eixos os caminhos de leitura da base e as ausências iniciais. Cada revisor lê pessoalmente os arquivos e identifica em `evidence` o arquivo, um detalhe verificável exclusivo da base e a diferença na candidata. Para um arquivo novo, registre a ausência inicial e o acréscimo. Compare os relatos com a cópia íntegra e a revisão candidata correspondente. Com capacidade 1, recolha o primeiro parecer antes de solicitar o segundo. [Guia do Paseo](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/paseo.md#preserve-a-base-para-os-revisores).
+
+Para a rota completa, consulte o [contrato](contracts/interface-contract.md) e as [instruções do orquestrador](tdd-orchestrator/SKILL.md) antes do primeiro envio. A base precisa estar preservada antes de draft. O orçamento deve incluir os três envios de preparação da rota completa, além dos cinco deste roteiro curto.
 
 </details>
 
@@ -143,6 +146,8 @@ Consulte `current.status` e `handoff.nextAction` na síntese. Um resultado hist�
 
 O estado oficial fica em `ALVO/.factory/runs/ID/`. Preserve a pasta e o caminho do alvo. O painel Progress, quando usado pelo coordenador, ajuda a acompanhar o trabalho. Os checkpoints da CLI guardam a execução. Não publique o histórico operacional ou dados confidenciais.
 
+Com F5, uma reabertura reutiliza a base íntegra. Uma execução legada pode avançar quando seus originais preservados conferem com `baseline.files`. Se a captura parar depois do checkpoint inicial, consulte `status` e `summary` com o mesmo ID. O ID fica ocupado e outro `begin` é recusado. Cópias preexistentes sem checkpoint não servem de base para uma nova demanda. Se faltar uma cópia esperada ou o hash divergir, o envio fica bloqueado. Preserve os registros e reconcilie atribuições anteriores. Para recuperar fora do fluxo de `begin`, obtenha autorização e comprove a origem dos bytes e o SHA-256 inicial no caminho canônico. Preserve a cópia divergente antes de restaurar e confira a base antes de retomar. O conteúdo de GREEN fica excluído como fonte de restauração. Se os bytes originais forem irrecuperáveis, abandone a tentativa e abra outra demanda com novo ID sobre a base reconciliada. Se somente o leitor reportar acesso insuficiente com `BLOCKED` e `findings` vazio, use as regras vigentes de recuperação de revisão após reconciliar a tentativa. [Contrato da F5](contracts/interface-contract.md#10-f5--base-preservada-da-fatia).
+
 ## Desenvolvimento
 
 No clone da Fábrica, execute `npm ci --ignore-scripts`, `npm run hooks:install` e `npm test`. A prova isolada dos hooks usa `npm run test:bootstrap`. O pacote é privado. Para seguir a entrega, consulte o [guia de contribuição e versões](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/releases.md).
@@ -177,3 +182,7 @@ Passe `--run demanda-a` antes ou depois da descrição. Por exemplo, `ship Ajust
 Para a próxima demanda, escolha seu próprio ID e seu próprio par de provas. A migração para a opção dispensa editar `ship.config.json`. Se a CLI indicar prova ausente, divergente ou obsoleta, confira o par da execução e a base. Na entrega, confira também a branch e a promoção Git.
 
 Na consolidação de A+B, prepare um relatório que cubra da base de A à saída de B e obtenha seu contexto aprovado de forma independente. Para relatórios independentes ou consolidados, use `plan --target BRANCH --report RELATORIO --context CONTEXTO` para conferir a prova e `ship` com `--quality-report RELATORIO --quality-context CONTEXTO` para a entrega autorizada. `plan --target BRANCH --run ID` continua sendo uma conferência somente leitura de uma execução com promoção Git. Na versão instalada anterior à F4, se o bootstrap antigo bloquear `new`, use a abertura assistida autorizada com a prova de planejamento e a base conferidas. Para a entrega, use os caminhos explícitos e preserve a conferência da promoção quando exigida. Consulte o [contrato do Ship por demanda](contracts/interface-contract.md#9-f4--seleção-de-provas-no-ship) para os bloqueios da proposta.
+
+## F5 · Preservar a base da fatia automaticamente
+
+**Proposta em construção.** O [roteiro da primeira demanda](#primeira-demanda) demonstra a preservação automática com uma candidata isolada. Na rota completa a base antecede a escrita de draft. Na curta antecede RED. O coordenador retoma a demanda e verifica a comparação dos dois eixos na mesma candidata. O procedimento de [estado e retomada](#estado-e-retomada) cobre cópias perdidas ou divergentes e execuções antigas. [Escopo e aceites](spec.md#f5--preservar-a-base-da-fatia-automaticamente) · [Evolução da F5](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/tarefas-evolucao.md#f5).

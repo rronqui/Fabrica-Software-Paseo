@@ -11,6 +11,21 @@ const checkpointName = 'checkpoint.json';
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const unsafePathCharacters = /[<>:"/\\|?*\x00-\x1f\x7f]/;
 const windowsDeviceName = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?: *\.|$)/i;
+const portableSegment = name => name && name === name.trim() && !name.endsWith('.') &&
+  name.toLowerCase() !== '.git' && !unsafePathCharacters.test(name) && !windowsDeviceName.test(name);
+const basePath = runId => `.factory/runs/${runId}/base`;
+// Both versions of begin persist the ordered scope as the slice task's writes.
+function isSlice(state) {
+  const { root, baseline, alignment, tests, sources, documents = [], tasks } = state;
+  if (typeof root !== 'string' || !baseline?.files || !alignment ||
+      !Array.isArray(tests) || !tests.length || !Array.isArray(sources) || !sources.length ||
+      !Array.isArray(documents) || !Array.isArray(tasks)) return false;
+
+  const scope = [...tests, ...sources, ...documents];
+  return tasks.some(task => task?.taskId === 'slice' && task.cwd === root &&
+    Array.isArray(task.writes) && task.writes.length === scope.length &&
+    scope.every((file, index) => task.writes[index] === file));
+}
 
 function inspectDirectory(directory) {
   const stat = fs.lstatSync(directory, { bigint: true });
@@ -20,9 +35,17 @@ function inspectDirectory(directory) {
   return stat;
 }
 
-function findDirectory(parent, name, create = false) {
+function findEntry(parent, name, relative) {
+  const absolute = path.join(parent, name);
   const aliases = fs.readdirSync(parent).filter(entry => entry.toLowerCase() === name.toLowerCase());
-  if (aliases.length === 0) {
+  if (!aliases.length && !fs.lstatSync(absolute, { throwIfNoEntry: false })) return;
+  if (aliases.length !== 1 || aliases[0] !== name) throw Error(`noncanonical path: ${relative}`);
+  return absolute;
+}
+
+function findDirectory(parent, name, create = false) {
+  const directory = findEntry(parent, name, path.join(parent, name));
+  if (!directory) {
     if (!create) return;
     try { fs.mkdirSync(path.join(parent, name), { mode: 0o700 }); }
     catch (error) { if (error.code !== 'EEXIST') throw error; }
@@ -30,9 +53,112 @@ function findDirectory(parent, name, create = false) {
     if (!directory) throw Error(`checkpoint directory disappeared: ${name}`);
     return directory;
   }
-  if (aliases.length !== 1 || aliases[0] !== name) throw Error(`noncanonical checkpoint directory: ${name}`);
-  const directory = path.join(parent, name);
   return { directory, identity: inspectDirectory(directory) };
+}
+
+function findParent(root, parts, create) {
+  let parent = root;
+  for (const part of parts) {
+    const location = findDirectory(parent, part, create);
+    if (!location) return;
+    parent = location.directory;
+  }
+  return parent;
+}
+
+function scopedFile(root, file, createParents = false) {
+  const parts = file.split('/');
+  if (!parts.every(portableSegment)) throw Error(`invalid portable path: ${file}`);
+  const name = parts.pop();
+  const parent = findParent(root, parts, createParents);
+  if (!parent) return;
+  const existing = findEntry(parent, name, file);
+  const stat = existing && fs.lstatSync(existing, { bigint: true });
+  if (stat && (!stat.isFile() || stat.nlink !== 1n || path.relative(existing, fs.realpathSync(existing)))) {
+    throw Error(`not a canonical single regular file: ${file}`);
+  }
+  return { absolute: path.join(parent, name), stat };
+}
+
+export function sliceBase({ runId, baseline, tests, sources, documents = [] }) {
+  return [...tests, ...sources, ...documents].map(file => ({
+    file,
+    copy: `${basePath(runId)}/${file}`,
+    hash: Object.hasOwn(baseline.files, file) ? baseline.files[file] : undefined,
+  }));
+}
+
+function requireEmptyBase(root, runId) {
+  if (typeof runId !== 'string' || !portableSegment(runId)) throw Error('invalid run ID');
+  const relative = basePath(runId);
+  const directory = findParent(root, relative.split('/'), false);
+  if (directory && fs.readdirSync(directory).length) throw Error(`orphaned slice base: ${relative}`);
+}
+
+function checkSlicePaths(root, files) {
+  // A shared prefix must have one spelling and kind even before it exists on disk.
+  const prefixes = new Map();
+  for (const file of files) {
+    scopedFile(root, file);
+    const parts = file.split('/');
+    let prefix = parts[0];
+    for (let index = 0; index < parts.length; index++) {
+      if (index > 0) prefix += `/${parts[index]}`;
+      const key = prefix.toLowerCase();
+      const isFile = index === parts.length - 1;
+      const previous = prefixes.get(key);
+      if (previous && (previous.prefix !== prefix || previous.isFile !== isFile)) {
+        throw Error(`Invalid scope: conflicting path prefix ${prefix} (previously ${previous.prefix})`);
+      }
+      prefixes.set(key, { prefix, isFile });
+    }
+  }
+}
+
+export function checkNewSliceBase(root, runId, files) {
+  inspectDirectory(root);
+  requireEmptyBase(root, runId);
+  checkSlicePaths(root, files);
+}
+
+export function preserveSliceBase(state) {
+  const { root, runId } = state;
+  inspectDirectory(root);
+  requireEmptyBase(root, runId);
+  for (const { file, copy, hash } of sliceBase(state)) {
+    if (hash === undefined) continue;
+    const bytes = readQualityFile(root, file);
+    if (sha256(bytes) !== hash) throw Error(`original differs from the initial inventory: ${file}`);
+    const { absolute } = scopedFile(root, copy, true);
+    // Keep every earlier copy if capture is interrupted. Recovery uses the committed inventory.
+    const descriptor = fs.openSync(absolute, 'wx', 0o600);
+    try {
+      const checked = scopedFile(root, copy)?.stat;
+      if (!checked || !sameDirectory(checked, fs.fstatSync(descriptor, { bigint: true }))) {
+        throw Error(`slice base file identity changed: ${copy}`);
+      }
+      fs.writeFileSync(descriptor, bytes);
+      fs.fsyncSync(descriptor);
+    } finally { fs.closeSync(descriptor); }
+  }
+  verifySliceBase(state);
+}
+
+export function verifySliceBase(state) {
+  if (!isSlice(state)) return;
+  const { root } = state;
+  inspectDirectory(root);
+  const files = sliceBase(state);
+  checkSlicePaths(root, files.map(({ file }) => file));
+  for (const { copy, hash } of files) {
+    const present = scopedFile(root, copy)?.stat;
+    if (hash === undefined) {
+      if (present) throw Error(`unexpected slice base copy for an initially absent file: ${copy}`);
+    } else {
+      if (!present) throw Error(`missing slice base copy: ${copy}`);
+      if (sha256(readQualityFile(root, copy)) !== hash) throw Error(`divergent slice base copy: ${copy}`);
+    }
+  }
 }
 
 function syncDirectory(directory) {
@@ -91,8 +217,7 @@ function staleVersion(expectedVersion, actualVersion) {
 }
 
 export function openRun(root, runId) {
-  if (typeof runId !== 'string' || !runId || runId !== runId.trim() || unsafePathCharacters.test(runId)
-    || runId.endsWith('.') || runId.toLowerCase() === '.git' || windowsDeviceName.test(runId)) {
+  if (typeof runId !== 'string' || !portableSegment(runId)) {
     throw Error('invalid run ID');
   }
   if (typeof root !== 'string' || !root.trim()) throw Error('project root required');
@@ -133,6 +258,8 @@ export function openRun(root, runId) {
     }
     const current = read();
     if (current.version !== expectedVersion) throw staleVersion(expectedVersion, current.version);
+    if (expectedVersion === 0 && value && isSlice(value) &&
+        (value.runId !== runId || path.resolve(value.root) !== projectRoot)) throw Error('slice checkpoint target mismatch');
     const version = expectedVersion + 1;
     const record = encodeCheckpoint(runId, version, value);
     const { directory, identity } = checkpointDirectory(true);
