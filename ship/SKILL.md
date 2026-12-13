@@ -69,9 +69,9 @@ Rode com `node <caminho desta skill>/bin/ship.mjs <subcomando>`. As rotas de exe
 
 | Comando | Efeito |
 |---|---|
-| `bin/ship.mjs new --bug "título"` / `--feat "título"` (`--desc` opcional) | Valida fontes de versão e pré-requisitos antes dos efeitos e novamente após atualizar a default; depois cria issue + branch `fix/N-slug` / `feat/N-slug` a partir da default validada |
+| `bin/ship.mjs new --bug "título"` / `--feat "título"` (`--desc` e `--run <id>` opcionais) | Valida fontes de versão e pré-requisitos antes dos efeitos e novamente após atualizar a default; depois cria issue + branch `fix/N-slug` / `feat/N-slug` a partir da default validada |
 | `bin/ship.mjs plan --target <branch> [--root <diretório>] [--report <relativo>] [--context <relativo>]` | Valida qualidade e contexto independentes obrigatórios; emite JSON declarativo `PLANNED`, com sete passos `NOT_EXECUTED`, sem Git/GitHub, subprocessos, rede, escrita, publicação ou deploy |
-| `bin/ship.mjs ship "descrição"` | Valida fontes de versão e pré-requisitos; depois faz commit `<tipo>: descrição (#N)` (prefixo vem da branch), push, PR com exatamente um `Closes #N` canônico, auto-merge squash; `--body-file <arquivo>` valida todos os marcadores `Closes #N` contra a issue da branch antes de qualquer commit/push/PR e, em PR existente, faz retry body-only sem exigir commit |
+| `bin/ship.mjs ship "descrição"` (`--run <id>` opcional) | Valida fontes de versão e pré-requisitos; depois faz commit `<tipo>: descrição (#N)` (prefixo vem da branch), push, PR com exatamente um `Closes #N` canônico, auto-merge squash; `--body-file <arquivo>` valida todos os marcadores `Closes #N` contra a issue da branch antes de qualquer commit/push/PR e, em PR existente, faz retry body-only sem exigir commit |
 | `bin/ship.mjs deploy` | Valida configuração/comandos, `versionCheckUnit` e fontes SemVer antes de qualquer efeito; também revalida as fontes e a unidade após o pull antes do build novo, preservando `build: NA` com reason/evidence quando aplicável. Falha após `stopCommand` aciona o rollback idempotente descrito a seguir. |
 
 `plan` requer somente Node e provas válidas: `--root` usa o cwd por padrão;
@@ -103,8 +103,8 @@ O deploy separa validação de efeitos em duas fronteiras:
 ### Qualidade compartilhada em todos os caminhos
 
 Configurações criadas pelo setup atual usam `qualityPolicyVersion: 1` e
-`qualityReport: ".omp/state/quality.json"`. Antes de iniciar novo trabalho via
-este fluxo, migre explicitamente configurações antigas para esses campos e
+`qualityReport: ".omp/state/quality.json"`. Para iniciar novo trabalho sem
+`--run`, migre explicitamente configurações antigas para esses campos e
 prepare o relatório; não recapture baseline após implementar. O argumento
 `--quality-report <caminho-relativo>` seleciona outro relatório para a chamada.
 O motor valida a prova antes de commit/push/publicação quando a versão 1 exige
@@ -295,8 +295,8 @@ aplicar melhorias automaticamente. O protocolo e os gatilhos têm uma fonte em
 
 ## Armadilhas
 
-- `new` aceita somente pares `--bug`/`--feat` e `--desc`; argumentos não consumidos
-  e `--body-file` repetido em `ship` falham antes de efeitos. Uma unidade usa
+- `new` aceita pares de opção e valor com `--bug` ou `--feat`, `--desc` e `--run`.
+  Argumentos não consumidos e `--body-file` repetido em `ship` falham antes de efeitos. Uma unidade usa
   `include-component-in-tag: false`; múltiplas unidades exigem `true`. A versão
   corrente não pode ser inferior a `initial-version`.
 - Backup Linux exige Python >=3.8 em instalação de sistema protegida. O preflight resolve e
@@ -342,3 +342,9 @@ aplicar melhorias automaticamente. O protocolo e os gatilhos têm uma fonte em
 ## Passagem da fábrica
 
 Para uma execução da fábrica em modo Git, informe `--run ID` em `plan` e confirme a entrega vinculada e o contexto aprovado. O resultado inclui a revisão, a baseline e as referências às etapas RED, GREEN e validação. Os caminhos padrão desse modo ficam em `.factory/runs/ID`. Confira a revisão novamente antes de cada efeito autorizado. O modo sem identificador valida relatórios independentes e não comprova a passagem de uma onda específica.
+
+Em `new` e `ship`, use `--run ID` uma vez, com um ID válido da Fábrica. A seleção lê exclusivamente `.factory/runs/ID/quality.json` e `quality-context.json`, com a política vigente obrigatória e `context.run_id` igual a `ID`. A configuração do bootstrap pode ficar intacta. Em `new`, prepare a prova de planejamento e seu contexto independente. O motor confere os dois antes e depois de atualizar a branch default. Passe a opção em par, como em `new --feat "Ajustar" --run demanda-a`. Texto embutido em um valor de título ou descrição permanece literal.
+
+Em `ship`, prepare a prova de entrega com promoção Git vigente e aprove o contexto independente com a branch corrente completa, incluindo o número da issue. Identidade, branch e promoção são verificadas a cada revalidação da qualidade. Use `ship Ajustar --run demanda-a` ou `ship --run demanda-a Ajustar` para selecionar a execução e usar o título `Ajustar`. Para migrar chamadas cujo texto continha o argumento isolado `--run`, passe toda a descrição em um único argumento, como em `ship "Ajustar --run demanda-a"`. Essa forma usa o modo legado sem seletor.
+
+Para relatórios independentes e consolidações sem promoção Git própria, use `ship` com `--quality-report` e `--quality-context`, sem `--run`. O seletor é incompatível com ambos os caminhos explícitos.

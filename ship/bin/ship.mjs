@@ -7,6 +7,7 @@ import path from "node:path";
 import { extractServedVersion, flagValue, isValidSemVer, performBackup, requireBackupPrerequisites, resolveSchemaWatch, slugify, validateShipQuality } from "./lib.mjs";
 import { validateQualityReportFile } from "../../tdd-orchestrator/lib/quality.mjs";
 import { verifyGitHandoff } from "../../core/handoff.mjs";
+import { openRun } from "../../core/store.mjs";
 
 const [cmd, ...rest] = process.argv.slice(2);
 const root = cmd === "plan" ? process.cwd() : execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
@@ -482,9 +483,9 @@ function enableAutoMerge(prUrl) {
 function usage() {
   console.log(`Uso:
   ship.mjs setup
-  ship.mjs new (--bug <título> | --feat <título>) [--desc <texto>]
+  ship.mjs new (--bug <título> | --feat <título>) [--desc <texto>] [--run <id>]
   ship.mjs plan --target <branch> [--root <diretório>] [--run <id>] [--report <arquivo relativo>] [--context <arquivo relativo>]
-  ship.mjs ship <descrição> [--body-file <arquivo>] [--quality-report <arquivo relativo>] [--quality-context <arquivo relativo>]
+  ship.mjs ship <descrição> [--body-file <arquivo>] [--run <id> | [--quality-report <arquivo relativo>] [--quality-context <arquivo relativo>]]
   ship.mjs deploy`);
   process.exit(1);
 }
@@ -570,41 +571,53 @@ function setup() {
   console.log("ship.config.json criado — edite com os valores do projeto.");
 }
 
-// ---------- new ----------
-function parseNewFlag(argv, name) {
-  if (!argv.includes(name)) return null;
-  const value = flagValue(argv, name);
-  if (value === null) {
-    throw new Error(`${name} exige um valor não vazio que não seja outra opção`);
-  }
-  return value;
+function resolveRunQuality(runId) {
+  // Opening the store validates the ID. Checkpoint writes require an explicit save.
+  openRun(root, runId);
+  const directory = `.factory/runs/${runId}`;
+  return {
+    runId,
+    reportPath: `${directory}/quality.json`,
+    contextPath: `${directory}/quality-context.json`,
+  };
 }
 
-function parseNewInput(argv) {
-  const allowed = new Set(["--bug", "--feat", "--desc"]);
-  for (let i = 0; i < argv.length; i += 2) {
-    if (!allowed.has(argv[i])) throw new Error(`argumento não reconhecido: ${argv[i]}`);
+function requireQualityRun(report, runId) {
+  if (report.context.run_id !== runId) {
+    throw new Error("O relatório pertence a outra execução");
   }
-  for (const name of ["--bug", "--feat", "--desc"]) {
-    if (argv.filter((item) => item === name).length > 1) {
+}
+
+// ---------- new ----------
+function parseNewInput(argv) {
+  const allowed = new Set(["--bug", "--feat", "--desc", "--run"]);
+  const values = Object.create(null);
+  for (let i = 0; i < argv.length; i += 2) {
+    const name = argv[i];
+    if (!allowed.has(name)) throw new Error(`argumento não reconhecido: ${name}`);
+    if (Object.hasOwn(values, name)) {
       throw new Error(`${name} não pode ser informado mais de uma vez`);
     }
+    const value = argv[i + 1];
+    if (!value || value.startsWith("--")) {
+      throw new Error(`${name} exige um valor não vazio que não seja outra opção`);
+    }
+    values[name] = value;
   }
-  if (argv.includes("--bug") && argv.includes("--feat")) {
+  const { "--bug": bug = null, "--feat": feat = null, "--desc": desc = null, "--run": runId } = values;
+  if (bug !== null && feat !== null) {
     throw new Error("--bug e --feat não podem ser usados simultaneamente; escolha exatamente um.");
   }
-  const bug = parseNewFlag(argv, "--bug");
-  const feat = parseNewFlag(argv, "--feat");
-  const desc = parseNewFlag(argv, "--desc");
   if (bug === null && feat === null) {
     throw new Error("new exige exatamente um título em --bug ou --feat");
   }
-  return { bug, feat, desc };
+  return { bug, feat, desc, runId };
 }
-function validatePlanningQuality(qualityConfig) {
-  const reportPath = qualityConfig.qualityReport === undefined ? ".omp/state/quality.json" : qualityConfig.qualityReport;
-  const contextPath = qualityConfig.qualityContext === undefined ? ".omp/state/quality-context.json" : qualityConfig.qualityContext;
-  if (qualityConfig.qualityPolicyVersion === undefined && qualityConfig.qualityReport === undefined && qualityConfig.qualityContext === undefined) {
+function validatePlanningQuality(qualityConfig, runQuality) {
+  const { qualityReport = ".omp/state/quality.json", qualityContext = ".omp/state/quality-context.json" } = qualityConfig;
+  const reportPath = runQuality?.reportPath ?? qualityReport;
+  const contextPath = runQuality?.contextPath ?? qualityContext;
+  if (!runQuality && qualityConfig.qualityPolicyVersion === undefined && qualityConfig.qualityReport === undefined && qualityConfig.qualityContext === undefined) {
     try {
       lstatSync(path.resolve(root, reportPath));
     } catch (error) {
@@ -614,6 +627,7 @@ function validatePlanningQuality(qualityConfig) {
   }
   const checked = validateQualityReportFile(root, reportPath, contextPath, "planning");
   if (!checked.ok) throw new Error(checked.errors.join("; "));
+  if (runQuality) requireQualityRun(checked.report, runQuality.runId);
   return { ...checked, legacy: false };
 }
 
@@ -625,7 +639,7 @@ function cmdNew(argv) {
     console.error(`Título/descrição inválido: ${err.message}`);
     process.exit(1);
   }
-  const { bug, feat, desc } = parsed;
+  const { bug, feat, desc, runId } = parsed;
   const type = bug !== null ? "fix" : "feat";
   const title = bug ?? feat;
   try {
@@ -641,9 +655,11 @@ function cmdNew(argv) {
   requireVersionSources();
   const qualityConfig = existsSync(CONFIG) ? readConfig() : {};
   if (qualityConfig.qualityPolicyVersion !== undefined && qualityConfig.qualityPolicyVersion !== 1) fail("E_QUALITY: qualityPolicyVersion não suportada");
+  let runQuality;
   let planningQuality;
   try {
-    planningQuality = validatePlanningQuality(qualityConfig);
+    if (runId !== undefined) runQuality = resolveRunQuality(runId);
+    planningQuality = validatePlanningQuality(qualityConfig, runQuality);
   } catch (err) {
     fail(`E_QUALITY: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -712,12 +728,14 @@ function cmdNew(argv) {
     }
     if (!planningQuality.legacy && (
       currentQualityConfig.qualityPolicyVersion !== qualityConfig.qualityPolicyVersion ||
-      currentQualityConfig.qualityReport !== qualityConfig.qualityReport ||
-      currentQualityConfig.qualityContext !== qualityConfig.qualityContext
+      (!runQuality && (
+        currentQualityConfig.qualityReport !== qualityConfig.qualityReport ||
+        currentQualityConfig.qualityContext !== qualityConfig.qualityContext
+      ))
     )) {
       throw new Error("A política ou os caminhos de qualidade mudaram após atualizar a branch default");
     }
-    const currentPlanningQuality = validatePlanningQuality(currentQualityConfig);
+    const currentPlanningQuality = validatePlanningQuality(currentQualityConfig, runQuality);
     if (!planningQuality.legacy && (
       currentPlanningQuality.legacy ||
       currentPlanningQuality.proofDigest !== planningQuality.proofDigest
@@ -773,6 +791,21 @@ function cmdNew(argv) {
 
 // ---------- ship ----------
 function cmdShip(argv) {
+  let runQuality;
+  const runIndex = argv.indexOf("--run");
+  if (runIndex !== -1) {
+    if (argv.indexOf("--run", runIndex + 1) !== -1) fail("E_QUALITY: --run não pode ser informado mais de uma vez");
+    if (argv.includes("--quality-report") || argv.includes("--quality-context")) {
+      fail("E_QUALITY: --run é incompatível com --quality-report e --quality-context");
+    }
+    const runId = flagValue(argv, "--run");
+    if (runId === null) fail("E_QUALITY: --run exige um ID");
+    try {
+      runQuality = resolveRunQuality(runId);
+    } catch (err) {
+      fail(`E_QUALITY: ${err.message}`);
+    }
+  }
   if (argv.filter(arg => arg === "--body-file").length > 1) fail("--body-file não pode ser informado mais de uma vez");
   const contextIndex = argv.indexOf("--quality-context");
   let contextOverride;
@@ -793,6 +826,10 @@ function cmdShip(argv) {
   if (flagIndex !== -1) {
     if (!bodyFile) usage();
     argv = argv.filter((_, i) => i !== flagIndex && i !== flagIndex + 1);
+  }
+  if (runQuality) {
+    const selectorIndex = argv.indexOf("--run");
+    argv = argv.filter((_, i) => i !== selectorIndex && i !== selectorIndex + 1);
   }
   const rawDescription = argv.join(" ").trim();
   let normalized;
@@ -829,13 +866,28 @@ function cmdShip(argv) {
   requireVersionSources();
   const qualityConfig = existsSync(CONFIG) ? readConfig() : {};
   if (qualityConfig.qualityPolicyVersion !== undefined && qualityConfig.qualityPolicyVersion !== 1) fail("E_QUALITY: qualityPolicyVersion não suportada");
-  const qualityPath = qualityOverride ?? qualityConfig.qualityReport;
-  const qualityContext = contextOverride ?? qualityConfig.qualityContext;
+  const qualityPath = runQuality?.reportPath ?? qualityOverride ?? qualityConfig.qualityReport;
+  const qualityContext = runQuality?.contextPath ?? contextOverride ?? qualityConfig.qualityContext;
   let approvedContext;
   let approvedProof;
   const checkQuality = () => {
-    const checked = validateShipQuality(root, { reportPath: qualityPath, contextPath: qualityContext, required: qualityConfig.qualityPolicyVersion === 1 });
+    const checked = validateShipQuality(root, {
+      reportPath: qualityPath,
+      contextPath: qualityContext,
+      required: runQuality !== undefined || qualityConfig.qualityPolicyVersion === 1,
+    });
     if (!checked.ok) fail(`E_QUALITY: ${checked.errors.join("; ")}`);
+    if (runQuality) {
+      try {
+        requireQualityRun(checked.report, runQuality.runId);
+        if (checked.report.context.environment.branch !== branch || git(["branch", "--show-current"]) !== branch) {
+          throw new Error("A branch corrente diverge da branch aprovada no contexto de qualidade");
+        }
+        verifyGitHandoff(root, runQuality.runId, checked.report);
+      } catch (err) {
+        fail(`E_QUALITY: ${err.message}`);
+      }
+    }
     const currentContext = checked.legacy ? null : checked.report.review.context_digest;
     if (approvedContext !== undefined && approvedContext !== currentContext) fail("E_QUALITY: contexto aprovado mudou durante a operação");
     const currentProof = checked.legacy ? null : checked.proofDigest;
