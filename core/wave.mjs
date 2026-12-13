@@ -1,4 +1,4 @@
-import {inventory} from './store.mjs';
+import {inventory,sliceBase} from './store.mjs';
 import {change,dispatch,delta} from './dispatch.mjs';
 import {context,verifyProof} from './slice.mjs';
 import {checkReview} from './review.mjs';
@@ -76,8 +76,14 @@ export async function requestReview(run,adapter,axis,fallbackReason,retryReason)
   const reason=prior?.fallbackReason ?? fallbackReason?.trim() ?? null;
   const role=prior?.role ?? (reason?'peer-reviewer':'deep-reviewer');
   if (fallbackReason && role!=='peer-reviewer') throw Error('Cannot switch reviewer mid-round');
+  const base=sliceBase(state);
+  const copies=base.filter(({hash})=>hash!==undefined).map(({copy})=>copy);
+  const absent=base.filter(({hash})=>hash===undefined).map(({file})=>file);
   const instruction=describe(state)+'\nAtue exclusivamente no eixo '+axis+
     '. A execução do teste já está comprovada acima pelo coordenador. Faça a revisão em leitura, sem executar comandos de teste.'+
+    '\nBase preservada para leitura: '+JSON.stringify(copies)+'. Ausências iniciais: '+JSON.stringify(absent)+'.'+
+    ' Leia pessoalmente a base e a candidata. Registre em evidence o arquivo, um detalhe verificável exclusivo da base e a diferença observada na candidata.'+
+    ' Para arquivo novo, registre a ausência inicial e o que foi acrescentado. Se faltar acesso à base, informe BLOCKED com findings vazio.'+
     ' Informe status PASS ou BLOCKED e inclua no JSON findings como lista, vazia quando não houver achados.'+
     ' Cada achado deve ter title,body,priority (0-3),confidence (0-1),file_path,line_start,line_end.'+
     (last ? '\nEvidência adicional para a nova leitura: '+retryReason : '');

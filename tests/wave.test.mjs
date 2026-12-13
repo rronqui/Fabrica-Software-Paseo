@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { reconcile } from '../core/dispatch.mjs';
+import { align } from '../core/alignment.mjs';
+import { initialize, reconcile } from '../core/dispatch.mjs';
 import { acceptChange, begin, requestChange } from '../core/slice.mjs';
 import { inventory, openRun } from '../core/store.mjs';
 import { integrate, promote, requestReview, requestValidation, status } from '../core/wave.mjs';
@@ -13,25 +14,44 @@ const gateNames = [
   'build', 'security', 'contract', 'git_sanity',
 ];
 
-async function acceptedSlice(t) {
+const originalSource = 'export default 0;\n// historical-value-marker\n';
+
+async function acceptedSlice(t, { legacy = false, capacity = 2, limit = 8 } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'factory-wave-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const write = (name, contents) => writeFileSync(join(root, name), contents);
-  write('value.mjs', 'export default 0;\n');
+  write('value.mjs', originalSource);
 
   const runId = 'wave-example';
   const option = { provider: 'p', model: 'm', effort: 'low', mode: 'local', capabilities: ['read', 'write', 'test'] };
-  const run = openRun(root, runId);
-  begin(run, root, {
+  let run = openRun(root, runId);
+  const plan = {
     runId,
-    capacity: 2,
-    limit: 8,
+    capacity,
+    limit,
     allowedProviders: [option.provider],
     options: [option],
     tests: ['value.test.mjs'],
     sources: ['value.mjs'],
     demand: { goal: 'Return one', criteria: ['The exported value is one'], risk: 'low', delivery: 'local' },
-  });
+  };
+  const baseSource = `.factory/runs/${runId}/base/value.mjs`;
+  const copy = join(root, baseSource);
+  let legacyMtime;
+  if (legacy) {
+    initialize(run, {
+      ...plan, root, alignment: align(plan.demand), baseline: inventory(root), documents: [],
+      tasks: [{ taskId: 'slice', cwd: root, dependencies: [], resources: [], writes: [...plan.tests, ...plan.sources] }],
+    });
+    mkdirSync(dirname(copy), { recursive: true });
+    writeFileSync(copy, originalSource);
+    const timestamp = new Date('2020-01-01T00:00:00Z');
+    utimesSync(copy, timestamp, timestamp);
+    legacyMtime = statSync(copy).mtimeMs;
+    run = openRun(root, runId);
+  } else {
+    begin(run, root, plan);
+  }
   const adapter = {
     catalog: async () => [{ ...option, efforts: [option.effort], available: true }],
     workspace: async () => ({ workspaceId: 'local-workspace', cwd: root }),
@@ -72,7 +92,7 @@ async function acceptedSlice(t) {
   write('value.mjs', 'export default 1;\n');
   await reconcile(run, adapter, green.assignmentId);
   assert.equal(acceptChange(run, 'GREEN', { reason: 'No refactor needed for the single export' }).exitCode, 0);
-  return { run, adapter, root, write };
+  return { run, adapter, root, runId, write, baseSource, copy, legacyMtime };
 }
 
 test('a blocked reader can recheck missing evidence once without resetting the review', async t=>{
@@ -127,12 +147,43 @@ test('validation and promotion wait for the complete reconciled review set', asy
 });
 
 test('the current revision can be promoted after independent review and validation, then becomes stale on change', async (t) => {
-  const { run, adapter, root, write } = await acceptedSlice(t);
+  const { adapter, root, runId, write, baseSource, copy, legacyMtime } =
+    await acceptedSlice(t, { legacy: true, capacity: 1, limit: 5 });
+  const run = openRun(root, runId);
   integrate(run);
 
+  const start = adapter.start;
+  const reviewPrompts = new Map();
+  adapter.start = async request => {
+    reviewPrompts.set(request.assignmentId, request.prompt.replaceAll('\\', '/'));
+    return start(request);
+  };
+  const reviews = [];
   for (const axis of ['technical', 'requirements']) {
     const review = await requestReview(run, adapter, axis);
+    reviews.push(review);
     await reconcile(run, adapter, review.assignmentId);
+  }
+  assert.ok(existsSync(copy), 'AC5.2: reopening must retain the original copy');
+  assert.equal(readFileSync(copy, 'utf8'), originalSource);
+  assert.equal(statSync(copy).mtimeMs, legacyMtime);
+  assert.equal(existsSync(join(dirname(copy), 'value.test.mjs')), false);
+  assert.equal(Object.hasOwn(run.read().value.baseline.files, 'value.test.mjs'), false);
+  assert.deepEqual(
+    reviews.filter(({ assignmentId }) => !reviewPrompts.get(assignmentId)?.includes(baseSource)).map(({ axis }) => axis),
+    [],
+    'AC5.1: both review prompts must locate the preserved original',
+  );
+  for (const { assignmentId, axis, instruction } of reviews) {
+    const prompt = reviewPrompts.get(assignmentId);
+    assert.match(instruction, /(?:aus[eê]n\w*|inexist\w*|arquivos? novos?)[\s\S]{0,100}value\.test\.mjs|value\.test\.mjs[\s\S]{0,100}(?:aus[eê]n\w*|inexist\w*|arquivos? novos?)/i);
+    assert.match(instruction, /pessoalmente|leitura pessoal/i);
+    assert.match(instruction, /\bevidence\b/);
+    assert.match(instruction, /\barquivos?\b/i);
+    assert.match(instruction, /(?:detalhe|trecho|comportamento)[^\r\n.]*exclusiv\w*/i);
+    assert.match(instruction, /diferen[cç]a/i);
+    assert.match(instruction, /candidata|revis[aã]o (?:local )?integrada/i);
+    assert.ok(!prompt.includes('historical-value-marker'), `AC5.1: ${axis} prompt must leave discovery to the reader`);
   }
 
   const validation = await requestValidation(run, adapter);
@@ -146,6 +197,55 @@ test('the current revision can be promoted after independent review and validati
   write('value.mjs', 'export default 2;\n');
   assert.equal(status(run).status, 'STALE');
   assert.throws(() => promote(run));
+});
+
+test('AC5.2/AC5.3 block review without sending or reserving when its base is invalid', async t => {
+  for (const failure of ['missing', 'corrupt', 'removed during workspace lookup']) {
+    await t.test(failure, async t => {
+      const duringLookup = failure === 'removed during workspace lookup';
+      const { run, adapter, copy } = await acceptedSlice(t, { legacy: duringLookup });
+      integrate(run);
+      const before = run.read();
+      const corrupt = 'Different bytes in the preserved copy';
+      let lookups = 0;
+      let sends = 0;
+      const workspace = adapter.workspace;
+      const catalog = adapter.catalog;
+      adapter.catalog = async (...args) => {
+        lookups++;
+        return catalog(...args);
+      };
+      adapter.workspace = async (...args) => {
+        const result = await workspace(...args);
+        if (duringLookup) rmSync(copy);
+        return result;
+      };
+      const start = adapter.start;
+      adapter.start = async request => {
+        sends++;
+        return start(request);
+      };
+      if (failure === 'missing') rmSync(copy, { force: true });
+      if (failure === 'corrupt') {
+        mkdirSync(dirname(copy), { recursive: true });
+        writeFileSync(copy, corrupt);
+      }
+
+      const error = await requestReview(run, adapter, 'technical').then(() => null, error => error);
+      const after = run.read();
+      assert.deepEqual(
+        { sends, reservations: after.value.jobs.length - before.value.jobs.length },
+        { sends: 0, reservations: 0 },
+        `AC5.3: ${failure} base must block before reservation and send`,
+      );
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /value\.mjs/);
+      assert.equal(lookups, duringLookup ? 1 : 0);
+      assert.deepEqual(after, before);
+      assert.equal(existsSync(copy), failure === 'corrupt');
+      if (failure === 'corrupt') assert.equal(readFileSync(copy, 'utf8'), corrupt);
+    });
+  }
 });
 
 test('a failed validation blocks promotion and may be repeated on the same revision with recorded cause',async t=>{

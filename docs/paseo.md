@@ -32,7 +32,7 @@ Se o comando `fabrica` estiver instalado, ele pode substituir `node bin/factory.
 
 ## 3. Monte um exemplo sem dados reais
 
-Em uma pasta nova fora da Fábrica, crie `ativos.mjs` com o conteúdo abaixo. A função existe desde o começo para que a primeira falha seja uma asserção sobre o filtro.
+Use a candidata da F5 em ambiente isolado para validação ou uma versão que inclua a fase após o aceite. Em uma pasta nova fora da Fábrica, crie `ativos.mjs` com o conteúdo abaixo. Deixe `ativos.test.mjs` ausente para que o fluxo também cubra um arquivo novo. A função existe desde o começo para que a primeira falha seja uma asserção sobre o filtro.
 
 ```js
 export function ativos(itens) {
@@ -45,7 +45,7 @@ Salve o plano abaixo em `plano.json` **fora do alvo**. Substitua os campos em ma
 ```json
 {
   "runId": "ativos-1",
-  "capacity": 2,
+  "capacity": 1,
   "limit": 5,
   "allowedProviders": ["PROVEDOR"],
   "options": [
@@ -67,7 +67,7 @@ Salve o plano abaixo em `plano.json` **fora do alvo**. Substitua os campos em ma
     }
   ],
   "demand": {
-    "goal": "Filtrar os itens ativos na função exportada ativos(itens) de ativos.mjs. Base original autorizada apenas para leitura em .factory/runs/ativos-1/base/ativos.mjs.",
+    "goal": "Filtrar itens em ativos(itens) de ativos.mjs.",
     "criteria": [
       "Incluir somente itens com ativo estritamente igual a true e manter a ordem.",
       "Retornar uma lista nova sem modificar a entrada, inclusive para uma lista vazia."
@@ -98,28 +98,7 @@ Para uma pergunta material, o plano pode incluir `demand.questions` como lista d
 
 ### Preserve a base para os revisores
 
-Logo após `begin` e antes de RED, guarde o original no caminho de leitura informado em `demand.goal`. Os leitores trabalham somente dentro do alvo. O checkpoint informa o hash, mas o revisor também precisa dos bytes anteriores à mudança. Para este exemplo, use a pasta `base` da demanda, separada de `checkpoints` e fora do inventário do produto.
-
-No PowerShell, substitua `ALVO` pelo mesmo caminho que usou em `begin`. Execute uma única vez no alvo de demonstração.
-
-```powershell
-$alvo = (Resolve-Path -LiteralPath 'ALVO' -ErrorAction Stop).Path
-$estado = node bin/factory.mjs status $alvo ativos-1 | ConvertFrom-Json
-$esperado = $estado.baseline.files.'ativos.mjs'
-$origem = Join-Path $alvo 'ativos.mjs'
-$pasta = Join-Path $alvo '.factory/runs/ativos-1/base'
-$copia = Join-Path $pasta 'ativos.mjs'
-if (!$esperado -or (Get-FileHash -LiteralPath $origem -Algorithm SHA256).Hash -ne $esperado) {
-    throw 'O arquivo atual não corresponde à base registrada.'
-}
-[void][IO.Directory]::CreateDirectory($pasta)
-[IO.File]::Copy($origem, $copia, $false)
-if ((Get-FileHash -LiteralPath $copia -Algorithm SHA256).Hash -ne $esperado) {
-    throw 'A cópia não corresponde à base registrada.'
-}
-```
-
-Se a cópia já existir, compare seu hash e preserve-a. Pare diante de divergência. Não substitua o original pelo resultado de GREEN.
+`begin` valida o escopo e grava o checkpoint inicial antes de preservar automaticamente os originais autorizados em `.factory/runs/<runId>/base/<caminho>`, fora do inventário do produto. Isso ocorre antes de RED na rota curta e antes de draft na rota completa. Os arquivos novos ficam identificados pelas ausências iniciais em `baseline.files`. A Fábrica reconfere a base a cada despacho, inclusive depois das consultas ao catálogo e ao espaço de trabalho. Se a preparação falhar ou a base ficar indisponível, siga [as regras de retomada](#5-retomar-sem-duplicar-trabalho).
 
 Os comandos a seguir são **pontos de decisão**. Depois de cada envio, aguarde a sessão, colete o resultado e examine a prova antes de avançar. Use o `assignmentId` devolvido, que pode mudar em novas tentativas. Um `collect` que retorna `active` ainda não concluiu a atribuição.
 
@@ -152,15 +131,16 @@ node bin/factory.mjs integrate ALVO ativos-1
 
 ### Revisar, validar e promover
 
-Reconfira a [cópia de leitura](#preserve-a-base-para-os-revisores) antes do envio. Com dois lugares livres, solicite as duas leituras da mesma revisão. Um eixo avalia o resultado técnico, o outro confronta os critérios de aceite.
+Os dois eixos recebem os caminhos de leitura da [base preservada](#preserve-a-base-para-os-revisores) e as ausências iniciais. Cada revisor lê pessoalmente a base e a candidata e registra em `evidence` o arquivo, um detalhe verificável exclusivo da base e a diferença na candidata. Para um arquivo novo, registra a ausência inicial e o que foi acrescentado. Compare os relatos com a cópia íntegra e a mesma revisão candidata. Com a capacidade de 1 deste exemplo, reconcilie o primeiro parecer antes de pedir o segundo.
 
 ```sh
-node bin/factory.mjs review ALVO ativos-1
+node bin/factory.mjs review ALVO ativos-1 technical
 node bin/factory.mjs collect ALVO ativos-1 Review-technical
+node bin/factory.mjs review ALVO ativos-1 requirements
 node bin/factory.mjs collect ALVO ativos-1 Review-requirements
 ```
 
-Com capacidade unitária, use `review ALVO ativos-1 technical`, colete esse eixo e só então solicite `review ALVO ativos-1 requirements` e colete o segundo. Se `deep-reviewer` estiver indisponível desde o início, `review ALVO ativos-1 both "MOTIVO"` seleciona `peer-reviewer` para a rodada. Em série, use o nome do primeiro eixo no lugar de `both`. O fallback vale para a rodada inteira.
+Com dois lugares livres, `review ALVO ativos-1` solicita as duas leituras. Se `deep-reviewer` estiver indisponível desde o início, `review ALVO ativos-1 both "MOTIVO"` seleciona `peer-reviewer` para a rodada. Em série, use o nome do primeiro eixo no lugar de `both`. O fallback vale para a rodada inteira.
 
 Depois dos dois pareceres válidos e sem bloqueios, solicite a validação.
 
@@ -189,9 +169,11 @@ Em uma sessão nova, informe a pasta original e o ID. Peça ao coordenador que l
 | `No eligible candidate` | Compare permissões, catálogo, esforço, capacidade de teste e eventual teto de custo. Reavalie o plano com o responsável. |
 | `Dispatch budget exhausted` | Preserve o histórico. Solicite decisão sobre o escopo e o orçamento antes de planejar outra execução. |
 | Falha terminal corrigível | Verifique os limites. Para nova tentativa justificada, use `request ALVO ativos-1 RED "MOTIVO"`, `GREEN` na fase correspondente ou `validate ALVO ativos-1 "MOTIVO"`. Colete o novo ID. |
-| Leitor bloqueado por prova ausente, sem achados | Disponibilize a base e use `review ALVO ativos-1 technical --retry "MOTIVO E LOCAL DA PROVA"` ou o eixo de requisitos. Uma repetição por eixo, antes de validar e com o conteúdo preservado. |
+| Leitor com `BLOCKED` e `findings` vazio por falta de acesso à base | Reconcilie o retorno, restabeleça o acesso à base íntegra e use `review ALVO ativos-1 technical --retry "MOTIVO E LOCAL DA PROVA"` ou o eixo de requisitos. Uma repetição por eixo, antes de validar e com o conteúdo preservado. |
 | `STALE` ou `Unexpected change` | Confira o inventário, inclusive arquivos novos. Preserve mudanças e histórico. Revalide a revisão afetada. |
 | `Unknown run or root changed` | Confirme o ID e restaure o caminho original, incluindo `.factory/runs`. Não edite checkpoints à mão. |
+
+Uma reabertura reutiliza a base íntegra, inclusive em execuções legadas com cópias que conferem com `baseline.files`. Se a captura parar após o checkpoint inicial, `status` e `summary` continuam disponíveis no mesmo ID. Outro `begin` com esse ID é recusado, assim como um `begin` com cópias órfãs preexistentes. Cópia esperada ausente ou divergente bloqueia nova reserva e envio. Preserve o histórico e reconcilie atribuições anteriores. Para recuperar, obtenha autorização externa ao fluxo de `begin` e comprove a origem dos bytes e o SHA-256 inicial no caminho canônico. Preserve qualquer cópia divergente como evidência antes de restaurar e confira a base antes de retomar. Somente bytes originais comprovados podem ser restaurados. Se forem irrecuperáveis, abandone a tentativa e inicie outra demanda com novo ID sobre a base reconciliada. [Contrato da F5](../contracts/interface-contract.md#10-f5--base-preservada-da-fatia).
 
 ## Quando o exemplo curto não basta
 
