@@ -59,7 +59,12 @@ jobs:
           node-version: 22.23.2
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm test
+      - name: Run npm test
+        # O TEMP do Windows pode usar um alias 8.3. A suíte exige caminhos reais.
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: npm test
       - run: node release-bootstrap/scripts/generate-git-trust.mjs --check
       # O instalador no Windows exige a distribuição de Git homologada localmente.
       - if: runner.os == 'Linux'
