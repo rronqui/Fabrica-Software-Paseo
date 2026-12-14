@@ -23,7 +23,7 @@ O instalador preserva hooks de terceiros e exige que o destino seja a raiz Git. 
 
 Este guia trata de contribuir com a própria Fábrica. Para entregar mudanças em outro projeto, confira a configuração e os controles do alvo. O modo `git` da CLI da Fábrica registra quem assume a entrega. A publicação usa o [procedimento Ship](../ship/SKILL.md) e o escopo autorizado.
 
-1. Abra uma issue e trabalhe em uma branch própria. Use `fix:` para correção, `feat:` para funcionalidade e `!` ou `BREAKING CHANGE:` para quebra de compatibilidade. Use o mesmo padrão no título do PR.
+1. Abra uma issue e trabalhe em uma branch própria. Use o tipo correspondente ao efeito da mudança no commit e no título do PR. Use `!` ou `BREAKING CHANGE:` para indicar uma quebra de compatibilidade. [Abertura por tipo](#abrir-e-entregar-por-tipo).
 2. Inclua `Closes #N` na descrição, substituindo N pelo número da issue local. O [CI](../.github/workflows/ci.yml) verifica a referência e executa a auditoria de dependências, a busca de segredos, as suítes e a verificação do pacote no Linux e no Windows. A prova do instalador roda no Linux e pode ser reproduzida no Windows homologado.
 3. Confira o resultado de `quality` na revisão atualizada com a base. O [ruleset](../.github/ruleset.json) exige PR, vincula o check ao GitHub Actions e bloqueia exclusão e atualização sem avanço direto de `main`. Para PRs comuns, habilite o auto-merge no PR quando desejado. Reserve o merge de versão para decisão humana.
 
@@ -41,12 +41,33 @@ Para entregar, prepare o relatório e o contexto de entrega nos mesmos caminhos.
 
 ```sh
 node ship/bin/ship.mjs plan --target main --run demanda-a
-node ship/bin/ship.mjs ship Ajustar --run demanda-a
+node ship/bin/ship.mjs ship ajustar --run demanda-a
 ```
 
-Use o seletor uma vez. Em `ship`, o argumento exato `--run` seleciona a demanda antes ou depois da descrição. Na migração de chamadas legadas com esse argumento no texto, passe a descrição inteira em um argumento. Por exemplo, `ship "Ajustar --run demanda-a"` preserva o texto literal e segue o modo legado. Em `new`, use o par `--run ID`. Valores como `--desc "Ajustar --run demanda-a"` são preservados literalmente.
+Use o seletor uma vez. Em `ship`, o argumento exato `--run` seleciona a demanda antes ou depois da descrição. Na migração de chamadas legadas com esse argumento no texto, passe a descrição inteira em um argumento. Por exemplo, `ship "ajustar --run demanda-a"` preserva o texto literal e segue o modo legado. Em `new`, use o par `--run ID`. Valores como `--desc "Ajustar --run demanda-a"` são preservados literalmente.
 
 Para consolidar A+B sem uma promoção Git que cubra todo o conjunto, use um relatório da base de A à saída de B com seu contexto aprovado. Confira com `plan --target main --report RELATORIO --context CONTEXTO` e passe os mesmos arquivos a `ship` por `--quality-report RELATORIO --quality-context CONTEXTO`. Use esse modo explícito também para relatórios independentes. A combinação dos caminhos explícitos com `--run` é inválida. Em versões anteriores à F4, siga a [abertura assistida](evolucao.md#primeira-entrega-e-cortes-seguintes) se a prova do bootstrap bloquear `new`.
+
+### Abrir e entregar por tipo
+
+Em uma versão que inclua F7, use `new --type docs|refactor|chore "título"`, escolhendo um dos três valores. Mantenha tipo e título juntos. `--desc` e `--run` são opcionais antes ou depois da seleção, uma vez cada. Use `--bug` para `fix` e `--feat` para `feat`. Selecione uma única rota. `--type fix`, `--type feat`, tipo desconhecido, argumento extra e título normalizado vazio bloqueiam a abertura antes dos efeitos.
+
+Classifique pelo efeito real. `docs` exige revisão semântica independente de instruções, exemplos e links, sem teste de comportamento artificial. `refactor` preserva o comportamento e exige regressão proporcional. `chore` cobre dependência ou infraestrutura sem efeito funcional, com avaliação de risco e regressão pertinente. Atualizar o guia e adicionar uma opção funcional exige `--feat` e TDD da lógica. Uma correção em mudança mista ou urgente exige `--bug`, TDD com prova de regressão e gates completos. [Matriz normativa](../spec.md#f7--tipos-de-demanda-do-ship).
+
+Com as provas de planejamento e de entrega preparadas nas respectivas etapas, o fluxo documental usa estes comandos:
+
+```sh
+node ship/bin/ship.mjs new --type docs "Atualizar guia" --run demanda-a
+node ship/bin/ship.mjs ship "docs: atualizar guia" --run demanda-a
+```
+
+Se a issue receber o número 42, a abertura cria `[docs] Atualizar guia` e `docs/42-atualizar-guia`. `new` valida a descrição normalizada e usa o texto original no título da issue e como entrada do slug. Na entrega, a branch determina o tipo e o número. O exemplo gera o commit `docs: atualizar guia (#42)` e o PR `docs: atualizar guia` com `Closes #42`. Escreva o assunto em minúsculas para atender à regra `subject-case` do hook local `commit-msg`. O Ship preserva a caixa informada. Em `fix` e `feat`, somente esses dois prefixos são consumidos. Nas três rotas novas, vale um prefixo inicial de qualquer dos cinco tipos.
+
+Na abertura, `documentation`, `refactor` e `chore` são rótulos opcionais. Ausência após uma consulta bem-sucedida gera aviso e a issue segue sem rótulo. Erro de consulta bloqueia a abertura. Os rótulos `bug` e `enhancement` continuam obrigatórios. Consulte a [tabela de abertura](../ship/SKILL.md#abertura-por-tipo-e-retomada) para a correspondência completa.
+
+Uma falha antes da solicitação de criação pode confirmar que nenhuma issue foi criada. Erro ou resposta inválida após a solicitação pode deixar o resultado sem confirmação mesmo após restaurar a branch local. Confira no repositório autorizado título, autor, horário, corpo, número, estado e branch correspondente, quando houver. Só repita depois de confirmar a ausência. Se a issue existir, reconcilie de modo assistido com o mesmo número e vínculo e reaproveite a branch existente. Se a dúvida persistir, pare.
+
+Na retomada, preserve commits e PR existentes e confira `quality` na revisão vigente para o auto-merge. Para voltar a uma versão anterior, siga a [entrega assistida](../plan.md#f7--arquitetura-dos-tipos-do-ship), conservando a issue, a branch, o vínculo e as provas exigidas. Uma entrega puramente documental pode integrar sem mudar a versão. A nova capacidade do Ship nesta F7 é `feat`.
 
 ## Preparar uma versão
 
