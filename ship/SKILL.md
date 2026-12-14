@@ -61,7 +61,7 @@ explicitamente resolvida no manifesto; ausência, invalidez ou divergência bloq
 e aciona rollback quando o serviço já foi parado. Em configuração multi-package,
 defina a unidade representada pela URL, sem mascarar a validação fail-closed das
 demais unidades.
-Se a configuração for multi-package e não houver exatamente uma unidade raiz single-package, mantenha `versionCheckUrl` como `null`/desabilitada; isso não deve mascarar a validação fail-closed das demais unidades.
+Sem uma URL que identifique a unidade, mantenha `versionCheckUrl` como `null`. Nesse caso o Ship valida as fontes e deixa a versão esperada sem valor.
 
 ## Subcomandos do motor
 
@@ -110,10 +110,45 @@ O deploy separa validação de efeitos em duas fronteiras:
 - **Pós-`stopCommand` bem-sucedido ou potencialmente interrompido**: mantém uma única
   fronteira de rollback para snapshot, pull/config reread, revalidação das fontes
   SemVer, diff/schema, build (ou `build: NA` com reason/evidence), restart e
-  `versionCheck`. Qualquer falha após a parada confirmada, ou um stop não-zero
-  interrompido que possa ter parado o serviço, restaura HEAD/config, refaz o build
-  e reinicia a revisão anterior; a tentativa é idempotente e qualquer falha do
-  próprio rollback é reportada.
+  `versionCheck`. Desde a primeira tentativa de parada, mesmo parcial, uma falha
+  exige aguardar um único retorno. Após tentar iniciar a candidata, mesmo que o
+  início falhe, o Ship exige nova prova de parada. Tenta o comando ativo e, se
+  necessário, o anterior distinto. Preserva o diagnóstico da falha inicial.
+  Sem parada comprovada, bloqueia reset e reinício. Com parada comprovada,
+  tenta repor a revisão anterior, executar o build aplicável e iniciar o serviço.
+  Só confirma o retorno com HTTP 2xx e SemVer exata usando URL, unidade, versão
+  e timeout anteriores, capturados antes das alterações.
+
+### Como ler o resultado
+
+Após localizar a raiz Git, leia a última linha `DEPLOY ` com o JSON do
+[contrato](../contracts/interface-contract.md#12-f8--resultado-do-deploy).
+Compare `expected` e `observed` para a candidata pós-pull e `recoveryExpected`
+e `recoveryObserved` para o retorno. A última SemVer válida de resposta 2xx
+pode divergir. Nesse caso a versão saudável permanece incerta. Sem sinal
+configurado ou valor resolvido, o campo correspondente fica `null`.
+
+| Saída e canal | Resultado | Ação do operador |
+|---|---|---|
+| 0 · stdout | `CONFIRMED` · `NOT_REQUIRED` | A candidata respondeu com HTTP 2xx e versão exata. Acompanhe o serviço. |
+| 0 · stdout | `UNVERIFIED` · `NOT_REQUIRED` | Atualização sem URL. A saúde é desconhecida. Confira manualmente se houver serviço. |
+| 1 · stderr | `BLOCKED` · `NOT_ATTEMPTED` | Corrija a pré-condição que impediu a atualização. |
+| 1 · stderr | `FAILED` · `NOT_ATTEMPTED` | Falha sem tentativa de parada. Confira o estado manualmente. |
+| 1 · stderr | `FAILED` · `CONFIRMED` | Mantenha a anterior confirmada e investigue a falha antes de repetir. |
+| 1 · stderr | `FAILED` · `PENDING` | Falta comando necessário, alguma etapa falhou ou o sinal anterior falta, diverge ou não responde. Pode haver indisponibilidade. Suspenda a promoção e abra incidente. |
+
+`cause` identifica a falha original. Siga `action` e evite repetir o retorno.
+`durationMs` inclui a recuperação. Cada sondagem tem até 20 tentativas e 19
+intervalos de 100 ms, com timeout próprio por tentativa. Com o padrão de
+10.000 ms, reserve 201.900 ms por etapa antes da margem. Meça cada janela
+externamente no ensaio. Restrinja o acesso aos diagnósticos e logs de
+subprocessos, que podem incluir informações privadas.
+
+**Pacote e dados.** A CLI sem serviço dispensa endpoint e banco. Antes de
+uma implantação incompatível com dados persistentes, exija backup verificável,
+prova de restauração, limite de reversibilidade e decisão favorável registrada
+pelo responsável pelos dados. Bloqueie a implantação se faltar qualquer um
+desses elementos. O retorno do serviço não comprova restauração dos dados.
 
 ## Protocolo de entrega (agente)
 
@@ -297,7 +332,7 @@ adiamento, sem conceder dispensa do gate.
 6. **Release**: NÃO mergue automaticamente o PR de release do release-please. Quando
    o usuário quiser lançar: `gh pr merge <nº do PR de release> --squash` e aguarde a
    tag.
-7. **Deploy**: somente com autorização específica, rode `deploy` e confira a saída (backup, versão servida).
+7. **Deploy**. Somente com autorização específica, rode `deploy`, confira o backup aplicável e siga a [ação do resultado](#como-ler-o-resultado).
 
 ## Pós-entrega — retrospectiva
 

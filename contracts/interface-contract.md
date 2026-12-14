@@ -168,3 +168,35 @@ A rota curta dispensa essa preparação. Ambas propagam decisões do alinhamento
 **Resultado da criação da issue.** Uma falha confirmada sem criação permite repetir após corrigir a causa e conferir a ausência. Erro ou resposta ausente ou inválida após enviar a solicitação pode deixar a criação sem confirmação, inclusive se a branch local tiver sido restaurada. Antes de repetir, confira no repositório autorizado título, autor, horário, corpo, número, estado e branch correspondente, quando houver. Repita somente após confirmar a ausência da issue. Se ela existir, reconcilie a entrega em modo assistido com o mesmo número e vínculo e reutilize a branch correspondente quando existir. Se a situação continuar incerta, pare. A reconciliação é manual.
 
 **Compatibilidade.** Comandos legados, `plan` somente leitura, seleção `--run` e caminhos explícitos de qualidade mantêm seus contratos. A revalidação, a retomada e a política de versão usam os mesmos controles. Migração de dados é inaplicável porque formatos de configuração, qualidade e checkpoints permanecem os mesmos. A versão anterior aceita as rotas legadas. Para branches dos novos tipos, a [volta assistida](../plan.md#f7--arquitetura-dos-tipos-do-ship) preserva os registros e a entrega sob os controles vigentes.
+
+## 12. F8 · Resultado do deploy
+
+Contrato de produto v0.6 da issue #16, consolidado sobre v0.5. Operadores e automações de entrega consomem o código de saída e a linha final de `deploy`. Após identificar a raiz Git, cada término normal ou falha controlada emite exatamente uma linha final com o prefixo literal `DEPLOY ` e um objeto JSON compacto de nove campos obrigatórios. Usar stdout para 0 e stderr para 1. Fora de raiz Git permanece o diagnóstico de inicialização anterior, sem exigência de resumo.
+
+**Entradas e efeitos.** Manter argumentos e configuração existentes. Antes de qualquer efeito capturar revisão, comandos e configuração anterior, incluindo `versionCheckUrl`, `versionCheckUnit` (padrão `.` com URL), versão validada e `versionCheckTimeoutMs`. Após pull revalidar fontes e configuração da candidata. Sem URL naquela etapa não inferir unidade. Preservar controles de parada, backup, atualização, build e início do serviço.
+
+**Alvo fixo (Q23 A).** Build e start não podem redefinir `expected`. Após essas etapas, antes de sondar a candidata para confirmação, revalidar as fontes da unidade e comparar a versão com o alvo fixado após o pull. Se a versão mudar, mesmo com manifesto e `package.json` coerentes entre si, encerrar a etapa com `FAILED` e causa `VERSION_SOURCE`. Preservar o alvo original e `observed` igual a `null` sem sondagem. Aplicar a regra de retorno conforme a tentativa de parada.
+
+| status | Saída | recovery | Condição e ação |
+|---|---|---|---|
+| `CONFIRMED` | 0 | `NOT_REQUIRED` | HTTP 2xx com versão exata da unidade pós-pull. Acompanhar o serviço. |
+| `UNVERIFIED` | 0 | `NOT_REQUIRED` | Atualização concluída sem URL. Saúde desconhecida, verificar manualmente se houver serviço. |
+| `BLOCKED` | 1 | `NOT_ATTEMPTED` | Pré-condição negada antes da fase de alterações. Corrigir o impedimento. |
+| `FAILED` | 1 | `NOT_ATTEMPTED` | Falha de execução sem tentativa de parada. Verificar o estado manualmente. |
+| `FAILED` | 1 | `CONFIRMED` | Retorno comprovado. Manter a anterior e investigar antes de repetir. |
+| `FAILED` | 1 | `PENDING` | Retorno sem comprovação. Suspender promoção e abrir incidente. |
+
+**Invariantes.** Desde a primeira tentativa de parada, mesmo parcial, a falha exige aguardar um único retorno. Após qualquer tentativa de start novo, mesmo parcial, reconfirmar quiescência antes do reset. Preservar a alternativa de parada anterior. Se esta funcionar, manter o diagnóstico da parada falha e exigir a mesma confirmação. Sem quiescência, parar antes do reset. Só confirmar após quiescência, reset da revisão anterior, build aplicável, start e HTTP 2xx com versão exata usando os dados anteriores capturados. Comando necessário ausente, erro impeditivo ou sinal anterior ausente, inválido ou divergente deixam o retorno pendente. Preservar o erro original e a saída 1. Nunca inferir restauração de dados.
+
+- `expected` é a versão validada da unidade pós-pull quando resolvida, inclusive em falha posterior. Antes da resolução vale `null`. `recoveryExpected` só informa a versão anterior resolvida com sinal configurado e tentativa de retorno, senão `null`.
+- `observed` e `recoveryObserved` guardam separadamente a última SemVer estrita extraída pelo extrator existente de corpo HTTP 2xx em cada etapa, ou `null` se nenhuma. Os quatro campos de versão usam strings sem `v` ou `null`. Divergência não identifica versão ativa saudável. Cada etapa tem janela independente de até 20 tentativas com o timeout daquela configuração e até 19 intervalos de 100 ms. Encerrar na primeira confirmação.
+- `durationMs` é o tempo total numérico em milissegundos por relógio monotônico até o resultado, inclusive recuperação. Os tempos de sondagem do [ensaio](../plan.md#f8--arquitetura-da-recuperação) são externos.
+- `cause` é categoria curta estável da falha original ou bloqueio, `null` nas duas saídas 0. `action` é orientação curta em português. Excluir dados privados, URL, unidade, corpo, erro bruto, texto de exceção, comando e caminho. Manter mensagens legadas compatíveis sem anunciar restauração pelo start. Restringir acesso a diagnósticos e logs de subprocessos, fora da garantia do resumo. Demais rotas inalteradas.
+
+**Exemplos ilustrativos** de êxito, divergência com retorno confirmado e divergência com retorno sem resposta, respectivamente.
+
+```text
+DEPLOY {"status":"CONFIRMED","expected":"1.1.0","observed":"1.1.0","cause":null,"durationMs":820,"recovery":"NOT_REQUIRED","recoveryExpected":null,"recoveryObserved":null,"action":"Acompanhe o serviço."}
+DEPLOY {"status":"FAILED","expected":"1.1.0","observed":"9.9.9","cause":"VERSION_MISMATCH","durationMs":3510,"recovery":"CONFIRMED","recoveryExpected":"1.0.0","recoveryObserved":"1.0.0","action":"Mantenha a versão anterior e investigue a falha antes de tentar novamente."}
+DEPLOY {"status":"FAILED","expected":"1.1.0","observed":"9.9.9","cause":"VERSION_MISMATCH","durationMs":20500,"recovery":"PENDING","recoveryExpected":"1.0.0","recoveryObserved":null,"action":"Suspenda a promoção e abra incidente."}
+```

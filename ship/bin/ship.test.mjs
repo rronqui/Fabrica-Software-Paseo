@@ -676,7 +676,7 @@ describe("RED: deploy fail-closed e rollback observável", () => {
             callKind === "exec" && command === "git" && args[0] === "reset" && args[1] === "--hard" && args[2] === "old-head",
         ),
       ).toBe(true);
-      expect(calls.filter(({ kind: callKind, command }) => callKind === "spawn" && command === "stop-server")).toHaveLength(1);
+      expect(calls.filter(({ kind: callKind, command }) => callKind === "spawn" && command === "stop-server")).toHaveLength(kind === "start" ? 2 : 1);
       expect(calls.filter(({ kind: callKind, command }) => callKind === "spawn" && command === "old-build")).toHaveLength(1);
       expect(calls.filter(({ kind: callKind, command }) => callKind === "spawn" && command === "old-start")).toHaveLength(1);
       expect(calls.filter(({ kind: callKind, command }) => callKind === "spawn" && command === "new-start")).toHaveLength(kind === "start" ? 1 : 0);
@@ -2052,7 +2052,7 @@ describe("RED_REVISION: gaps adicionais de retry, deploy e readiness", () => {
         (error) => ({ ok: false, error }),
       );
       await fetchStarted;
-      await vi.advanceTimersByTimeAsync(2_500);
+      await vi.advanceTimersByTimeAsync(4_500);
       const outcome = await deployment;
 
       expect(outcome.ok, "versão servida divergente deve falhar o deploy").toBe(false);

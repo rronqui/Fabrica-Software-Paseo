@@ -53,7 +53,7 @@ node install.mjs --dest DESTINO
 node install.mjs --dest DESTINO --check
 ```
 
-A primeira conferência pode sair com código 1 por arquivos ausentes. Leia o diagnóstico antes de instalar. A segunda deve indicar ausência de divergências. O instalador não registra automaticamente o comando `fabrica`, o atalho `$fabrica` ou as skills em cada harness. De dentro da distribuição, use `node bin/factory.mjs`. Para reverter a instalação, preserve `.factory-install` e execute `node install.mjs --dest DESTINO --rollback` a partir da origem.
+A primeira conferência pode sair com código 1 por arquivos ausentes. Leia o diagnóstico antes de instalar. A segunda deve indicar ausência de divergências. O instalador não registra automaticamente o comando `fabrica`, o atalho `$fabrica` ou as skills em cada harness. De dentro da distribuição, use `node bin/factory.mjs`. Para reverter a instalação, preserve `.factory-install` e execute `node install.mjs --dest DESTINO --rollback` a partir da origem. O `--rollback` restaura o estado original dos arquivos gerenciados e pode remover a CLI se o destino estava vazio. Ele não seleciona uma versão anterior.
 
 <details>
 <summary>Referência rápida da CLI para quem está com a distribuição local</summary>
@@ -214,3 +214,16 @@ Nas cinco rotas, `new` valida a descrição normalizada, conserva o título brut
 Nas rotas novas, a normalização consome um prefixo convencional inicial de qualquer dos cinco tipos e aplica as regras de `!` do contrato. Em `--bug`, `--feat`, `fix/` e `feat/`, só consome `fix` e `feat`. Por exemplo, `new --feat "docs:"` aceita o título literal. Em `feat/`, `ship "docs!: guia"` gera `feat: docs!: guia` no PR novo e preserva o `!` como parte do texto.
 
 Se precisar voltar à versão anterior, preserve a issue, a branch, os commits e o PR existente. Para terminar um dos novos tipos, use o fluxo assistido autorizado com o mesmo tipo e vínculo, a revisão e as provas vigentes, promoção Git quando exigida, hooks, CI e `quality`. Confira o PR existente antes de retomar e suspenda a entrega se a prova não conferir. [Plano de volta](plan.md#f7--arquitetura-dos-tipos-do-ship) · [Contrato da F7](contracts/interface-contract.md#11-f7--tipos-de-demanda-do-ship).
+
+## F8 · Operação e recuperação
+
+**Pacote.** A CLI sem serviço dispensa endpoint e banco. Antes de atualizar, preserve o pacote 0.4.0 aprovado, seu hash de referência e o registro `.factory-install`. Para voltar à 0.4.0, suspenda a adoção e a promoção e proteja as alterações locais. Confira o hash do pacote com o valor aprovado e extraia-o à parte. Na origem 0.4.0 extraída, reinstale diretamente no mesmo destino com `node install.mjs --dest DESTINO`. Execute `node install.mjs --dest DESTINO --check` sem divergências e confirme que `node DESTINO/bin/factory.mjs --version` informa `0.4.0`. Se faltar prova ou houver divergência, interrompa. Não retome automaticamente. [Desfazer a instalação](#se-você-acabou-de-clonar-o-repositório) com `--rollback` não seleciona a 0.4.0. A reinstalação afeta apenas o pacote. Confira o serviço manualmente.
+
+**Dados persistentes.** Antes de uma implantação incompatível, o responsável pelos dados deve verificar o backup, apresentar prova de restauração, identificar até onde a mudança é reversível e registrar a decisão de prosseguir ou parar. Sem qualquer prova aplicável, limite conhecido ou decisão favorável, bloqueie essa implantação. Um snapshot sozinho não comprova restauração. Voltar a revisão do serviço não desfaz uma migração de dados.
+
+**Serviço.** Na versão com F8, siga o [guia do Ship](ship/SKILL.md) somente com autorização específica. Leia a última linha `DEPLOY ` conforme o [contrato](contracts/interface-contract.md#12-f8--resultado-do-deploy). Confira a saída, as versões por etapa, a causa, a duração e a ação. Restrinja o acesso aos logs e diagnósticos, que podem conter dados privados.
+
+- `CONFIRMED` indica que a candidata respondeu com a versão esperada. Acompanhe o serviço. `UNVERIFIED` indica atualização sem sondagem. Se houver serviço, verifique a saúde manualmente antes de anunciá-la.
+- `BLOCKED` deixa a atualização por fazer. Corrija a pré-condição. Em `FAILED` com `NOT_ATTEMPTED`, confira manualmente o estado antes de retomar.
+- `FAILED` continua sendo falha mesmo com `recovery` igual a `CONFIRMED`. Os usuários têm a versão anterior confirmada na sondagem. Mantenha-a e investigue antes de repetir.
+- Com `PENDING`, a versão ativa é incerta e pode haver indisponibilidade. Suspenda a promoção e abra incidente. Não repita automaticamente a reversão nem use o start como prova de saúde.
