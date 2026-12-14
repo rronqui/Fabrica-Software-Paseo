@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.4.0...v0.5.0) (2026-12-14)
+
+
+### Features
+
+* tornar a recuperação do deploy observável ([#17](https://github.com/rronqui/Fabrica-Software-Paseo/issues/17)) ([25d8c70](https://github.com/rronqui/Fabrica-Software-Paseo/commit/25d8c70ccb3c5d38484cb8fc0c55fef56079c3c4))
+
 ## [0.4.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.3.0...v0.4.0) (2026-12-14)
 
 
