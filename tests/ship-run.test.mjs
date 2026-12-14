@@ -144,7 +144,9 @@ function approve(root, { context, baseline, revision }) {
 
 const callMarker = 'SHIP_FIXTURE_CALL ';
 
-function installDouble({ branch = 'main', number = 41, updateBase = false, switchAfterCommit = false }) {
+function installDouble({
+  branch = 'main', number = 41, updateBase = false, switchAfterCommit = false, labels = ['enhancement', 'bug'],
+}) {
   const root = fs.realpathSync(process.cwd());
   const record = (command, args) => process.stderr.write(`${callMarker}${JSON.stringify([command, ...args])}\n`);
   const unexpected = (command, args) => {
@@ -166,7 +168,10 @@ function installDouble({ branch = 'main', number = 41, updateBase = false, switc
       switch (args[0]) {
         case 'auth': return '';
         case 'repo': return 'fixture-owner/fixture-repo';
-        case 'api': return args[1].endsWith('/labels') ? 'enhancement\nbug' : 'main';
+        case 'api':
+          if (!args[1].endsWith('/labels')) return 'main';
+          if (labels === null) throw new Error('Falha simulada na consulta de rótulos');
+          return labels.join('\n');
         case 'issue': if (args[1] === 'create') return `https://github.com/fixture-owner/fixture-repo/issues/${number}`; break;
         case 'pr':
           if (args[1] === 'list') return '';
@@ -225,6 +230,20 @@ function shipped(result, title) {
   accepted(result, title);
   assert.equal(argument(call(result, 'gh', 'pr', 'create'), '--title'), `feat: ${title}`);
   assert.ok(call(result, 'git', 'push'));
+  assert.ok(call(result, 'gh', 'pr', 'merge'));
+}
+
+function labelLookup(result) {
+  return call(result, 'gh', 'api', 'repos/fixture-owner/fixture-repo/labels');
+}
+
+function delivered(result, { branch, issue, commit, pr }) {
+  accepted(result, `ship entrega a branch ${branch}`);
+  assert.equal(argument(call(result, 'git', 'commit'), '-m'), commit);
+  assert.ok(call(result, 'git', 'push', '-u', 'origin', branch));
+  const create = call(result, 'gh', 'pr', 'create');
+  assert.equal(argument(create, '--title'), pr);
+  assert.deepEqual(argument(create, '--body').split(/\r?\n/).filter(line => /^Closes #/i.test(line)), [`Closes #${issue}`]);
   assert.ok(call(result, 'gh', 'pr', 'merge'));
 }
 
@@ -378,5 +397,146 @@ if (process.env.SHIP_RUN_DOUBLE) {
       rejected(result, 'branch mudou durante o commit', { nextEffect: ['git', 'push'] });
     });
     assert.deepEqual(snapshot(root), before);
+  });
+
+  test('AC7.1 new --type docs preserva o título bruto na issue e no slug', t => {
+    const root = fixture(t);
+    writeQuality(root, bootstrap, { id: 'bootstrap', baseline: captureInventory(root) });
+    const result = cli(root, ['new', '--type', 'docs', 'feat!: Guia'], { number: 42, labels: ['documentation'] });
+
+    accepted(result, 'new aceita --type docs');
+    const lookup = labelLookup(result);
+    const issue = call(result, 'gh', 'issue', 'create');
+    assert.ok(lookup && issue && result.calls.indexOf(lookup) < result.calls.indexOf(issue));
+    assert.equal(argument(issue, '--title'), '[docs] feat!: Guia');
+    assert.equal(argument(issue, '--label'), 'documentation');
+    assert.ok(call(result, 'git', 'switch', '-c', 'docs/42-feat-guia'));
+  });
+
+  test('AC7.1/AC7.3 ship entrega uma branch docs existente com tipo, quebra e vínculo', t => {
+    const root = fixture(t);
+    const branch = 'docs/42-feat-guia';
+    const baseline = captureInventory(root);
+    product(root, 2);
+    writeQuality(root, bootstrap, { id: 'bootstrap', baseline, branch, stage: 'delivery' });
+    const args = ['ship', 'feat!: guia'];
+    const double = { branch, number: 42, labels: null };
+    const result = cli(root, args, double);
+
+    delivered(result, { branch, issue: 42, commit: 'docs!: guia (#42)', pr: 'docs!: guia' });
+    assert.equal(call(result, 'gh', 'issue', 'create'), undefined);
+    assert.equal(labelLookup(result), undefined);
+    product(root, 3);
+    rejected(cli(root, args, double), 'prova vencida na branch docs', { diagnostic: /E_QUALITY/ });
+  });
+
+  for (const type of ['refactor', 'chore']) {
+    test(`AC7.1 new e ship preservam ${type}, com --desc e --run em posições válidas`, t => {
+      const root = fixture(t);
+      const baseline = captureInventory(root);
+      writeQuality(root, runDir(runA), { id: runA, baseline });
+      const selection = ['--type', type, 'Estrutura'];
+      const desc = ['--desc', 'Contexto --type docs'];
+      const run = ['--run', runA];
+      const options = type === 'refactor' ? [...desc, ...selection, ...run] : [...run, ...selection, ...desc];
+      const opened = cli(root, ['new', ...options], { labels: [type] });
+
+      accepted(opened, `new aceita --type ${type}`);
+      const issue = call(opened, 'gh', 'issue', 'create');
+      assert.equal(argument(issue, '--title'), `[${type}] Estrutura`);
+      assert.equal(argument(issue, '--label'), type);
+      assert.equal(argument(issue, '--body'), desc[1]);
+      const branch = `${type}/41-estrutura`;
+      assert.ok(call(opened, 'git', 'switch', '-c', branch));
+
+      product(root, 2);
+      writeQuality(root, bootstrap, { id: 'bootstrap', baseline, branch, stage: 'delivery' });
+      const title = type === 'chore' ? 'a'.repeat(80) : 'estrutura';
+      const result = cli(root, ['ship', `${type}: ${title}`], { branch });
+      const prefix = `${type}: `;
+      const suffix = ' (#41)';
+      delivered(result, {
+        branch, issue: 41,
+        commit: prefix + title.slice(0, 72 - prefix.length - suffix.length) + suffix,
+        pr: prefix + title.slice(0, 72 - prefix.length),
+      });
+    });
+  }
+
+  test('AC7.1 new avisa e omite rótulo opcional ausente', t => {
+    const root = fixture(t);
+    writeQuality(root, bootstrap, { id: 'bootstrap', baseline: captureInventory(root) });
+    const result = cli(root, ['new', '--type', 'docs', 'Guia']);
+
+    accepted(result, 'ausência de documentation permite abrir a issue');
+    const lookup = labelLookup(result);
+    const issue = call(result, 'gh', 'issue', 'create');
+    assert.ok(lookup && issue && result.calls.indexOf(lookup) < result.calls.indexOf(issue));
+    assert.match(result.stderr, /documentation/i);
+    assert.equal(issue.includes('--label'), false);
+    assert.equal(call(result, 'gh', 'label', 'create'), undefined);
+  });
+
+  test('AC7.1 new bloqueia a abertura quando a consulta de rótulos falha', t => {
+    const root = fixture(t);
+    writeQuality(root, bootstrap, { id: 'bootstrap', baseline: captureInventory(root) });
+    const result = cli(root, ['new', '--type', 'docs', 'Guia'], { labels: null });
+
+    assert.ok(labelLookup(result), 'a consulta de rótulos falha antes da issue');
+    rejected(result, 'erro de consulta de rótulos', { nextEffect: ['git', 'switch'], diagnostic: /r[oó]tulo|label/i });
+    assert.equal(call(result, 'gh', 'label', 'create'), undefined);
+  });
+
+  test('AC7.1 new recusa seleções inválidas antes de atualizar a base ou criar a issue', t => {
+    const root = fixture(t);
+    const baseline = captureInventory(root);
+    writeQuality(root, bootstrap, { id: 'bootstrap', baseline });
+    writeQuality(root, runDir(runA), { id: runA, baseline });
+    const invalid = [
+      ['tipo ausente', ['--type']],
+      ['título ausente', ['--type', 'docs']],
+      ['título vazio', ['--type', 'docs', 'docs!:']],
+      ['título não adjacente', ['--type', 'docs', '--desc', 'Corpo', 'Guia']],
+      ['argumento extra', ['--type', 'docs', 'Guia', 'Extra']],
+      ['opção desconhecida', ['--type', 'docs', 'Guia', '--extra', 'Texto']],
+      ['seletores conflitantes', ['--feat', 'Busca', '--type', 'docs', 'Guia']],
+      ['seletor repetido', ['--type', 'docs', 'Guia', '--type', 'chore', 'Rotina']],
+      ['descrição repetida', ['--desc', 'A', '--type', 'docs', 'Guia', '--desc', 'B']],
+      ['run repetido', ['--run', runA, '--type', 'docs', 'Guia', '--run', runA]],
+      ...['fix', 'feat', 'outro', 'constructor'].map(type => [`tipo ${type}`, ['--type', type, 'Guia']]),
+    ];
+    for (const [scenario, options] of invalid) {
+      const result = cli(root, ['new', ...options], { labels: ['documentation', 'enhancement', 'bug', 'chore'] });
+      rejected(result, scenario, { nextEffect: ['git', 'switch'] });
+      assert.equal(call(result, 'git', 'pull'), undefined, scenario);
+    }
+  });
+
+  test('AC7.3 rotas legadas preservam prefixos novos literais e rótulos obrigatórios', t => {
+    const root = fixture(t);
+    const baseline = captureInventory(root);
+    writeQuality(root, bootstrap, { id: 'bootstrap', baseline });
+    const scenarios = [
+      { flag: '--feat', title: 'docs:', prefix: 'feat', label: 'enhancement', branch: branchB, text: 'docs!: guia' },
+      { flag: '--bug', title: 'refactor:', prefix: 'bug', label: 'bug', branch: 'fix/42-ajustar', text: 'chore!: rotina' },
+    ];
+    for (const { flag, title, prefix, label, branch, text } of scenarios) {
+      const args = ['new', flag, title];
+      const opened = cli(root, args, { number: 42 });
+      accepted(opened, `${flag} preserva ${title} no título`);
+      const issue = call(opened, 'gh', 'issue', 'create');
+      assert.equal(argument(issue, '--title'), `[${prefix}] ${title}`);
+      assert.equal(argument(issue, '--label'), label);
+      rejected(cli(root, args, { labels: [] }), `rótulo obrigatório ${label}`, {
+        nextEffect: ['git', 'switch'], diagnostic: new RegExp(`label '${label}' não existe`, 'i'),
+      });
+
+      product(root, 2);
+      writeQuality(root, bootstrap, { id: 'bootstrap', baseline, branch, stage: 'delivery' });
+      const pr = `${branch.split('/')[0]}: ${text}`;
+      delivered(cli(root, ['ship', text], { branch, number: 42 }), { branch, issue: 42, commit: `${pr} (#42)`, pr });
+      product(root, 1);
+      writeQuality(root, bootstrap, { id: 'bootstrap', baseline });
+    }
   });
 }

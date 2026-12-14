@@ -69,7 +69,7 @@ Rode com `node <caminho desta skill>/bin/ship.mjs <subcomando>`. As rotas de exe
 
 | Comando | Efeito |
 |---|---|
-| `bin/ship.mjs new --bug "título"` / `--feat "título"` (`--desc` e `--run <id>` opcionais) | Valida fontes de versão e pré-requisitos antes dos efeitos e novamente após atualizar a default; depois cria issue + branch `fix/N-slug` / `feat/N-slug` a partir da default validada |
+| `bin/ship.mjs new --bug "título"` / `--feat "título"` / `--type docs "título"` (também `refactor` e `chore`) | Valida fontes de versão e pré-requisitos antes dos efeitos e novamente após atualizar a default. Cria a issue e a branch `tipo/N-slug` a partir da default validada |
 | `bin/ship.mjs plan --target <branch> [--root <diretório>] [--report <relativo>] [--context <relativo>]` | Valida qualidade e contexto independentes obrigatórios; emite JSON declarativo `PLANNED`, com sete passos `NOT_EXECUTED`, sem Git/GitHub, subprocessos, rede, escrita, publicação ou deploy |
 | `bin/ship.mjs ship "descrição"` (`--run <id>` opcional) | Valida fontes de versão e pré-requisitos; depois faz commit `<tipo>: descrição (#N)` (prefixo vem da branch), push, PR com exatamente um `Closes #N` canônico, auto-merge squash; `--body-file <arquivo>` valida todos os marcadores `Closes #N` contra a issue da branch antes de qualquer commit/push/PR e, em PR existente, faz retry body-only sem exigir commit |
 | `bin/ship.mjs deploy` | Valida configuração/comandos, `versionCheckUnit` e fontes SemVer antes de qualquer efeito; também revalida as fontes e a unidade após o pull antes do build novo, preservando `build: NA` com reason/evidence quando aplicável. Falha após `stopCommand` aciona o rollback idempotente descrito a seguir. |
@@ -81,6 +81,23 @@ Flags são únicas; valores ausentes, outra flag, desconhecidos ou posicionais
 bloqueiam. Não há modo legado sem relatório. O target é solicitado, não resolvido
 ou verificado remotamente; o plano não autoriza entrega nem atesta prontidão.
 
+### Abertura por tipo e retomada
+
+Escolha um único seletor. Em `--type`, mantenha o tipo e o título em argumentos consecutivos. `--desc <texto>` e `--run <id>` podem ficar antes ou depois da seleção, uma vez cada. Seletores conflitantes, argumentos extras, `--type fix`, `--type feat`, tipos desconhecidos e título normalizado vazio bloqueiam antes dos efeitos.
+
+| Tipo da branch | Seletor | Prefixo da issue | Rótulo |
+|---|---|---|---|
+| `fix` | `--bug` | `[bug]` | `bug` obrigatório |
+| `feat` | `--feat` | `[feat]` | `enhancement` obrigatório |
+| `docs` | `--type docs` | `[docs]` | `documentation` opcional |
+| `refactor` | `--type refactor` | `[refactor]` | `refactor` opcional |
+| `chore` | `--type chore` | `[chore]` | `chore` opcional |
+
+Na abertura, uma consulta bem-sucedida que não encontre um rótulo opcional gera um aviso e permite criar a issue sem ele. Falha na consulta bloqueia a abertura. O motor só consulta rótulos existentes. A abertura valida a descrição normalizada e usa o título bruto na issue e para gerar o slug. Com a issue 42, `new --type docs "feat!: Guia"` gera `[docs] feat!: Guia` e `docs/42-feat-guia`.
+
+`ship` usa o tipo e o número da branch, inclusive ao retomar uma branch já existente. Nas rotas `fix` e `feat`, a normalização consome apenas um prefixo convencional inicial `fix` ou `feat`. Nas três novas rotas, consome no máximo um dos cinco prefixos. Na branch do exemplo, `ship "feat!: guia"` gera o commit `docs!: guia (#42)` e o PR `docs!: guia` com `Closes #42`. O exemplo usa `!` para indicar quebra de compatibilidade. Escreva o assunto da entrega em minúsculas para atender à regra `subject-case` do hook local `commit-msg`. O Ship preserva a caixa informada.
+
+Em caso de erro na abertura, identifique se a criação falhou comprovadamente ou se a solicitação ficou sem confirmação. A restauração da branch local ainda pode deixar uma issue criada. Antes de repetir, confira no repositório autorizado título, autor, horário, corpo, número, estado e branch correspondente, quando houver. Repita apenas após confirmar a ausência da issue. Se ela existir, reconcilie de modo assistido com o mesmo número e vínculo e reaproveite a branch existente. Se persistir a dúvida, pare. Na entrega, reaproveite o PR existente e confira `quality` na revisão corrente antes do auto-merge.
 
 ### Fronteiras de validação e rollback do deploy
 
@@ -140,9 +157,10 @@ adiamento, sem conceder dispensa do gate.
    dirige o roteamento do passo 3, inclusive para merge, release, deploy e
    revisão isolada.
 3. **Roteamento da implementação**:
-   - **Trivial** (docs, texto, config, cosmético sem mudança de comportamento):
-     implemente diretamente.
-   - **Comportamental** (lógica, comportamento de UI, API, dados): leia
+   - **Somente documentação** (`docs`): implemente diretamente e obtenha revisão semântica independente de instruções, exemplos e links. Teste artificial de comportamento é inaplicável.
+   - **Refatoração** (`refactor`): preserve o comportamento e rode regressão proporcional ao que foi alterado.
+   - **Dependência ou infraestrutura sem efeito funcional** (`chore`): avalie o risco e rode a regressão pertinente.
+   - **Nova funcionalidade** (`feat`, inclusive ao acrescentar lógica a uma mudança de documentação): leia
      `../tdd-orchestrator` e execute o protocolo dela com estas respostas fixas:
      - Fase 0 passo 2 (branch): "use a branch existente `<branch>`; merge_target
        `<default>` — delivery: external; a entrega final será via PR pelo fluxo
@@ -153,8 +171,7 @@ adiamento, sem conceder dispensa do gate.
        revisão (passo 4) e rode `bin/ship.mjs ship "descrição"` para publicar via PR.
        O ruleset do repo bloqueia push direto; merge local na default é sempre
        errado neste fluxo.
-   - **Correção de bug** (branch `fix/N` ou usuário reporta algo
-     quebrado/falhando/lento): leia `../bug-diagnosis` e execute-a como a
+   - **Correção de bug** (`fix`, inclusive em mudança mista ou urgente): exija TDD com prova de regressão e gates completos. Leia `../bug-diagnosis` e execute-a como a
      própria disciplina de implementação — o loop completo até a Fase 6 (feedback
      loop vermelho → minimizar → hipotetizar → instrumentar → fix com teste de
      regressão → limpeza/registro). Ela SUBSTITUI o roteamento trivial/comportamental
@@ -163,7 +180,7 @@ adiamento, sem conceder dispensa do gate.
 4. **Gate de revisão (obrigatório)**: o gate revisa COMMITS, nunca working tree.
    Antes de qualquer deep-review: se o working tree tem mudanças não commitadas,
    commite a implementação preparando apenas os arquivos autorizados e conferidos e mensagem `<tipo>: implementação (#N)`
-   — o `<tipo>` vem do prefixo da branch (`fix` → `fix`, `feat` → `feat`), sem
+   — o `<tipo>` vem do prefixo da branch (`fix`, `feat`, `docs`, `refactor` ou `chore`), sem
    duplicar prefixo (commitlint); no caminho TDD a árvore já chega limpa e este
    commit não acontece. Depois verifique `git rev-list --count <default>..HEAD`
    com `git status --short` vazio: zero → nada para revisar; informe o usuário e
@@ -295,8 +312,8 @@ aplicar melhorias automaticamente. O protocolo e os gatilhos têm uma fonte em
 
 ## Armadilhas
 
-- `new` aceita pares de opção e valor com `--bug` ou `--feat`, `--desc` e `--run`.
-  Argumentos não consumidos e `--body-file` repetido em `ship` falham antes de efeitos. Uma unidade usa
+- Em `new`, siga os seletores e a posição dos argumentos descritos em [Abertura por tipo e retomada](#abertura-por-tipo-e-retomada).
+  Argumentos não consumidos em `new` e `--body-file` repetido em `ship` falham antes de efeitos. Uma unidade usa
   `include-component-in-tag: false`; múltiplas unidades exigem `true`. A versão
   corrente não pode ser inferior a `initial-version`.
 - Backup Linux exige Python >=3.8 em instalação de sistema protegida. O preflight resolve e
@@ -305,8 +322,7 @@ aplicar melhorias automaticamente. O protocolo e os gatilhos têm uma fonte em
 
 - Número de PR ≠ número de issue no GitHub (contagem compartilhada) — use a URL que os
   comandos retornam.
-- Commitlint valida o commit: a descrição passada a `ship` não deve duplicar o prefixo
-  Conventional nem quebrar o formato.
+- Commitlint valida o commit. Passe a `ship` um assunto em minúsculas. O motor emite o prefixo convencional da branch.
 - pre-push bloqueia push direto na default by design; `deploy` exige estar na default.
 - Estado do tdd-orchestrator (`.factory/runs/` e legado `.omp/`) fica fora do git (entrada no .gitignore).
 - O gate roda ANTES de `bin/ship.mjs ship` — depois dele o auto-merge pode fundir
@@ -345,6 +361,6 @@ Para uma execução da fábrica em modo Git, informe `--run ID` em `plan` e conf
 
 Em `new` e `ship`, use `--run ID` uma vez, com um ID válido da Fábrica. A seleção lê exclusivamente `.factory/runs/ID/quality.json` e `quality-context.json`, com a política vigente obrigatória e `context.run_id` igual a `ID`. A configuração do bootstrap pode ficar intacta. Em `new`, prepare a prova de planejamento e seu contexto independente. O motor confere os dois antes e depois de atualizar a branch default. Passe a opção em par, como em `new --feat "Ajustar" --run demanda-a`. Texto embutido em um valor de título ou descrição permanece literal.
 
-Em `ship`, prepare a prova de entrega com promoção Git vigente e aprove o contexto independente com a branch corrente completa, incluindo o número da issue. Identidade, branch e promoção são verificadas a cada revalidação da qualidade. Use `ship Ajustar --run demanda-a` ou `ship --run demanda-a Ajustar` para selecionar a execução e usar o título `Ajustar`. Para migrar chamadas cujo texto continha o argumento isolado `--run`, passe toda a descrição em um único argumento, como em `ship "Ajustar --run demanda-a"`. Essa forma usa o modo legado sem seletor.
+Em `ship`, prepare a prova de entrega com promoção Git vigente e aprove o contexto independente com a branch corrente completa, incluindo o número da issue. Identidade, branch e promoção são verificadas a cada revalidação da qualidade. Use `ship ajustar --run demanda-a` ou `ship --run demanda-a ajustar` para selecionar a execução e usar o título `ajustar`. Para migrar chamadas cujo texto continha o argumento isolado `--run`, passe toda a descrição em um único argumento, como em `ship "ajustar --run demanda-a"`. Essa forma usa o modo legado sem seletor.
 
 Para relatórios independentes e consolidações sem promoção Git própria, use `ship` com `--quality-report` e `--quality-context`, sem `--run`. O seletor é incompatível com ambos os caminhos explícitos.

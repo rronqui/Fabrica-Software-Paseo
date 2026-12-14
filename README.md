@@ -130,7 +130,7 @@ flowchart TD
 ```
 
 - **Rota curta** para uma mudança localizada de baixo risco com critérios claros. **Rota completa** se o risco for alto ou a demanda pedir análise. A segunda acrescenta especificação, plano, tarefas, contrato e guia antes do primeiro teste.
-- **Documentação simples** pode seguir a via direta do Ship, com revisão e evidências proporcionais. Para defeitos, comece pelo [diagnóstico](bug-diagnosis/SKILL.md). O diagrama descreve a rota comportamental.
+- **Documentação simples** pode seguir a via direta do Ship, com revisão e evidências proporcionais. Para defeitos, comece pelo [diagnóstico](bug-diagnosis/SKILL.md). O diagrama descreve a rota comportamental. Para escolher o tipo pelo efeito real e conferir a prova aplicável, consulte o [guia de tipos do Ship](#f7--abrir-e-entregar-por-tipo).
 - **Limites** de escrita, orçamento e concorrência precisam ser definidos antes do envio. As instruções ajudam a controlar o trabalho. O isolamento real depende das permissões do ambiente. Testes executam código do alvo.
 
 ## Estado e retomada
@@ -186,3 +186,31 @@ Na consolidação de A+B, prepare um relatório que cubra da base de A à saída
 ## F5 · Preservar a base da fatia automaticamente
 
 **Proposta em construção.** O [roteiro da primeira demanda](#primeira-demanda) demonstra a preservação automática com uma candidata isolada. Na rota completa a base antecede a escrita de draft. Na curta antecede RED. O coordenador retoma a demanda e verifica a comparação dos dois eixos na mesma candidata. O procedimento de [estado e retomada](#estado-e-retomada) cobre cópias perdidas ou divergentes e execuções antigas. [Escopo e aceites](spec.md#f5--preservar-a-base-da-fatia-automaticamente) · [Evolução da F5](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/tarefas-evolucao.md#f5).
+
+## F7 · Abrir e entregar por tipo
+
+Use os novos comandos com uma versão que inclua F7. Em um clone da Fábrica que seja também o alvo, trabalhe da raiz com a árvore limpa e as provas de planejamento vigentes. Para mudanças apenas no guia, escolha `docs`. Para reorganização de código com comportamento preservado, escolha `refactor` e rode a regressão proporcional. Para dependência ou infraestrutura sem efeito funcional, escolha `chore`, avalie o risco e rode a regressão pertinente.
+
+Uma atualização apenas de instruções exige revisão semântica independente e conferência de links e exemplos, sem teste de comportamento artificial. Atualizar o guia **e acrescentar uma opção funcional** exige `--feat "Adicionar opção de busca"`, com TDD para a lógica e revisão do guia. Uma correção de comportamento, inclusive urgente, exige `--bug`, TDD com prova de regressão e gates completos. Classifique pelo efeito real. [Matriz normativa AC7.2](spec.md#f7--tipos-de-demanda-do-ship).
+
+```powershell
+node ship/bin/ship.mjs new --desc "Revisar as instruções de uso" --type docs "Atualizar guia" --run demanda-a
+```
+
+Mantenha tipo e título juntos e informe cada opção uma vez. O comando gera a issue `[docs] Atualizar guia` e, se o número for 42, a branch `docs/42-atualizar-guia`. Se a consulta funcionar e `documentation` estiver ausente, o Ship avisa e abre a issue sem o rótulo. Se a consulta falhar, a abertura para antes da issue. `refactor` e `chore` têm rótulos opcionais homônimos. Os rótulos `bug` e `enhancement` continuam obrigatórios. `--type fix`, `--type feat`, seleção dupla, título vazio após normalização e opção entre o tipo e o título são inválidos.
+
+Se a abertura falhar, confira se houve falha confirmada sem criação ou se o resultado ficou sem confirmação após o pedido de criação. Um erro ou uma resposta inválida após o pedido pode ocorrer mesmo com a issue criada. Confira no repositório autorizado título, autor, horário, corpo, número, estado e branch correspondente, quando houver. Repita somente após confirmar a ausência. Se encontrar a issue correspondente, reconcilie a abertura de modo assistido com o mesmo número e vínculo e reaproveite a branch existente. Se a dúvida persistir, pare.
+
+Na branch criada, prepare a prova de entrega e seu contexto independente. Com `--run demanda-a`, confirme a branch completa no contexto aprovado e a promoção Git vigente da execução. Em seguida, faça a entrega autorizada.
+
+```powershell
+node ship/bin/ship.mjs ship "docs: atualizar guia" --run demanda-a
+```
+
+O Ship usa o tipo da branch, inclusive se já existia. Nesse exemplo, o commit novo é `docs: atualizar guia (#42)` e o PR novo é `docs: atualizar guia` com `Closes #42`. Com PR existente, retome a mesma entrega e confira `quality` na revisão corrente. Auto-merge continua sujeito ao gate. O [guia de provas](#f4--abrir-e-entregar-uma-demanda-com-suas-provas) cobre argumentos literais, caminhos explícitos e `plan`. Uma integração puramente documental pode encerrar sem mudança de versão. A capacidade acrescentada ao Ship nesta F7 é `feat`.
+
+Nas cinco rotas, `new` valida a descrição normalizada, conserva o título bruto após o prefixo da issue e passa o mesmo texto bruto a `slugify`. Para formar os títulos do commit e do PR, `ship` normaliza apenas a descrição recebida na entrega e consome no máximo um prefixo de tipo reconhecido pela rota. Por exemplo, se a issue receber o número 42, `new --type docs "feat!: Guia"` gera `[docs] feat!: Guia` e `docs/42-feat-guia`. Nessa branch, `ship "feat!: guia"` gera o commit `docs!: guia (#42)` e o PR `docs!: guia` com `Closes #42` no corpo. O Ship não converte a caixa automaticamente. Na entrega, escreva o assunto em minúsculas para respeitar a regra `subject-case` do hook local `commit-msg`. Aqui, `!` serve apenas para exemplificar uma quebra de compatibilidade.
+
+Nas rotas novas, a normalização consome um prefixo convencional inicial de qualquer dos cinco tipos e aplica as regras de `!` do contrato. Em `--bug`, `--feat`, `fix/` e `feat/`, só consome `fix` e `feat`. Por exemplo, `new --feat "docs:"` aceita o título literal. Em `feat/`, `ship "docs!: guia"` gera `feat: docs!: guia` no PR novo e preserva o `!` como parte do texto.
+
+Se precisar voltar à versão anterior, preserve a issue, a branch, os commits e o PR existente. Para terminar um dos novos tipos, use o fluxo assistido autorizado com o mesmo tipo e vínculo, a revisão e as provas vigentes, promoção Git quando exigida, hooks, CI e `quality`. Confira o PR existente antes de retomar e suspenda a entrega se a prova não conferir. [Plano de volta](plan.md#f7--arquitetura-dos-tipos-do-ship) · [Contrato da F7](contracts/interface-contract.md#11-f7--tipos-de-demanda-do-ship).

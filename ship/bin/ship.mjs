@@ -295,27 +295,40 @@ function requirePushRemote() {
   }
 }
 
-function requiredLabel(type) {
-  return type === "fix" ? "bug" : "enhancement";
-}
+const releaseTypes = {
+  fix: { legacyFlag: "--bug", issuePrefix: "bug", label: "bug" },
+  feat: { legacyFlag: "--feat", issuePrefix: "feat", label: "enhancement" },
+  docs: { issuePrefix: "docs", label: "documentation" },
+  refactor: { issuePrefix: "refactor", label: "refactor" },
+  chore: { issuePrefix: "chore", label: "chore" },
+};
+const legacyNewTypes = Object.fromEntries(Object.entries(releaseTypes).flatMap(([type, { legacyFlag }]) =>
+  legacyFlag ? [[legacyFlag, type]] : [],
+));
+const newTypeNames = Object.keys(releaseTypes).filter(type => !releaseTypes[type].legacyFlag);
 
-function requireLabel(type) {
-  const label = requiredLabel(type);
+function lookupIssueLabel({ label, legacyFlag }) {
+  const requiredError = `Pré-requisito ausente: a label '${label}' não existe no repositório. Crie-a antes de continuar.`;
+  let raw;
   try {
-    const raw = gh(["api", `repos/${repoSlug()}/labels`, "--paginate", "-q", ".[].name"]);
-    const labels = raw.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
-    if (!labels.includes(label)) throw new Error(`label ${label} ausente`);
+    raw = gh(["api", `repos/${repoSlug()}/labels`, "--paginate", "-q", ".[].name"]);
   } catch {
-    fail(`Pré-requisito ausente: a label '${label}' não existe no repositório. Crie-a antes de continuar.`);
+    fail(legacyFlag ? requiredError : `Não consegui consultar o rótulo opcional '${label}'. Nenhuma issue foi criada.`);
   }
+  if (raw.split(/\r?\n/).some(item => item.trim() === label)) return label;
+  if (legacyFlag) fail(requiredError);
+  console.warn(`Rótulo opcional '${label}' ausente. A issue será criada sem ele.`);
+  return null;
 }
 
-function releaseDescription(raw) {
+function releaseDescription(raw, route) {
   let description = String(raw ?? "").trim();
   let breaking = /BREAKING\s+CHANGE\s*:/i.test(description);
-  const prefixed = description.match(/^(?:fix|feat)(!)?:\s*/i);
-  if (prefixed) {
-    breaking ||= Boolean(prefixed[1]);
+  const prefixed = description.match(/^([a-z]+)(!)?:\s*/i);
+  const prefixType = prefixed?.[1].toLowerCase();
+  const allowNewPrefixes = route && !route.legacyFlag;
+  if (prefixed && Object.hasOwn(releaseTypes, prefixType) && (allowNewPrefixes || releaseTypes[prefixType].legacyFlag)) {
+    breaking ||= Boolean(prefixed[2]);
     description = description.slice(prefixed[0].length).trim();
   }
   if (/^!:\s*/.test(description)) {
@@ -325,16 +338,15 @@ function releaseDescription(raw) {
   return { description, breaking };
 }
 
-function requireReleaseDescription(raw) {
-  const normalized = releaseDescription(raw);
+function requireReleaseDescription(raw, route) {
+  const normalized = releaseDescription(raw, route);
   if (!normalized.description) {
     throw new Error("descrição normalizada vazia");
   }
   return normalized;
 }
 
-function releaseTitle(type, raw, issue = null) {
-  const { description, breaking } = requireReleaseDescription(raw);
+function releaseTitle(type, { description, breaking }, issue = null) {
   const prefix = `${type}${breaking ? "!" : ""}: `;
   const suffix = issue === null ? "" : ` (#${issue})`;
   const available = Math.max(1, 72 - prefix.length - suffix.length);
@@ -483,7 +495,7 @@ function enableAutoMerge(prUrl) {
 function usage() {
   console.log(`Uso:
   ship.mjs setup
-  ship.mjs new (--bug <título> | --feat <título>) [--desc <texto>] [--run <id>]
+  ship.mjs new (--bug <título> | --feat <título> | --type <${newTypeNames.join("|")}> <título>) [--desc <texto>] [--run <id>]
   ship.mjs plan --target <branch> [--root <diretório>] [--run <id>] [--report <arquivo relativo>] [--context <arquivo relativo>]
   ship.mjs ship <descrição> [--body-file <arquivo>] [--run <id> | [--quality-report <arquivo relativo>] [--quality-context <arquivo relativo>]]
   ship.mjs deploy`);
@@ -590,8 +602,9 @@ function requireQualityRun(report, runId) {
 
 // ---------- new ----------
 function parseNewInput(argv) {
-  const allowed = new Set(["--bug", "--feat", "--desc", "--run"]);
+  const allowed = new Set([...Object.keys(legacyNewTypes), "--type", "--desc", "--run"]);
   const values = Object.create(null);
+  let typedTitle;
   for (let i = 0; i < argv.length; i += 2) {
     const name = argv[i];
     if (!allowed.has(name)) throw new Error(`argumento não reconhecido: ${name}`);
@@ -603,15 +616,35 @@ function parseNewInput(argv) {
       throw new Error(`${name} exige um valor não vazio que não seja outra opção`);
     }
     values[name] = value;
+    // Consume the title here so options cannot split the --type selection.
+    if (name === "--type") {
+      if (!Object.hasOwn(releaseTypes, value) || releaseTypes[value].legacyFlag) {
+        throw new Error(`--type aceita somente ${newTypeNames.join(", ")}`);
+      }
+      typedTitle = argv[i + 2];
+      if (!typedTitle || typedTitle.startsWith("--")) {
+        throw new Error("--type exige um título imediatamente após o tipo");
+      }
+      i += 1;
+    }
   }
-  const { "--bug": bug = null, "--feat": feat = null, "--desc": desc = null, "--run": runId } = values;
-  if (bug !== null && feat !== null) {
+  const selections = Object.keys(values).filter(name => name === "--type" || Object.hasOwn(legacyNewTypes, name));
+  if (values["--bug"] && values["--feat"] && !values["--type"]) {
     throw new Error("--bug e --feat não podem ser usados simultaneamente; escolha exatamente um.");
   }
-  if (bug === null && feat === null) {
-    throw new Error("new exige exatamente um título em --bug ou --feat");
+  if (selections.length > 1) {
+    throw new Error("Escolha exatamente um seletor entre --bug, --feat e --type.");
   }
-  return { bug, feat, desc, runId };
+  const [selection] = selections;
+  if (!selection) {
+    throw new Error("new exige exatamente um título em --bug ou --feat, ou um tipo e título em --type");
+  }
+  return {
+    type: selection === "--type" ? values[selection] : legacyNewTypes[selection],
+    title: typedTitle ?? values[selection],
+    desc: values["--desc"],
+    runId: values["--run"],
+  };
 }
 function validatePlanningQuality(qualityConfig, runQuality) {
   const { qualityReport = ".omp/state/quality.json", qualityContext = ".omp/state/quality-context.json" } = qualityConfig;
@@ -639,11 +672,10 @@ function cmdNew(argv) {
     console.error(`Título/descrição inválido: ${err.message}`);
     process.exit(1);
   }
-  const { bug, feat, desc, runId } = parsed;
-  const type = bug !== null ? "fix" : "feat";
-  const title = bug ?? feat;
+  const { type, title, desc, runId } = parsed;
+  const route = releaseTypes[type];
   try {
-    requireReleaseDescription(title);
+    requireReleaseDescription(title, route);
   } catch (err) {
     console.error(`Título/descrição inválido: ${err.message}`);
     process.exit(1);
@@ -666,7 +698,7 @@ function cmdNew(argv) {
   if (planningQuality.legacy) console.warn("E_QUALITY_LEGACY: gate de qualidade automático inativo; migre qualityPolicyVersion=1 antes de usar o fluxo atualizado.");
   requireGhAuth();
   requirePushRemote();
-  requireLabel(type);
+  const label = lookupIssueLabel(route);
   const repository = repoSlug();
   let def;
   try {
@@ -746,23 +778,25 @@ function cmdNew(argv) {
     restoreBranch();
     fail(`E_QUALITY: ${err instanceof Error ? err.message : String(err)}`);
   }
-  const label = type === "fix" ? "bug" : "enhancement";
+  const unconfirmedIssue = "Criação da issue sem confirmação. Confira o repositório antes de repetir.";
   let url;
   try {
     url = gh([
       "issue", "create",
-      "--title", `[${type === "fix" ? "bug" : "feat"}] ${title}`,
-      "--label", label,
+      "--title", `[${route.issuePrefix}] ${title}`,
+      ...(label === null ? [] : ["--label", label]),
       "--body", desc || "—",
     ]);
   } catch (err) {
     restoreBranch();
+    if (err?.code !== "ENOENT") console.error(unconfirmedIssue);
     throw err;
   }
   const issue = validateResourceUrl(url, repository, "issues");
   if (!issue) {
     restoreBranch();
     console.error(`Não consegui validar a URL da issue criada: ${redactUrlForMessage(url)}`);
+    console.error(unconfirmedIssue);
     process.exit(1);
   }
   const n = issue.number;
@@ -832,16 +866,18 @@ function cmdShip(argv) {
     argv = argv.filter((_, i) => i !== selectorIndex && i !== selectorIndex + 1);
   }
   const rawDescription = argv.join(" ").trim();
+  const branch = git(["branch", "--show-current"]);
+  const m = branch.match(/^([^/]+)\/(\d+)-/);
+  const route = m && Object.hasOwn(releaseTypes, m[1]) ? releaseTypes[m[1]] : null;
   let normalized;
   try {
-    normalized = requireReleaseDescription(rawDescription);
+    normalized = requireReleaseDescription(rawDescription, route);
   } catch (err) {
     fail(`Descrição inválida: ${err.message}`);
   }
-  const branch = git(["branch", "--show-current"]);
-  const m = branch.match(/^(fix|feat)\/(\d+)-/);
-  if (!m) {
-    console.error(`Branch atual '${branch}' não segue fix/#N-… ou feat/#N-… — use 'ship.mjs new' primeiro.`);
+  if (!route) {
+    const formats = Object.keys(releaseTypes).map(type => `${type}/#N-…`).join(" ou ");
+    console.error(`Branch atual '${branch}' não segue ${formats} — use 'ship.mjs new' primeiro.`);
     process.exit(1);
   }
   const [, type, n] = m;
@@ -917,7 +953,10 @@ function cmdShip(argv) {
   if (prUrl && !validateResourceUrl(prUrl, repository, "pull")) {
     fail(`PR existente retornou URL inválida: ${redactUrlForMessage(prUrl)}`);
   }
-  if (!prUrl) { checkQuality(); requireLabel(type); }
+  if (!prUrl) {
+    checkQuality();
+    if (route.legacyFlag) lookupIssueLabel(route);
+  }
   // Retry body-only is deliberately independent of the local commit state.
   if (bodyFile && prUrl) {
     checkQuality();
@@ -936,7 +975,7 @@ function cmdShip(argv) {
   // Retry body-only is deliberately independent of the local commit state.
   const bodyExtra = rawPayload.trim() ? `\n\n${rawPayload}` : "";
 
-  const commitTitle = releaseTitle(type, rawDescription, n);
+  const commitTitle = releaseTitle(type, normalized, n);
   checkQuality();
   // Existing repositories may not have rerun setup since adopting the factory.
   if (git(["ls-files", "--", ".factory/runs", ".omp"])) fail("Remova o estado operacional do índice antes da entrega.");
@@ -978,7 +1017,7 @@ function cmdShip(argv) {
     prUrl = gh([
       "pr", "create",
       "--base", def,
-      "--title", releaseTitle(type, rawDescription),
+      "--title", releaseTitle(type, normalized),
       "--body", mergePrBody(`Closes #${n}\n\n${normalized.description}`, bodyExtra, n),
     ]);
   }
