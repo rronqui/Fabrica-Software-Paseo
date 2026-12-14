@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.3.0...v0.4.0) (2026-12-14)
+
+
+### Features
+
+* entregar documentação e manutenção pelo Ship ([#13](https://github.com/rronqui/Fabrica-Software-Paseo/issues/13)) ([#14](https://github.com/rronqui/Fabrica-Software-Paseo/issues/14)) ([0a66339](https://github.com/rronqui/Fabrica-Software-Paseo/commit/0a66339cbdd19850a21b285e0aadfbc9ee6cec83))
+
 ## [0.3.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.2.0...v0.3.0) (2026-12-13)
 
 
