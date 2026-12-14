@@ -219,11 +219,13 @@ function validateVersionCheckUnit(cfg, versions) {
   return unit;
 }
 
-function requireVersionCheckUnit(cfg, versions) {
+function deploymentVersion(cfg) {
   try {
-    return validateVersionCheckUnit(cfg, versions);
+    const versions = validateVersionSources();
+    const unit = validateVersionCheckUnit(cfg, versions);
+    return unit === null ? null : versions.get(unit);
   } catch (err) {
-    fail(`E_VERSION_SOURCE: ${err.message}`);
+    throw new Error(`E_VERSION_SOURCE: ${err.message}`);
   }
 }
 
@@ -1029,7 +1031,6 @@ function cmdShip(argv) {
   checkQuality();
   enableAutoMerge(prUrl);
 }
-let rollbackAlreadyAttempted = false;
 
 function runRollbackCommand(failures, command, failureMessage) {
   try {
@@ -1044,9 +1045,7 @@ function runRollbackCommand(failures, command, failureMessage) {
   }
 }
 
-function restoreStoppedDeployment(oldHead, oldCfg, activeCfg = oldCfg, quiescenceConfirmed = false) {
-  if (rollbackAlreadyAttempted) return;
-  rollbackAlreadyAttempted = true;
+async function restoreStoppedDeployment(oldHead, oldCfg, activeCfg, quiescenceConfirmed, result) {
   const failures = [];
   if (!quiescenceConfirmed) {
     const stopCommands = [...new Set([activeCfg?.stopCommand, oldCfg?.stopCommand].filter((command) => typeof command === "string" && command.trim()))];
@@ -1078,26 +1077,24 @@ function restoreStoppedDeployment(oldHead, oldCfg, activeCfg = oldCfg, quiescenc
     console.error(`rollback do deploy incompleto: ${failures.join("; ")}.`);
     return;
   }
-  if (oldCfg.startCommand) {
-    runRollbackCommand(failures, oldCfg.startCommand, "o startCommand da revisão anterior falhou");
-  } else {
-    failures.push("startCommand da revisão anterior não está configurado");
-  }
-  if (failures.length) {
+  if (!oldCfg.startCommand || !runRollbackCommand(failures, oldCfg.startCommand, "o startCommand da revisão anterior falhou")) {
+    if (!oldCfg.startCommand) failures.push("startCommand da revisão anterior não está configurado");
     console.error(`rollback do deploy incompleto: ${failures.join("; ")}.`);
-  } else {
-    console.error(`rollback do deploy concluído: revisão ${oldHead} restaurada e servidor reiniciado.`);
+    return;
   }
+  // A parada alternativa pode ter funcionado após a falha da primeira.
+  if (failures.length) console.error(failures.join("; "));
+  if (!oldCfg.versionCheckUrl) {
+    console.error("rollback do deploy sem sinal de versão anterior.");
+    return;
+  }
+  await checkServedVersion(oldCfg, result.recoveryExpected, version => { result.recoveryObserved = version; });
+  result.recovery = "CONFIRMED";
+  result.action = "Mantenha a versão anterior e investigue a falha antes de tentar novamente.";
+  console.error("rollback do deploy confirmado pela versão servida.");
 }
 
-function failAfterStoppedDeploy(stopped, oldHead, oldCfg, message, activeCfg = oldCfg, quiescenceConfirmed = false) {
-  const error = new Error(message);
-  error.rollbackRequired = Boolean(stopped);
-  error.rollbackArgs = [oldHead, oldCfg, activeCfg, quiescenceConfirmed];
-  throw error;
-}
-
-async function checkServedVersion(cfg, expectedVersion) {
+async function checkServedVersion(cfg, expectedVersion, observe) {
   let lastError = new Error("versão servida ausente, inválida ou divergente");
   const timeoutValue = cfg.versionCheckTimeoutMs;
   const timeoutMs = typeof timeoutValue === "number" && Number.isFinite(timeoutValue) && timeoutValue > 0
@@ -1116,6 +1113,7 @@ async function checkServedVersion(cfg, expectedVersion) {
       }
       const served = extractServedVersion(await response.text());
       if (!served) throw new Error("versão servida ausente ou não é SemVer estrito");
+      observe(served);
       if (served !== expectedVersion) {
         throw new Error(`versão servida v${served} ≠ unidade resolvida v${expectedVersion}`);
       }
@@ -1133,170 +1131,164 @@ async function checkServedVersion(cfg, expectedVersion) {
 
 // ---------- deploy ----------
 async function deploy() {
-  rollbackAlreadyAttempted = false;
-  if (!existsSync(CONFIG)) {
-    console.error("ship.config.json ausente — rode 'ship.mjs setup' e preencha.");
+  const started = performance.now();
+  const result = {
+    status: "BLOCKED", expected: null, observed: null, cause: "CONFIG", durationMs: 0,
+    recovery: "NOT_ATTEMPTED", recoveryExpected: null, recoveryObserved: null,
+    action: "Corrija a pré-condição antes de tentar novamente.",
+  };
+  try {
+    await runDeployment(result);
+    result.status = result.expected === null ? "UNVERIFIED" : "CONFIRMED";
+    result.recovery = "NOT_REQUIRED";
+    result.cause = null;
+    result.action = result.expected === null
+      ? "Saúde desconhecida. Se houver serviço, verifique manualmente."
+      : "Acompanhe o serviço.";
+    console.log("Deploy concluído.");
+  } catch (err) {
+    reportCliError(err, "Deploy falhou");
+  }
+  result.durationMs = Math.round(performance.now() - started);
+  const failed = result.cause !== null;
+  const emit = failed ? console.error : console.log;
+  emit(`DEPLOY ${JSON.stringify(result)}`);
+  if (failed) {
+    // Aguarde o resumo mesmo quando stderr for assíncrono.
+    await new Promise(resolve => process.stderr.write("", resolve));
     process.exit(1);
+  }
+}
+
+async function runDeployment(result) {
+  if (!existsSync(CONFIG)) {
+    throw new Error("ship.config.json ausente — rode 'ship.mjs setup' e preencha.");
   }
   let cfg;
   try {
     cfg = validateDeployConfig(readConfig());
   } catch (err) {
-    console.error(`ship.config.json inválido: ${err?.message ?? err}`);
-    process.exit(1);
+    throw new Error(`ship.config.json inválido: ${err?.message ?? err}`);
   }
-  const versionsBeforeEffects = requireVersionSources();
-  requireVersionCheckUnit(cfg, versionsBeforeEffects);
+  result.cause = "VERSION_SOURCE";
+  const previous = deploymentVersion(cfg);
+  result.cause = "BRANCH";
   const def = defaultBranch();
   const cur = git(["branch", "--show-current"]);
   if (cur !== def) {
-    console.error(`Deploy roda na branch default (${def}); a atual é '${cur}'.`);
-    process.exit(1);
+    throw new Error(`Deploy roda na branch default (${def}); a atual é '${cur}'.`);
   }
   if (git(["status", "--porcelain"]) !== "") {
-    console.error(`Deploy bloqueado: a árvore da branch default '${def}' está suja. Faça commit ou descarte as mudanças antes de continuar.`);
-    process.exit(1);
+    throw new Error(`Deploy bloqueado: a árvore da branch default '${def}' está suja. Faça commit ou descarte as mudanças antes de continuar.`);
   }
+  let ahead;
   try {
     git(["fetch", "origin", def]);
-    const ahead = Number(git(["rev-list", "--count", `origin/${def}..HEAD`]));
-    if (ahead > 0) {
-      console.error(`Deploy bloqueado: a branch '${def}' tem ${ahead} commit(s) local(is) à frente de origin/${def}. Publique ou reconcilie antes de tentar o deploy.`);
-      process.exit(1);
-    }
+    ahead = Number(git(["rev-list", "--count", `origin/${def}..HEAD`]));
   } catch {
-    console.error(`Não consegui verificar se '${def}' está alinhada com origin/${def}; deploy cancelado por segurança.`);
-    process.exit(1);
+    throw new Error(`Não consegui verificar se '${def}' está alinhada com origin/${def}; deploy cancelado por segurança.`);
+  }
+  if (ahead > 0) {
+    throw new Error(`Deploy bloqueado: a branch '${def}' tem ${ahead} commit(s) local(is) à frente de origin/${def}. Publique ou reconcilie antes de tentar o deploy.`);
   }
   const oldHead = git(["rev-parse", "HEAD"]);
   const oldCfg = cfg;
   const prePullDbPath = cfg.dbPath;
   const prePullBackupDir = backupDirFor(cfg);
-  const startCommand = cfg.startCommand;
-  if (cfg.stopCommand && (typeof startCommand !== "string" || !startCommand.trim())) {
-    console.error("Deploy cancelado: startCommand inválido antes de executar stopCommand.");
-    process.exit(1);
-  }
+  result.cause = "BACKUP_PREREQUISITES";
   try { requireBackupPrerequisites(cfg); }
-  catch (error) { fail(`Deploy cancelado antes de stopCommand: ${error.message}`); }
+  catch (error) { throw new Error(`Deploy cancelado antes de stopCommand: ${error.message}`); }
+
+  result.status = "FAILED";
+  result.action = "Verifique o estado manualmente antes de retomar.";
   let stopped = false;
   let quiescenceConfirmed = false;
-  if (cfg.stopCommand) {
-    // A stop can partially terminate the service before returning non-zero or
-    // throwing. Mark the boundary before invoking it so every failure is
-    // fail-closed and attempts to restore the old revision.
-    stopped = true;
-    try {
-      const stopResult = spawnSync(cfg.stopCommand, { shell: true, cwd: root, stdio: "inherit" });
+  try {
+    if (cfg.stopCommand) {
+      // Mesmo uma parada parcial exige retorno.
+      result.cause = "STOP";
+      stopped = true;
+      let stopResult;
+      try {
+        stopResult = spawnSync(cfg.stopCommand, { shell: true, cwd: root, stdio: "inherit" });
+      } catch (err) {
+        throw new Error(`Deploy cancelado: stopCommand lançou exceção; operação fail-closed (${err?.message ?? err}).`);
+      }
       if (stopResult?.status !== 0) {
-        restoreStoppedDeployment(oldHead, oldCfg, cfg);
-        console.error(`Deploy cancelado: stopCommand falhou; operação fail-closed para não continuar em estado inseguro${cfg.dbPath ? " antes do snapshot" : ""}.`);
-        process.exit(1);
+        throw new Error(`Deploy cancelado: stopCommand falhou; operação fail-closed para não continuar em estado inseguro${cfg.dbPath ? " antes do snapshot" : ""}.`);
       }
       quiescenceConfirmed = true;
-    } catch (err) {
-      restoreStoppedDeployment(oldHead, oldCfg, cfg);
-      console.error(`Deploy cancelado: stopCommand lançou exceção; operação fail-closed (${err?.message ?? err}).`);
-      process.exit(1);
     }
-  }
-  if (!cfg.stopCommand) stopped = false;
-
-  try {
+    result.cause = "BACKUP";
     let backupDest;
     try {
       backupDest = performBackup(cfg, root);
     } catch (err) {
-      failAfterStoppedDeploy(stopped, oldHead, oldCfg, `Backup falhou: ${err instanceof Error ? err.message : String(err)}`, cfg, quiescenceConfirmed);
+      throw new Error(`Backup falhou: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (backupDest === false) {
-      failAfterStoppedDeploy(stopped, oldHead, oldCfg, "Backup não produziu um snapshot verificável.", cfg, quiescenceConfirmed);
+      throw new Error("Backup não produziu um snapshot verificável.");
     }
     if (backupDest) console.log(`Backup: ${backupDest}`);
     else if (cfg.dbPath) console.warn(`Backup pulado: '${cfg.dbPath}' no manifesto não existe no repo.`);
 
+    result.cause = "PULL";
     try {
       git(["pull", "--ff-only", "origin", def]);
     } catch {
-      failAfterStoppedDeploy(
-        stopped,
-        oldHead,
-        oldCfg,
-        `git pull --ff-only falhou — ${def} local divergente do origin (commits fora do fluxo?). Reconcilie manualmente e rode deploy de novo.`,
-        cfg,
-        quiescenceConfirmed,
-      );
+      throw new Error(`git pull --ff-only falhou — ${def} local divergente do origin (commits fora do fluxo?). Reconcilie manualmente e rode deploy de novo.`);
     }
+    result.cause = "CONFIG";
     try {
       cfg = validateDeployConfig(readConfig());
     } catch (err) {
-      failAfterStoppedDeploy(stopped, oldHead, oldCfg, `ship.config.json ficou inválido após o pull: ${err?.message ?? err}`, cfg, quiescenceConfirmed);
+      throw new Error(`ship.config.json ficou inválido após o pull: ${err?.message ?? err}`);
     }
-    try {
-      const versionsAfterPull = validateVersionSources();
-      validateVersionCheckUnit(cfg, versionsAfterPull);
-    } catch (err) {
-      failAfterStoppedDeploy(
-        stopped,
-        oldHead,
-        oldCfg,
-        `E_VERSION_SOURCE: ${err instanceof Error ? err.message : String(err)}`,
-        cfg,
-        quiescenceConfirmed,
-      );
-    }
-    try { requireBackupPrerequisites(cfg); }
-    catch (error) { failAfterStoppedDeploy(stopped, oldHead, oldCfg, error.message, cfg, quiescenceConfirmed); }
-    const postPullConfigChanged =
-      cfg.stopCommand !== oldCfg.stopCommand ||
-      cfg.startCommand !== oldCfg.startCommand ||
-      cfg.dbPath !== prePullDbPath ||
-      backupDirFor(cfg) !== prePullBackupDir;
+    result.cause = "VERSION_SOURCE";
+    result.expected = deploymentVersion(cfg);
+    result.cause = "BACKUP_PREREQUISITES";
+    requireBackupPrerequisites(cfg);
     const postPullQuiescenceChanged =
       cfg.stopCommand !== oldCfg.stopCommand ||
       cfg.dbPath !== prePullDbPath ||
       backupDirFor(cfg) !== prePullBackupDir;
     if (stopped && !cfg.startCommand) {
-      failAfterStoppedDeploy(
-        stopped,
-        oldHead,
-        oldCfg,
-        "Deploy cancelado: o serviço foi parado, mas a configuração pós-pull não tem startCommand.",
-        cfg,
-        quiescenceConfirmed,
-      );
+      result.cause = "CONFIG";
+      throw new Error("Deploy cancelado: o serviço foi parado, mas a configuração pós-pull não tem startCommand.");
     }
-    if (postPullConfigChanged && postPullQuiescenceChanged) {
+    if (postPullQuiescenceChanged) {
       // A changed stop or snapshot boundary must be re-established with the
       // post-pull command. Mark stopped first: a partial stop is unsafe.
       if (cfg.stopCommand && cfg.stopCommand !== oldCfg.stopCommand) {
+        result.cause = "STOP";
         quiescenceConfirmed = false;
         stopped = true;
         let postPullStop;
         try {
           postPullStop = spawnSync(cfg.stopCommand, { shell: true, cwd: root, stdio: "inherit" });
         } catch (err) {
-          failAfterStoppedDeploy(stopped, oldHead, oldCfg, `stopCommand pós-pull lançou exceção: ${err?.message ?? err}`, cfg, quiescenceConfirmed);
+          throw new Error(`stopCommand pós-pull lançou exceção: ${err?.message ?? err}`);
         }
         if (postPullStop?.status !== 0) {
-          failAfterStoppedDeploy(stopped, oldHead, oldCfg, "stopCommand pós-pull falhou ao comprovar quiescência.", cfg, quiescenceConfirmed);
+          throw new Error("stopCommand pós-pull falhou ao comprovar quiescência.");
         }
         quiescenceConfirmed = true;
       }
       if (cfg.dbPath !== prePullDbPath || backupDirFor(cfg) !== prePullBackupDir) {
+        result.cause = "BACKUP";
         let postPullBackup;
         try {
           postPullBackup = performBackup(cfg, root);
         } catch (err) {
-          failAfterStoppedDeploy(stopped, oldHead, oldCfg, `Backup pós-pull falhou: ${err instanceof Error ? err.message : String(err)}`, cfg, quiescenceConfirmed);
+          throw new Error(`Backup pós-pull falhou: ${err instanceof Error ? err.message : String(err)}`);
         }
-        if (postPullBackup === false) failAfterStoppedDeploy(stopped, oldHead, oldCfg, "Backup pós-pull não produziu um snapshot verificável.", cfg, quiescenceConfirmed);
+        if (postPullBackup === false) throw new Error("Backup pós-pull não produziu um snapshot verificável.");
         if (postPullBackup) console.log(`Backup pós-pull: ${postPullBackup}`);
         else if (cfg.dbPath) console.warn(`Backup pulado: '${cfg.dbPath}' no manifesto não existe no repo.`);
       }
     }
 
-    // const changed = computed inside this rollback boundary
+    result.cause = "DIFF";
     let changed;
     try {
       changed = git(["diff", "--name-only", oldHead, "HEAD"])
@@ -1304,7 +1296,7 @@ async function deploy() {
         .map((file) => file.replace(/\r$/, "").replaceAll("\\", "/"))
         .filter(Boolean);
     } catch (err) {
-      failAfterStoppedDeploy(stopped, oldHead, oldCfg, `Leitura do diff falhou: ${err?.message ?? err}`, cfg, quiescenceConfirmed);
+      throw new Error(`Leitura do diff falhou: ${err?.message ?? err}`);
     }
     const watch = resolveSchemaWatch(cfg.schemaWatchPaths);
     const hits = watch.filter((watched) => {
@@ -1316,26 +1308,53 @@ async function deploy() {
       console.warn(`ATENÇÃO: possível migração de schema neste pull: ${hits.join(", ")} (forward-only).`);
     }
 
+    result.cause = "BUILD";
     if (cfg.buildCommand) {
       if (!runShell(cfg.buildCommand)) throw new Error("Build falhou — a revisão nova não foi iniciada.");
     } else {
       console.log("build: NA (reason: Nenhum build configurado; evidence: ship.config.json: buildCommand=null)");
     }
-    if (cfg.startCommand && !runShell(cfg.startCommand)) {
-      throw new Error("Start falhou — veja a saída acima / o log do seu startCommand.");
+    if (cfg.startCommand) {
+      result.cause = "START";
+      // O processo pode iniciar mesmo se o comando falhar.
+      quiescenceConfirmed = false;
+      if (!runShell(cfg.startCommand)) {
+        throw new Error("Start falhou — veja a saída acima / o log do seu startCommand.");
+      }
     }
     if (cfg.versionCheckUrl) {
-      const versions = validateVersionSources();
-      const unit = validateVersionCheckUnit(cfg, versions);
-      const expectedVersion = versions.get(unit);
-      await checkServedVersion(cfg, expectedVersion);
+      result.cause = "VERSION_SOURCE";
+      if (deploymentVersion(cfg) !== result.expected) {
+        throw new Error("A versão da unidade mudou após o pull.");
+      }
+      result.cause = "VERSION_CHECK";
+      await checkServedVersion(cfg, result.expected, version => {
+        result.observed = version;
+        if (version !== result.expected) result.cause = "VERSION_MISMATCH";
+      });
     }
   } catch (err) {
-    if (stopped) restoreStoppedDeployment(...(err?.rollbackArgs ?? [oldHead, oldCfg, cfg, quiescenceConfirmed]));
-    console.error(`Deploy falhou: ${err?.message ?? err}`);
-    process.exit(1);
+    if (stopped) {
+      result.recovery = "PENDING";
+      result.recoveryExpected = previous;
+      result.action = "Suspenda a promoção e abra incidente.";
+      try {
+        await restoreStoppedDeployment(oldHead, oldCfg, cfg, quiescenceConfirmed, result);
+      } catch (recoveryError) {
+        console.error(`rollback do deploy incompleto: ${recoveryError.message}`);
+      }
+    }
+    throw err;
   }
-  console.log("Deploy concluído.");
+}
+
+function reportCliError(err, prefix = "ship.mjs") {
+  if (err && err.code === "ENOENT") {
+    const bin = typeof err.syscall === "string" ? err.syscall.replace(/^spawn(Sync)?\s*/i, "") : "binário";
+    console.error(`ship.mjs: binário ausente ou fora do PATH: ${bin}. Instale/corrija (git, gh) e rode de novo.`);
+  } else {
+    console.error(`${prefix}: ${redactUrlsInMessage(err?.message ?? err)}`);
+  }
 }
 
 // ---------- dispatch ----------
@@ -1347,11 +1366,6 @@ try {
   else if (cmd === "deploy") await deploy();
   else usage();
 } catch (err) {
-  if (err && err.code === "ENOENT") {
-    const bin = typeof err.syscall === "string" ? err.syscall.replace(/^spawn(Sync)?\s*/i, "") : "binário";
-    console.error(`ship.mjs: binário ausente ou fora do PATH: ${bin}. Instale/corrija (git, gh) e rode de novo.`);
-  } else {
-    console.error(`ship.mjs: ${redactUrlsInMessage(err?.message ?? err)}`);
-  }
+  reportCliError(err);
   process.exit(1);
 }

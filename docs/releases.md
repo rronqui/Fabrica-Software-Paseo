@@ -78,3 +78,13 @@ O [Release Please](../.github/workflows/release-please.yml) só opera sobre a br
 - **Aprovação.** Confira o changelog, `package.json`, lockfile, manifesto e `quality` na revisão proposta. Faça o merge manual do PR de versão. A execução seguinte cria a tag e a release no GitHub. No modo manual, dispare novamente após o merge e confira a revisão da tag.
 
 Os históricos locais, provas da execução, inventário da máquina e backups ficam fora do repositório. Preserve-os separadamente. Para restaurar a distribuição anterior, use o pacote aprovado e o procedimento de reversão do [guia da Fábrica](../README.md).
+
+## Implantação e recuperação
+
+**Pacote.** A CLI sem serviço dispensa endpoint e banco. Preserve antes da atualização o pacote 0.4.0 aprovado, seu hash e o registro `.factory-install`. [Desfazer a instalação](../README.md#se-você-acabou-de-clonar-o-repositório) com `--rollback` restaura o estado original gerenciado e pode remover a CLI se o destino era vazio. Não seleciona a versão anterior. Para voltar à 0.4.0, suspenda a adoção e a promoção, preserve as evidências e proteja as alterações locais. Confira o hash aprovado e extraia o pacote à parte. Na origem 0.4.0 extraída, reinstale no mesmo destino com `node install.mjs --dest DESTINO`. Execute `node install.mjs --dest DESTINO --check` sem divergências e confirme que `node DESTINO/bin/factory.mjs --version` informa `0.4.0`. Se faltar prova ou houver divergência, interrompa. Não retome automaticamente. Essa versão exige verificação manual do serviço e leitores compatíveis com a saída antiga.
+
+**Dados persistentes.** Antes de uma implantação incompatível, o responsável pelos dados deve registrar backup verificável, prova de restauração, limite de reversibilidade e decisão de prosseguir. Bloqueie a implantação se faltar qualquer evidência ou autorização aplicável. Um snapshot isolado é insuficiente. Reverter o pacote ou confirmar o serviço anterior não desfaz migrações.
+
+**Serviço.** Somente com autorização específica, siga o [guia do Ship](../ship/SKILL.md#como-ler-o-resultado). Na versão com F8, confira o código de saída e o resumo final `DEPLOY `. Restrinja o acesso aos demais logs. Com saída 0, acompanhe a candidata `CONFIRMED`. Em `UNVERIFIED`, a saúde permanece desconhecida e requer conferência manual se houver serviço.
+
+Com saída 1, interrompa a promoção. Corrija a pré-condição em `BLOCKED`. Em `FAILED`, verifique manualmente o estado se não houve tentativa de parada. Mesmo uma parada parcial exige aguardar o único retorno. Se confirmado pela sondagem anterior, mantenha a versão anterior e investigue antes de repetir. Em `PENDING`, a versão ativa é incerta. Abra incidente e evite nova reversão automática.
