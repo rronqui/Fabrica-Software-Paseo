@@ -8,12 +8,20 @@ import {triage} from '../core/retro.mjs';
 import {begin,answer,requestChange,acceptChange} from '../core/slice.mjs';
 import {reconcile} from '../core/dispatch.mjs';
 import {integrate,requestReview,requestValidation,promote,status} from '../core/wave.mjs';
-import {summary} from '../core/summary.mjs';
+import {balance,summary} from '../core/summary.mjs';
 
 const [command,directory,runId,arg,...extra]=process.argv.slice(2);
 const json=file=>JSON.parse(readFileSync(file,'utf8'));
 
 async function main() {
+  if (command==='balance') {
+    try {
+      if (!directory || runId !== undefined || /^[\\/]{2}/.test(directory)) throw Error();
+      return balance(json(directory));
+    } catch {
+      throw Error('Não foi possível gerar o balanço.');
+    }
+  }
   if (!directory || !runId) throw Error('Uso: factory <ação> <pasta> <runId> [argumentos]');
   const root=realpathSync(directory),run=openRun(root,runId),adapter=new Paseo();
   if (command==='import') return importProgress(run,root,runId,json(arg));

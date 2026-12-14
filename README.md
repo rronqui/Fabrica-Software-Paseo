@@ -227,3 +227,29 @@ Se precisar voltar à versão anterior, preserve a issue, a branch, os commits e
 - `BLOCKED` deixa a atualização por fazer. Corrija a pré-condição. Em `FAILED` com `NOT_ATTEMPTED`, confira manualmente o estado antes de retomar.
 - `FAILED` continua sendo falha mesmo com `recovery` igual a `CONFIRMED`. Os usuários têm a versão anterior confirmada na sondagem. Mantenha-a e investigue antes de repetir.
 - Com `PENDING`, a versão ativa é incerta e pode haver indisponibilidade. Suspenda a promoção e abra incidente. Não repita automaticamente a reversão nem use o start como prova de saúde.
+
+## F9 · Balanço de ciclos
+
+Salve o exemplo como `entrada.json` e execute `node bin/factory.mjs balance entrada.json` ou, após instalar, `fabrica balance entrada.json`. O exemplo mostra apenas o formato de um ensaio.
+
+```json
+{
+  "from": "2026-01-01T00:00:00Z",
+  "to": "2026-01-02T00:00:00Z",
+  "records": [{
+    "target": "demo", "source": "registro", "observer": "equipe", "kind": "drill",
+    "summary": {"runId": "exemplo", "metrics": {"rework": []}}
+  }]
+}
+```
+
+A saída traz uma linha em `drills` com retrabalho zero. Só `kind: "real"` entra em `real` e na cobertura. Anonimize alvo, fonte, observador e ID antes de usar o comando. Esses quatro aliases são públicos. Mantenha a correspondência com os registros de fechamento em local privado. Prefira um extrato mínimo de `summary`.
+
+Para conferir um ciclo, localize o par alvo e ID na fonte e compare a linha com os registros originais na janela inclusiva.
+
+- Subtraia `opened` de `accepted` para obter o tempo de entrega. Confira separadamente `finished − started` do resumo para o tempo local. Ambas as durações são em milissegundos. Sem o par confirmado a duração é desconhecida.
+- Reconcilie `interventions` com as intervenções imprevistas, excluindo aprovações previstas. Em `summary.metrics.rework`, conte cada par de `taskId` e `reentryId` uma vez. Sem identidade ou motivo (`reason`), a contagem é desconhecida.
+- Informe `defects` somente com aceite, contando defeitos confirmados e vinculados entre o mais recente de `from` e `accepted` e o fim da janela. Sem acompanhamento, omita a medida.
+- Confira `incident.failed` na janela e subtraia da restauração confirmada em `incident.restored`. Restauração ausente ou posterior à janela gera `PENDING`. Use `"incident": "none"` para ausência observada de incidente (`NA`). Se vários incidentes impedirem uma medida única, omita o campo e registre a limitação na fonte.
+
+Zero é observado e `null` indica desconhecido. O balanço não estima custos nem decide adoção. Para voltar, consulte `fabrica summary ALVO ID` e o fechamento individual, sem migração.

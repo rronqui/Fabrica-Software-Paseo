@@ -86,3 +86,103 @@ export function summary(state, now = new Date()) {
       failures: [...incidents.values()], usage: [...observations.values()] },
   });
 }
+
+function check(condition) {
+  if (!condition) throw Error('Entrada inválida para o balanço.');
+}
+
+function instant(value) {
+  check(typeof value === 'string' &&
+    /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(value));
+  // Validate the local calendar day before applying the supplied offset.
+  const day = value.slice(0, 10);
+  const ms = Date.parse(value);
+  check(Number.isFinite(ms) && new Date(day).toISOString().slice(0, 10) === day);
+  return ms;
+}
+
+function elapsed(start, end) {
+  if (start == null || end == null) return null;
+  check(start <= end);
+  return end - start;
+}
+
+function count(value) {
+  if (value == null) return null;
+  check(Number.isSafeInteger(value) && value >= 0);
+  return value;
+}
+
+function reworkCount(metrics) {
+  if (metrics == null) return null;
+  check(typeof metrics === 'object' && !Array.isArray(metrics));
+  if (metrics.rework == null) return null;
+  check(Array.isArray(metrics.rework));
+  const pairs = new Set();
+  for (const item of metrics.rework) {
+    if (![item?.taskId, item?.reentryId, item?.reason].every(v => typeof v === 'string' && v.trim())) return null;
+    pairs.add(JSON.stringify([item.taskId, item.reentryId]));
+  }
+  return pairs.size;
+}
+
+function project(record, start, end) {
+  const { target, source, observer, kind, summary, incident } = record;
+  const runId = summary?.runId;
+  for (const alias of [target, runId, source, observer]) {
+    check(typeof alias === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(alias));
+  }
+  check(kind === 'real' || kind === 'drill');
+  const periods = [record.opened, record.accepted, summary.started, summary.finished]
+    .map(value => value == null ? null : instant(value));
+  check(periods.every(ms => ms == null || ms <= end));
+  const [opened, accepted, started, finished] = periods;
+  check(record.defects == null || accepted != null);
+
+  let recoveryMs = null;
+  if (incident === 'none') recoveryMs = 'NA';
+  else if (incident != null) {
+    const failed = instant(incident.failed);
+    const restored = incident.restored == null ? null : instant(incident.restored);
+    check(start <= failed && failed <= end);
+    recoveryMs = restored == null || restored > end ? 'PENDING' : elapsed(failed, restored);
+    periods.push(failed, restored);
+  }
+
+  const row = { target, runId, source, observer, deliveryMs: elapsed(opened, accepted),
+    localMs: elapsed(started, finished), interventions: count(record.interventions),
+    rework: reworkCount(summary.metrics), defects: count(record.defects), recoveryMs };
+  // Equal durations can hide conflicting periods. Keep endpoints private.
+  return { row, fingerprint: JSON.stringify([kind, periods, row]) };
+}
+
+// Pure projection of explicitly supplied observations, in first-seen order.
+export function balance({ from, to, records }) {
+  const start = instant(from), end = instant(to);
+  check(start <= end && Array.isArray(records) && records.length > 0);
+  const real = [], drills = [], seen = new Map();
+  for (const record of records) {
+    const { row, fingerprint } = project(record, start, end);
+    const key = JSON.stringify([row.target, row.runId]);
+    if (seen.has(key)) {
+      check(seen.get(key) === fingerprint);
+      continue;
+    }
+    seen.set(key, fingerprint);
+    (record.kind === 'real' ? real : drills).push(row);
+  }
+
+  const coverage = {};
+  for (const name of ['deliveryMs', 'localMs', 'interventions', 'rework', 'defects', 'recoveryMs']) {
+    const totals = { observed: 0, unknown: 0, na: 0, pending: 0 };
+    for (const row of real) {
+      const value = row[name];
+      if (value === null) totals.unknown++;
+      else if (value === 'NA') totals.na++;
+      else if (value === 'PENDING') totals.pending++;
+      else totals.observed++;
+    }
+    coverage[name] = totals;
+  }
+  return { from, to, real, drills, coverage };
+}
