@@ -119,11 +119,18 @@ function reworkCount(metrics) {
   if (metrics.rework == null) return null;
   check(Array.isArray(metrics.rework));
   const pairs = new Set();
+  let partial = false;
   for (const item of metrics.rework) {
-    if (![item?.taskId, item?.reentryId, item?.reason].every(v => typeof v === 'string' && v.trim())) return null;
+    check(item !== null && typeof item === 'object' && !Array.isArray(item));
+    const fields = [item.taskId, item.reentryId, item.reason];
+    check(fields.every(value => value == null || typeof value === 'string'));
+    if (fields.some(value => !value?.trim())) {
+      partial = true;
+      continue;
+    }
     pairs.add(JSON.stringify([item.taskId, item.reentryId]));
   }
-  return pairs.size;
+  return partial ? null : pairs.size;
 }
 
 function project(record, start, end) {

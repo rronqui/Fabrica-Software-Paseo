@@ -105,3 +105,53 @@ test('AC9.1 balance CLI reads one isolated input and redacts failures', t => {
   }
   assert.deepEqual(readdirSync(cwd), [name]);
 });
+
+const retry = { taskId: 't', reentryId: 'r', reason: 'SECRET' };
+const numericReason = { ...retry, reason: 42 };
+const invalidRework = [
+  [{ taskId: 't', reentryId: 'a' }, numericReason], [numericReason],
+  [{ ...retry, taskId: false }], [{ ...retry, reentryId: [] }],
+  [{ taskId: null, reason: {} }], [null], [[]], ['retry']
+];
+const partialRework = ['taskId', 'reentryId', 'reason'].flatMap(key =>
+  [undefined, null, '', '  '].map(value => {
+    const item = { ...retry };
+    if (value === undefined) delete item[key];
+    else item[key] = value;
+    return [item];
+  }));
+
+function reworkInput(...lists) {
+  return { from: '2026-01-01T00:00:00Z', to: '2026-01-01T00:00:01Z',
+    records: lists.map((rework, i) => ({ target: 'a', source: 'log', observer: 'ops', kind: 'real',
+      summary: { runId: 'run' + i, metrics: { rework } } })) };
+}
+
+test('AC9.1 balance API rejects invalid rework types even after partial data', () => {
+  assert.equal(typeof reporting.balance, 'function', 'balance must be exported');
+  for (const items of invalidRework) {
+    assert.throws(() => reporting.balance(reworkInput(items)), JSON.stringify(items));
+  }
+  const report = reporting.balance(reworkInput(...partialRework));
+  assert.deepEqual(report.real.map(row => row.rework), partialRework.map(() => null));
+});
+
+test('AC9.1 balance CLI rejects invalid rework types even after partial data', t => {
+  assert.equal(typeof reporting.balance, 'function', 'balance must be exported');
+  const cwd = mkdtempSync(join(process.cwd(), 'balance-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const cli = fileURLToPath(new URL('../bin/factory.mjs', import.meta.url));
+  const run = input => {
+    writeFileSync(join(cwd, 'PRIVATE.json'), JSON.stringify(input));
+    return spawnSync(process.execPath, [cli, 'balance', 'PRIVATE.json'], { cwd, encoding: 'utf8' });
+  };
+  for (const items of invalidRework) {
+    const result = run(reworkInput(items));
+    assert.equal(result.status, 1, JSON.stringify(items));
+    assert.ok((result.stdout + result.stderr).trim());
+    assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE|SECRET|balance-[a-z0-9]{6}/i);
+  }
+  const result = run(reworkInput(...partialRework));
+  assert.equal(result.status, 0);
+  assert.deepEqual(JSON.parse(result.stdout).real.map(row => row.rework), partialRework.map(() => null));
+});
