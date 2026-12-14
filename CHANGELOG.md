@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.5.0...v0.6.0) (2026-12-14)
+
+
+### Features
+
+* consolidar ciclos reais de entrega ([#20](https://github.com/rronqui/Fabrica-Software-Paseo/issues/20)) ([ceab58b](https://github.com/rronqui/Fabrica-Software-Paseo/commit/ceab58b8fdfe114370df98b7ce29e9f9a9f5b711))
+
 ## [0.5.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.4.0...v0.5.0) (2026-12-14)
 
 
