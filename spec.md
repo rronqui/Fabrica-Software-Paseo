@@ -207,3 +207,9 @@ A base é o conjunto de originais autorizados, associado ao inventário inicial.
 - **AC8.3b** · Para mudança incompatível com dados persistentes, exigir no [guia](README.md#f8--operação-e-recuperação) prova de backup e restauração, limite de reversibilidade e decisão do responsável. Sem evidência aplicável, bloquear essa implantação. O retorno do serviço não atesta recuperação dos dados. Aceite por leitura independente.
 
 Sem nova opção, arquivo operacional ou mecanismo de reversão. A duração inclui a recuperação e os diagnósticos ficam separados do resumo. O ensaio isolado não certifica produção.
+
+## F9 · Balanço operacional
+
+- **AC9.1** — Consolidar ciclos por alvo e ID com origem e janela explícitas. Separar ensaios, duração local e tempo de entrega. Preservar lacunas, privacidade, resumo individual e checkpoints. Conferir API e CLI em `tests/summary.test.mjs`.
+- **AC9.2** — Verificar separadamente dois ciclos reais distintos, fontes, limites e conferência manual de um ciclo. Sem exigir incidente.
+- **AC9.3** — Registrar decisão, responsável, restrições e retorno segundo as prioridades do plano de evolução em F9. A medição não autoriza ampliação automática.
