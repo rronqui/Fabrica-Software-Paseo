@@ -10,7 +10,7 @@ import { validateQualityReportFile } from "../../tdd-orchestrator/lib/quality.mj
 const DEFAULT_SCHEMA_WATCH_PATH = "src/lib/db.ts";
 
 // The legacy CLI remains identifiable; new policy runs require a real report.
-export function validateShipQuality(root, { reportPath, required = false, contextPath } = {}) {
+export function validateShipQuality(root, { reportPath, required = false, contextPath, includeCause = false, onLosses } = {}) {
   try {
     if (typeof required !== "boolean") throw Error("quality required must be boolean");
     if (reportPath === undefined) {
@@ -23,9 +23,11 @@ export function validateShipQuality(root, { reportPath, required = false, contex
         return { ok: true, errors: [], report: null, legacy: true };
       }
     }
-    return { ...validateQualityReportFile(root, reportPath, contextPath), legacy: false };
+    return { ...validateQualityReportFile(root, reportPath, contextPath, "delivery", { includeCause, onLosses }), legacy: false };
   } catch (error) {
-    return { ok: false, errors: [error.message], report: null, legacy: false };
+    const result = { ok: false, errors: [error.message], report: null, legacy: false };
+    if (includeCause && ["missing", "mismatch", "rejected"].includes(error.cause)) result.cause = error.cause;
+    return result;
   }
 }
 

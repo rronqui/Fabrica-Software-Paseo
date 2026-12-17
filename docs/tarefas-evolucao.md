@@ -2,7 +2,7 @@
 
 [Plano e critérios comuns](evolucao.md) · [F4](#f4) · [F5](#f5) · [F6](#f6) · [F7](#f7) · [F8](#f8) · [F9](#f9)
 
-**Estado inicial das seis fases · propostas, sem execução.** Cada linha pode virar um ticket. A coluna **Após** contém todos os predecessores diretos obrigatórios, encurtados para o sufixo da fase. Por exemplo, `02 + 03` na F4 exige F4.02 **e** F4.03 concluídas. `Entrada` exige a decisão de abertura e a versão de partida aceita. A linha do gate inclui o fechamento de versão previsto no plano.
+**Revisão da F6 após a 0.6.0.** F4, F5 e F7–F9 permanecem como histórico. A abertura da F6 já foi decidida. A revisão local está em curso. Ativação e entrega dependem de [G6](../tasks.md#f6). Cada linha pode virar um ticket. A coluna **Após** contém todos os predecessores diretos obrigatórios, encurtados para o sufixo da fase. Por exemplo, `02 + 03` na F4 exige F4.02 **e** F4.03 concluídas. `Entrada` exige a decisão de abertura e a versão de partida aceita. A linha do gate inclui o fechamento de versão previsto no plano.
 
 ## Uso da skill `$fabrica` em cada fase
 
@@ -26,7 +26,7 @@ O coordenador segue o [plano de evolução](evolucao.md) e o [guia do Paseo](pas
 |---|---|---|
 | F4 | Seleção da demanda da CLI com dois IDs e alvo temporário | Vitest cobre caminhos explícitos e regressões do Ship |
 | F5 | Estender [onda local](../tests/wave.test.mjs) para preservação e retomada | O exemplo acompanhado confirma a leitura por sessões reais |
-| F6 | Exercitar a regra de decisão com eventos e registros locais | O PR da fase confirma permissões, evento e integração com `quality` |
+| F6 | Exercitar a decisão do Ship sobre prova e revisão correntes | Ensaio isolado de bloqueio, seguido do PR de produto e do PR de versão reais |
 | F7 | Exercitar o mapeamento de tipo na abertura e entrega | Vitest mantém a cobertura das convenções anteriores |
 | F8 | Simular a decisão de recuperação com tempo controlado | O ensaio local confirma a sequência física de parada e retorno |
 | F9 | Estender [resumo](../tests/summary.test.mjs) para deduplicação e dados parciais | Comparar o relatório com os registros dos dois ciclos reais |
@@ -40,7 +40,7 @@ Usar a [suíte Vitest existente](../vitest.config.ts) como regressão. Se ela j�
 - Liberar `04` após os predecessores indicados. Obter GREEN no teste de `02`, refatorar se necessário e repetir RED → GREEN → refatoração para cada regra restante. Cada frente paralela precisa do próprio RED para o comportamento que vai implementar. Em `05` ou após revisão, aplicar o mesmo ciclo a qualquer correção comportamental.
 - `05` confere a candidata, guia, exemplos e distribuição. Para novo arquivo de runtime, conferir a lista explícita de [arquivos do pacote](../package.json), instalação e retorno. Liberar `06` e `07` sem escrita no produto. O gate espera ambos. Se houver correção após GREEN aceito, preservar o histórico e abrir nova fatia para o comportamento afetado. Renovar as provas da nova revisão.
 - Validador e responsável pelo produto dividem o fechamento. O validador verifica as condições do gate e os [critérios comuns](evolucao.md). O produto registra a decisão e conduz o corte. Um ticket de revisão terminado com achado bloqueante não libera o gate. A validação técnica, o PR comum e a publicação têm resultados distintos.
-- As provas abaixo descrevem cenários, sem impor quantidade de arquivos ou de testes. Usar a suíte existente para regressão. Aproveitar o PR e o pacote reais da fase para verificar a entrega, sem criar PRs, serviços ou releases artificiais.
+- As provas abaixo descrevem cenários, sem impor quantidade de arquivos ou de testes. Usar a suíte existente para regressão. Aproveitar o PR e o pacote reais da fase para verificar a entrega, sem criar PRs, serviços ou releases artificiais. A única exceção da F6 é o ensaio autorizado de 03 para provar bloqueios que não devem ser induzidos na branch padrão.
 
 ## Primeiro ciclo TDD de cada fase
 
@@ -50,7 +50,7 @@ Os exemplos abaixo orientam a passagem de `01` para `02` e `04`. São propostas 
 |---|---|---|---|
 | AC4.1 | Abrir B com provas próprias após A, sem editar a configuração | A abertura de B falha por não aceitar a seleção da demanda ou por consultar a base de A | A abertura usa somente as provas vigentes de B e mantém a configuração intacta |
 | AC5.1 | Disponibilizar o original aos revisores depois de GREEN | O leitor não encontra os bytes anteriores sem cópia manual | O leitor acessa a base preservada e o conteúdo confere com o hash inicial |
-| AC6.1 | Bloquear PR sem atestação, mesmo com os demais controles aprovados | A decisão de qualidade aceita o evento de exemplo sem registro válido | O evento sem registro é recusado e o mesmo evento com atestação vigente é aceito |
+| AC6.2 | Decidir localmente sobre a prova da ponta avaliada | A mesma decisão favorável é obtida com a ponta correta e com outra ponta | Em 04a, apenas a prova vinculada à ponta correta é elegível. O envio ao GitHub é testado em 04b |
 | AC7.1 | Levar uma demanda documental da abertura ao PR | A entrada ou o reconhecimento da branch rejeita o tipo `docs` | A entrega simulada conserva o tipo e o vínculo da issue |
 | AC8.2 | Distinguir tentativa de retorno de restauração comprovada | O resultado não sinaliza a recuperação pendente quando o serviço anterior não responde | A implantação falha e informa recuperação pendente e próxima ação humana |
 | AC9.1 | Consolidar uma execução repetida sem inventar medições | A consolidação diverge do esperado para um ID repetido com leitura parcial | Uma execução contada, com a medição ausente identificada como desconhecida |
@@ -110,41 +110,49 @@ Em `07` e no gate, conferir o vínculo **aceite → tarefa → teste ou prova se
 **Paralelismo e retorno.** O guia pode evoluir em paralelo ao tratamento dos arquivos. A integração é dona da alteração no texto da atribuição. Na versão anterior, voltar à [preservação manual verificada](paseo.md#preserve-a-base-para-os-revisores) somente com originais comprovados.
 
 <a id="f6"></a>
-## F6 · Conferir a revisão da mudança que vai entrar no GitHub
+## F6 · Governança automática de PRs
 
-**Resultado.** O check obrigatório detecta PR sem comprovação da revisão correspondente à base e ao conteúdo proposto. O fluxo individual continua possível com revisores independentes.
+**F6.05 · Q71 · Retomada.** Após desarme isolado confirmado, confira a primeira decisão no mesmo PR e ponta. Em produto ou versão, verifique o `failure` de cada controle explicitamente reprovado. Se a resposta vier vazia, interrompa a publicação e use `reconcile` para conferir o histórico antes de repetir. Preserve o recibo. Com destino divergente, mantenha o bloqueio. Corrija a prova e retome no destino conferido. A versão continua exigindo decisão própria. Consulte o [contrato](../contracts/interface-contract.md#q71).
 
-**Decisão de desenho para este repositório.** O validador verifica as provas originais, separação dos revisores, cobertura do diff e correspondência entre arquivos avaliados e commit. O responsável pelo repositório pessoal atesta esse resultado em um [comentário do PR](https://docs.github.com/en/rest/issues/comments). O check consulta os metadados do GitHub e exige que o ID numérico do autor corresponda ao ID do proprietário do repositório de destino. Uma conta de organização ou mudança de titular exige rever essa regra antes de ativar o controle. O comentário não substitui a validação local nem comprova, sozinho, a independência dos pareceres.
+**Planejamento original após F9.** O [plano de tarefas](../tasks.md#f6) é a fonte das dependências e dos marcos de G6. A [especificação](../spec.md#f6--governança-automática-de-prs) define os sete aceites. Usar a [decisão de arquitetura](../plan.md#f6), o [contrato de publicação](../contracts/interface-contract.md#f6) e o [roteiro de implantação](releases.md#f6) juntos.
 
-**Registro.** Vincular repositório, número do PR, SHA da base e da ponta, digest do produto revisado, referência da prova, IDs dos dois pareceres, resultado do validador e ausência de P0/P1. Conferir os SHAs contra o PR corrente. O digest identifica o inventário local e deve ser conferido com a prova local. Não comparar esse digest com um SHA Git nem publicar os registros privados. Guardar no resultado do check o ID do comentário e a impressão digital do conteúdo avaliado. Ao substituir uma atestação, referenciar expressamente o ID anterior e a razão da troca. Exigir um único registro vigente para o par de SHAs. Não editar a aprovação anterior para corrigi-la.
+```mermaid
+flowchart LR
+  A[01 · SDD e contrato comum] --> B[02 · RED da decisão]
+  A --> C[03 · Viabilidade]
+  B --> V{Ambos aprovados}
+  C --> V
+  V --> D[04a · GREEN da decisão]
+  D --> E[04b · TDD do Ship]
+  E --> P{04b e 04c concluídas com aceite documental de 04d}
+  H --> P
+  P --> F[04d · Versão]
+  V --> H[04c · Bootstrap]
+  H --> I[05 · Integração]
+  F --> I
+  I --> J[06 · Técnica]
+  I --> K[07 · Requisitos]
+  J --> L[G6 · Validação e corte]
+  K --> L
+```
 
-**Vigência e merge.** A partir da F6, para os PRs que usam essa atestação, abrir sem solicitar auto-merge e exigir conferência final do mantenedor antes do merge manual. Manter a configuração global intacta. O responsável pelo produto confirma esse limite em F6.01. Se exigir revogação automática com auto-merge, parar antes de implementar e rediscutir a solução. O [CI atual](../.github/workflows/ci.yml) não recebe eventos de comentários. Um resultado verde comprova o instante da checagem. A última leitura e o merge são operações distintas, com risco residual de alteração entre elas.
+**Conferência de 05.** Na primeira retomada, confira separadamente o estado do pedido e cada sucesso, inclusive após reabertura. Não avance com desarme pendente ou geração sem renovação. Antes de preparar o alvo, consulte `check` para identificar veto a squash, fila e aprovação obrigatória. Para recuperar uma adesão, siga o [protocolo de retorno](../contracts/interface-contract.md#f6) e confira o reinício em processos distintos conforme as [tarefas de integração](../tasks.md#f6).
 
-**Transição sem depender da versão em construção**
+### Matriz de verificação
 
-1. Em F6.02–05 exercer a regra e o evento de versão localmente. Concluir as revisões F6.06–07 e a validação da Fábrica sem depender do novo check remoto.
-2. Em G6, após `TECHNICALLY_APPROVED` e autorização externa, conferir a promoção e o plano do Ship. Usar o caminho assistido para enviar a branch e abrir o PR de produto em rascunho, sem auto-merge. A versão coordenadora anterior solicita auto-merge em `ship`. Não executar esse comando para o ensaio. Preservar issue, evidências e proteções.
-3. Observar o check recusar por ausência de registro, com os demais controles aprovados. Publicar a atestação da mesma revisão e reexecutar o check consultando o registro atual. A [reexecução do Actions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs) usa a revisão do evento original. Se a base ou a ponta mudar, obter uma execução do evento atualizado e renovar a análise.
-4. Marcar o PR como pronto, aguardar o CI correspondente e reconferir a atestação imediatamente antes do merge. Integrar manualmente somente com AC6.1–2 e o caso local de AC6.3 comprovados. Confirmar o controle na branch padrão e no PR real de versão antes de `RELEASE_READY`. Se falhar, interromper o corte, corrigir por PR e repetir as verificações afetadas.
-
-| ID | Após | Responsável e saída verificável |
+| Aceite | Tarefas que produzem a prova | Menor observação útil |
 |---|---|---|
-| F6.01 | Entrada | Produto e arquitetura · confirmar titular, regra do registro, alcance do merge manual e risco residual. Sem concordância, bloquear a implementação. |
-| F6.02 | 01 | Testes · definir exemplo comum de registro e demonstrar falta de bloqueio para prova ausente ou de outra revisão. Distinguir SHA da ponta do merge temporário do Actions. |
-| F6.03 | 01 | Integrador · conferir em leitura permissões, evento, acesso ao registro e reexecução. O mantenedor confere o diff do workflow e do verificador contra a base confiável antes de aceitar a evidência da candidata. Verificar que o PR em rascunho é viável ou usar PR comum sem auto-merge, mantendo retenção manual. |
-| F6.04 | 02 + 03 | Desenvolvimento · produzir o resumo, conferir o registro no [CI](../.github/workflows/ci.yml) e permitir ao Ship abrir ou atualizar PR sem solicitar auto-merge. Paralelizar escritas apenas em alvos isolados. Um dono liga o resultado ao `quality`. |
-| F6.05 | 04 | Integrador · conferir localmente eventos de PR comum, de versão e push. Simular registro ausente, válido e invalidado no mesmo cenário. Preparar o roteiro assistido de G6 sem publicar a candidata. |
-| F6.06 | 05 | Revisor técnico · verificar identidade do emissor por metadados do GitHub, base e ponta vigentes, estados contraditórios, ausência de provas privadas e comportamento do CI em push. |
-| F6.07 | 05 | Revisor de requisitos · rastrear pareceres até o registro de exemplo e verificar o procedimento de operação individual e de interrupção do merge pelo guia. |
-| G6 | 06 + 07 | Validador e produto · validar a candidata local e cumprir a transição descrita acima. Conferir AC6.1–3 nas etapas indicadas antes de encerrar o corte. |
+| AC6.1 | 03, 04b, 04c, G6 | No laboratório, isolar o bloqueio de cada controle e conferir os SHAs avaliados. Localmente, parametrizar os resultados da seção 14.2. Reutilizar o push real para conferir CI. |
+| AC6.2 | 02, 04a, 06 | Variar a mesma prova válida em identidade, cobertura, bloqueio e origem da promoção. Conferir que nenhuma negativa autoriza sucesso. Inspecionar o conteúdo público. |
+| AC6.3 | 04b, 04d, 05, G6 | Em novo ciclo RED → GREEN, observar com transporte simulado que o Ship não envia pedido antecipado. Em PR novo ou existente, só três sucessos e releitura válida permitem um pedido para a ponta esperada. Observar integração automática no produto e retenção para decisão no PR de versão real. Simular retomada com auto-merge previamente armado. |
+| AC6.4 | 04b, 04d, 05, 06 | Usar relógio simulado para expirar a espera sem pedido de merge e retomar sem duplicação. Variar base, ponta ou PR na releitura. Interromper entre as duas publicações, retomar e retirar, inclusive com resposta desconhecida. Distinguir PR aberto e integrado. |
+| AC6.5 | 01, 03, 04b, 04c, 05 | Reusar os exemplos de 01 no produtor e consumidor e verificar a passagem real do registro em 05. Comparar projeto novo e existente com personalização. Conferir leitura sem efeito, diferença mínima, segunda execução vazia, regra retirada após adesão e recuperação de alteração parcial. |
+| AC6.6 | 04c, 07, G6 | Distinguir ausência, consulta indisponível e capacidade provada. Confirmar a rota escolhida na versão real. Sem exigir criar credencial para teste. |
+| AC6.7 | 04a, 04b, 04c, 05, G6 | Reusar regressões das rotas locais e do plano sem efeitos. Conferir pacote extraído, recuperação do emissor e política, tag e versão. |
 
-**Aceite G6**
+O primeiro RED exige uma falha de comportamento observável em uma entrada local executável. Se a base já recusar o exemplo, selecionar outra lacuna de elegibilidade do AC6.2 antes de iniciar 04a. Falha de importação e pedido de merge não demonstram esse aceite.
 
-- **AC6.1** · Sem registro, `quality` recusa o PR pelo motivo esperado. Com registro íntegro do titular para aquela base e ponta, resultado aprovado, dois pareceres distintos e zero P0/P1, o check passa se testes e segurança passarem. Rejeitar atestação de outra conta, texto no corpo do PR, registro incompleto ou conflitante e falha de consulta.
-- **AC6.2** · Na conferência final, reler o PR e o registro pelo ID e comparar base, ponta, autor e conteúdo com a execução aprovada. Edição, retirada, nova revisão, conflito ou consulta indisponível interrompem o merge mesmo com o check anterior verde. Resolver o conflito, registrar nova atestação válida e exigir nova verificação. Demonstrar em simulação que uma leitura válida seguida de alteração ou ausência resulta em parada. No PR real registrar a leitura final e confirmar auto-merge desligado. Não exigir commit vazio ou exclusão de comentário real.
-- **AC6.3** · Antes do merge do produto, confirmar localmente que o PR de versão usa o parecer dos arquivos gerados e que o push não requer dados de PR. Depois do merge, verificar `quality` no push real e no PR de versão, com atestação própria e merge manual. A exceção do [vínculo de issue](../release-bootstrap/scripts/check-linked-issue.mjs) não dispensa revisão.
-
-**Paralelismo e retorno.** As duas frentes de F6.04 não podem escrever no mesmo arquivo. F6.06 e F6.07 precisam terminar antes da autorização de merge. Se o controle travar o próprio PR, corrigir na branch mantendo o check obrigatório. Após publicação, uma reversão requer PR revisado sob a política vigente, com conferência manual preservada.
+Preferir casos parametrizados onde só muda o dado de entrada. Reaproveitar [Ship e promoção](../tests/ship-run.test.mjs), [ondas](../tests/wave.test.mjs), [bootstrap](../release-bootstrap/test/bootstrap.test.mjs) e [integração do Ship](../ship/bin/ship.test.mjs) de acordo com o executor. Simular falhas de rede e corridas localmente. Não induzir falhas em produção. O protocolo remoto não cabe em um teste unitário. Registrar uma referência por evidência e reutilizá-la nos aceites pertinentes.
 
 <a id="f7"></a>
 ## F7 · Entregar documentação e manutenção pelo Ship
@@ -244,14 +252,13 @@ Se ainda não houver os dois ciclos exigidos em AC9.2, manter G9 aberto. A decis
 
 ## Leitura rápida das dependências
 
-A tabela de cada fase é a referência. F4, F5, F7, F8 e F9 compartilham o mesmo desenho. F6 exige também a confirmação de viabilidade antes de programar o produtor e o consumidor.
+A tabela de cada fase é a referência. F4, F5, F7, F8 e F9 compartilham o mesmo desenho. Para a F6 usar o [grafo próprio](#f6), que detalha a etapa 04.
 
 ```mermaid
 flowchart LR
   A["01 · SDD aprovado"] --> B["02 · TDD · RED"]
   A --> C["03 · Preparação independente"]
   B --> D["04 · GREEN e refatoração se necessária"]
-  C -. "Também antes de 04 na F6" .-> D
   C --> E["05 · Integração"]
   D --> E
   E --> F["06 · Revisão técnica"]
@@ -262,4 +269,4 @@ flowchart LR
   J --> K["Publicação verificada e fechamento"]
 ```
 
-Sem estimativas de duração, a cadeia com mais etapas é `01 → 02 → 04 → 05 → (06 e 07) → G`. Se `03` terminar mais tarde, a integração aguardará essa frente. Na F6, `04` já aguarda as duas. Quando houver estimativas reais, atualizar o caminho crítico pelo término mais tardio dos predecessores. Aumentar o número de agentes não reduz a espera por uma decisão externa.
+Nas cinco fases do grafo acima, a cadeia com mais etapas é `01 → 02 → 04 → 05 → (06 e 07) → G`. Se `03` terminar mais tarde, a integração aguardará essa frente. Quando houver estimativas reais, atualizar o caminho crítico pelo término mais tardio dos predecessores. Aumentar o número de agentes não reduz a espera por uma decisão externa.

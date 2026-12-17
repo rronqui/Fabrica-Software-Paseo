@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
+import {legacyGitHub} from '../tests/legacy-github.mjs';
 import * as quality from '../tdd-orchestrator/lib/quality.mjs';
 const {captureInventory}=quality;
 const contextDigest=report=>fixtureDigest(report);
@@ -65,6 +66,7 @@ function harness(root,{existingPr=false,onCall=()=>{}}={}){
   }
   if(command==='gh'){
    if(args[0]==='repo')return 'fixture-owner/fixture-repo';
+   if(args[0]==='api'&&args.includes('--hostname'))return legacyGitHub(args,'fixture-owner/fixture-repo');
    if(args[0]==='api')return String(args[1]).endsWith('/labels')?'enhancement\nbug':'main';
    if(args[0]==='pr'&&args[1]==='list')return existingPr?'https://github.com/fixture-owner/fixture-repo/pull/12':'';
    if(args[0]==='pr'&&args[1]==='view')return JSON.stringify({body:'Initial fixture body'});

@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import timers from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { verifyGitHandoff } from '../core/handoff.mjs';
 import { openRun } from '../core/store.mjs';
@@ -56,7 +57,7 @@ function fixture(t, { legacy = false } = {}) {
   return root;
 }
 
-function writeQuality(root, dir, { id, baseline, branch = 'main', stage = 'planning' }) {
+function writeQuality(root, dir, { id, baseline, branch = 'main', stage = 'planning', generated }) {
   const { digest: revision } = captureInventory(root);
   const report = {
     schema_version: 1,
@@ -74,7 +75,11 @@ function writeQuality(root, dir, { id, baseline, branch = 'main', stage = 'plann
   if (stage === 'planning') {
     report.plan = { documentation: 'Update README', security: 'Inspect the fixture', review: 'Independent review' };
   } else {
-    report.changes = [
+    if (generated) {
+      report.context.criteria[0].description = 'Verify the generated Node release and rollback.';
+      report.changes = generated.map(path => ({ path, impact: 'none', reason: 'Release Please Node',
+        features: [], acceptance: [], tests: [], docs: [] }));
+    } else report.changes = [
       { path: sourceFile, impact: 'functional', reason: 'Update answer', features: ['F-FIXTURE'],
         acceptance: ['AC-FIXTURE'], tests: [testFile], docs: [docsFile] },
       { path: docsFile, impact: 'none', reason: 'Document answer', features: [], acceptance: [], tests: [], docs: [] },
@@ -143,20 +148,188 @@ function approve(root, { context, baseline, revision }) {
 }
 
 const callMarker = 'SHIP_FIXTURE_CALL ';
+const stateMarker = 'SHIP_FIXTURE_STATE ';
+
+// Synthetic REST responses for §14.4. Classic protection and effective rules
+// are independent. The default fixture has no F6 adoption.
+function githubDouble(remote, branch, number, url) {
+  const { rules = [], quality = 'success', baseSha = 'b'.repeat(40), headSha = 'a'.repeat(40),
+    previous, session = {} } = remote;
+  const { defaultBranch = 'main' } = remote;
+  const repo = { id: 42, full_name: 'fixture-owner/fixture-repo', default_branch: defaultBranch, fork: false,
+    allow_auto_merge: true, permissions: { push: true, admin: true } };
+  const { merged = false, draft = false, mergeSha = null, events = [], commits = {} } = remote;
+  const pr = { number, html_url: url, state: merged ? 'closed' : 'open', draft, merged,
+    user: { login: 'fixture-author', type: 'User' }, labels: [], merge_commit_sha: mergeSha,
+    head: { repo, ref: branch, sha: headSha }, base: { repo, ref: defaultBranch, sha: baseSha } };
+  if (remote.author) pr.user = remote.author;
+  if (remote.sourceRepo) pr.head.repo = { ...repo, ...remote.sourceRepo };
+  if (remote.baseRepo) pr.base.repo = { ...repo, ...remote.baseRepo };
+  if (remote.baseRef) pr.base.ref = remote.baseRef;
+  if (remote.title) pr.title = remote.title;
+  if (remote.labels) pr.labels = remote.labels;
+  const statuses = session.statuses ??= [];
+  // Response counters are local to one invocation.
+  let repoReads = 0, pullReads = 0, branchReads = 0, protectionReads = 0, ruleReads = 0, posts = 0;
+  let offline = false;
+  return (args, input) => {
+    if (offline) throw Error('Sem conexão simulada');
+    const resource = args.find(arg => /^(\/?repos\/|\/?user$)/.test(arg));
+    const endpoint = resource?.split('?')[0].replace(/^\//, '');
+    const route = endpoint?.replace('repos/' + repo.full_name, '');
+    const page = Number(new URLSearchParams(resource?.split('?')[1]).get('page') ?? 1);
+    pr.auto_merge = session.armed ? { enabled_by: { id: 202 }, merge_method: 'squash' } : null;
+    if (route === '') return ++repoReads === 2 && remote.secondRepo ? remote.secondRepo(repo) : repo;
+    if (route === 'user') return { id: 202, login: 'fixture-publisher' };
+    const main = merged ? mergeSha : pr.base.sha;
+    if (route === '/branches/' + defaultBranch) return { name: defaultBranch, protected: true, commit: { sha: main },
+      protection: remote.protection?.summary ?? { enabled: false, required_status_checks: { contexts: [] } },
+      ...remote.branchOverrides?.[++branchReads] };
+    if (route === '/branches/' + defaultBranch + '/protection') {
+      if (++protectionReads === 2 && remote.secondFull) return remote.secondFull;
+      return remote.protection.full;
+    }
+    if (route === '/rules/branches/' + defaultBranch) {
+      if (page > 1) return [];
+      const current = ++ruleReads === 2 && remote.secondRules !== undefined ? remote.secondRules : rules;
+      if (current === null) throw Error('Leitura simulada indisponível');
+      return current.map(rule => ({ ...rule, ruleset_id: previous.id,
+        ruleset_source_type: 'Repository', ruleset_source: repo.full_name }));
+    }
+    if (previous && route === '/rulesets/' + previous.id) {
+      return { ...previous, source_type: 'Repository', source: repo.full_name, rules, bypass_actors: [] };
+    }
+    if (route === '/git/ref/heads/' + defaultBranch) return { object: { sha: main, type: 'commit' } };
+    if (route.startsWith('/git/commits/')) return commits[route.split('/').at(-1)];
+    if (route === '/pulls/' + number) {
+      if (++pullReads === 2 && remote.secondPull) return remote.secondPull(pr);
+      return remote.pullResponse ? remote.pullResponse(pr, pullReads) : pr;
+    }
+    if (route === '/pulls' || route === '/commits/' + headSha + '/pulls') {
+      if (page > 1 || merged) return [];
+      return [pr];
+    }
+    if (route === '/issues/' + number + '/events' || route === '/issues/' + number + '/timeline') return events;
+    if (route === '/commits/' + headSha + '/check-runs' || (mergeSha && route === '/commits/' + mergeSha + '/check-runs')) {
+      if (remote.failChecks) throw Error('CI indisponível');
+      if (remote.firstLatency !== undefined && !session.delayed &&
+          statuses.filter(s => s.state === 'success').length === 2) {
+        session.delayed = true;
+        session.elapsed += remote.firstLatency;
+      }
+      const sha = route.split('/')[2];
+      const final = merged && sha === mergeSha;
+      const result = sha === mergeSha ? remote.mergeQuality : quality;
+      const link = { number, head: { sha: headSha, ref: pr.head.ref }, base: { sha: baseSha, ref: pr.base.ref } };
+      const links = remote.links === undefined ? [link] : remote.links;
+      if (remote.moveBase && statuses.filter(s => s.state === 'success').length === 2) {
+        pr.base.sha = session.changedBase = remote.moveBase;
+      }
+      const pending = result === 'in_progress';
+      return { total_count: 1, check_runs: page > 1 ? [] : [{ id: sha === headSha ? 301 : 302,
+        name: remote.checkNames?.[sha] ?? remote.checkName ?? 'quality', head_sha: sha,
+        ...(!final && links !== null ? { pull_requests: links } : {}),
+        app: { id: 101, slug: 'github-actions' }, status: pending ? result : 'completed', conclusion: pending ? null : result }] };
+    }
+    if (mergeSha && route === '/commits/' + mergeSha + '/statuses') return [];
+    if (route === '/commits/' + headSha + '/statuses') {
+      if (remote.failWithdrawal === 'lost' && statuses[0]?.state === 'failure') throw Error('Histórico indisponível');
+      return page > 1 ? [] : statuses;
+    }
+    if (route === '/statuses/' + headSha) {
+      const fields = input ? JSON.parse(input) : Object.fromEntries(args.filter((_, i) =>
+        ['-f', '-F', '--field', '--raw-field'].includes(args[i - 1])).map(field => field.split(/=(.*)/s, 2)));
+      const status = { ...fields, id: 401 + statuses.length, creator: { id: 202 } };
+      if (remote.failWithdrawal === 'status' && status.state === 'failure') throw Error('Falha simulada de retirada');
+      statuses.unshift(status);
+      if (status.state === 'success' && session.armed) session.publishedWhileArmed = true;
+      if (remote.rearmAfterReview && status.state === 'success' && status.context === 'fabrica/review') {
+        session.armed = true;
+      }
+      if (remote.failWithdrawal === 'lost' && status.state === 'failure') throw Error('Resposta da retirada perdida');
+      if (remote.loseResponse && status.state === 'success') {
+        offline = true;
+        throw Error('Resposta perdida após a gravação');
+      }
+      return remote.postResponse ? remote.postResponse(structuredClone(status), ++posts) : status;
+    }
+    throw Error('Unexpected process in Ship fixture: gh api ' + endpoint);
+  };
+}
+
+function gitObjects(trees) {
+  const blobs = new Map();
+  const listing = new Map();
+  for (const [sha, files] of Object.entries(trees)) {
+    const entries = Object.entries(files).sort().map(([file, bytes]) => {
+      const oid = createHash('sha1').update('blob ' + Buffer.byteLength(bytes) + '\0').update(bytes).digest('hex');
+      blobs.set(oid, bytes);
+      return '100644 blob ' + oid + '\t' + file;
+    });
+    listing.set(sha, entries.join('\0') + '\0');
+  }
+  return (args, { encoding, input }) => {
+    let data = args[0] === 'ls-tree' ? listing.get(args.find(arg => listing.has(arg))) : blobs.get(args.at(-1));
+    if (args[0] === 'cat-file' && args.includes('--batch') && input != null) {
+      data = Buffer.concat(String(input).trimEnd().split(/\r?\n/).flatMap(oid => {
+        const blob = blobs.get(oid);
+        if (blob === undefined) return [Buffer.from(oid + ' missing\n')];
+        return [Buffer.from(oid + ' blob ' + Buffer.byteLength(blob) + '\n'), Buffer.from(blob), Buffer.from('\n')];
+      }));
+    }
+    if (data === undefined || args.includes('--filters')) throw Error('Unexpected process in Ship fixture: git ' + args[0]);
+    return encoding && encoding !== 'buffer' ? Buffer.from(data).toString(encoding) : Buffer.from(data);
+  };
+}
+
+// Polls and waits share a virtual clock. Only CLI processes replace async timers.
+function installClock(session, synchronous = false) {
+  const start = Date.now() + (session.elapsed ?? 0);
+  session.elapsed = 0;
+  Date.now = () => start + session.elapsed;
+  const advance = ms => {
+    if (!(ms > 0 && Number.isFinite(ms))) throw Error('Invalid simulated delay');
+    session.elapsed += ms;
+    if (session.elapsed > 600_000) throw Error('Exceeded simulated deadline');
+  };
+  Atomics.wait = (_array, _index, _value, ms) => { advance(ms); return 'timed-out'; };
+  if (synchronous) return;
+  timers.setTimeout = async (ms, value) => { advance(ms); return value; };
+  globalThis.setTimeout = (callback, ms, ...args) => {
+    advance(ms);
+    return setImmediate(callback, ...args);
+  };
+}
 
 function installDouble({
   branch = 'main', number = 41, updateBase = false, switchAfterCommit = false, labels = ['enhancement', 'bug'],
-}) {
-  const root = fs.realpathSync(process.cwd());
-  const record = (command, args) => process.stderr.write(`${callMarker}${JSON.stringify([command, ...args])}\n`);
+  existing = false, remote = {}, trees = {}, ignored = [], gitRoot, gitHead = 'a'.repeat(40),
+}, root = fs.realpathSync(process.cwd()), calls) {
+  const url = `https://${process.env.GH_HOST}/fixture-owner/fixture-repo/pull/${number}`;
+  const api = githubDouble(remote, branch, number, url);
+  const objects = gitObjects(trees);
+  const { session } = remote;
+  if (session && !calls) {
+    // Return only simulated server state. Ship must recover its own private receipt.
+    process.on('exit', () => fs.writeSync(2, stateMarker + JSON.stringify(session) + '\n'));
+    if (remote.clock) installClock(session);
+  }
+  const record = (command, args) => calls ? calls.push([command, ...args]) :
+    process.stderr.write(`${callMarker}${JSON.stringify([command, ...args])}\n`);
   const unexpected = (command, args) => {
     throw new Error(`Unexpected process in Ship fixture: ${command} ${args.join(' ')}`);
   };
-  childProcess.execFileSync = (command, args) => {
-    record(command, args);
+  childProcess.execFileSync = (command, args, options = {}) => {
+    record(command, options.input ? [...args, String(options.input)] : args);
     if (command === 'git') {
       switch (args[0]) {
-        case 'rev-parse': return args[1] === '--show-toplevel' ? root : 'a'.repeat(40);
+        case 'ls-tree': case 'cat-file': return objects(args, options);
+        case 'check-ignore': {
+          const names = String(options.input).split('\0').filter(name => ignored.includes(name));
+          if (!names.length) throw Error('Arquivo não ignorado');
+          return Buffer.from(names.join('\0') + '\0');
+        }
+        case 'rev-parse': return args[1] === '--show-toplevel' ? (gitRoot ?? root) : gitHead;
         case 'branch': return branch;
         case 'switch': branch = args.at(-1); return '';
         case 'pull': if (updateBase) product(root, 99); return '';
@@ -169,22 +342,61 @@ function installDouble({
         case 'auth': return '';
         case 'repo': return 'fixture-owner/fixture-repo';
         case 'api':
-          if (!args[1].endsWith('/labels')) return 'main';
+          if (args.includes('.default_branch')) return remote.defaultBranch ?? 'main';
+          if (!args[1].endsWith('/labels')) {
+            const data = api(args, options.input);
+            const pages = [data];
+            const check = data?.check_runs?.[0];
+            const extra = check && remote.secondCheck?.[check.head_sha];
+            if (extra && args.includes('--paginate')) {
+              data.total_count = 2;
+              pages.push({ total_count: 2, check_runs: [{ ...check, id: 303, name: extra,
+                head_sha: remote.secondCheckSha ?? check.head_sha,
+                app: { id: 909, slug: 'other-ci' } }] });
+            }
+            const sha = args[1].match(/\/commits\/([a-f0-9]{40})\/statuses(?:\?|$)/)?.[1];
+            if (sha && args.includes('--paginate')) {
+              if (remote.unavailableStatuses === sha) throw Error('Segunda página de status indisponível');
+              const context = remote.secondStatus?.[sha];
+              if (context !== undefined) {
+                if (!data.length) pages[0] = [{ id: 400, context: 'lint', state: 'success', creator: { id: 909 } }];
+                pages.push([{ id: 399, context, state: 'failure', creator: { id: 909 } }]);
+              }
+            }
+            if (remote.shared && args.includes('--paginate') && args.some(a => /\/pulls\?/.test(a))) {
+              const [pr] = data;
+              pages.push([{ ...pr, number: number + 1, html_url: url.replace(/\d+$/, String(number + 1)),
+                head: { ...pr.head, ref: branchB } }]);
+            }
+            return args.includes('--slurp') ? JSON.stringify(pages) : pages.map(p => JSON.stringify(p)).join('\n');
+          }
           if (labels === null) throw new Error('Falha simulada na consulta de rótulos');
           return labels.join('\n');
         case 'issue': if (args[1] === 'create') return `https://github.com/fixture-owner/fixture-repo/issues/${number}`; break;
         case 'pr':
-          if (args[1] === 'list') return '';
-          if (args[1] === 'create') return `https://github.com/fixture-owner/fixture-repo/pull/${number}`;
+          if (args[1] === 'list') return existing ? url : '';
+          if (args[1] === 'create') return url;
+          if (existing && args[1] === 'view' && args.at(-1) === 'body') return JSON.stringify({ body: 'Closes #' + number });
+          if (existing && args[1] === 'edit') return url;
+          if (args[1] === 'merge') {
+            if (args.includes('--disable-auto') && remote.failWithdrawal === 'disable') throw Error('Falha ao desarmar');
+            if (args.includes('--disable-auto') && remote.ignoreDisable) return '';
+            if (session) session.armed = args.includes('--auto');
+            return '';
+          }
           break;
       }
     }
     return unexpected(command, args);
   };
-  childProcess.spawnSync = (command, args) => {
+  childProcess.spawnSync = (command, args, options) => {
+    if ((command === 'gh' && (args[0] === 'api' || (args[0] === 'pr' && args[1] === 'merge'))) ||
+        (command === 'git' && ['ls-tree', 'cat-file', 'check-ignore'].includes(args[0]))) {
+      try { return { status: 0, stdout: childProcess.execFileSync(command, args, options), stderr: '' }; }
+      catch (error) { return { status: 1, stderr: error.message, stdout: '' }; }
+    }
     record(command, args);
     if (command === 'git' && args.join(' ') === 'diff --cached --quiet') return { status: 1 };
-    if (command === 'gh' && args[0] === 'pr' && args[1] === 'merge') return { status: 0 };
     return unexpected(command, args);
   };
   for (const method of ['execFile', 'execSync', 'exec', 'fork', 'spawn']) {
@@ -193,14 +405,39 @@ function installDouble({
   syncBuiltinESMExports();
 }
 
-function cli(root, argv, double = {}) {
+// Synchronous only. CLI cases own the process exit hooks.
+export function withTransport(root, double, env, execute) {
+  const originalEnv = process.env;
+  const original = { ...childProcess };
+  const now = Date.now, wait = Atomics.wait;
+  const calls = [];
+  try {
+    process.env = { ...originalEnv, ...env };
+    for (const key of ['FABRICA_POLICY', 'FABRICA_PROOF']) if (!(key in env)) delete process.env[key];
+    installDouble(double, root, calls);
+    if (double.remote?.clock === 'sync') installClock(double.remote.session, true);
+    return { calls, ...execute() };
+  } finally {
+    Date.now = now;
+    Atomics.wait = wait;
+    process.env = originalEnv;
+    Object.assign(childProcess, original);
+    syncBuiltinESMExports();
+  }
+}
+
+function cli(root, argv, double = {}, env = {}) {
   const result = childProcess.spawnSync(process.execPath, ['--import', import.meta.url, ship, ...argv], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, NODE_OPTIONS: '', SHIP_RUN_DOUBLE: JSON.stringify(double) },
+    cwd: root, encoding: 'utf8', timeout: double.remote?.clock ? 10000 : 30000,
+    env: { ...process.env, NODE_OPTIONS: '', GH_HOST: 'github.com',
+      FABRICA_POLICY: undefined, FABRICA_PROOF: undefined, ...env, SHIP_RUN_DOUBLE: JSON.stringify(double) },
   });
   if (result.error) throw result.error;
   const lines = result.stderr.split(/\r?\n/);
   const calls = lines.filter(line => line.startsWith(callMarker)).map(line => JSON.parse(line.slice(callMarker.length)));
-  const stderr = lines.filter(line => !line.startsWith(callMarker)).join('\n').trim();
+  const state = lines.find(line => line.startsWith(stateMarker));
+  if (state) Object.assign(double.remote.session, JSON.parse(state.slice(stateMarker.length)));
+  const stderr = lines.filter(line => !line.startsWith(callMarker) && !line.startsWith(stateMarker)).join('\n').trim();
   if (stderr.includes('Unexpected process in Ship fixture:')) throw new Error(stderr);
   return { status: result.status, calls, stdout: result.stdout, stderr };
 }
@@ -247,16 +484,19 @@ function delivered(result, { branch, issue, commit, pr }) {
   assert.ok(call(result, 'gh', 'pr', 'merge'));
 }
 
-function snapshot(root) {
+function snapshot(root, encode = hash) {
   return fs.readdirSync(root, { recursive: true }).sort().map(name => {
     const file = path.join(root, name);
-    return [name, fs.statSync(file).isDirectory() ? null : hash(fs.readFileSync(file))];
+    return [name, fs.statSync(file).isDirectory() ? null : encode(fs.readFileSync(file))];
   });
 }
 
+// Share the CLI harness without registering this suite twice.
+export { fixture, write, product, writeQuality, cli, call, snapshot, bootstrap, branchA, reportPath, contextPath };
+
 if (process.env.SHIP_RUN_DOUBLE) {
   installDouble(JSON.parse(process.env.SHIP_RUN_DOUBLE));
-} else {
+} else if (path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   test('AC4.1 new abre A e B no mesmo alvo com bootstrap obsoleto', async t => {
     const root = fixture(t);
     const config = fs.readFileSync(path.join(root, configFile));
@@ -304,6 +544,20 @@ if (process.env.SHIP_RUN_DOUBLE) {
     assert.deepEqual(snapshot(root), beforeA, 'plan preserva a árvore');
     const a = cli(root, ['ship', 'Ajustar', '--run', runA], { branch: branchA });
     assert.deepEqual(snapshot(root), beforeA, 'ship preserva as provas de A');
+    await t.test('Q49 A · AC6.2/7 · mesma promoção com barras do Git for Windows', () => {
+      const gitRoot = root.split(path.sep).join('/');
+      assert.equal(fs.realpathSync(gitRoot), root);
+      shipped(cli(root, ['ship', 'Ajustar', '--run', runA], { branch: branchA, gitRoot }), 'Ajustar');
+      assert.deepEqual(snapshot(root), beforeA);
+    });
+    await t.test('Q49 A · AC6.2/7 · promoção copiada para outra raiz', () => {
+      const other = fs.mkdtempSync(path.join(os.tmpdir(), 'ship copy '));
+      t.after(() => fs.rmSync(other, { recursive: true, force: true }));
+      fs.cpSync(root, other, { recursive: true });
+      const result = cli(other, ['ship', 'Ajustar', '--run', runA], { branch: branchA });
+      rejected(result, 'outra raiz', { diagnostic: /outra raiz/ });
+      assert.deepEqual(snapshot(other), beforeA);
+    });
 
     const baseB = captureInventory(root);
     product(root, 3);
@@ -358,6 +612,224 @@ if (process.env.SHIP_RUN_DOUBLE) {
     assert.ok(call(updated, 'git', 'switch', '--no-guess', branchA), 'Restaura a branch original');
   });
 
+  const head = 'a'.repeat(40);
+  for (const [name, remote] of [
+    ['Fabrica/Review', { secondStatus: { [head]: 'Fabrica/Review' } }],
+    ['FABRICA/VALIDATION', { secondStatus: { [head]: 'FABRICA/VALIDATION' } }],
+    ['status Quality', { secondStatus: { [head]: 'Quality' } }],
+    ['contexto inválido', { secondStatus: { [head]: null } }],
+    ['check homônimo', { secondCheck: { [head]: 'fabrica/validation' } }],
+    ['lint de outro SHA', { secondCheck: { [head]: 'lint' }, secondCheckSha: 'b'.repeat(40) }],
+  ]) {
+    test('AC6.5/7 legado bloqueia auto-merge na segunda página com ' + name, t => {
+      const root = fixture(t, { legacy: true });
+      const result = cli(root, ['ship', 'Ajustar'], { branch: branchA, remote: { headSha: head, ...remote } });
+      assert.ok(call(result, 'gh', 'pr', 'create'), result.stderr);
+      assert.equal(call(result, 'gh', 'pr', 'merge'), undefined, name);
+      assert.equal(result.status, 1);
+      const route = '/commits/' + head + (remote.secondCheck ? '/check-runs' : '/statuses');
+      assert.ok(result.calls.some(args => args[2]?.includes(route) && args.includes('--paginate')));
+    });
+  }
+
+  const summary = { enabled: true, required_status_checks: { contexts: [], strict: true } };
+  const full = { enforce_admins: { enabled: true }, required_status_checks: summary.required_status_checks };
+  const inconsistent = /proteção clássica inconsistente/;
+  function legacyProtection(t, summary, full, secondFull) {
+    const remote = { protection: { summary, full }, secondFull };
+    return cli(fixture(t, { legacy: true }), ['ship', 'Ajustar'], { branch: branchA, remote });
+  }
+  for (const [name, first, secondFull, diagnostic] of [
+    ['resposta vazia', {}, undefined, inconsistent],
+    ['strict divergente na releitura', full,
+      { ...full, required_status_checks: { contexts: [], strict: false } }, inconsistent],
+    ['indício prioritário em resposta incompleta', { required_status_checks: { contexts: ['Fabrica/Review'] } },
+      undefined, /indício de adesão sem política, reconciliar/],
+  ]) {
+    test('Q56 AC6.5/7 legado bloqueia auto-merge com ' + name, t => {
+      const result = legacyProtection(t, summary, first, secondFull);
+      assert.equal(call(result, 'gh', 'pr', 'merge'), undefined, name);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, diagnostic);
+      assert.equal(result.calls.filter(args => args[2]?.endsWith('/branches/main/protection')).length, secondFull ? 2 : 1);
+    });
+  }
+
+  const user = { id: 41, login: 'fixture-user' };
+  const restrictions = { users: [user] };
+  const enriched = { users: [{ ...user, type: 'User' }], teams: [] };
+  test('Q57 AC6.5/7 legado recusa divergências aninhadas na leitura inicial e na releitura', t => {
+    const brief = { ...summary, restrictions };
+    const detail = { ...full, restrictions: enriched };
+    const reviews = team => ({ required_approving_review_count: 1, dismissal_restrictions: { teams: [team] } });
+    const cases = [
+      ['usuário ausente', brief, { ...full, restrictions: { users: [] } }],
+      ['identidade trocada', brief, detail, { ...full, restrictions: { users: [{ ...user, id: 42 }] } }],
+      ['id e login em entradas distintas', brief, detail,
+        { ...full, restrictions: { users: [{ ...user, login: 'other' }, { ...user, id: 42 }] } }],
+      ['campo ausente em outro controle',
+        { ...summary, required_pull_request_reviews: reviews({ id: 7, slug: 'audit' }) },
+        { ...full, required_pull_request_reviews: reviews({ id: 7 }) }],
+    ];
+    const observed = cases.map(([name, summary, first, second]) => {
+      const result = legacyProtection(t, summary, first, second);
+      const reads = result.calls.filter(args => args[2]?.endsWith('/branches/main/protection')).length;
+      return { name, reads, status: result.status, inconsistent: inconsistent.test(result.stderr),
+        merge: Boolean(call(result, 'gh', 'pr', 'merge')) };
+    });
+    assert.deepEqual(observed, cases.map(([name, , , second]) =>
+      ({ name, reads: second ? 2 : 1, status: 1, inconsistent: true, merge: false })));
+  });
+
+  const brief = { ...summary, restrictions };
+  const detail = { ...full, restrictions: enriched };
+  const other = { ...user, login: 'other' };
+  const withUsers = (...users) => ({ ...full, restrictions: { users } });
+  const nested = (...users) => ({
+    required_approving_review_count: 1, dismissal_restrictions: { users },
+  });
+  for (const [name, first, second, source = brief] of [
+    ['correta antes do conflito na leitura inicial', withUsers(user, other)],
+    ['correta após o conflito na leitura inicial', withUsers(other, user)],
+    ['correta antes do conflito na releitura', detail, withUsers(user, other)],
+    ['correta após o conflito na releitura', detail, withUsers(other, user)],
+    ['conflito já no resumo e repetido no detalhe', withUsers(user, other), undefined,
+      { ...summary, restrictions: { users: [user, other] } }],
+    ['conflito em lista adicional aninhada', { ...detail, required_pull_request_reviews: nested(user, other) }],
+  ]) {
+    test('Q58 AC6.5/7 legado recusa logins divergentes para o mesmo id, ' + name, t => {
+      const result = legacyProtection(t, source, first, second);
+      const reads = result.calls.filter(args => args[2]?.endsWith('/branches/main/protection')).length;
+      const merge = Boolean(call(result, 'gh', 'pr', 'merge'));
+      assert.deepEqual(
+        { reads, status: result.status, inconsistent: inconsistent.test(result.stderr), merge },
+        { reads: second ? 2 : 1, status: 1, inconsistent: true, merge: false },
+      );
+    });
+  }
+  for (const [name, first] of [
+    ['usuário adicional distinto', withUsers(user, { ...other, id: 42 })],
+    ['enriquecimento e controle independente',
+      { ...withUsers(...enriched.users, { id: user.id }), required_pull_request_reviews: nested(other) }],
+  ]) {
+    test('Q58 AC6.5/7 legado aceita ' + name, t => {
+      const result = legacyProtection(t, brief, first);
+      shipped(result, 'Ajustar');
+      assert.ok(call(result, 'gh', 'pr', 'merge').includes('--auto'));
+      assert.equal(result.calls.filter(args => args[2]?.endsWith('/branches/main/protection')).length, 2);
+    });
+  }
+
+  test('Q56 AC6.5/7 legado aceita proteção coerente com revisão independente e origem só na leitura completa', t => {
+    const checks = { contexts: ['audit'], strict: true };
+    const protection = {
+      summary: { enabled: true, restrictions, required_status_checks: checks },
+      full: { ...full, restrictions: enriched, required_status_checks: { ...checks, checks: [{ context: 'audit', app_id: 303 }] },
+        required_pull_request_reviews: { required_approving_review_count: 1 } },
+    };
+    const result = legacyProtection(t, protection.summary, protection.full);
+    shipped(result, 'Ajustar');
+    assert.ok(call(result, 'gh', 'pr', 'merge').includes('--auto'));
+  });
+
+  const effective = (...checks) => [{ type: 'required_status_checks', parameters: { required_status_checks: checks } }];
+  const audit = { context: 'audit' };
+  const indication = /indício de adesão sem política, reconciliar/;
+  const partial = { enabled: true, required_status_checks: { contexts: [] } };
+  const independent = { ...detail, required_pull_request_reviews: { required_approving_review_count: 1 } };
+  test('Q105a AC6.5/7 legado recusa usuário sem id só no resumo mesmo com login correspondente', t => {
+    const result = legacyProtection(t, { ...partial, restrictions: { users: [{ login: user.login }] } }, detail);
+    assert.equal(call(result, 'gh', 'pr', 'merge'), undefined);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, inconsistent);
+    assert.equal(result.calls.filter(args => args[2]?.endsWith('/branches/main/protection')).length, 1);
+  });
+
+  function legacyRules(t, remote, env) {
+    return cli(fixture(t, { legacy: true }), ['ship', 'Ajustar'], {
+      branch: branchA, remote: { previous: { id: 71 }, rules: effective(audit), ...remote },
+    }, env);
+  }
+  test('Q105a/b AC6.5/7 legado aceita resumo parcial, usuário complementado, revisão independente e audit', t => {
+    const result = legacyRules(t, { protection: {
+      summary: { ...partial, restrictions: { users: [{ id: 41 }] } }, full: independent,
+    } });
+    shipped(result, 'Ajustar');
+    assert.ok(call(result, 'gh', 'pr', 'merge').includes('--auto'));
+    assert.equal(result.calls.filter(args => args[2]?.includes('/rules/branches/main?')).length, 2);
+  });
+
+  const incomplete = { enabled: true, required_status_checks: {} };
+  const review = { context: 'fabrica/review' };
+  const classicSource = { summary: partial, full: independent };
+  for (const [stage, reads] of [['leitura inicial', 1], ['releitura', 2]]) {
+    const classic = users => reads === 1
+      ? { protection: { summary: { ...summary, restrictions: { users } }, full: { ...full, restrictions: { users } } } }
+      : { protection: { summary: partial, full: detail }, secondFull: { ...full, restrictions: { users } } };
+    const rulesAtStage = (...checks) => ({ [reads === 1 ? 'rules' : 'secondRules']: effective(...checks) });
+    for (const [check, diagnostic] of [[review, indication], [audit, inconsistent]]) {
+      test('Q99.10a AC6.5/7 resumo incompleto com ' + check.context + ' na ' + stage, t => {
+        const result = legacyRules(t, {
+          protection: classicSource, branchOverrides: { [reads]: { protection: incomplete } },
+          ...rulesAtStage(check),
+        });
+        assert.equal(result.calls.filter(args => args[2]?.endsWith('/branches/main')).length, reads);
+        assert.equal(result.status, 1);
+        assert.equal(call(result, 'gh', 'pr', 'merge'), undefined);
+        assert.match(result.stderr, diagnostic);
+        assert.doesNotMatch(result.stderr, check === review ? inconsistent : indication);
+      });
+    }
+    for (const [name, invalid] of [['branch', { name: 'other' }], ['SHA', { commit: { sha: 'invalid' } }]]) {
+      test('Q99.10a AC6.5/7 preserva identidade de ' + name + ' na ' + stage, t => {
+        const result = legacyRules(t, {
+          protection: classicSource, branchOverrides: { [reads]: { protection: incomplete, ...invalid } },
+          ...rulesAtStage(review),
+        });
+        assert.equal(result.calls.filter(args => args[2]?.endsWith('/branches/main')).length, reads);
+        assert.equal(result.status, 1);
+        assert.equal(call(result, 'gh', 'pr', 'merge'), undefined);
+        assert.match(result.stderr, /proteção inconclusiva/);
+      });
+    }
+    for (const [name, remote, diagnostic] of [
+      ['Q105a users como objeto', classic({}), inconsistent],
+      ['Q105a usuário de id nulo', classic([{ id: null }]), inconsistent],
+      ['Q105b contexto ausente', rulesAtStage(audit, {}), /proteção inconclusiva/],
+      ['Q105b contexto nulo', rulesAtStage(audit, { context: null }), /proteção inconclusiva/],
+      ['Q105b contexto numérico', rulesAtStage(audit, { context: 41 }), /proteção inconclusiva/],
+      ['Q105b contexto em branco', rulesAtStage(audit, { context: '   ' }), /proteção inconclusiva/],
+      ['Q105a/b indício F6 prioritário', {
+        ...classic([{ id: null }]), ...rulesAtStage({}, { context: 'fabrica/review' }),
+      }, indication],
+    ]) {
+      test(name + ' AC6.5/7 bloqueia merge legado na ' + stage, t => {
+        const result = legacyRules(t, remote);
+        assert.deepEqual({
+          reads: result.calls.filter(args => args[2]?.includes('/rules/branches/main?')).length,
+          status: result.status, diagnostic: diagnostic.test(result.stderr),
+          merge: Boolean(call(result, 'gh', 'pr', 'merge')),
+        }, { reads, status: 1, diagnostic: true, merge: false });
+      });
+    }
+  }
+
+  for (const [file, diagnostic] of [['policy.json.lock', /reserva de recuperação da política/],
+    ['policy.json', /proteção inconclusiva/]]) {
+    test('Q99.10a AC6.5/7 resumo incompleto preserva a guarda de ' + file, t => {
+      const trusted = fs.mkdtempSync(path.join(os.tmpdir(), 'policy-'));
+      t.after(() => fs.rmSync(trusted, { recursive: true, force: true }));
+      write(trusted, file, {});
+      const result = legacyRules(t, {
+        protection: { summary: incomplete, full: independent }, rules: effective(review),
+      }, { FABRICA_POLICY: path.join(trusted, 'policy.json') });
+      assert.equal(result.status, 1);
+      assert.equal(call(result, 'gh', 'pr', 'merge'), undefined);
+      assert.match(result.stderr, diagnostic);
+      assert.ok(fs.existsSync(path.join(trusted, file)));
+    });
+  }
+
   test('AC4.2/AC4.3 ship recusa branch, promoção e opções incompatíveis antes de publicar', async t => {
     const root = fixture(t, { legacy: true });
     const baseline = captureInventory(root);
@@ -376,8 +848,9 @@ if (process.env.SHIP_RUN_DOUBLE) {
     const deliver = (args, double = {}) => cli(root, ['ship', 'Ajustar', ...args], { branch: branchB, ...double });
 
     await t.test('preserva a entrega legada sem prova e sem seletor', () => {
-      const result = deliver([]);
+      const result = deliver([], { remote: { quality: 'in_progress' } });
       shipped(result, 'Ajustar');
+      assert.ok(call(result, 'gh', 'pr', 'merge').includes('--auto'));
       assert.match(result.stderr, /E_QUALITY_LEGACY/);
     });
     const refusals = [

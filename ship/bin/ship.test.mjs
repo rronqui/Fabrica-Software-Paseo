@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { legacyGitHub } from "../../tests/legacy-github.mjs";
 
 const childProcess = vi.hoisted(() => ({
   execFileSync: vi.fn(),
@@ -308,7 +309,7 @@ describe("retry de ship com --body-file vazio ou branco", () => {
 
       if (command === "gh") {
         if (args[0] === "repo" && args[1] === "view") return "owner/repository";
-        if (args[0] === "api") return "main";
+        if (args[0] === "api") return args.includes("--hostname") ? legacyGitHub(args) : "main";
         if (args[0] === "pr" && args[1] === "list") return "https://github.com/owner/repository/pull/42";
         if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ body: existingBody });
         if (args[0] === "pr" && args[1] === "edit") {
@@ -355,7 +356,7 @@ describe("retry de ship com --body-file vazio ou branco", () => {
 
       if (command === "gh") {
         if (args[0] === "repo" && args[1] === "view") return "owner/repository";
-        if (args[0] === "api") return "main";
+        if (args[0] === "api") return args.includes("--hostname") ? legacyGitHub(args) : "main";
         if (args[0] === "pr" && args[1] === "list") return "https://github.com/owner/repository/pull/42";
         if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ body: initialBody });
         if (args[0] === "pr" && args[1] === "edit") {
@@ -402,7 +403,7 @@ describe("RED: retry e publicação observáveis", () => {
       }
       if (command === "gh") {
         if (args[0] === "repo" && args[1] === "view") return "owner/repository";
-        if (args[0] === "api") return "main";
+        if (args[0] === "api") return args.includes("--hostname") ? legacyGitHub(args) : "main";
         if (args[0] === "pr" && args[1] === "list") return "https://github.com/owner/repository/pull/42";
         if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ body: "Corpo já publicado" });
         if (args[0] === "pr" && args[1] === "edit") {
@@ -447,7 +448,7 @@ describe("RED: retry e publicação observáveis", () => {
       }
       if (command === "gh") {
         if (args[0] === "repo" && args[1] === "view") return "owner/repository";
-        if (args[0] === "api") return "main";
+        if (args[0] === "api") return args.includes("--hostname") ? legacyGitHub(args) : "main";
         if (args[0] === "pr" && args[1] === "list") return "https://github.com/owner/repository/pull/42";
         if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ body: existingBody });
         if (args[0] === "pr" && args[1] === "edit") {
@@ -976,7 +977,7 @@ describe("T-001 guards e invariantes de release/deploy", () => {
       }
       if (command === "gh") {
         if (args[0] === "repo" && args[1] === "view") return "owner/repository";
-        if (args[0] === "api") return "main";
+        if (args[0] === "api") return args.includes("--hostname") ? legacyGitHub(args) : "main";
         if (args[0] === "pr" && args[1] === "list") return "https://github.com/owner/repository/pull/42";
         if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ body: existingBody });
         if (args[0] === "pr" && args[1] === "edit") {
@@ -1022,7 +1023,7 @@ describe("T-001 guards e invariantes de release/deploy", () => {
       }
       if (command === "gh") {
         if (args[0] === "repo" && args[1] === "view") return "owner/repository";
-        if (args[0] === "api") return "main";
+        if (args[0] === "api") return args.includes("--hostname") ? legacyGitHub(args) : "main";
         if (args[0] === "pr" && args[1] === "list") return "https://github.com/owner/repository/pull/42";
         if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ body: existingBody });
         if (args[0] === "pr" && args[1] === "edit") {
@@ -1073,7 +1074,7 @@ describe("T-001 guards e invariantes de release/deploy", () => {
       }
       if (command === "gh") {
         if (args[0] === "repo" && args[1] === "view") return "owner/repository";
-        if (args[0] === "api") return "main";
+        if (args[0] === "api") return args.includes("--hostname") ? legacyGitHub(args) : "main";
         if (args[0] === "pr" && args[1] === "list") return "https://github.com/owner/repository/pull/42";
         if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ body: existingBody });
         if (args[0] === "pr" && args[1] === "edit") {
@@ -1983,7 +1984,7 @@ describe("RED_REVISION: gaps adicionais de retry, deploy e readiness", () => {
       }
       if (command === "gh") {
         if (args[0] === "repo" && args[1] === "view") return "owner/repository";
-        if (args[0] === "api") return "main";
+        if (args[0] === "api") return args.includes("--hostname") ? legacyGitHub(args) : "main";
         if (args[0] === "pr" && args[1] === "list") return "https://github.com/owner/repository/pull/42";
         if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ body: "Corpo já publicado sem marcador" });
         if (args[0] === "pr" && args[1] === "edit") {
@@ -2442,7 +2443,7 @@ describe("RED_REVISION: transições pós-pull e marcadores de retry", () => {
       }
       if (command === "gh") {
         if (args[0] === "repo" && args[1] === "view") return "owner/repository";
-        if (args[0] === "api") return "main";
+        if (args[0] === "api") return args.includes("--hostname") ? legacyGitHub(args) : "main";
         if (args[0] === "pr" && args[1] === "list") return "https://github.com/owner/repository/pull/99";
         if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ body: existingBody });
         if (args[0] === "pr" && args[1] === "edit") {
