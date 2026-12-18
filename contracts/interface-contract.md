@@ -417,6 +417,217 @@ Aplicar as linhas de estrutura tanto a `material.report` privado quanto ao relat
 
 **Exemplos de conferência** com demais entradas válidas e sem outra origem reprovada.
 
+**F6 · Q127 · DRAFT · v1 · P1 e P2 · AC6.3/4/7 · §14.3.** Operadores de `ship` com PR existente e `reconcile`, leitores de recibos e status mantêm canais, formatos, saídas e erros v1 sem migração.
+
+- **Q127a** Host, ID do repositório e número identificam o PR. A ponta identifica a reserva. Vincular cada operação à intenção e ao destino integral registrado, incluindo classe, repositórios, referências e SHAs de base e origem. Só desarmar produto com autoridade vigente e alvo exato. Na releitura correspondente, persistir `integrated` com SHA coerente ou `mergeObserved` sem ele. Em raiz ou `otherBaseMerge` de qualquer nível de `previous`, ambos encerram todas as ações desse PR mesmo em erro. Nenhuma aprovação decorre do desarme.
+- **Q127b** Sem merge próprio, verificar por PR e operação as intenções ainda sem resposta, respeitando geração, confirmações e substituições. Desarme encerrado mesmo sem `confirmed` é histórico. Não ocultar outra pendência. Manter exclusividade para elegibilidade, publicação e pedido, renovação vinculada e três execuções inéditas. Só preencher SHA ausente no registro original do PR fechado e integrado com destino, histórico e evento concordantes. Na ausência, falha ou divergência, manter recusa ou confirmação pendente v1 e permitir releitura. Sem efeito remoto nem alteração da decisão renovada.
+
+**F6 · Q126 · DRAFT · v1 · P1 · AC6.3/4/7 · §14.3.** Para operadores de `ship` e `reconcile` e consumidores de recibos e status, manter canais, formatos, saídas e erros v1, sem migração.
+
+- **Q126a** Com intenção de agendamento ou desarme de produto pendente, confrontar a primeira e cada leitura do PR existente sob reserva, inclusive em `ship --body-file`, antes de classificação ou efeito. Persistir suspensão por divergência comprovada antes de devolver recusa, mesmo se a resposta for rejeitada depois. Indisponibilidade isolada mantém confirmação pendente. Restauração não revalida nem autoriza novo pedido sem renovação vinculada.
+- **Q126b** O destino exato do desarme externo autorizado vincula também a leitura do merge desse PR de produto. Preservar aprovação A e registrar B inelegível separadamente, ou vincular B sem aprovação em recibo mínimo. Gravar `integrated` com SHA confirmado ou `mergeObserved` sem ele. Só completar pela concordância de destino, histórico e evento. Recusar alvo alheio. Após merge, nem base C, outra ponta ou contradição permitem desarme, POST ou pedido. Preservar pedido próprio, versão e Q125.
+
+**F6 · Q125 · DRAFT · v1 · P2 · AC6.3/4/7 · §14.3.** Para operadores de `ship` com PR existente e `reconcile`, leitores de recibos e status, mantêm-se formatos, canais, saídas e erros v1. Em Q124b, com 41 fechado e integrado e 42 renovado ainda aberto na mesma ponta, dispensar exclusividade somente para preencher `integrated` ausente no registro histórico de 41 após validar alvo original, histórico e SHA do evento de merge. Leitura ausente, inconclusiva ou contraditória conserva a pendência consultável e a recusa ou confirmação pendente v1. Decisão vigente e demais vínculos intactos. Sem pedido, desarme, POST, transferência de aprovação, promoção ou reativação. Elegibilidade, publicação e pedido de merge exigem ponta exclusiva. O desarme protetivo autorizado independe dessa exclusividade e exige destino e autoridade vigentes. Sem migração.
+
+**F6 · Q124 · DRAFT · v1 · P1 e P2 · AC6.3/4/7 · §14.3.** Operadores, `ship` com PR existente, `reconcile` e leitores de recibos e status conservam saídas, classificação, canais e erros v1, sem migração.
+
+**Q124a** Antes de selecionar reserva pela ponta, localizar pelo repositório e PR solicitado `mergeObserved` ou `integrated` sob a reserva original, na raiz ou em `otherBaseMerge` de cada nível de `previous`, inclusive `previous.previous`. Mesmo sem SHA ou pedido pendente, essa integração encerra ações do próprio PR em outra ponta ou base e em erro. Nenhum desarme, POST, pedido, nova reserva acionável ou transferência de decisão. Outro PR na mesma ponta conserva sua retomada.
+
+**Q124b** Só completar `integrated` ausente na evidência original por leitura do mesmo alvo fechado e integrado com SHA válido e evento correspondente. Divergência, ausência ou falha de histórico conserva `mergeObserved` e recusa ou confirmação pendente v1, sem efeito remoto. Permitir nova leitura. Preservar SHA fixado, aprovações, vínculos e `eligible=false` na base alternativa. Não reatribuir, promover, reativar nem suspender o recibo vigente. Manter versão e pré-merge.
+
+**F6 · Q123 · DRAFT · v1 · P1 e P2 · AC6.3/4/7 · §14.3.** Operadores, `ship` com PR existente, `reconcile` e leitores de recibos e status mantêm formatos, canais e erros v1, sem migração.
+
+**Q123a** Antes da reserva por ponta, confrontar o PR vinculado no repositório com `mergeObserved` ou `integrated` na raiz ou em `otherBaseMerge`, mesmo sem pedido pendente. O merge do próprio PR encerra ações mesmo sem SHA, com outra ponta ou base e na recuperação de erro. Sem segunda reserva acionável, desarme, POST ou novo pedido. Não atribuir integração alheia nem bloquear outro PR por esse vínculo. Preservar classificação v1 e fluxo pré-merge.
+
+**Q123b** Para completar SHA ausente, exigir leitura do mesmo alvo fechado e integrado com SHA válido e evento de merge correspondente no histórico antes de gravar `integrated`. Evento ausente, divergência ou leitura inconclusiva mantém `mergeObserved` e recusa ou confirmação pendente v1, sem efeito remoto. Permitir nova confirmação por leitura apenas no registro original. Preservar SHA já fixado, aprovação na raiz, `eligible=false` na base alternativa e regras de versão.
+
+**F6 · Q122 · DRAFT · v1 · P1 · AC6.3/4/7 · §14.3.** Operadores, `ship` com PR existente, `reconcile` e leitores de recibos e status conservam formatos, canais e erros v1, sem migração.
+
+**Q122a** Confrontar identidade do PR, recibo, leitura e histórico sob reserva. Para o mesmo PR, merge observado na leitura ou registrado em `mergeObserved` ou `integrated`, inclusive em `otherBaseMerge`, encerra ações antes de qualquer desarme, POST ou pedido, também em erro. A base atual não desfaz esse estado. Leitura ausente, contraditória ou histórico divergente mantém a suspensão e a recusa ou confirmação pendente v1, sem efeito remoto. Evidência de outro PR não se aplica.
+
+**Q122b** Uma integração por PR. Se aprovado em A e integrado em B durante o desarme, preservar `receipt.target` em A e `otherBaseMerge.target` em B com `eligible=false`. Só confirmar por leitura coerente do mesmo alvo integrado e fechado com SHA válido segundo v1. Preencher eventual SHA ausente no próprio registro, sem substituir o existente, gravar outro na raiz ou transferir aprovação. Manter regras anteriores ao merge e de versão.
+
+**F6 · Q121 · DRAFT · v1 · P1 · AC6.3/4/7 · §14.3.** Operadores, `ship` com PR existente, `reconcile` e leitores de recibos e status mantêm formatos, canais e erros v1, sem migração.
+
+**Q121a** Reaplicar a tabela Q120 ao recibo e histórico vigentes em cada leitura sob reserva, inclusive em erro. Gravar o primeiro `disable` próprio de produto sem `confirmed` já ativa a guarda, mesmo com `armed=true`, independentemente de `answered`. Confrontar a identidade observável com o alvo da ação antes da classificação e de `merged`. Divergência comprovada de PR ou repositório persiste suspensão e recusa sem anúncio de merge, SHA ou efeito alheio, mesmo com labels ilegíveis. Sem leitura, manter pendência com erro seguro, sem inferir divergência.
+
+**Q121b** O avanço legítimo da mesma base invalida a prova original. Usar o vínculo do desarme para confirmar desligamento tardio sem reenvio ou reconhecer merge próprio com SHA. Repetição exige Q119a. Após divergência, restaurar o destino e voltar a pronto não libera a aprovação antiga nem novo pedido de auto-merge sem renovação vinculada. Preservar Q99.7 e o fluxo sem pendência.
+
+**F6 · Q120 · DRAFT · v1 · P1 e P2 · AC6.3/4/7 · §14.3.** Operadores, `ship` com PR existente, `reconcile` e leitores de recibos e status conservam formatos, canais e erros. Para produto, cruzar recibo v1, histórico de ações do mesmo pedido e observação remota. `armed=true` confirma agendamento. `answered` indica resposta ao comando. Nenhum dos dois confirma desarme.
+
+| Agendamento | Desarme próprio | Decisão Q120a |
+| --- | --- | --- |
+| Pendente | Ausente ou inconclusivo | Manter guardas Q119 desde a primeira leitura. |
+| Confirmado de início ou na volta a pronto | Último `disable` vinculado sem `confirmed` | Manter as mesmas guardas, inclusive em erro. Pronto sem outra mudança com pedido ativo conserva Q99.7 sem novo efeito. |
+| Confirmado | Sem tentativa vigente | Fluxo normal sem pendência de desarme. |
+| Pedido encerrado | Desarme confirmado | Ignorar tentativas anteriores desse pedido. Avaliar pedidos posteriores separadamente. |
+
+**Q120a · P1** Aplicar Q119a a cada repetição necessária, inclusive após várias tentativas. Sem prova vigente, recusar sem desarmar. Confirmar ausência tardia no destino vinculado sem reenvio. Leitura ou persistência inconclusiva conserva pendência e erro seguro.
+
+**Q120b · P2** Antes de classificar ou interpretar `merged`, aplicar Q119b em toda leitura. Integração alheia implica recusa sem anúncio, SHA ou efeito. Confirmar a própria com SHA. Sem migração.
+
+**F6 · Q119 · DRAFT · v1 · P1 e P2 · AC6.3/4/7 · §14.3.** Operadores, `ship` com PR existente (inclusive `--body-file`), `reconcile` e leitores de recibos e status mantêm formatos e erros v1. Em toda entrada de entrega de produto, a intenção pendente do PR no recibo aciona Q116–118 sob reserva desde a primeira observação até confirmar, inclusive em erro e após desarmes sucessivos.
+
+**Q119a · P1** Antes de cada repetição exigir PR aberto, destino vinculado, SHA vigente da mesma base protegida, mesmo pedido ativo `squash`, mesmo `enabled_by.id` e autoridade atual. Sem prova, inclusive PR em B e proteção em C, recusar sem repetir. Reler após tentativa. Já desligado no destino confirmado, confirmar sem reenvio. Leitura inconclusiva ou falha de persistência mantém pendência com erro seguro. Preservar suspensão e reavaliação vinculada.
+
+**Q119b · P2** Validar identidade antes de classificar ou interpretar `merged` em cada leitura. Recusar merge alheio sem anúncio, registro de SHA ou efeito. Confirmar o próprio com SHA. Manter sigilo, fluxo sem pendência, demais retiradas e desarmes.
+
+**F6 · Q118 · DRAFT · v1 · P1 e P2 · AC6.3/4/7 · §14.3.** Operadores, `ship`, `reconcile` e leitores de recibos e status mantêm formatos e erros v1. Após falha da primeira releitura do pedido próprio de produto, o recibo sob reserva vincula a intenção de `merge` a todos os `disable` pendentes desse pedido até confirmação. Resposta ao comando não comprova cancelamento.
+
+**Q118a · P1** Em cada retomada, inclusive na recuperação de erro, repetir apenas para PR aberto e destino reconfirmado conforme Q117, SHA da mesma base protegida igual ao vigente, pedido ativo `squash` do mesmo emissor (`enabled_by.id`) e autoridade atual comprovada. Na divergência ou falta de prova, recusar sem desarmar. Reler após cada tentativa. Se já desligado no destino confirmado, confirmar sem reenvio. Leitura inconclusiva ou falha de persistência mantém pendência com erro seguro. Preservar suspensão, sem rearmar pela avaliação vencida ou enviar novo pedido. Manter reavaliação vinculada e demais retiradas.
+
+**Q118b · P2** Aplicar Q116 antes de classificar cada resposta ou interpretar `merged`, inclusive em recuperação. Identidade divergente implica recusa sem anúncio, registro de SHA ou efeito sobre o PR. Confirmar integração própria com SHA conforme v1.
+
+**F6 · Q117 · DRAFT · v1 · P1 · AC6.3/4/7 · §14.3.** Operadores, `ship`, `reconcile` e leitores de recibos e status mantêm formatos e erros v1. Com intenção própria de produto pendente após primeira releitura indisponível, aplicar Q116b sob reserva. Antes de classificar ou interpretar `merged`, observar e persistir a suspensão por divergência, inclusive em resposta recusada. A observação não autoriza efeitos.
+
+**Q117a–b** Se só avançar o SHA da base, manter a recusa da avaliação antiga e permitir apenas o desarme nesse fluxo após revalidar PR próprio aberto (inclusive rascunho), número, URL, classe, emissor, repositórios, referências e ponta inalterados, novo SHA coincidente com a mesma base protegida vigente e autoridade atual. Desarmar o pedido ativo na mesma retomada e reler o resultado. Já desligado, não repetir. Retornar recusa com suspensão, sem `armed=true` pela prova antiga, novo pedido ou POST vencido. Sem confirmação do desarme, manter pendência e erros seguros de leitura ou persistência. Destino distinto, base não comprovada ou autoridade ausente impedem desarme. Sem avanço, preservar confirmação legítima. Manter reavaliação vinculada, outras retiradas e confirmação de merge próprio com SHA, sem efeito ou anúncio por merge alheio.
+
+**F6 · Q99.18 · DRAFT · v1 · AC6.4/7 · §14.3.** Para operadores e automações de `reconcile`, com PR solicitado válido e diretório preexistente no lugar do recibo, consultar esse PR uma vez mesmo se a inspeção local parar. Recusar com `recibo privado inválido`, sem expor dados privados, seguir ou adotar o diretório, alterar ou remover o objeto ou autorizar efeitos. Preservar `recibo divergente` na troca durante releitura. Sem mudança de formatos para `ship` ou leitores de recibos e status, de consultas normais ou de precedência de indícios e erros. Intenção própria mantém observação sob reserva antes da classificação e isolamento por PR conforme Q116.
+
+**F6 · Q116 · DRAFT · v1.** Operadores, `ship`, `reconcile` e leitores de recibo e status mantêm formatos e erros existentes.
+
+**Q116a · §14.4 · AC6.5/7** Em ambas as consultas sem política, cada `type` das regras efetivas e do ruleset do projeto deve ser texto legível com conteúdo além de espaços. Indício real de adesão tem precedência e exige reconciliação conforme Q99.17a. Sem esse indício, tipo ilegível produz proteção inconclusiva, sem liberar legado, escrever ou pedir auto-merge.
+
+**Q116b · §14.3 · AC6.3/4/7** Se faltar a leitura após pedido de produto, sob reserva vincular a primeira observação disponível em `reconcile` à intenção pendente do recibo próprio. Comparar número, URL, IDs e nomes dos repositórios, referências e SHAs conhecidos de origem e base antes da classificação e de `merged`, inclusive em resposta recusada. Divergência comprovada retorna erro seguro de destino ou origem e mantém suspensão na geração, sem anunciar integração ou registrar SHA alheio mesmo se já suspenso. Restauração com pedido ativo não permite `armed=true` pela prova antiga nem novo pedido. Não adotar recibo alheio nem agir em outro PR pelo mesmo commit.
+
+Indisponibilidade isolada mantém confirmação pendente recuperável. Preservar precedência e SHA do merge próprio, resposta incerta e falhas de gravação Q113, desarme e retirada independentes e posição de versão.
+
+**F6 · Q99.17 A · DRAFT · v1.** Para operadores, `ship`, `reconcile` e leitores de recibo e status, permanecem formatos, erros e versão.
+
+**Q99.17a · §14.4 · AC6.5/7** Nos dois exames sem política, ler `parameters.required_status_checks[].context` das regras efetivas e do projeto e os contextos de `required_status_checks` no resumo e na proteção clássica completa aplicável (`contexts[]` e `checks[].context` quando presentes). Só igualdade integral sem distinguir caixa identifica nome reservado. Ignorar metadados e preservar nomes adicionais válidos. Indício real prevalece e exige reconciliação. Manter configuração explícita, vínculo, reserva e erros de leitura inconclusiva.
+
+**Q99.17b · §14.3 · AC6.3/4/7** Na primeira releitura classificável após pedido do produto, mesmo número e URL com `merged=true` não superam divergência comprovada de repositório de base ou origem, referência ou outro campo Q115. Retornar erro seguro de destino ou origem divergente e manter suspensão Q115 no recibo próprio, sem “Merge consumado”, SHA alheio, nova autorização ou efeito remoto. Permanecem precedência e confirmação da integração própria, pendência por resposta perdida, avisos de gravação, desarme e retirada independentes.
+
+**F6 · Q115 A · DRAFT · §14.3 v1 · AC6.3/4/7.** Para operadores e consumidores de `ship`, `reconcile`, recibo e status, mantêm-se formatos e erros v1. Na primeira releitura após pedido de produto, comparar número, URL, repositórios, referências e SHAs conhecidos com a intenção antes de interpretar `merged` ou descartar a resposta por classificação. Divergência comprovada, mesmo com `merged=true`, suspende no recibo próprio sob reserva, sem atribuir merge ou SHA alheio, conceder autoridade ou agir sobre outro alvo. Restaurar o destino na mesma geração com pedido ativo não autoriza `armed=true`, aprovação antiga ou reenvio.
+
+O merge consumado do destino próprio conserva precedência e registro do SHA. Leitura indisponível sem divergência mantém pendência recuperável. Preservar o tratamento de resposta incerta e falha de gravação de Q113 e o aviso local de Q114.
+
+**F6 · Q114 A · DRAFT · §14.3 v1 · AC6.3/4/7.** Mantêm-se formatos, erros e consumidores v1 de `ship`, `reconcile`, recibo e status.
+
+**Q114a** Na primeira releitura após pedido de produto, comparar os campos conhecidos do PR com a intenção antes da classificação pelo adaptador GitHub. Divergência comprovada exige suspensão no recibo próprio sob reserva mesmo se a classe for recusada. A observação não concede autoridade nem permite efeitos no alvo alheio. Dados restaurados na mesma geração não liberam `armed=true`, aprovação antiga ou reenvio. Leitura indisponível por si só mantém pendência sem provar divergência. Preservar confirmação independente, resposta incerta sem repetição e precedência do merge consumado de Q113.
+
+**Q114b** Falha local ao gravar `answered` do desarme antes ou depois da substituição interrompe novos POSTs na chamada e mantém aviso sanitizado distinto do erro remoto, mesmo com sucesso confirmado. Reler sem repetir e preservar confirmação atribuível ao mesmo destino sob autoridade vigente e reserva própria. Manter intenção e indicar conflito sem adotar ou sobrescrever imagem divergente.
+
+**F6 · Q113 A · DRAFT · §14.3 v1 · AC6.3/4/7.** Operadores de `ship` e `reconcile`, adaptador GitHub e leitores de recibo e status mantêm formatos e erros v1, sem migração.
+
+**Q113a** Após pedido de produto com resposta normal ou perdida, falha ao salvar `answered` admite realinhamento sob reserva apenas se a imagem persistida coincidir com a própria anterior ou a própria substituta comprovada. Recusar conflito sem adotar ou sobrescrever o recibo. Preservar intenção e erro de gravação, vedar POSTs restantes na chamada e reler o PR sem repetir pedido incerto. Merge consumado prevalece.
+
+**Q113b** Mesmo nessa falha, no rascunho armado do mesmo destino, apurar a revisão revogada e gravar `revoked`, pendência de `withdrawal` e suspensão no recibo próprio sob reserva nessa chamada. Desarmar independentemente da retirada, reconfirmando autoridade e destino e relendo o resultado. Sem reserva, autoridade ou destino válidos, recusar efeitos remotos. Na retomada com prova e prontidão restauradas, retirar só o sucesso de revisão atribuível, conservar a validação válida e vedar avaliação suspensa e novo pedido.
+
+**Q113c** Se a releitura imediata provar divergência de destino, persistir suspensão sob reserva no recibo próprio, sem efeito no alvo alheio. Mesmo pedido ativo e mesma geração com `base.repo.full_name` ou demais dados restaurados não eliminam a divergência nem autorizam `armed=true`. Reconciliar apenas sob autoridade e destino reconfirmados, sem aprovação antiga ou novo pedido. Mantêm-se a recuperação legítima Q112, avanço da base, ausência de efeito, resposta incerta e posição de versão.
+
+**F6 · Q112 A · DRAFT · §§14.1–14.3 v1 · AC6.2/3/4/7.** Para operadores de `ship` e `reconcile`, adaptador GitHub, leitores de recibos e consumidores de status. Mesmos formatos, erros e diagnósticos, sem migração.
+
+**Q112a** Desde a primeira chamada, mesmo sem variáveis de política, entregar ao Git cópia do ambiente excluindo por nome exato, sem distinguir caixa, `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `FABRICA_PROOF` e `FABRICA_POLICY`. Preservar demais entradas e o ambiente original do coordenador e de `gh`. Não imprimir valores.
+
+**Q112b** Após o pedido de produto, mesmo incerto, confrontar a releitura imediata com a intenção v1. Merge consumado prevalece conforme §14.3. Só gravar `armed=true` com PR aberto e pronto, mesmo host, repositório, número e classe, `repo.full_name`, `repo.id`, `ref` e `sha` coincidentes em cada lado (`head` e `base`), `auto_merge.enabled_by.id` do emissor autorizado e `merge_method` igual a `squash`. Destino contraditório ou incompleto suspende a confirmação sem escrita no alvo alheio. Outra leitura não apaga a divergência. Sem confirmação, conservar intenção para reconciliação e nunca repetir pedido incerto.
+
+**Q112c** Rascunho armado no mesmo destino segue Q67.1 já nesta chamada. Apurar perdas e retirar só sucessos atribuíveis afetados. Mesmo sem perda, com retirada pendente ou falha de gravação local, manter o desarme independente, condicionado à reconfirmação de autoridade atual e destino. Reler após a tentativa, preservar erros de escrita e precedência de merge consumado. Sem novo pedido. Permanecem Q111 na última leitura anterior e versão manual.
+
+**F6 · Q111 A · DRAFT · §14.2 v1 · AC6.3/4/7.** Para operadores de `ship` e `reconcile`, leitores de recibos e consumidores de status, sem mudança de esquema ou migração.
+
+**Q111a** Após três sucessos, no passo 5 exigir `internal` em `head.repo` e `base.repo` do último PR de ambos os perfis. Cada `id` e `full_name` deve coincidir com o repositório configurado. Ausência ou divergência suspende sem pedido de merge. Manter as demais guardas e o merge manual de versão.
+
+**Q111b** Na retomada da primeira negativa de versão, derivar da prova a presença e a lista ordenada de `proof.executions` independentemente do recibo. Comparar ambas integralmente. Supressão de lista canônica bloqueia cada reenvio. Admitir ausência apenas quando a captura aplicável a exigir. Manter a representação pré-Q110 exata de Q99.15–16 só para comparação, nunca para aprovar ou renovar. Preservar renovação estrita Q110, vínculos Q72 e confirmação. Só repetir a falha vinculada após comprovar ausência de efeito, sem duplicar após confirmação.
+
+**Q111c** Na primeira negativa direta de versão, só registrar `executionId` para colisão Q102 após conferir o parecer vigente completo, inclusive campos obrigatórios de cada achado. Aplicar à lista de autores quando presente, ao relatório privado e ao disco. Ausência isolada não autoriza `failure` em `fabrica/review`. Colisão comprovada ou formato presente inválido (Q109), mesmo com outras ausências, mantém a rejeição nas condições v1. Nos casos b–c sem `review.files` descritos em Q111, preservar saída 1, stdout vazio e `E_QUALITY:missing:review` em stderr, sem avanço.
+
+**F6 · Q99.16 A · DRAFT · AC6.4/7.** Em §14.2 v1, para `ship`, `reconcile`, leitores de recibos e consumidores de status, a definição de “IDs não vazios” de Q99.15 vale apenas na comparação da negativa vinculada vigente e não suspensa.
+
+**Q99.16a** Com `review.returns` em lista, tomar cada `executionId` na ordem original e por último o do validador. Só reconstruir `proof.executions` se todos satisfizerem `typeof id === 'string' && id.trim()`. Aplicar `id.toLowerCase()` ao original inteiro (`"Review-A "` produz `"review-a "`). Caso contrário exigir campo ausente, sem lista parcial ou vazia.
+
+**Q99.16b–c** Sem `review.files`, para ID `" "` ou `"\t"`, após resposta vazia e ausência de efeito comprovada, somente o recibo íntegro sem o campo permite repetir uma vez `failure` em `fabrica/review`. Lista impossível bloqueia o POST. Em ambos, saída 1, stdout vazio, stderr com `E_QUALITY:missing:review`, mesma referência e histórico preservado, sem avanço. Manter os demais vínculos e efeitos de Q99.15. Sem migração. A reconstrução nunca autoriza renovação ou aprovação. Q110 rege captura e leitura de cada elo.
+
+<a id="q99-15"></a>
+**F6 · Q99.15 A · DRAFT · [AC6.4/7](../spec.md#q99-15).** §14.2 v1 para operadores de `ship` e `reconcile`, leitores de recibos e consumidores dos status do PR.
+
+**Q99.15a–b** Só para comparar a mesma negativa vinculada de versão vigente e não suspensa, reconstruir da prova original verificada o `proof.executions` pré-Q110 (IDs não vazios dos revisores na ordem original e do validador em minúsculas, preservando espaços de borda). Exigir igualdade integral do vínculo, prova, destino, título, referência e representação histórica. Não ignorar o campo nem aceitar a declaração do recibo como prova. Aplicar Q72 a cada envio ou repetição, inclusive ao outro controle a retirar. Mudança comprovada de prova ou título invalida duravelmente os envios restantes conforme Q73.2, mesmo após restauração. Conflito ou histórico inconclusivo impede repetição.
+
+Após resposta vazia, confirmar efeito atribuível sem repetir. Só com ausência comprovada no histórico paginado repetir uma vez `failure` em `fabrica/review` na mesma `ref` (Q71.1/Q72.2). Sem `review.files` e com espaço final no ID do revisor, ao concluir e na consulta seguinte, saída 1, stdout vazio e stderr `E_QUALITY:missing:review. Entrega recusada.` Sem pendência residual, aprovação, merge ou POST adicional.
+
+**Q99.15c** Manter primeiras causas e recibos v1 íntegros sem migração. A equivalência histórica não comprova autoria para aprovação. Aplicar [Q110](#q110) na captura (omitir `proof.executions` se incerta) e em toda renovação, inclusive nos elos antigos.
+
+<a id="q110"></a>
+**F6 · Q110 A · DRAFT · [AC6.4/7](../spec.md#q110).** §14.2 v1 para operadores de `ship` e `reconcile`, leitores de recibos e consumidores dos status do PR. Aplicam-se [Q99.14](#q99-14), Q72, Q73.2 e Q74.4 sem mudança de esquema ou migração.
+
+**Q110a** Na negativa vinculada de versão, exigir lista explícita `review.returns` e, para cada retorno e para `validation`, `executionId` conforme `text` de `f6-decision.mjs` (`typeof id === 'string' && id.length > 0 && id.trim() === id`). Só então registrar todos em `proof.executions` em minúsculas. Com `[]`, registrar só o validador válido. Lista ausente ou qualquer ID incerto impede registrar o conjunto como conhecido. Não aparar, inferir ou descartar itens. Conservar a primeira negativa, sua causa v1 e a suspensão por divergência de título.
+
+**Q110b–c** Revalidar cada ID bruto em toda a cadeia, inclusive recibos preexistentes. Exigir ao menos uma execução na negativa vinculada suspensa, três em cada aprovação anterior e três na nova avaliação completa. Comparar cada nova execução com todas as anteriores sem distinguir caixa ou papel. Sem `proof.executions` conhecido na captura, `f6-publish.mjs` interrompe antes de ler a renovação. Em stderr, manter a primeira causa e `Decisão suspensa`. Se a renovação alcançar ID histórico inválido ou reutilizado, informar `E_QUALITY:execução anterior ou incerta`. Em ambos os casos, mesmo com prova completa, saída 1, stdout vazio e recibo suspenso intacto, sem POST, substituição ou avanço. Com autoria conhecida e demais condições de Q99.14 satisfeitas, preservar saída 0, quatro POSTs na nova referência e histórico integral em `previous`, sem merge.
+
+<a id="q99-14"></a>
+**F6 · Q99.14 A · DRAFT · [AC6.4/7](../spec.md#q99-14).** §14.2 v1, operador de `ship` ou `reconcile` e consumidores dos status do PR. Na primeira negativa vinculada de versão direta sem `review.files`, a divergência de título na terceira leitura de [Q74.4](#q74) suspende a intenção antes da ação. Saída 1, stdout vazio, stderr com `E_QUALITY:missing:review`, recibo suspenso, ações vazias e nenhum status. Restaurar o título não libera envio.
+
+| Retornos originais | Execuções conhecidas na negativa | Renovação integral na mesma ponta |
+| --- | --- | --- |
+| `review.returns=[]` explícito | Só validador | Quatro POSTs |
+| Um `BLOCKED` identificado | Revisor e validador | Quatro POSTs |
+
+**Q99.14a** Reconciliar ações e histórico paginado comprovando ausência de efeito. Exigir os dois registros exatos de §14.2 (`renewal` e arquivo irmão `.renewal.json`) para destino, eventos, referência substituída e última suspensão, conclusão posterior vigente, dois pareceres novos, validação nova e ensaio vinculado. Como no controle de dois pareceres, saída 0 e quatro POSTs sob Q72, em ordem de revisão e validação (`fabrica/review`, `fabrica/validation`) primeiro para `pending`, depois para `success`. Usar a nova `ref` nos quatro, conservar recibo suspenso integral em `previous` e autoria, sem merge.
+
+**Q99.14b–c** Lista ausente ou identidade incerta não equivale a lista vazia explícita. Não inferir IDs. Manter mínimo de três execuções por aprovação anterior e na nova avaliação. Comparar cada nova execução com todas as conhecidas em toda a cadeia, sem distinguir caixa ou papel. Reutilização ou incerteza de execução (`E_QUALITY:execução anterior ou incerta`), vínculo ou prova insuficiente, ação pendente ou efeito incerto impedem substituição e novos envios de aprovação. Manter suspensão, saída 1 e diagnóstico v1 correspondente. Sem novos dados exigidos dos recibos v1 íntegros. Preservar [Q108](#q108), [Q109](#q109), Q73.2 e §14.3.
+
+<a id="q109"></a>
+**F6 · Q109 A · DRAFT · [AC6.4/7](../spec.md#q109).** §14.2 v1 compatível com [Q108](#q108). Em `ship` ou `reconcile`, primeira negativa de versão direta, histórico vazio e destino confirmado, o operador recebe saída 1, stdout vazio e primeira causa `E_QUALITY` em stderr. Efeitos do publicador no PR sob [Q72](#q72), na ausência de outras rejeições.
+
+| Entrada | Primeira causa | Único POST de `failure` |
+| --- | --- | --- |
+| Sem `review.files`, achado completo com `priority` 4, com ou sem `evidence` | `missing:review` | `fabrica/review` |
+| Idem com prioridade 3 válida | `missing:review` | Nenhum |
+| Sem `evaluated.head`, ensaio vinculado, `package.inspection` FAIL do pacote correto | `inconclusive:material` | `fabrica/validation` |
+| Idem com PASS ou FAIL de outra versão válida | `inconclusive:material` | Nenhum |
+
+**Q109a.** Em cada retorno, conferir cada elemento de `findings` conforme `validateFinding` de `deep-review/lib/protocol.mjs`, independentemente de outras faltas. Objeto com apenas as sete chaves próprias enumeráveis. Textos não vazios após aparar (`title` até 80, `body`, `file_path`), `priority` inteira 0–3, `confidence` numérica finita 0–1, `line_start` e `line_end` inteiros positivos em ordem, até dez linhas inclusivas. Conforme [Q77](#q77), obrigatório ausente ou nulo por si só não comprova formato inválido. Conferir o que for verificável sem preencher lacunas. Veredito exige vínculo.
+
+**Q109b.** Mesmo na coleta antecipada, vincular revisão e execução vigentes e versão do ensaio à versão comprovada pelos gerados Git desta tentativa. Exigir SHA válido do pacote e `package.observedVersion` igual à versão do ensaio para a inspeção. Reusar os vínculos próprios de instalação e retorno de [Q85.4](#q85) e [Q88.2](#q88). Versão declarada, título isolado ou `delivered` recebido nunca substituem a prova.
+
+**Q109c.** Antes de cada envio ou repetição reconfirmar Q72, inclusive destino, gerados, título, vigência e estabilidade da prova. Sem vínculo ou prova conclusiva do efeito, nenhum envio correspondente. Sem aprovação ou avanço. Preservar elegibilidade, retiradas independentes e desarme v1.
+
+<a id="q108"></a>
+**F6 · Q108 A · DRAFT · [AC6.4/7](../spec.md#q108).** §14.2 v1 compatível com [Q107](#q107), sob as mesmas condições de primeira negativa direta em `ship` ou `reconcile`. Operador recebe saída 1, stdout vazio e primeira causa em stderr. Publicador do PR consome as rejeições comprovadas, inclusive no retorno antecipado do adaptador Git. R, C e Zero seguem Q107.
+
+| Entrada com restante válido | Primeira causa | Efeito |
+|---|---|---|
+| Sem `review.files`, `review.returns=[]`, mesmo sem `review.authors` ou sem `material.report.review.author` | `E_QUALITY:missing:review` | R |
+| Sem `review.files` e `review.authors`, espaço inicial em `author` ou `reviewer` de `material.report.review` | `E_QUALITY:missing:review` | R |
+| Mesmas faltas com formatos presentes válidos | `E_QUALITY:missing:review` | Zero |
+| Bytes originais disponíveis, digest de `material.evaluated.base["package.json"]` igual a `"bad"` | `E_QUALITY:normalização não comprovada` | C |
+| Mesmo caso com digest válido divergente | `E_QUALITY:normalização não comprovada` | Zero |
+| Sem `material.evaluated.head`, modo `"100600"` no mesmo item da base | `E_QUALITY:inconclusive:material` | C |
+| Apenas sem `material.evaluated.head` | `E_QUALITY:inconclusive:material` | Zero |
+
+**Q108a/b.** Aplicar individualmente os formatos v1 presentes antes das guardas conjuntas, filtros e comparações, sem presumir colisão. Aplicar Q107 simetricamente à base e à ponta para todo formato verificável independente da reconstrução na prova privada vinculada. Nunca usar `delivered` recebido, preencher lacunas ou presumir vínculo. Validade de formato, ausência, vencimento, divergência válida ou normalização inconclusiva por si sós não comprovam rejeição.
+
+**Q108c.** Antes de cada POST ou repetição reconfirmar classe, gerados, título, destino, vigência, prova estável e demais guardas [Q72](#q72). Outro destino ou leitura incerta do vínculo impede o envio. Sem aprovação ou avanço nessas negativas. Permanecem ordem dos erros, efeitos autorizados, desarme, retiradas independentes e elegibilidade v1.
+
+<a id="q107"></a>
+**F6 · Q107 A · DRAFT · [AC6.4/7](../spec.md#q107).** No §14.2 v1, aplicar [Q77](#q77) e [Q99.13](#q99-13) à primeira negativa de versão direta de `ship` ou `reconcile`. Com [Q72](#q72) por envio, destino confirmado, leituras estáveis, histórico vazio, respostas normais e restante válido, o operador recebe saída 1, stdout vazio e primeira causa em stderr. O adaptador do PR consome `onRejected`. R publica um `failure` em `fabrica/review`, C publica um em cada controle, incluindo `fabrica/validation`. Zero indica nenhum POST. Sem sucesso ou avanço.
+
+| Entrada | Primeira causa | Efeito |
+|---|---|---|
+| Sem `review.files` e `material.report.review.author`, `review.authors` igual a `[42]`, `[" autor"]` ou `[]` | `E_QUALITY:missing:review` | R |
+| Mesmas ausências, lista válida | `E_QUALITY:missing:review` | Zero |
+| Modo em `evaluated.head` igual a `42` ou `"100600"`, entrega `"100644"` | `E_QUALITY:mismatch:inventory` | C |
+| Mesmo modo inválido e também sem `material.contextDigest` | `E_QUALITY:missing:material` | C |
+| Modo avaliado `"100755"`, entrega `"100644"` | `E_QUALITY:mismatch:inventory` | Zero |
+| Apenas modo avaliado ausente | `E_QUALITY:missing:blob` | Zero |
+
+**Q107a/b.** Lista presente exige ao menos um item. Conferir cada identidade presente e cada caminho como texto não vazio sem espaços nas extremidades. Para cada blob vinculado em `base` e `head` de `material.evaluated` e de `material.delivered` reconstruído com confiança, conferir separadamente cada campo presente segundo `revisionOf`. Digest exige 64 hexadecimais minúsculos e modo exige texto `100644` ou `100755`. Coletar antes de exigir completude, igualdade ou cálculo da revisão.
+
+**Q107c.** Não deduzir identidade ou colisão. Falta isolada, normalização inconclusiva, divergência válida e dados não vinculados não comprovam rejeição. Manter comparações dependentes, formatos, erros e ordem v1, Q102–104, retirada independente, desarme e elegibilidade.
+
+<a id="q99-13"></a>
+**F6 · Q99.13 · DRAFT · [AC6.4/7](../spec.md#q99-13).** Aplicação de [Q77](#q77) no mesmo §14.2 v1. Na primeira negativa de versão direta de `ship` ou `reconcile`, sob [Q72](#q72), histórico vazio, leituras estáveis, respostas normais e restante válido, o operador recebe saída 1, stdout vazio e a primeira causa em stderr. Cada par corresponde a um POST `failure` em `fabrica/review` e um em `fabrica/validation`, sem sucesso ou avanço.
+
+| material.contextDigest | material.proofDigest | Primeira causa | POSTs |
+|---|---|---|---|
+| ausente | válido | `E_QUALITY:missing:material` | 0 |
+| válido | malformado | `E_QUALITY:rejected:material` | par |
+| ausente | malformado | `E_QUALITY:missing:material` | par |
+| válido | ausente | `E_QUALITY:missing:material` | 0 |
+| malformado | ausente | `E_QUALITY:missing:material` | par |
+
+Em `checkMaterialInputs`, aplicar separadamente os critérios existentes a cada valor presente, incluindo texto de raiz e caminhos, condições de `report`, `evaluated` e `delivered` quando exigido, e formato de `branch` quando acessível. Cada hash (`revision`, `contextDigest`, `proofDigest`) exige 64 hexadecimais minúsculos. `null` e `undefined` indicam ausência. Só suspender verificações dependentes da entrada faltante. Divergência, leitura incerta ou falha derivada não provam rejeição. Rejeição comum comprovada marca ambos os controles em `onRejected` para o adaptador do PR. Manter guardas por POST, primeira causa, desarme, retiradas e compatibilidade v1.
+
 <a id="q99-12"></a>
 **F6 · Q99.12 · DRAFT · [AC6.5](../spec.md#q99-12).** Complemento de [Q99.11b](#q99-11) no mesmo §14.4 v1. Para operadores, CLI e integrações que consomem `runF6`, aplicar o sigilo ao objeto retornado e ao JSON inteiro. Nas regras de entrada remotas ou preservadas, cada `required_reviewers` presente sai apenas como tamanho da lista (inclusive zero) ou `null` para formato indeterminável. Campo ausente continua ausente. Não incluir listas nem identificadores de revisores em nenhum caminho, inclusive `proposal.effective`, `proposal.previous`, `proposal.delta.remote` ou cópias em `proposal.delta.binding`, na proposta original ou retomada. Manter a semântica de `differences` e `check`.
 

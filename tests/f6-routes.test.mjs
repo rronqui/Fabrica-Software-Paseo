@@ -10,6 +10,10 @@ import { gateNames } from '../core/validation.mjs';
 import { promote } from '../core/wave.mjs';
 import { validateShipQuality } from '../ship/bin/lib.mjs';
 import { decideF6 } from '../ship/lib/f6-decision.mjs';
+import { scenario as productScenario, successes } from './f6-publication.test.mjs';
+import {
+  endpoint, headSha, json, post, prior, pull, receiptFile, reconcile, renewalRecord, review, scenario, validation,
+} from './f6-version.test.mjs';
 import { qualityContextDigest } from '../tdd-orchestrator/lib/quality.mjs';
 
 // AC6.2 / AC6.7. Synthetic coordinator targets and independently recorded evaluations.
@@ -853,5 +857,402 @@ for (const [label, reason, invalidate] of [
     assert.equal(result.eligible, false);
     assert.equal(result.reason, 'E_QUALITY:' + reason);
     assert.deepEqual(result.lost, { review: false, validation: Boolean(invalidate) });
+  });
+}
+
+const divergent = 'chore(main): release ' + prior;
+const effect = args => post(args) || args.some(arg =>
+  ['POST', 'PUT', 'PATCH', 'DELETE', '--disable-auto', '--auto'].includes(arg));
+
+for (const profile of ['produto', 'versão']) {
+  for (const [label, side, name] of [
+    ['destino íntegro'],
+    ['origem sem nome', 'head'],
+    ['origem divergente', 'head', 'other/repo'],
+    ['base sem nome', 'base'],
+    ['base divergente', 'base', 'other/repo'],
+  ]) {
+    test('Q111a AC6.3/4 · consulta final · ' + profile + ' · ' + label, t => {
+      const version = profile === 'versão';
+      const s = version ? scenario(t) : productScenario(t, { direct: true });
+      const { remote } = s;
+      // Só a primeira consulta do PR após reconfirmar quality recebe a alteração.
+      let checks = 0, final = false;
+      Object.defineProperty(remote, 'checkName', { get() {
+        if (successes(remote.session).length === 2) checks++;
+        return 'quality';
+      } });
+      remote.pullResponse = pr => {
+        if (checks < 2 || final) return pr;
+        final = true;
+        if (!side) return pr;
+        const repo = { ...pr[side].repo };
+        if (name) repo.full_name = name;
+        else delete repo.full_name;
+        return { ...pr, [side]: { ...pr[side], repo } };
+      };
+      const { calls, status, stdout, stderr } = version ? reconcile(s) : s.run();
+      assert.ok(final, 'releitura após os três sucessos');
+      assert.deepEqual(successes(remote.session), [review, validation]);
+      const merges = calls.filter(([cmd, op, action, ...args]) =>
+        cmd === 'gh' && op === 'pr' && action === 'merge' && !args.includes('--disable-auto'));
+      assert.equal(merges.length, side || version ? 0 : 1);
+      assert.equal(status, side ? 1 : 0, stderr);
+      if (version && !side) assert.match(stdout, /merge manual/);
+    });
+  }
+}
+
+for (const [label, { applied = false, both, current, valid, guard, blank }] of [
+  ['espaço sem executions', { blank: ' ' }],
+  ['espaço com lista impossível', { blank: ' ', guard: 'impossible' }],
+  ['tabulação sem executions', { blank: '\t' }],
+  ['tabulação com lista impossível', { blank: '\t', guard: 'impossible' }],
+  ['pré-Q110 sem efeito', {}],
+  ['pré-Q110 com efeito', { applied: true }],
+  ['pré-Q110 com duas retiradas sem efeito inicial', { both: true }],
+  ['pré-Q110 com revisão aplicada e validação devida', { applied: true, both: true }],
+  ['captura incerta Q110', { current: true }],
+  ['recibo íntegro com IDs conhecidos', { current: true, valid: true }],
+  ['lista canônica removida do recibo', { current: true, valid: true, guard: 'removed' }],
+  ['execuções declaradas em outra ordem', { guard: 'ids' }],
+  ['prova substituída e restaurada', { guard: 'proof' }],
+  ['título alterado e restaurado', { guard: 'title' }],
+  ['conflito na segunda página', { guard: 'conflict' }],
+  ['histórico incompleto', { guard: 'history' }],
+]) {
+  const criterion = guard === 'removed' ? 'Q111b' : blank ? 'Q99.16' : 'Q99.15';
+  test(criterion + ' AC6.4/7 · negativa de versão · ' + label, { timeout: 25000 }, t => {
+    const s = scenario(t);
+    const { proof, remote } = s;
+    delete proof.review.files;
+    const reviewer = proof.review.returns[0];
+    reviewer.status = 'BLOCKED';
+    reviewer.executionId = blank ?? (valid ? 'Review-A' : 'Review-A ');
+    if (both) {
+      const v = proof.validation;
+      v.current.result.status = 'FAIL';
+      v.sourceDigest = v.current.responseDigest = hash(JSON.stringify(v.current.result));
+    }
+    const due = both ? [review, validation] : [review];
+    const history = endpoint('/commits/' + headSha + '/statuses');
+    function attempt() {
+      const { calls, status, stdout, stderr } = reconcile(s);
+      assert.deepEqual([status, stdout], [1, '']);
+      if (blank || current) assert.match(stderr, /^E_QUALITY:missing:review\./);
+      assert.ok(!remote.session.armed);
+      assert.ok(calls.filter(effect).every(post));
+      let start = 0;
+      for (const [index, args] of calls.entries()) {
+        if (!post(args)) continue;
+        const checks = calls.slice(start, index);
+        assert.ok(checks.some(pull));
+        assert.ok(checks.some(endpoint('/branches/main')));
+        assert.ok(checks.some(call => history(call) && call.includes('--paginate')));
+        start = index + 1;
+      }
+      return { posts: calls.filter(post).length, stderr };
+    }
+
+    // O transporte registra o efeito antes da resposta vazia.
+    let sent;
+    remote.postResponse = ({ context, state, description }) => {
+      sent = [context, state, description];
+      if (!applied) remote.session.statuses.shift();
+    };
+    const first = attempt();
+    delete remote.postResponse;
+    assert.equal(first.posts, 1);
+    assert.match(first.stderr, /^E_QUALITY:missing:review\..*Retirada pendente\./);
+    const file = receiptFile(s), initial = json(file);
+    assert.deepEqual(sent, [review, 'failure', initial.ref]);
+    assert.ok(!initial.suspended && !initial.suspendedAt);
+    assert.deepEqual(initial.target, proof.proven);
+    assert.equal(initial.proof.stage, 'decision');
+    assert.equal(initial.proof.reason, 'E_QUALITY:missing:review');
+    assert.equal(initial.proof.releaseTitle, remote.title);
+    assert.deepEqual(initial.withdrawal, due);
+    assert.deepEqual(initial.actions.map(a => [a.context, a.state, a.answered, !!a.confirmed]),
+      [[review, 'failure', false, applied]]);
+    assert.equal(remote.session.statuses.length, Number(applied));
+    if (valid) assert.deepEqual(initial.proof.executions, ['review-a', 'fixture-review-requirements', 'val-21']);
+    else assert.ok(!Object.hasOwn(initial.proof, 'executions'));
+
+    if (guard === 'removed') {
+      delete initial.proof.executions;
+      fs.writeFileSync(file, JSON.stringify(initial));
+      assert.deepEqual([attempt().posts, attempt().posts], [0, 0]);
+      assert.deepEqual(remote.session.statuses, []);
+      assert.deepEqual(json(file), initial);
+      return;
+    }
+
+    // Pré-Q110 preservava o espaço final, mas omitia a lista inteira para IDs em branco.
+    if ((!current && !blank) || guard === 'impossible') {
+      initial.proof.executions = [blank ?? 'review-a ', 'fixture-review-requirements', 'val-21'];
+      if (guard === 'ids') initial.proof.executions.reverse();
+      fs.writeFileSync(file, JSON.stringify(initial));
+    }
+    if (guard) {
+      const { title } = remote, { evidence } = reviewer;
+      if (guard === 'title') remote.title = divergent;
+      if (guard === 'proof') reviewer.evidence += ' v2';
+      if (guard === 'conflict') remote.secondStatus = { [headSha]: review };
+      if (guard === 'history') remote.unavailableStatuses = headSha;
+      assert.equal(attempt().posts, 0);
+      const blocked = json(file);
+      if (guard === 'impossible') {
+        assert.deepEqual(blocked, initial);
+        assert.equal(attempt().posts, 0);
+        assert.deepEqual(json(file), initial);
+      }
+      if (guard === 'title' || guard === 'proof') {
+        assert.equal(blocked.suspended, true);
+        assert.ok(blocked.suspendedAt > 0);
+        remote.title = title;
+        reviewer.evidence = evidence;
+        assert.equal(attempt().posts, 0);
+        assert.deepEqual(json(file), blocked);
+      }
+      assert.equal(blocked.ref, initial.ref);
+      assert.deepEqual(blocked.proof, initial.proof);
+      assert.deepEqual(blocked.actions, initial.actions);
+      assert.deepEqual(remote.session.statuses, []);
+      return;
+    }
+
+    const retry = attempt(), settled = json(file);
+    const again = attempt();
+    const stderr = 'E_QUALITY:missing:review. Entrega recusada.';
+    assert.deepEqual([retry, again], [{ posts: due.length - Number(applied), stderr }, { posts: 0, stderr }]);
+    const rows = remote.session.statuses.toReversed();
+    assert.deepEqual(rows.map(r => [r.context, r.state, r.description]),
+      due.map(context => [context, 'failure', initial.ref]));
+    assert.deepEqual(settled.actions.map(a => [a.context, a.state, a.confirmed, a.id]),
+      rows.map(r => [r.context, r.state, true, r.id]));
+    assert.deepEqual(settled, { ...initial, actions: settled.actions });
+    assert.deepEqual(json(file), settled);
+  });
+}
+
+for (const [origin, confidence, rejected] of [
+  ['lista', undefined, false], ['lista', 1, true],
+  ['privado', undefined, false], ['privado', 1, true],
+  ['disco', undefined, false], ['disco', 1, true],
+  ['independente', undefined, false], ['independente', 2, true],
+]) {
+  test('Q111c AC6.4/7 · ' + origin + ' · P3 confidence ' + (confidence ?? 'ausente'), t => {
+    const s = scenario(t);
+    const { review: r, material } = s.proof;
+    delete r.files;
+    const second = r.returns[1];
+    const disk = json(path.join(material.root, material.reportPath));
+    assert.deepEqual(disk, material.report);
+    if (origin === 'lista') r.authors.push(second.executionId);
+    else delete r.authors;
+    if (origin === 'privado') material.report.review.author = second.executionId;
+    if (origin === 'disco') {
+      material.report.review.author = 'outro-autor';
+      second.executionId = disk.review.author;
+    }
+    const finding = { title: 'Ajuste menor', body: 'Rever descrição.', priority: 3,
+      file_path: 'package.json', line_start: 1, line_end: 1 };
+    if (confidence !== undefined) finding.confidence = confidence;
+    second.findings.push(finding);
+    const { status, stdout, stderr, calls } = reconcile(s);
+    assert.deepEqual([status, stdout], [1, '']);
+    assert.match(stderr, /^E_QUALITY:missing:review\./);
+    assert.ok(!s.remote.session.armed);
+    assert.equal(calls.filter(post).length, Number(rejected));
+    assert.deepEqual(s.remote.session.statuses.map(row => [row.context, row.state]),
+      rejected ? [[review, 'failure']] : []);
+  });
+}
+
+for (const [label, count, corrupt] of [
+  ['space', 1, p => { p.review.returns[0].executionId += ' '; }],
+  ['padding', 1, p => { p.review.returns[0].executionId = ' new-validator'; }],
+  ['validator', 1, p => {
+    p.validation.executionId = p.validation.current.executionId = p.material.release.executionId = ' new-validator';
+  }],
+  ['dois pareceres e ID inválido no elo antigo', 2],
+]) {
+  test('Q110 AC6.4/7 · renovação após troca de título · ' + label, { timeout: 25000 }, t => {
+    const s = scenario(t);
+    const { proof, remote } = s;
+    const original = structuredClone(proof.review);
+    delete proof.review.files;
+    proof.review.returns = original.returns.slice(0, count).map(row => ({ ...row, status: 'BLOCKED' }));
+    corrupt?.(proof);
+    remote.pullResponse = (pr, read) => read >= 3 ? { ...pr, title: divergent } : pr;
+    const first = reconcile(s);
+    assert.equal(first.status, 1);
+    assert.equal(first.stdout, '');
+    assert.ok(first.stderr.startsWith('E_QUALITY:missing:review.'), first.stderr);
+    assert.ok(!remote.session.armed);
+    assert.ok(!first.calls.some(effect));
+    assert.deepEqual(remote.session.statuses, []);
+    const file = receiptFile(s), suspended = json(file);
+    assert.equal(suspended.suspended, true);
+    assert.ok(suspended.suspendedAt > 0);
+    assert.deepEqual(suspended.actions, []);
+    assert.deepEqual(suspended.withdrawal, label === 'validator' ? [review, validation] : [review]);
+    const ids = [...proof.review.returns, proof.validation].map(row => row.executionId);
+    assert.equal(suspended.proof.reason, 'E_QUALITY:missing:review');
+
+    function blocked(previous, cause) {
+      const { status, stdout, stderr, calls } = reconcile(s);
+      const after = json(file);
+      assert.deepEqual({
+        status, posts: calls.filter(post).length, replaced: after.ref !== previous.ref,
+        captured: Object.hasOwn(previous.proof, 'executions'),
+      }, { status: 1, posts: 0, replaced: false, captured: !corrupt });
+      assert.equal(stdout, '');
+      assert.match(stderr, cause);
+      assert.ok(!calls.some(effect));
+      assert.ok(!remote.session.armed);
+      assert.deepEqual(after, previous);
+    }
+    delete remote.pullResponse;
+    proof.review = original;
+    const record = renewalRecord(proof, suspended, []);
+    proof.material.release.executionId = record.validation.executionId;
+    write(s.dir, 'proof.json.renewal.json', record);
+    if (corrupt) {
+      blocked(suspended, /^E_QUALITY:missing:review\. Decisão suspensa/);
+      return;
+    }
+
+    assert.deepEqual(suspended.proof.executions, ids);
+    const { calls, status, stderr } = reconcile(s);
+    const posts = calls.filter(post).length;
+    assert.deepEqual({ status, posts }, { status: 0, posts: 4 }, stderr);
+    assert.equal(stderr, '');
+    assert.ok(!remote.session.armed);
+    const current = json(file);
+    assert.notEqual(current.ref, suspended.ref);
+    assert.deepEqual(current.previous, suspended);
+    assert.equal(current.user, suspended.user);
+    assert.deepEqual(current.target, suspended.target);
+    const history = endpoint('/commits/' + headSha + '/statuses');
+    assert.ok(calls.filter(effect).every(post));
+    let start = 0;
+    for (const [index, args] of calls.entries()) {
+      if (!post(args)) continue;
+      const checks = calls.slice(start, index);
+      assert.ok(checks.some(pull));
+      assert.ok(checks.some(call => history(call) && call.includes('--paginate')));
+      start = index + 1;
+    }
+    assert.deepEqual(remote.session.statuses.toReversed().map(row => [row.context, row.state, row.description]),
+      [[review, 'pending'], [validation, 'pending'], [review, 'success'], [validation, 'success']]
+        .map(([context, state]) => [context, state, current.ref]));
+
+    // A aprovação intermediária não apaga as execuções da primeira negativa.
+    remote.events = [{ id: 71, event: 'closed' }, { id: 72, event: 'reopened' }];
+    assert.equal(reconcile(s).status, 1);
+    const reopened = json(file);
+    assert.equal(reopened.suspended, true);
+    assert.deepEqual(reopened.proof.executions,
+      [...record.review.returns, record.validation].map(row => row.executionId));
+    const next = renewalRecord(proof, reopened, [71, 72]);
+    // Só o elo antigo é inválido. A nova validação também deve ser inédita.
+    assert.deepEqual(reopened.previous, suspended);
+    reopened.previous.proof.executions[1] += ' ';
+    fs.writeFileSync(file, JSON.stringify(reopened));
+    next.validation.current.executionId = next.validation.executionId =
+      proof.material.release.executionId = 'third-validator';
+    write(s.dir, 'proof.json.renewal.json', next);
+    blocked(reopened, /E_QUALITY:execução anterior ou incerta/);
+  });
+}
+
+for (const [label, options] of [
+  ['audit sem adesão', {}],
+  ['sufixo nas duas consultas', { context: 'fabrica/review-extra' }],
+  ['URL nas duas consultas', { metadata: true }],
+  ['sufixo e URL só na releitura', { second: 'fabrica/review-extra', metadata: 'second' }],
+  ['sufixo local', { local: 'fabrica/review-extra' }],
+  ['variante local', { local: 'Fabrica/Review', refusal: 1 }],
+  ['contexto exato na releitura', { second: review, refusal: 2 }],
+  ['variante no resumo', { summary: 'Fabrica/Review', refusal: 1 }],
+  ['variante em checks prevalece sobre inconsistência na releitura', { check: 'Fabrica/Validation', refusal: 2 }],
+  ['contexto ilegível na releitura', { second: ' ', refusal: 2 }],
+]) {
+  test('Q99.17a AC6.5/7 · legado · ' + label, t => {
+    const rules = context => [{ type: 'required_status_checks', parameters: { required_status_checks: [{ context }] } }];
+    const { local, context, metadata, second, summary, check, refusal } = options;
+    // A cópia local tem regras próprias. Exercitar o adaptador sem refazer o relatório da CLI.
+    const s = productScenario(t, { effective: rules(context ?? 'audit'), localRule: !!local, direct: !!local });
+    delete s.env.FABRICA_POLICY;
+    delete s.env.FABRICA_PROOF;
+    if (local) write(s.root, '.github/ruleset.json', { rules: rules(local) });
+    if (second) s.remote.secondRules = rules(second);
+    const status = { contexts: ['audit'], strict: true };
+    const full = { enforce_admins: { enabled: true }, required_status_checks: status };
+    const url = 'https://git.example/repos/fabrica/review-app/branches/main/protection';
+    if (metadata === 'second') s.remote.secondFull = { ...full, url };
+    else if (metadata) full.url = url;
+    s.remote.protection = { summary: { enabled: true, required_status_checks:
+      summary ? { ...status, contexts: [summary] } : status }, full };
+    if (check) s.remote.secondFull = { ...full, required_status_checks:
+      { ...status, checks: [{ context: check, app_id: 303 }] } };
+
+    const { calls, status: exit, stderr } = s.run();
+    assert.equal(exit, refusal ? 1 : 0, stderr);
+    for (const route of ['/rules/branches/main', '/fixture-repo/branches/main', '/branches/main/protection']) {
+      assert.equal(calls.filter(endpoint(route)).length, refusal ?? 2, route);
+    }
+    assert.equal(calls.filter(args => args.includes('--auto')).length, refusal || local ? 0 : 1);
+    assert.deepEqual(calls.filter(post), []);
+    if (refusal) assert.match(stderr, second === ' ' ? /proteção inconclusiva/i : /indício de adesão/i);
+  });
+}
+
+for (const field of ['próprio', 'base.repo.full_name', 'head.ref']) {
+  test('Q99.17b AC6.3/4/7 · PR 41 integrado após pedido · ' + field, t => {
+    const { run, remote, privateDir } = productScenario(t, { direct: true });
+    const sha = 'c'.repeat(40);
+    let url;
+    remote.pullResponse = pr => {
+      if (!pr.auto_merge || url) return pr;
+      url = pr.html_url;
+      const response = { ...pr, labels: [], merged: true, state: 'closed', auto_merge: null, merge_commit_sha: sha };
+      if (field === 'base.repo.full_name') response.base = { ...pr.base, repo: { ...pr.base.repo, full_name: 'other/repo' } };
+      if (field === 'head.ref') response.head = { ...pr.head, ref: 'feat/other' };
+      return response;
+    };
+    const { calls, status, stdout, stderr } = run();
+    const requests = calls.filter(args => args.includes('--auto'));
+    assert.equal(requests.length, 1);
+    assert.ok(requests[0].includes(url) && url.endsWith('/pull/41'));
+    const file = receiptFile({ dir: privateDir });
+    const current = json(file);
+    assert.equal(current.target.prNumber, 41);
+    if (field === 'próprio') {
+      assert.equal(current.integrated, sha);
+      assert.match(stdout + stderr, /Merge consumado/i);
+      return;
+    }
+    assert.equal(status, 1);
+    assert.match(stderr, /(?:destino|origem).*divergente/i);
+    assert.deepEqual(calls.slice(calls.indexOf(requests[0]) + 1).filter(effect), []);
+    assert.deepEqual(current.suspension, { expected: current.target, generation: current.generation });
+    assert.ok(Number.isSafeInteger(current.suspendedAt));
+    delete remote.pullResponse;
+    const again = run(['reconcile', url]);
+    const final = json(file);
+    assert.equal(again.status, 1);
+    assert.equal(final.ref, current.ref);
+    assert.equal(final.suspendedAt, current.suspendedAt);
+    assert.deepEqual(final.generation, current.generation);
+    for (const record of [current, final]) {
+      assert.equal(record.suspended, true);
+      assert.equal(record.armed, false);
+      assert.ok(!record.integrated && !record.mergeObserved);
+    }
+    assert.ok(!again.calls.some(args => args.includes('--auto')));
+    assert.deepEqual(successes(remote.session), [review, validation]);
+    assert.doesNotMatch(stdout + stderr, /Merge consumado|other\/repo|feat\/other|proof\.json|policy\.json/i);
   });
 }

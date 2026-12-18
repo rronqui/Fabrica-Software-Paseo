@@ -1143,3 +1143,765 @@ test('AC6.4 reabertura não libera pedido cuja ativação nunca foi confirmada',
   refused(publishRenewal(setup, fresh), 'reavaliação não resolve pedido incerto');
   assert.equal(receipt(privateDir).ref, previous.ref);
 });
+
+test('Q99.18 AC6.4/7 · reconcile consulta o PR uma vez com diretório no lugar do recibo', t => {
+  const { run, env, remote } = scenario(t, { direct: true });
+  remote.session.armed = true;
+  const { host, repositoryId } = JSON.parse(fs.readFileSync(env.FABRICA_POLICY, 'utf8'));
+  const name = createHash('sha256').update(JSON.stringify([host, repositoryId, headSha])).digest('hex') + '.json';
+  const store = env.FABRICA_POLICY + '.ship';
+  const directory = path.join(store, name);
+  fs.mkdirSync(directory, { recursive: true });
+  const marker = path.join(directory, 'privado');
+  fs.writeFileSync(marker, 'sentinela');
+  const before = fs.lstatSync(directory, { bigint: true });
+
+  const result = run(['reconcile', url]);
+  refused(result, 'diretório preexistente');
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'recibo privado inválido');
+  assert.ok(result.calls.every(([command, action, ...args]) => command === 'gh' && action === 'api' &&
+    !args.some(arg => ['-X', '--method', '-f', '-F', '--field', '--raw-field', '--input'].includes(arg))));
+  assert.deepEqual(fs.readdirSync(store), [name]);
+  const after = fs.lstatSync(directory, { bigint: true });
+  assert.ok(after.isDirectory() && after.ino === before.ino);
+  assert.deepEqual(fs.readdirSync(directory), ['privado']);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'sentinela');
+  assert.equal(remote.session.armed, true);
+  const pulls = result.calls.filter(([, , route]) => /\/pulls\/\d+/.test(route));
+  assert.equal(pulls.length, 1, 'consultar o PR solicitado uma única vez');
+  assert.equal(pulls[0][2], 'repos/' + repository + '/pulls/41');
+});
+
+for (const [source, type] of [
+  ['preparação', ['required_status_checks']],
+  ['só na releitura', {}],
+  ['projeto', '   '],
+  ['indício real após tipo vazio', ''],
+]) {
+  test('Q116a AC6.5/7 · tipo ilegível sem política · ' + source, t => {
+    const rule = (type, context) => ({ type, parameters: { required_status_checks: [{ context }] } });
+    const audit = rule('required_status_checks', 'audit');
+    const rules = [audit, rule(type, 'Fabrica/Review')];
+    if (type === '') rules.push(rule('required_status_checks', 'Fabrica/Review'));
+    const local = source === 'projeto';
+    const second = source === 'só na releitura';
+    const { root, env, remote, run } = scenario(t, {
+      effective: local || second ? [audit] : rules, localRule: local, direct: local,
+    });
+    delete env.FABRICA_POLICY;
+    delete env.FABRICA_PROOF;
+    if (local) write(root, '.github/ruleset.json', { rules });
+    if (second) remote.secondRules = rules;
+    const required_status_checks = { contexts: ['audit'], strict: true };
+    remote.protection = {
+      summary: { enabled: true, required_status_checks },
+      full: { enforce_admins: { enabled: true }, required_status_checks },
+    };
+    const result = run();
+    assert.deepEqual({ exit: result.status, requests: result.calls.filter(args => args.includes('--auto')).length,
+      writes: writes(result.calls).length }, { exit: 1, requests: 0, writes: 0 });
+    assert.equal(reads(result.calls, '/rules/branches/main').length, second ? 2 : 1);
+    assert.match(result.stderr, type === '' ? /indício de adesão/i : /proteção inconclusiva/i);
+  });
+}
+
+// Q116b e Q117 partem da mesma tentativa. Cada retomada recebe uma cópia privada.
+let unconfirmedPrefix;
+function unconfirmedProduct(t) {
+  if (!unconfirmedPrefix) {
+    const { run, ...state } = scenario(suite, { direct: true });
+    state.remote.failArmedRead = true;
+    const first = run();
+    delete state.remote.failArmedRead;
+    unconfirmedPrefix = { state: { ...state, direct: true }, first };
+  }
+  return forkApproval(t, unconfirmedPrefix);
+}
+
+for (const mode of ['base divergente', 'base divergente e labels inválidos', 'merge próprio', 'nova falha de rede']) {
+  test('Q116b AC6.3/4/7 · reconcile após releitura indisponível · ' + mode, t => {
+    const { run, remote, privateDir, first } = unconfirmedProduct(t);
+    assert.ok(call(first, 'gh', 'pr', 'merge', url, '--auto'));
+    assert.equal(first.status, 1);
+    assert.match(first.stderr, /confirmação pendente/i);
+    const intent = receipt(privateDir);
+    assert.equal(intent.target.prNumber, 41);
+    assert.equal(intent.actions.at(-1).operation, 'merge');
+    assert.ok(!intent.armed && !intent.suspended && !intent.integrated);
+
+    const own = mode === 'merge próprio';
+    const offline = mode === 'nova falha de rede';
+    const sha = 'c'.repeat(40);
+    if (offline) remote.failArmedRead = true;
+    else remote.pullResponse = pr => ({
+      ...pr, merged: true, state: 'closed', auto_merge: null, merge_commit_sha: sha,
+      labels: mode.endsWith('inválidos') ? null : [],
+      base: own ? pr.base : { ...pr.base, repo: { ...pr.base.repo, full_name: 'other/repo' } },
+    });
+    const observed = resume(run);
+    const current = receipt(privateDir);
+    assert.equal(current.ref, intent.ref);
+    assert.deepEqual(current.generation, intent.generation);
+    assert.equal(call(observed, 'gh', 'pr', 'merge'), undefined);
+    assert.deepEqual(writes(observed.calls), []);
+    if (own) {
+      assert.equal(current.integrated, sha);
+      assert.match(observed.stdout + observed.stderr, /Merge consumado/i);
+      return;
+    }
+    assert.equal(observed.status, 1);
+    const repeated = offline ? null : resume(run);
+    if (repeated) refused(repeated, 'divergência persistente');
+    delete remote.failArmedRead;
+    delete remote.pullResponse;
+    assert.equal(remote.session.armed, true);
+    const restored = resume(run);
+    const final = receipt(privateDir);
+    assert.equal(final.ref, intent.ref);
+    assert.deepEqual(final.generation, intent.generation);
+    assert.ok(!restored.calls.some(args => args.includes('--auto')));
+    assert.doesNotMatch(restored.stdout + restored.stderr, /Merge consumado/i);
+    if (offline) {
+      assert.match(observed.stderr, /confirmação pendente/i);
+      assert.doesNotMatch(observed.stdout + observed.stderr, /Merge consumado/i);
+      assert.ok(!current.suspended && !current.armed && !current.integrated);
+      assert.equal(restored.status, 0, restored.stderr);
+      assert.equal(final.armed, true);
+      return;
+    }
+    assert.deepEqual({
+      announced: /Merge consumado/i.test(observed.stdout + observed.stderr),
+      announcedAgain: /Merge consumado/i.test(repeated.stdout + repeated.stderr),
+      suspended: current.suspended, restored: restored.status, armed: final.armed,
+    }, { announced: false, announcedAgain: false, suspended: true, restored: 1, armed: false });
+    assert.match(observed.stderr, /(?:destino|origem).*divergente/i);
+    assert.deepEqual(current.suspension, { expected: intent.target, generation: intent.generation });
+    assert.ok(Number.isSafeInteger(current.suspendedAt));
+    assert.equal(final.suspendedAt, current.suspendedAt);
+    for (const record of [current, final]) {
+      assert.equal(record.suspended, true);
+      assert.ok(!record.armed && !record.integrated && !record.mergeObserved);
+    }
+  });
+}
+
+for (const mode of ['pronto', 'rascunho', 'destino distinto', 'base sem prova', 'sem autoridade', 'sem avanço']) {
+  const disarm = mode === 'pronto' || mode === 'rascunho';
+  test((disarm ? 'Q117a' : 'Q117b') + ' AC6.3/4/7 · pedido pendente em duas retomadas · ' + mode, t => {
+    const { run, remote, privateDir, first } = unconfirmedProduct(t);
+    assert.equal(first.status, 1);
+    assert.match(first.stderr, /confirmação pendente/i);
+    assert.ok(call(first, 'gh', 'pr', 'merge', url, '--auto'));
+    assert.equal(remote.session.armed, true);
+    const intent = receipt(privateDir);
+    assert.equal(intent.actions.at(-1).operation, 'merge');
+    assert.ok(!intent.armed && !intent.suspended && !intent.integrated);
+
+    const unchanged = mode === 'sem avanço';
+    if (!unchanged) remote.baseSha = advanced;
+    remote.draft = mode === 'rascunho';
+    if (mode === 'destino distinto') remote.baseRepo = { full_name: 'other/repo' };
+    if (mode === 'base sem prova') {
+      // Só o PR informa o avanço. A proteção continua na base anterior.
+      remote.baseSha = baseSha;
+      remote.pullResponse = pr => ({ ...pr, base: { ...pr.base, sha: advanced } });
+    }
+    if (mode === 'sem autoridade') remote.secondRepo = repo => ({ ...repo, permissions: { push: false, admin: false } });
+
+    const attempts = [1, 2].map(() => {
+      const result = resume(run);
+      return { result, record: receipt(privateDir), armed: remote.session.armed };
+    });
+    for (const [index, { result, record, armed }] of attempts.entries()) {
+      assert.equal(result.status, unchanged ? 0 : 1, result.stderr);
+      assert.deepEqual(writes(result.calls), []);
+      assert.doesNotMatch(result.stdout + result.stderr, /Merge consumado/i);
+      assert.equal(record.ref, intent.ref);
+      assert.ok(!record.integrated && !record.mergeObserved);
+      assert.equal(record.armed, unchanged);
+      if (unchanged) assert.ok(!record.suspended);
+      else {
+        assert.equal(record.suspended, true);
+        assert.deepEqual(record.suspension, { expected: intent.target, generation: intent.generation });
+        assert.ok(Number.isSafeInteger(record.suspendedAt));
+        assert.equal(record.suspendedAt, attempts[0].record.suspendedAt);
+      }
+      const merges = result.calls.filter(args => args[1] === 'pr' && args[2] === 'merge');
+      const disable = disarm && index === 0;
+      assert.deepEqual(merges, disable ? [['gh', 'pr', 'merge', url, '--disable-auto']] : []);
+      assert.equal(armed, !disarm);
+      if (disable) {
+        const at = result.calls.indexOf(merges[0]);
+        const before = result.calls.slice(0, at);
+        assert.ok(reads(before, 'repos/' + repository + '/branches/main').length >= 2);
+        assert.ok(reads(before, '/pulls/41').length >= 2);
+        assert.ok(reads(result.calls.slice(at + 1), '/pulls/41').length);
+        assert.equal(record.actions.at(-1).operation, 'disable');
+        assert.equal(record.actions.at(-1).confirmed, true);
+      }
+    }
+  });
+}
+
+for (const answered of [true, false]) {
+  const pendingMode = answered ? 'com resposta' : 'sem resposta';
+  const disable = ['gh', 'pr', 'merge', url, '--disable-auto'];
+  const merges = result => result.calls.filter(args => args[1] === 'pr' && args[2] === 'merge');
+  let prefix;
+  function pendingDisable() {
+    const { run, ...state } = scenario(suite, { direct: true });
+    const { remote, privateDir } = state;
+    remote.pullResponse = pr => {
+      if (pr.auto_merge) throw Error('Leitura simulada indisponível');
+      return pr;
+    };
+    const first = run();
+    assert.equal(first.status, 1);
+    assert.match(first.stderr, /confirmação pendente/i);
+    assert.ok(call(first, 'gh', 'pr', 'merge', url, '--auto'));
+    const intent = receipt(privateDir);
+    assert.equal(intent.actions.at(-1).operation, 'merge');
+    assert.ok(!intent.armed && !intent.suspended);
+
+    delete remote.pullResponse;
+    remote.baseSha = advanced;
+    remote.ignoreDisable = answered;
+    if (!answered) remote.failWithdrawal = 'disable';
+    // Uma tentativa com resposta ou duas sucessivas sem resposta, todas sem efeito.
+    for (let i = 0; i < (answered ? 1 : 2); i++) {
+      const attempt = resume(run);
+      refused(attempt, pendingMode);
+      assert.deepEqual(merges(attempt), [disable]);
+      assert.match(attempt.stderr, /desarme pendente/i);
+      assert.equal(remote.session.armed, true);
+      const action = receipt(privateDir).actions.at(-1);
+      assert.equal(action.operation, 'disable');
+      assert.equal(action.target.baseSha, advanced);
+      assert.equal(action.answered, answered);
+      assert.ok(!action.confirmed);
+    }
+    remote.ignoreDisable = false;
+    delete remote.failWithdrawal;
+    state.direct = true; // forkApproval recria a simulação a partir deste estado.
+    return { state, first, intent };
+  }
+
+  const cases = ['base B/C', 'emissor trocado', 'pedido não squash', 'pedido de outro destino', 'sem permissão',
+    'cancelamento tardio', 'ainda ativo', 'merge próprio', 'merge alheio'].map(mode => ({ mode, ship: false }));
+  for (const mode of ['base B/C', 'emissor trocado', 'merge alheio']) cases.push({ mode, ship: true });
+  for (const { mode, ship } of cases) {
+    const merging = mode.startsWith('merge ');
+    const criterion = (ship ? 'Q119' : 'Q118') + (merging ? 'b' : 'a');
+    test(criterion + ' AC6.3/4/7 · ' + (ship ? 'ship · ' : '') + 'desarme ' + pendingMode + ' · ' + mode, t => {
+      prefix ??= pendingDisable();
+      const { run, remote, privateDir } = forkApproval(t, prefix);
+      const prior = receipt(privateDir);
+      assert.ok(prior.suspended && prior.merge && !prior.armed);
+      const late = mode === 'cancelamento tardio';
+      const retry = mode === 'ainda ativo';
+      const own = mode === 'merge próprio';
+      const sha = 'c'.repeat(40);
+      if (mode === 'base B/C') {
+        remote.baseSha = 'd'.repeat(40);
+        remote.pullResponse = pr => ({ ...pr, base: { ...pr.base, sha: advanced } });
+      }
+      if (mode === 'emissor trocado' || mode === 'pedido não squash') {
+        const change = mode === 'emissor trocado' ? { enabled_by: { id: 303 } } : { merge_method: 'merge' };
+        remote.pullResponse = pr => pr.auto_merge ? { ...pr, auto_merge: { ...pr.auto_merge, ...change } } : pr;
+      }
+      if (mode === 'pedido de outro destino') remote.baseRepo = { full_name: 'other/repo' };
+      if (mode === 'sem permissão') remote.secondRepo = repo => ({ ...repo, permissions: { push: false, admin: false } });
+      if (late) remote.session.armed = false;
+      if (merging) {
+        // Mesmo destino da intenção original, salvo o repositório no contraste alheio.
+        remote.baseSha = baseSha;
+        remote.session.armed = false;
+        remote.merged = true;
+        remote.mergeSha = sha;
+        if (!own) remote.baseRepo = { full_name: 'other/repo' };
+      }
+
+      const result = ship ? run() : resume(run);
+      if (ship) {
+        assert.ok(reads(result.calls, '/pulls/41').length);
+        assert.doesNotMatch(result.stdout + result.stderr, /Private fixture|fixture-validator|ship-04b-|proof\.json/i);
+      }
+      const current = receipt(privateDir);
+      assert.equal(current.ref, prefix.intent.ref);
+      assert.equal(current.suspended, true);
+      assert.equal(current.suspendedAt, prior.suspendedAt);
+      assert.equal(current.armed, false);
+      assert.deepEqual(writes(result.calls), []);
+      assert.deepEqual(merges(result), retry ? [disable] : [], 'tentativas de desarme na retomada');
+      const message = result.stdout + result.stderr;
+      if (own) {
+        assert.equal(current.integrated, sha);
+        assert.match(message, /Merge consumado/i);
+        return;
+      }
+      assert.equal(result.status, 1);
+      assert.ok(!current.integrated && !current.mergeObserved);
+      assert.doesNotMatch(message, /Merge consumado/i);
+      if (merging) assert.match(result.stderr, /(?:destino|origem).*divergente/i);
+      if (retry) {
+        const at = result.calls.indexOf(merges(result)[0]);
+        assert.ok(reads(result.calls.slice(at + 1), '/pulls/41').length);
+      }
+      assert.equal(remote.session.armed, !late && !retry && !merging);
+      assert.equal(current.actions.at(-1).confirmed === true, late || retry);
+      assert.equal(current.merge, !late && !retry);
+    });
+  }
+
+  // Dois prefixos Q99.7: agendamento confirmado na volta a pronto ou já no início.
+  let readyPrefix;
+  function backToReady() {
+    const { run, ...state } = scenario(suite, { direct: true });
+    const { remote, privateDir } = state;
+    if (answered) remote.pullResponse = pr => {
+      if (pr.auto_merge) throw Error('Leitura simulada indisponível');
+      return pr;
+    };
+    const first = run();
+    assert.equal(first.status, answered ? 1 : 0);
+    assert.ok(call(first, 'gh', 'pr', 'merge', url, '--auto'));
+    assert.equal(receipt(privateDir).armed, !answered);
+    delete remote.pullResponse;
+
+    remote.draft = true;
+    remote.ignoreDisable = answered;
+    if (!answered) remote.failWithdrawal = 'disable';
+    const draft = resume(run);
+    refused(draft, 'rascunho');
+    assert.deepEqual(merges(draft), [disable]);
+    const action = receipt(privateDir).actions.at(-1);
+    assert.equal(action.operation, 'disable');
+    assert.equal(action.answered, answered);
+    assert.ok(!action.confirmed && remote.session.armed);
+
+    remote.draft = remote.ignoreDisable = false;
+    delete remote.failWithdrawal;
+    const ready = resume(run);
+    assert.equal(ready.status, 0, ready.stderr);
+    assert.equal(ready.stdout.split('Confirmação pendente. Retome com reconcile.').length, 2);
+    assert.equal(ready.stdout.split('Desarme pendente.').length, 2);
+    assert.deepEqual(merges(ready), []);
+    assert.deepEqual(writes(ready.calls), []);
+    assert.deepEqual(latestStates(remote.session), ['success', 'success']);
+    const record = receipt(privateDir);
+    assert.ok(record.merge && record.armed && !record.suspended && remote.session.armed);
+    assert.deepEqual(record.actions.at(-1), action);
+    state.direct = true;
+    return { state, first };
+  }
+
+  for (const foreign of [false, true]) {
+    const ship = answered !== foreign;
+    const name = foreign ? 'Q120b AC6.3/4/7 · merge alheio' : 'Q120a AC6.3/4/7 · base B/C';
+    test(name + ' após volta a pronto · ' + (ship ? 'ship' : 'reconcile') + ' · desarme ' + pendingMode, t => {
+      readyPrefix ??= backToReady();
+      const { run, remote, privateDir } = forkApproval(t, readyPrefix);
+      if (foreign) {
+        remote.session.armed = false;
+        remote.merged = true;
+        remote.mergeSha = 'c'.repeat(40);
+        remote.baseRepo = { full_name: 'other/repo' };
+      } else {
+        remote.baseSha = 'd'.repeat(40);
+        remote.pullResponse = pr => ({ ...pr, base: { ...pr.base, sha: advanced } });
+      }
+      const result = ship ? run() : resume(run);
+      const record = receipt(privateDir);
+      assert.doesNotMatch(result.stdout + result.stderr, /Merge consumado|Private fixture|fixture-validator|ship-04b-|proof\.json/i);
+      assert.deepEqual(merges(result), [], 'nenhum desarme sem prova vigente');
+      refused(result, name);
+      assert.ok(!record.integrated && !record.mergeObserved);
+      assert.equal(record.suspended, true);
+      if (!foreign) assert.ok(remote.session.armed && !record.actions.at(-1).confirmed);
+    });
+  }
+}
+
+// Q121: o primeiro desarme nasce depois da entrada, com agendamento já confirmado.
+let scheduledPrefix;
+function firstDisarm(t, { own = false, answered = true, sha = 'c'.repeat(40), base = advanced } = {}) {
+  if (!scheduledPrefix) {
+    const { run, ...state } = scenario(suite, { direct: true });
+    scheduledPrefix = { state: { ...state, direct: true }, first: run() };
+  }
+  const { first, run, remote, privateDir } = forkApproval(t, scheduledPrefix);
+  assert.equal(first.status, 0, first.stderr);
+  const prior = receipt(privateDir);
+  assert.ok(prior.armed && prior.merge && !prior.suspended && remote.session.armed);
+  assert.ok(!prior.actions.some(a => a.operation === 'disable'));
+  remote.draft = true;
+  if (own) remote.baseSha = base;
+  if (!answered) remote.failWithdrawal = 'disable';
+  remote.pullResponse = pr => {
+    if (receipt(privateDir).actions.at(-1).operation !== 'disable') return pr;
+    return { ...pr, merged: true, state: 'closed', auto_merge: null, merge_commit_sha: sha,
+      labels: answered ? [] : null,
+      base: own ? pr.base : { ...pr.base, repo: { ...pr.base.repo, full_name: 'other/repo' } } };
+  };
+  const result = answered ? run() : resume(run);
+  const record = receipt(privateDir);
+  assert.deepEqual(result.calls.filter(args => args[2] === 'merge'), [['gh', 'pr', 'merge', url, '--disable-auto']]);
+  assert.deepEqual(writes(result.calls), []);
+  assert.equal(record.actions.at(-1).answered, answered);
+  assert.deepEqual(record.target, prior.target);
+  if (own && base === baseSha && sha === null) {
+    assert.ok(record.suspended && record.mergeObserved && !record.integrated && !record.otherBaseMerge);
+  } else {
+    assert.ok(!record.integrated && !record.mergeObserved);
+  }
+  const message = result.stdout + result.stderr;
+  assert.doesNotMatch(message, /Private fixture|fixture-validator|ship-04b-|proof\.json/i);
+  return { result, message, record, run, remote, privateDir, sha };
+}
+
+test('Q121a AC6.3/4/7 · reconcile · primeiro desarme sem resposta, merge alheio e labels ilegíveis', t => {
+  const { result, message, record } = firstDisarm(t, { answered: false });
+  assert.equal(result.status, 1);
+  assert.doesNotMatch(message, /Merge (?:já )?consumado/i);
+  assert.ok(!record.otherBaseMerge && !record.actions.at(-1).confirmed);
+  assert.equal(record.suspended, true, 'suspender antes de classificar o PR alheio');
+  assert.match(message, /(?:destino|origem).*divergente/i);
+});
+
+test('Q121a/b AC6.3/4/7 · ship · merge alheio após desarme com resposta e volta a pronto sem renovação', t => {
+  const { result, message, record, run, remote, privateDir } = firstDisarm(t);
+  assert.equal(result.status, 1);
+  assert.ok(!remote.session.armed && !record.otherBaseMerge && !record.actions.at(-1).confirmed);
+  delete remote.pullResponse;
+  remote.draft = false;
+  const ready = run();
+  assert.deepEqual({
+    anunciou: /Merge (?:já )?consumado/i.test(message),
+    suspendeu: record.suspended,
+    rearmou: ready.calls.some(args => args.includes('--auto')),
+  }, { anunciou: false, suspendeu: true, rearmou: false });
+  assert.equal(ready.status, 1);
+  assert.equal(receipt(privateDir).suspended, true);
+  assert.equal(remote.session.armed, false);
+});
+
+test('Q121b AC6.3/4/7 · ship · merge próprio na base avançada do primeiro desarme', t => {
+  const { record, sha, message } = firstDisarm(t, { own: true });
+  assert.equal(record.suspended, true);
+  assert.equal(record.target.baseSha, baseSha);
+  assert.equal(record.otherBaseMerge?.integrated, sha, 'registrar o SHA no alvo do desarme');
+  assert.deepEqual(record.otherBaseMerge.target, { ...record.target, baseSha: advanced });
+  assert.equal(record.otherBaseMerge.eligible, false);
+  assert.match(message, /Merge (?:já )?consumado/i);
+});
+
+const mergeOrPost = args => args[2] === 'merge' || args.includes('POST');
+
+test('Q122a AC6.3/4/7 · reconcile · merge sem SHA em B impede desarme em C mesmo com histórico divergente', t => {
+  const { run, remote, privateDir, record } = firstDisarm(t, { own: true, sha: null });
+  assert.equal(record.otherBaseMerge?.mergeObserved, true);
+  assert.equal(record.otherBaseMerge.target.baseSha, advanced);
+  delete remote.pullResponse;
+  remote.draft = false;
+  remote.session.armed = true;
+  remote.baseSha = 'd'.repeat(40);
+  const sha = 'c'.repeat(40);
+  remote.events = [{ id: 73, event: 'merged', commit_id: sha }];
+  const retry = resume(run);
+  assert.deepEqual(retry.calls.filter(mergeOrPost), []);
+  assert.equal(retry.status, 1);
+  const pending = receipt(privateDir);
+  assert.ok(pending.suspended && !pending.integrated && !pending.mergeObserved);
+  assert.deepEqual(pending.target, record.target);
+  assert.deepEqual(pending.otherBaseMerge, record.otherBaseMerge);
+
+  remote.session.armed = false;
+  remote.baseSha = advanced;
+  remote.merged = true;
+  remote.mergeSha = sha;
+  const confirmed = resume(run);
+  assert.deepEqual(confirmed.calls.filter(mergeOrPost), []);
+  const current = receipt(privateDir);
+  assert.deepEqual(current.target, record.target);
+  assert.ok(!current.integrated && !current.mergeObserved && current.suspended);
+  assert.deepEqual(current.otherBaseMerge, { target: record.otherBaseMerge.target, eligible: false, integrated: sha });
+});
+
+test('Q122b AC6.3/4/7 · ship · merge em B impede registrar outro SHA em A para o mesmo PR', t => {
+  const { run, remote, privateDir, record, sha } = firstDisarm(t, { own: true });
+  assert.equal(record.otherBaseMerge?.integrated, sha);
+  delete remote.pullResponse;
+  remote.draft = false;
+  remote.baseSha = baseSha;
+  remote.merged = true;
+  remote.mergeSha = 'd'.repeat(40);
+  remote.events = [{ id: 73, event: 'merged', commit_id: sha }];
+  const retry = run();
+  const current = receipt(privateDir);
+  assert.equal(current.integrated, undefined, 'não atribuir um segundo SHA ao PR na base aprovada');
+  assert.ok(!current.mergeObserved && current.suspended);
+  assert.deepEqual(current.target, record.target);
+  assert.deepEqual(current.otherBaseMerge, record.otherBaseMerge);
+  assert.equal(retry.status, 1);
+  assert.deepEqual(retry.calls.filter(mergeOrPost), []);
+});
+
+function rootMergeWithoutSha(t) {
+  const setup = firstDisarm(t, { own: true, base: baseSha, sha: null });
+  const { remote } = setup;
+  delete remote.pullResponse;
+  remote.draft = false;
+  const sha = 'c'.repeat(40);
+  remote.events = [{ id: 73, event: 'merged', commit_id: sha }];
+  return { ...setup, sha };
+}
+
+test('Q123a AC6.3/4/7 · ship · merge sem SHA na raiz impede novo desarme após troca de ponta', t => {
+  const { run, remote } = rootMergeWithoutSha(t);
+  remote.headSha = 'f'.repeat(40);
+  remote.session.armed = true;
+  const retry = run();
+  assert.deepEqual(retry.calls.filter(mergeOrPost), []);
+  assert.equal(retry.status, 1);
+  assert.equal(remote.session.armed, true);
+});
+
+test('Q123b AC6.3/4/7 · reconcile · raiz recusa SHA D contra evento C e aceita C depois', t => {
+  const { run, remote, privateDir, record, sha } = rootMergeWithoutSha(t);
+  remote.merged = true;
+  remote.mergeSha = 'd'.repeat(40);
+  const retry = resume(run);
+  assert.deepEqual(retry.calls.filter(mergeOrPost), []);
+  const pending = receipt(privateDir);
+  assert.equal(pending.integrated, undefined, 'não fixar D contra o evento C');
+  assert.ok(pending.mergeObserved && pending.suspended);
+  assert.deepEqual(pending.target, record.target);
+
+  remote.mergeSha = sha;
+  const confirmed = resume(run);
+  assert.deepEqual(confirmed.calls.filter(mergeOrPost), []);
+  const current = receipt(privateDir);
+  assert.equal(current.integrated, sha);
+  assert.ok(!current.mergeObserved && !current.otherBaseMerge);
+  assert.deepEqual(current.target, record.target);
+});
+
+function renewedAfterDraftMerge(t, known) {
+  const { run: initial, first, ...state } = approvedDraft(suite);
+  const setup = forkApproval(t, { state: { ...state, direct: true }, first });
+  const { run, remote, proof, privateDir } = setup;
+  const sha = 'c'.repeat(40);
+  const events = [{ id: 73, event: 'merged', commit_id: sha }];
+  Object.assign(remote, { merged: true, mergeSha: sha, events });
+  if (!known) remote.pullResponse = pr => ({ ...pr, merge_commit_sha: null });
+  resume(run);
+  delete remote.pullResponse;
+  Object.assign(remote, { number: 42, draft: true, merged: false, mergeSha: null, events: [] });
+  refused(resume(run, 42), 'outro PR na mesma ponta');
+  const previous = receipt(privateDir);
+  assert.equal(previous.target.prNumber, 41);
+  if (known) assert.equal(previous.integrated, sha);
+  else assert.ok(previous.mergeObserved && !previous.integrated);
+  proof.proven.prNumber = 42;
+  const renewed = publishRenewal(setup, reevaluate(proof, previous, []));
+  assert.equal(renewed.status, 0, renewed.stderr);
+  const current = receipt(privateDir);
+  assert.equal(current.target.prNumber, 42);
+  assert.deepEqual(current.previous, previous);
+  Object.assign(remote, { number: 41, draft: false, events });
+  return { run, remote, privateDir, current, sha };
+}
+
+test('Q124a AC6.3/4/7 · ship · merge de 41 anterior à renovação de 42 impede desarme em outra ponta', t => {
+  const { run, remote, privateDir, current } = renewedAfterDraftMerge(t, true);
+  remote.headSha = 'f'.repeat(40);
+  remote.session.armed = true;
+  const retry = run();
+  assert.deepEqual(retry.calls.filter(mergeOrPost), []);
+  assert.equal(retry.status, 1);
+  assert.equal(remote.session.armed, true);
+  assert.equal(fs.readdirSync(path.join(privateDir, 'policy.json.ship')).filter(f => f.endsWith('.json')).length, 1);
+  assert.deepEqual(receipt(privateDir), current);
+});
+
+test('Q124b AC6.3/4/7 · reconcile · evento C confirma o SHA de 41 em previous sem alterar 42', t => {
+  const { run, remote, privateDir, current, sha } = renewedAfterDraftMerge(t, false);
+  remote.merged = true;
+  remote.mergeSha = sha;
+  const confirmed = resume(run);
+  assert.deepEqual(confirmed.calls.filter(mergeOrPost), []);
+  const after = receipt(privateDir);
+  assert.equal(after.previous.integrated, sha);
+  delete current.previous.mergeObserved;
+  current.previous.integrated = sha;
+  assert.deepEqual(after, current);
+});
+
+test('Q125 AC6.3/4/7 · reconcile · confirma só o SHA de 41 com 42 renovado e aberto na mesma ponta', t => {
+  const { run, remote, privateDir, current, sha } = renewedAfterDraftMerge(t, false);
+  remote.merged = true;
+  remote.mergeSha = sha;
+  remote.openPulls = [{ number: 42, state: 'open', head: { sha: headSha } }];
+
+  const confirmed = resume(run);
+  assert.deepEqual(confirmed.calls.filter(mergeOrPost), []);
+  const after = receipt(privateDir);
+  assert.equal(after.previous.integrated, sha);
+  assert.ok(reads(confirmed.calls, '/issues/41/events').length > 0);
+  delete current.previous.mergeObserved;
+  current.previous.integrated = sha;
+  assert.deepEqual(after, current);
+});
+
+test('Q126a AC6.3/4/7 · ship --body-file · divergência só na preparação suspende o agendamento', t => {
+  const { run, remote, privateDir } = scenario(t, { existing: true });
+  remote.failArmedRead = true;
+  const first = run();
+  assert.equal(first.status, 1);
+  assert.match(first.stderr, /confirmação pendente/i);
+  const intent = receipt(privateDir);
+  assert.ok(remote.session.armed && intent.merge && !intent.armed && !intent.suspended);
+
+  delete remote.failArmedRead;
+  remote.firstBaseRepo = 'other/repo';
+  const retry = run();
+  const observed = receipt(privateDir);
+  assert.ok(reads(retry.calls, '/pulls/41').length);
+  delete remote.firstBaseRepo;
+  const restored = resume(run);
+  const final = receipt(privateDir);
+  assert.deepEqual({
+    retry: retry.status, suspended: observed.suspended, armed: observed.armed,
+    restored: restored.status, stillSuspended: final.suspended, confirmed: final.armed,
+  }, { retry: 1, suspended: true, armed: false, restored: 1, stillSuspended: true, confirmed: false });
+  assert.ok(Number.isSafeInteger(observed.suspendedAt));
+  assert.equal(observed.ref, intent.ref);
+  assert.equal(final.ref, intent.ref);
+  assert.equal(call(retry, 'gh', 'pr', 'edit'), undefined);
+  assert.equal(call(retry, 'git', 'push'), undefined);
+  assert.deepEqual(retry.calls.filter(mergeOrPost), []);
+  refused(restored, 'retorno sem reavaliação vinculada');
+});
+
+for (const approvedA of [true, false]) {
+  const origin = approvedA ? 'aprovação em A, sem SHA' : 'recibo mínimo, com SHA';
+  test(`Q126b AC6.3/4/7 · reconcile · merge no desarme externo em B encerra ações em C · ${origin}`, t => {
+    const setup = approvedA ? approvedDraft(t) : scenario(t, { direct: true });
+    const { run, remote, privateDir } = setup;
+    const prior = approvedA && receipt(privateDir);
+    if (prior) assert.ok(!prior.merge && prior.target.baseSha === baseSha);
+    remote.draft = !approvedA;
+    remote.baseSha = advanced;
+    remote.session.armed = true;
+    const sha = 'c'.repeat(40);
+    remote.pullResponse = pr => pr.auto_merge ? pr :
+      { ...pr, merged: true, state: 'closed', merge_commit_sha: approvedA ? null : sha };
+    const first = resume(run);
+    assert.deepEqual(first.calls.filter(mergeOrPost), [['gh', 'pr', 'merge', url, '--disable-auto']]);
+    assert.match(first.stdout + first.stderr, /Merge (?:já )?consumado/i);
+    const record = receipt(privateDir);
+    const evidence = approvedA ? record.otherBaseMerge : record;
+
+    delete remote.pullResponse;
+    remote.baseSha = 'd'.repeat(40);
+    remote.session.armed = true;
+    const retry = resume(run);
+    assert.deepEqual({
+      observed: evidence?.mergeObserved, integrated: evidence?.integrated, effects: retry.calls.filter(mergeOrPost),
+    }, { observed: approvedA ? true : undefined, integrated: approvedA ? undefined : sha, effects: [] });
+    assert.equal(retry.status, 1);
+    assert.equal(record.suspended, true);
+    assert.deepEqual(evidence.target, { ...localInput(setup).expected, baseSha: advanced });
+    if (approvedA) {
+      assert.deepEqual(record.target, prior.target);
+      assert.deepEqual(record.proof, prior.proof);
+      assert.ok(!record.integrated && !record.mergeObserved);
+      assert.equal(evidence.eligible, false);
+      remote.session.armed = false;
+      Object.assign(remote, { baseSha: advanced, merged: true, mergeSha: sha,
+        events: [{ id: 73, event: 'merged', commit_id: sha }] });
+      assert.deepEqual(resume(run).calls.filter(mergeOrPost), []);
+      assert.deepEqual(receipt(privateDir).otherBaseMerge, { target: evidence.target, eligible: false, integrated: sha });
+    } else {
+      assert.equal(record.proof.eligible, false);
+      assert.equal(receipt(privateDir).integrated, sha);
+    }
+  });
+}
+
+function mergeDuringExternalDisarm({ run, remote, privateDir }, base, sha) {
+  Object.assign(remote, { number: 41, draft: true, baseSha: base });
+  remote.session.armed = true;
+  remote.pullResponse = pr => pr.auto_merge ? pr :
+    { ...pr, merged: true, state: 'closed', merge_commit_sha: sha };
+  const first = resume(run);
+  delete remote.pullResponse;
+  assert.deepEqual(first.calls.filter(mergeOrPost), [['gh', 'pr', 'merge', url, '--disable-auto']]);
+  assert.match(first.stdout + first.stderr, /Merge (?:já )?consumado/i);
+  return receipt(privateDir);
+}
+
+test('Q127a AC6.3/4/7 · reconcile · sob aprovação de 42, registrar merge de 41 e não repetir o desarme', t => {
+  const setup = scenario(t, { direct: true, productOnly: true });
+  const { run, remote, privateDir, proof } = setup;
+  remote.draft = true;
+  remote.number = proof.proven.prNumber = 42;
+  write(privateDir, 'proof.json', proof);
+  const approved42 = resume(run, 42);
+  assert.equal(approved42.status, 0, approved42.stderr);
+  const prior = receipt(privateDir);
+  assert.ok(prior.target.prNumber === 42 && prior.proof.eligible && !prior.merge);
+
+  const sha = 'c'.repeat(40);
+  const record = mergeDuringExternalDisarm(setup, baseSha, sha);
+  remote.session.armed = true;
+  remote.events = [{ id: 73, event: 'merged', commit_id: sha }];
+  remote.baseSha = advanced;
+  const changed = resume(run);
+  remote.baseSha = baseSha;
+  const restored = resume(run);
+  assert.deepEqual({
+    merge: record.otherBaseMerge, changed: changed.calls.filter(mergeOrPost), restored: restored.calls.filter(mergeOrPost),
+  }, { merge: { target: { ...prior.target, prNumber: 41 }, eligible: false, integrated: sha }, changed: [], restored: [] });
+  for (const image of [record, receipt(privateDir)]) {
+    assert.ok(image.suspended && !image.integrated && !image.mergeObserved);
+    assert.equal(image.ref, prior.ref);
+    assert.deepEqual(image.target, prior.target);
+    assert.deepEqual(image.proof, prior.proof);
+    assert.deepEqual(image.actions.slice(0, prior.actions.length), prior.actions);
+    assert.deepEqual(image.otherBaseMerge, record.otherBaseMerge);
+  }
+});
+
+test('Q127b AC6.3/4/7 · reconcile · desarme de 41 em B permite renovar 42 e confirmar só o SHA de 41', t => {
+  const { run: initial, first, ...state } = approvedDraft(suite);
+  const setup = forkApproval(t, { state: { ...state, direct: true }, first });
+  const { run, remote, privateDir, proof } = setup;
+  const record = mergeDuringExternalDisarm(setup, advanced, null);
+  assert.equal(record.target.baseSha, baseSha);
+  assert.deepEqual(record.otherBaseMerge, { target: { ...record.target, baseSha: advanced }, eligible: false, mergeObserved: true });
+
+  Object.assign(remote, { number: 42, baseSha, events: [] });
+  refused(resume(run, 42), '42 sem reavaliação');
+  const previous = receipt(privateDir);
+  proof.proven.prNumber = 42;
+  const fresh = reevaluate(proof, previous, []);
+  const renewed = publishRenewal(setup, fresh);
+  assert.equal(renewed.status, 0, renewed.stderr);
+  const current = receipt(privateDir);
+  assert.deepEqual(current.target, fresh.proven);
+  assert.ok(current.proof.eligible && !current.suspended && current.ref !== previous.ref);
+  assert.deepEqual(current.proof.executions, [...fresh.review.returns, fresh.validation].map(row => row.executionId));
+  assert.deepEqual(current.previous, previous);
+
+  const sha = 'c'.repeat(40);
+  Object.assign(remote, { number: 41, baseSha: advanced, merged: true, draft: false, mergeSha: sha,
+    events: [{ id: 73, event: 'merged', commit_id: sha }],
+    openPulls: [{ number: 42, state: 'open', head: { sha: headSha } }] });
+  const confirmed = resume(run);
+  assert.deepEqual(confirmed.calls.filter(mergeOrPost), []);
+  assert.ok(reads(confirmed.calls, '/issues/41/events').length);
+  current.previous.otherBaseMerge = { target: record.otherBaseMerge.target, eligible: false, integrated: sha };
+  assert.deepEqual(receipt(privateDir), current);
+});

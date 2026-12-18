@@ -19,6 +19,8 @@ export function requireF6(ok, reason) {
 }
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
+// Match f6-decision's v1 text rule before folding case, including for stored receipts.
+const validExecutionId = id => typeof id === 'string' && id.length > 0 && id.trim() === id;
 const checkNames = ['quality', ...contexts];
 const regular = file => lstatSync(file, { throwIfNoEntry: false });
 const readJSON = file => JSON.parse(readFileSync(file, 'utf8'));
@@ -66,12 +68,37 @@ function external(root, file) {
   return actual;
 }
 
-function localIndication(root) {
+// Only a complete context name signals adoption. Inspect both representations
+// before checking consistency so a real indication takes precedence.
+const reservedContext = name => typeof name === 'string' && contexts.includes(name.toLowerCase());
+const reservedCheck = item => reservedContext(item?.context);
+
+function rulesIndication(rules) {
+  return Array.isArray(rules) && rules.some(rule => rule?.type === 'required_status_checks' &&
+    Array.isArray(rule.parameters?.required_status_checks) && rule.parameters.required_status_checks.some(reservedCheck));
+}
+
+function protectionIndication(source) {
+  const status = source?.required_status_checks;
+  return (Array.isArray(status?.contexts) && status.contexts.some(reservedContext)) ||
+    (Array.isArray(status?.checks) && status.checks.some(reservedCheck));
+}
+
+function localRules(root) {
   const file = path.join(root, '.github', 'ruleset.json');
-  if (!regular(file)) return false;
+  if (!regular(file)) return [];
   requireF6(regular(file).isFile() && !outside(root, realpathSync(file)), 'ruleset local inválido');
-  const ruleset = JSON.stringify(readJSON(file)).toLowerCase();
-  return contexts.some(name => ruleset.includes(name));
+  return readJSON(file)?.rules;
+}
+
+function readableRule(rule) {
+  return typeof rule?.type === 'string' && rule.type.trim() && (rule.type !== 'required_status_checks' ||
+    Array.isArray(rule.parameters?.required_status_checks));
+}
+
+function readableRules(rules) {
+  return Array.isArray(rules) && rules.every(rule => readableRule(rule) && (rule.type !== 'required_status_checks' ||
+    rule.parameters.required_status_checks.every(item => typeof item?.context === 'string' && item.context.trim())));
 }
 
 // Validate each v1 snapshot independently. Never borrow missing app IDs from
@@ -264,7 +291,7 @@ function generatedRelease(base, head, target) {
   return { version, releaseTitle: 'chore(' + target.baseRef + '): release ' + version };
 }
 
-function inventory(git, root, target, material, title, observation) {
+function inventory(git, root, target, material, title, observation, generation) {
   const { evaluated, baseBytes = {} } = material;
   const delivered = { base: {}, head: {} };
   const evidence = [];
@@ -277,6 +304,8 @@ function inventory(git, root, target, material, title, observation) {
     // An unreadable title blocks progress in publish, but proves no loss here.
     requireF6([title, observation.initialTitle].every(value => typeof value !== 'string' || value === releaseTitle),
       'mismatch:generated');
+    // Keep only the Git-confirmed version if reconstruction stops below.
+    generation.version = version;
     generated = { version, target, delivered, releaseTitle };
   } else {
     const manifest = '.release-please-manifest.json';
@@ -312,12 +341,12 @@ function inventory(git, root, target, material, title, observation) {
   return { delivered, evidence, generated };
 }
 
-// Keep coordinator inputs and the status token out of Git hooks.
+// Windows can preserve mixed-case names even though lookups ignore case.
+const privateGitKeys = new Set(['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN',
+  'FABRICA_PROOF', 'FABRICA_POLICY']);
+
 export function gitEnvironment() {
-  const gitEnv = { ...process.env };
-  for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN',
-    'FABRICA_PROOF', 'FABRICA_POLICY']) delete gitEnv[key];
-  return gitEnv;
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !privateGitKeys.has(key.toUpperCase())));
 }
 
 export function github({ root, repository, host, now = Date.now, reconcile = false, branch, url }) {
@@ -360,9 +389,7 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
     const summary = record.protection;
     const hasContexts = Array.isArray(summary?.required_status_checks?.contexts);
     requireF6(record.name === repo.default_branch && sha(record.commit?.sha) &&
-      typeof summary?.enabled === 'boolean' && (summary.enabled || hasContexts) &&
-      rules.every(r => r.type && (r.type !== 'required_status_checks' ||
-        Array.isArray(r.parameters?.required_status_checks))), 'proteção inconclusiva');
+      typeof summary?.enabled === 'boolean' && (summary.enabled || hasContexts), 'proteção inconclusiva');
     // An incomplete summary cannot be repaired by detail. Check recovery and adoption first.
     const full = summary.enabled && hasContexts ? api('/branches/' + branch + '/protection') : null;
     const configured = process.env.FABRICA_POLICY === undefined ? null : external(root, process.env.FABRICA_POLICY);
@@ -373,19 +400,18 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
     requireF6(!binding?.acquisition && !binding?.cleanup && (!file || !regular(file + '.lock')),
       'reserva de recuperação da política');
     if (!file || !regular(file)) {
-      requireF6(!binding && !process.env.FABRICA_PROOF && !localIndication(root) &&
-        !discover() && (!file || (!regular(file) && !regular(file + '.lock'))) &&
-        !contexts.some(name => JSON.stringify([rules, summary, full]).toLowerCase().includes(name)),
-        'indício de adesão sem política, reconciliar');
+      const reconcilePolicy = 'indício de adesão sem política, reconciliar';
+      requireF6(!binding && !process.env.FABRICA_PROOF, reconcilePolicy);
+      const project = localRules(root);
+      requireF6(!rulesIndication(project) && !discover() && (!file || (!regular(file) && !regular(file + '.lock'))) &&
+        !rulesIndication(rules) && ![summary, full].some(protectionIndication), reconcilePolicy);
       // Legacy needs readable sources even when both agree on the same malformed data.
+      requireF6(readableRules(rules) && readableRules(project), 'proteção inconclusiva');
       requireF6(!summary.enabled || readableProtectionSources({ summary, full }), 'proteção clássica inconsistente');
-      requireF6(rules.every(rule => rule.type !== 'required_status_checks' ||
-        rule.parameters.required_status_checks.every(item => typeof item?.context === 'string' && item.context.trim())),
-        'proteção inconclusiva');
       normalizeProtection({ summary, full }, { legacy: true });
       return { legacy: true, repo };
     }
-    requireF6(hasContexts, 'proteção inconclusiva');
+    requireF6(hasContexts && rules.every(readableRule), 'proteção inconclusiva');
     requireF6(outside(root, realpathSync(fileURLToPath(import.meta.url))), 'use a distribuição externa');
     requireF6(record.protected === true, 'branch sem proteção efetiva');
     const policy = readJSON(file);
@@ -398,12 +424,41 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
   function proof(expected, renewal, approval, pr, observation = {}) {
     // The primary file and the renewal record can fail with the same diagnostic.
     let stage = 'proof';
-    let candidate;
+    let input, candidate, rejected;
+    const generation = {};
     let rootVerified = false;
     const suspended = renewal?.suspended === true;
+    const onRejected = !approval && !suspended ? controls => { rejected = controls; } : undefined;
+
+    // Only a refusal bound to the original proof can become a first failure
+    // or be compared on retry, including when reconstruction stopped early.
+    function bindRejection(refusal, releaseTitle) {
+      if (!rejected?.review && !rejected?.validation) return refusal;
+      try {
+        verifyTarget({ expected, proven: input.proven });
+        refusal.fingerprint = observation.fingerprint ?? fingerprint(input);
+        refusal.stage = 'decision';
+        if (releaseTitle) {
+          refusal.releaseTitle = releaseTitle;
+          // Retain the original executions for renewal after suspension.
+          if (Array.isArray(input.review?.returns)) {
+            const ids = [...input.review.returns, input.validation].map(row => row?.executionId);
+            if (ids.every(validExecutionId)) {
+              observation.executions = ids.map(id => id.toLowerCase());
+            } else if (observation.compareLegacy && ids.every(id => typeof id === 'string' && id.trim())) {
+              // Pre-Q110 folded case without trimming. Never use these IDs for renewal.
+              observation.legacyExecutions = ids.map(id => id.toLowerCase());
+            }
+          }
+        }
+        observation.rejected = rejected;
+      } catch { /* An unbound refusal cannot authorize a first failure. */ }
+      return refusal;
+    }
+
     try {
       const file = external(root, process.env.FABRICA_PROOF);
-      const input = readJSON(file);
+      input = readJSON(file);
       // Compare the original JSON before reconstruction. An unreadable file
       // proves no substitution, and eligible versions split off the trial.
       if (observation.compareInput) observation.fingerprint = fingerprint(input);
@@ -411,34 +466,11 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
       candidate = { ...input, expected };
       requireF6(!path.relative(realpathSync(input.material.root), root), 'raiz da prova divergente');
       rootVerified = true;
-      const { delivered, evidence, generated } = inventory(git, root, expected, input.material, pr?.title, observation);
+      const { delivered, evidence, generated } = inventory(git, root, expected, input.material, pr?.title, observation, generation);
       candidate.material = { ...input.material, delivered };
-      let rejected;
-      const onRejected = !approval && !suspended ? controls => { rejected = controls; } : undefined;
       const result = decideF6(candidate, { generated, withdrawal: { suspended, approval, onRejected } });
       if (!result.eligible) {
-        const refusal = { ...result, stage: 'decision' };
-        // A route rejection can precede target verification. Bind the original
-        // proof independently, without changing the diagnosis or loss assessment.
-        if (rejected?.review || rejected?.validation) {
-          try {
-            verifyTarget({ expected, proven: input.proven });
-            refusal.fingerprint = observation.fingerprint ?? fingerprint(input);
-            if (generated) {
-              refusal.releaseTitle = generated.releaseTitle;
-              // A refusal may be suspended before its first POST. Retain
-              // the original executions for the same renewal check as an approval.
-              if (Array.isArray(input.review?.returns)) {
-                const ids = [...input.review.returns, input.validation].map(row => row?.executionId);
-                if (ids.every(id => typeof id === 'string' && id.trim())) {
-                  observation.executions = ids.map(id => id.toLowerCase());
-                }
-              }
-            }
-            observation.rejected = rejected;
-          } catch { /* An unbound refusal cannot authorize a first failure. */ }
-        }
-        return refusal;
+        return bindRejection({ ...result, stage: 'decision' }, generated?.releaseTitle);
       }
       const { review, validation } = input;
       const executions = [...review.returns, validation].map(row => row.executionId.toLowerCase());
@@ -461,15 +493,23 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
         requireF6(equal(input.renewal, binding) && equal(source, { ...binding, completedAt, review, validation }) &&
           Number.isSafeInteger(binding.suspendedAt) && Number.isSafeInteger(completedAt) &&
           completedAt > binding.suspendedAt && completedAt <= now(), 'reavaliação sem vínculo vigente');
+        const uncertain = 'execução anterior ou incerta';
+        requireF6(executions.length >= 3, uncertain);
         for (let old = previous; old; old = old.previous) {
-          if (!old.proof.eligible && !(old.suspendedAt && old.proof.executions)) continue;
-          requireF6(Array.isArray(old.proof.executions) && old.proof.executions.length >= 3 &&
-            !executions.some(id => old.proof.executions.includes(id)), 'execução anterior ou incerta');
+          const { eligible, stage, fingerprint, releaseTitle, executions: prior } = old.proof;
+          // bindRejection records the validator even for an explicit empty return list.
+          const bound = eligible === false && stage === 'decision' && fingerprint && releaseTitle;
+          if (!eligible && prior === undefined && !(bound && old.suspendedAt)) continue;
+          requireF6((eligible || bound) && Array.isArray(prior) && prior.length >= (eligible ? 3 : 1) &&
+            prior.every(id => validExecutionId(id) && !executions.includes(id.toLowerCase())), uncertain);
         }
         decision.renewal = { ...binding, completedAt };
       }
       return decision;
     } catch (error) {
+      // A fallback title read below cannot establish a generated release for
+      // publication. Only inventory's own confirmed title can do that.
+      const releaseTitle = observation.releaseTitle;
       // The pinned trees can still establish the release title if the early
       // proof read failed. This observation cannot make the proof eligible.
       if (observation.checkTitle && !observation.releaseTitle) {
@@ -484,16 +524,24 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
       const refusal = { eligible: false, stage, missing: error.code === 'ENOENT', reason: 'E_QUALITY:' +
         (error instanceof Refusal ? error.message : 'inconclusive:material') };
       if (stage === 'material') {
-        refusal.lost = error instanceof Refusal && (!suspended || error.message.endsWith(':generated'))
-          ? { review: true, validation: true }
-          : lostF6Controls(candidate, { suspended, approval, reconstructed: false, rootVerified });
+        const collect = onRejected && rootVerified && expected.prClass === 'version' && generation.version &&
+          candidate.route === 'direct' && releaseTitle && pr?.title === releaseTitle;
+        const bothLost = error instanceof Refusal && (!suspended || error.message.endsWith(':generated'));
+        const losses = (!bothLost || collect) && lostF6Controls(candidate, {
+          suspended, approval, reconstructed: false, rootVerified, onRejected: collect ? onRejected : undefined,
+          generated: collect ? generation : undefined,
+        });
+        refusal.lost = bothLost ? { review: true, validation: true } : losses;
+        if (collect) return bindRejection(refusal, releaseTitle);
       }
       return refusal;
     }
   }
 
-  function pull(number) {
+  function pull(number, observeDestination) {
     const pr = api('/pulls/' + number);
+    // A rejected response can disprove the intended destination, never authorize it.
+    observeDestination?.(pr);
     requireF6(pr.number === number && pr.html_url === 'https://' + host + '/' + repository + '/pull/' + number &&
       sha(pr.head?.sha) && sha(pr.base?.sha) && typeof pr.draft === 'boolean' &&
       typeof pr.merged === 'boolean' && (pr.auto_merge === null || positive(pr.auto_merge?.enabled_by?.id)),
@@ -506,9 +554,9 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
     return versionIdentity(base, repo.default_branch)?.sourceRef;
   }
 
-  function target(pr, config, branch, onShared) {
+  function validateDestination(pr, config, branch) {
     const { repo, baseSha } = config;
-    const { head, base, number } = pr;
+    const { head, base } = pr;
     requireF6(base.repo?.id === repo.id && base.repo.full_name === repository && base.ref === repo.default_branch &&
       head.repo?.id === repo.id && head.repo.full_name === repository && head.ref &&
       (!branch || head.ref === branch), 'destino ou origem do PR divergente');
@@ -516,14 +564,10 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
       'PR fechado ou base divergente');
     requireF6(pr.prClass === 'product' || (pr.prClass === 'version' && reconcile &&
       config.policy.state === 'active'), 'classe de PR ou política incompatível');
-    const open = list('/pulls?state=open');
-    if (open.some(p => p?.head?.sha === head.sha && p.number !== number)) {
-      onShared?.();
-      throw new Refusal('ponta compartilhada, reavaliar');
-    }
-    requireF6(open.every(p => sha(p?.head?.sha) && positive(p.number)) &&
-      open.filter(p => p.head.sha === head.sha).length === (pr.merged ? 0 : 1), 'lista de PRs divergente');
-    const events = list('/issues/' + number + '/events');
+  }
+
+  function pullHistory(pr) {
+    const events = list('/issues/' + pr.number + '/events');
     const merge = events.findIndex(e => e.event === 'merged');
     requireF6(pr.merged ? merge >= 0 && sha(pr.merge_commit_sha) && events[merge].commit_id === pr.merge_commit_sha
       : merge < 0, 'evento de merge ausente ou divergente');
@@ -543,10 +587,30 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
       generation.push(event.id);
       eventTypes.push(event.event);
     }
+    return { generation, eventTypes };
+  }
+
+  // Verify only the past merge. This read yields no target for an active decision.
+  function verifyHistoricalMerge(pr, config, branch) {
+    requireF6(pr.merged, 'evento de merge ausente ou divergente');
+    validateDestination(pr, config, branch);
+    pullHistory(pr);
+  }
+
+  function target(pr, config, branch, onShared) {
+    validateDestination(pr, config, branch);
+    const { head, base, number } = pr;
+    const open = list('/pulls?state=open');
+    if (open.some(p => p?.head?.sha === head.sha && p.number !== number)) {
+      onShared?.();
+      throw new Refusal('ponta compartilhada, reavaliar');
+    }
+    requireF6(open.every(p => sha(p?.head?.sha) && positive(p.number)) &&
+      open.filter(p => p.head.sha === head.sha).length === (pr.merged ? 0 : 1), 'lista de PRs divergente');
     return {
-      expected: { host, repositoryId: repo.id, repository, prNumber: number, prClass: pr.prClass,
+      expected: { host, repositoryId: config.repo.id, repository, prNumber: number, prClass: pr.prClass,
         baseRef: base.ref, baseSha: base.sha, sourceRepository: head.repo.full_name, sourceRef: head.ref, headSha: head.sha },
-      generation, eventTypes,
+      ...pullHistory(pr),
     };
   }
 
@@ -658,10 +722,10 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
     return quality(inspectChecks(commit), commit, config.app);
   }
 
-  function prepare() {
+  function prepare(readExisting = (_, number) => pull(number)) {
     requireF6(!releaseBranch(branch), 'classe de PR incerta ou versão');
     const config = protection();
-    if (url) requireF6(pull(Number(url.split('/').at(-1))).prClass === 'product', 'PR de versão incompatível');
+    if (url) requireF6(readExisting(config, Number(url.split('/').at(-1))).prClass === 'product', 'PR de versão incompatível');
     if (!config.legacy) {
       requireF6(config.policy.state === 'active', 'preparação permite apenas reconcile em rascunho');
       const file = external(root, process.env.FABRICA_PROOF);
@@ -672,7 +736,7 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
 
   return {
     prepare,
-    protection, proof, pull, versionRef, target, results, statuses, statusHistory, integrated,
+    protection, proof, pull, versionRef, target, verifyHistoricalMerge, results, statuses, statusHistory, integrated,
     validatedStatuses, inspectChecks,
     limit: until => { deadline = until; },
     post: (head, context, state, description, withdrawal = false) => api('/statuses/' + head,

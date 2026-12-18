@@ -13,8 +13,7 @@ import { gitEnvironment } from "../lib/f6-github.mjs";
 import { semverLessThan } from "../lib/f6-version.mjs";
 
 const [cmd, ...rest] = process.argv.slice(2);
-const gitEnv = (cmd === "ship" || cmd === "reconcile") && (process.env.FABRICA_POLICY || process.env.FABRICA_PROOF)
-  ? gitEnvironment() : process.env;
+const gitEnv = cmd === "ship" || cmd === "reconcile" ? gitEnvironment() : process.env;
 const gitRoot = cmd === "plan" ? process.cwd() : execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env: gitEnv }).trim();
 const root = cmd === "ship" ? realpathSync(gitRoot) : gitRoot;
 const CONFIG = path.join(root, "ship.config.json");
@@ -962,6 +961,11 @@ function cmdShip(argv) {
   const options = { root, host: githubHost(), repository, branch };
   const prepared = prepareDelivery({ ...options, url: prUrl });
   if (prepared.repo.default_branch !== def) fail("Branch padrão divergente. Reconcilie o destino.");
+  if (prepared.resumeOnly) {
+    checkQuality();
+    deliverProduct(prUrl, { ...options, prepared });
+    return;
+  }
   if (!prUrl) {
     checkQuality();
     if (route.legacyFlag) lookupIssueLabel(route);

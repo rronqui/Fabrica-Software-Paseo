@@ -4,9 +4,9 @@ import test from 'node:test';
 import { failReceiptOnce } from './f6-publication.test.mjs';
 import {
   approved, baseSha, endpoint, headSha, json, latest, number, post, prior, pull, receiptFile,
-  reconcile, review, scenario, sha256, validation,
+  reconcile, renewalRecord, review, scenario, sha256, validation,
 } from './f6-version.test.mjs';
-import { branchA, cli } from './ship-run.test.mjs';
+import { branchA, cli, write } from './ship-run.test.mjs';
 
 const pending = /Merge consumado\. Confirmação pendente\./;
 const divergent = 'chore(main): release ' + prior;
@@ -14,6 +14,278 @@ const withoutSha = pr => ({ ...pr, state: 'closed', merged: true, merge_commit_s
 const disable = args => args.includes('--disable-auto');
 const effect = args => post(args) || args.some(arg =>
   ['POST', 'PUT', 'PATCH', 'DELETE', '--disable-auto', '--auto'].includes(arg));
+
+function firstRefusal(s, cause, failures) {
+  const { status, stdout, stderr, calls } = reconcile(s);
+  assert.equal(status, 1);
+  assert.equal(stdout, '');
+  assert.ok(stderr.startsWith('E_QUALITY:' + cause + '.'), stderr);
+  assert.ok(!s.remote.session.armed);
+  assert.ok(calls.filter(effect).every(post), 'somente POST na ponta confirmada');
+  assert.deepEqual({
+    posts: calls.filter(post).length,
+    states: s.remote.session.statuses.map(row => [row.context, row.state]).sort(),
+  }, { posts: failures.length, states: failures.map(context => [context, 'failure']) });
+}
+
+for (const [label, count] of [
+  ['lista vazia explícita', 0], ['um BLOCKED identificado', 1], ['lista ausente', null],
+]) {
+  test('Q99.14 AC6.4/7 · renovação após troca de título · ' + label, t => {
+    const s = scenario(t);
+    const { proof, remote } = s;
+    const original = structuredClone(proof.review);
+    delete proof.review.files;
+    if (count === null) {
+      delete proof.review.returns;
+      proof.review.authors = []; // Reprovação independente da lista ausente.
+    } else {
+      proof.review.returns = original.returns.slice(0, count).map(row => ({ ...row, status: 'BLOCKED' }));
+    }
+    remote.pullResponse = (pr, read) => read >= 3 ? { ...pr, title: divergent } : pr;
+    firstRefusal(s, 'missing:review', []);
+    const file = receiptFile(s), suspended = json(file);
+    assert.equal(suspended.suspended, true);
+    assert.ok(suspended.suspendedAt > 0);
+    assert.deepEqual(suspended.actions, []);
+    assert.deepEqual(suspended.withdrawal, [review]);
+    const ids = proof.review.returns?.map(row => row.executionId).concat(proof.validation.executionId);
+    assert.deepEqual(suspended.proof.executions, ids);
+
+    function blocked(previous, cause) {
+      const { status, stdout, stderr, calls } = reconcile(s);
+      assert.equal(status, 1);
+      assert.equal(stdout, '');
+      assert.match(stderr, cause);
+      assert.ok(!calls.some(effect));
+      assert.deepEqual(json(file), previous);
+    }
+    delete remote.pullResponse;
+    blocked(suspended, /Decisão suspensa/);
+    proof.review = original;
+    const record = renewalRecord(proof, suspended, []);
+    proof.material.release.executionId = record.validation.executionId;
+    blocked(suspended, /Decisão suspensa/);
+    const save = () => write(s.dir, 'proof.json.renewal.json', record);
+    if (!ids) {
+      save();
+      blocked(suspended, /Decisão suspensa/);
+      return;
+    }
+
+    const reused = /E_QUALITY:execução anterior ou incerta/;
+    const reviewer = record.review.returns[1], fresh = reviewer.executionId;
+    reviewer.executionId = ids[0].toUpperCase();
+    save();
+    blocked(suspended, reused);
+    reviewer.executionId = fresh;
+    save();
+    const { calls, status, stderr } = reconcile(s);
+    const posts = calls.filter(post).length;
+    assert.deepEqual({ status, posts }, { status: 0, posts: 4 }, stderr);
+    assert.equal(stderr, '');
+    assert.ok(!remote.session.armed);
+    const current = json(file);
+    assert.notEqual(current.ref, suspended.ref);
+    assert.deepEqual(current.previous, suspended);
+    assert.equal(current.user, suspended.user);
+    assert.deepEqual(current.target, suspended.target);
+    const history = endpoint('/commits/' + headSha + '/statuses');
+    assert.ok(calls.filter(effect).every(post));
+    let start = 0;
+    for (const [index, args] of calls.entries()) {
+      if (!post(args)) continue;
+      const checks = calls.slice(start, index);
+      assert.ok(checks.some(pull));
+      assert.ok(checks.some(call => history(call) && call.includes('--paginate')));
+      start = index + 1;
+    }
+    assert.deepEqual(remote.session.statuses.toReversed().map(row => [row.context, row.state, row.description]),
+      [[review, 'pending'], [validation, 'pending'], [review, 'success'], [validation, 'success']]
+        .map(([context, state]) => [context, state, current.ref]));
+
+    // A aprovação intermediária não apaga as execuções da primeira negativa.
+    remote.events = [{ id: 71, event: 'closed' }, { id: 72, event: 'reopened' }];
+    assert.equal(reconcile(s).status, 1);
+    const reopened = json(file);
+    assert.equal(reopened.suspended, true);
+    const next = renewalRecord(proof, reopened, [71, 72]);
+    next.validation.current.executionId = next.validation.executionId =
+      proof.material.release.executionId = ids[0].toUpperCase();
+    write(s.dir, 'proof.json.renewal.json', next);
+    blocked(reopened, reused);
+  });
+}
+
+for (const [label, evidence, failures, ...findings] of [
+  ['prioridade 3 com evidence', true, [], {}],
+  ['prioridade 3 sem evidence', false, [], {}],
+  ['prioridade 4 com evidence', true, [review], { priority: 4 }],
+  ['prioridade 4 sem evidence', false, [review], { priority: 4 }],
+  ['título ausente', true, [], { title: undefined }],
+  ['prioridade nula', true, [], { priority: null }],
+  ['chave extra no segundo achado', false, [review], {}, { extra: true }],
+  ['confiança textual', false, [review], { confidence: '1' }],
+  ['título com 81 caracteres', false, [review], { title: 'x'.repeat(81) }],
+  ['onze linhas sem corpo', false, [review], { line_end: 11, body: undefined }],
+]) {
+  test('Q109a AC6.4/7 · sem arquivos · ' + label, t => {
+    const s = scenario(t);
+    const r = s.proof.review;
+    delete r.files;
+    const row = r.returns.at(-1);
+    if (!evidence) delete row.evidence;
+    row.findings = findings.map(fields => ({
+      title: 'x'.repeat(80), body: 'Conferir versão', file_path: 'package.json',
+      priority: 3, confidence: 1, line_start: 1, line_end: 10, ...fields,
+    }));
+    firstRefusal(s, 'missing:review', failures);
+  });
+}
+
+for (const [field, missing] of [
+  ['returns'], ['returns', 'authors'], ['returns', 'author'],
+  ['author'], ['author', 'authors'], ['reviewer'], ['reviewer', 'authors'],
+]) {
+  test('Q108a AC6.4/7 · sem arquivos · ' + field + (missing ? ' sem ' + missing : ' com autoria'), t => {
+    const s = scenario(t);
+    const { review: r, material } = s.proof;
+    const identities = material.report.review;
+    delete r.files;
+    if (missing === 'authors') delete r.authors;
+    if (missing === 'author') delete identities.author;
+    if (field === 'returns') r.returns = [];
+    else identities[field] = ' ' + identities[field];
+    firstRefusal(s, 'missing:review', [review]);
+  });
+}
+
+const normalization = 'normalização não comprovada', incomplete = 'inconclusive:material';
+
+// O controle PASS sem evaluated.head já é o caso Q108b «apenas base válida».
+for (const [label, change, failures] of [
+  ['pacote vinculado', trial => { trial.package.inspection = 'FAIL'; }, [validation]],
+  ['pacote de outra versão', trial => {
+    trial.package.inspection = 'FAIL';
+    trial.package.observedVersion = prior;
+  }, []],
+  ['versão declarada diverge dos gerados', trial => {
+    trial.package.inspection = 'FAIL';
+    trial.version = trial.package.observedVersion = '0.10.0';
+  }, []],
+  ['execução divergente', trial => {
+    trial.package.inspection = 'FAIL';
+    trial.executionId += '-other';
+  }, []],
+  ['instalação vinculada', trial => { trial.installation.exitCode = 1; }, [validation]],
+  ['instalação de outro pacote', trial => {
+    trial.installation.exitCode = 1;
+    trial.installation.observedSha256 = sha256('outro');
+  }, []],
+  ['retorno vinculado', trial => { trial.rollback.exitCode = 1; }, [validation]],
+  ['retorno em outro alvo', trial => {
+    trial.rollback.exitCode = 1;
+    trial.rollback.isolatedTarget += '-other';
+  }, []],
+]) {
+  test('Q109b AC6.4/7 · sem ponta avaliada · ' + label, t => {
+    const s = scenario(t);
+    delete s.proof.material.evaluated.head;
+    change(s.proof.material.release);
+    firstRefusal(s, incomplete, failures);
+  });
+}
+
+test('Q109c AC6.4/7 · título trocado na releitura impede o envio da inspeção FAIL', t => {
+  const s = scenario(t);
+  delete s.proof.material.evaluated.head;
+  s.proof.material.release.package.inspection = 'FAIL';
+  s.remote.pullResponse = (pr, read) => read >= 3 ? { ...pr, title: divergent } : pr;
+  firstRefusal(s, incomplete, []);
+});
+
+function changeDigest(s, side, digest) {
+  const { material } = s.proof;
+  if (side === 'base') {
+    const bytes = Buffer.from(s.trees[baseSha]['package.json']);
+    assert.equal(sha256(bytes), material.evaluated.base['package.json'].digest);
+    material.baseBytes = { 'package.json': bytes.toString('base64') };
+  }
+  material.evaluated[side]['package.json'].digest = digest;
+}
+
+for (const side of ['base', 'head']) {
+  for (const invalid of [true, false]) {
+    const failures = invalid ? [review, validation] : [];
+    test('Q108b AC6.4/7 · ' + side + (invalid ? ' digest inválido' : ' digest válido divergente'), t => {
+      const s = scenario(t);
+      changeDigest(s, side, invalid ? 'bad' : sha256('divergente'));
+      firstRefusal(s, normalization, failures);
+    });
+
+    test('Q108b AC6.4/7 · apenas ' + side + (invalid ? ' com modo 100600' : ' válida'), t => {
+      const s = scenario(t);
+      const { evaluated } = s.proof.material;
+      delete evaluated[side === 'base' ? 'head' : 'base'];
+      if (invalid) evaluated[side]['package.json'].mode = '100600';
+      firstRefusal(s, incomplete, failures);
+    });
+  }
+}
+
+test('Q108b AC6.4/7 · delivered recebido não comprova rejeição na reconstrução incompleta', t => {
+  const s = scenario(t);
+  const { material } = s.proof;
+  material.delivered = structuredClone(material.evaluated);
+  material.delivered.head['package.json'].mode = '100600';
+  delete material.evaluated.head;
+  firstRefusal(s, incomplete, []);
+});
+
+for (const [guard, change, failures] of [
+  ['outro PR', s => { s.proof.proven.prNumber++; }, []],
+  ['vínculo incompleto', s => { delete s.proof.proven.headSha; }, []],
+  ['releitura incerta', s => {
+    s.remote.pullResponse = (pr, read) => {
+      if (read >= 3) throw Error('Leitura inconclusiva');
+      return pr;
+    };
+  }, []],
+  ['título alterado após o primeiro envio', s => {
+    s.remote.pullResponse = pr => s.remote.session.statuses.length ? { ...pr, title: divergent } : pr;
+  }, [review]],
+]) {
+  test('Q108c AC6.4/7 · ' + guard, t => {
+    const s = scenario(t);
+    changeDigest(s, 'base', 'bad');
+    change(s);
+    firstRefusal(s, normalization, failures);
+  });
+}
+
+test('Q108c AC6.4/7 · resposta vazia sem efeito não permite repetir com prova trocada', t => {
+  const s = scenario(t);
+  changeDigest(s, 'base', 'bad');
+  const attempts = [];
+  s.remote.postResponse = ({ context, state }) => {
+    attempts.push([context, state]);
+    s.remote.session.statuses.shift();
+  };
+  const first = reconcile(s);
+  assert.equal(first.status, 1);
+  assert.equal(first.stdout, '');
+  assert.match(first.stderr, /^E_QUALITY:normalização não comprovada\./);
+  assert.equal(first.calls.filter(post).length, 1);
+  assert.deepEqual(attempts, [[review, 'failure']]);
+  assert.deepEqual(s.remote.session.statuses, []);
+  delete s.remote.postResponse;
+  changeDigest(s, 'head', 'bad');
+  const retry = reconcile(s);
+  assert.equal(retry.status, 1);
+  assert.equal(retry.stdout, '');
+  assert.ok(!retry.calls.some(effect));
+  assert.deepEqual(s.remote.session.statuses, []);
+});
 
 test('Q94.1 AC6.3/4 · outro PR de produto na mesma ponta não toca a versão terminal', t => {
   const s = scenario(t);

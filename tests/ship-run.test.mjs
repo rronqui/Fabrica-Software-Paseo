@@ -177,7 +177,8 @@ function githubDouble(remote, branch, number, url) {
     const resource = args.find(arg => /^(\/?repos\/|\/?user$)/.test(arg));
     const endpoint = resource?.split('?')[0].replace(/^\//, '');
     const route = endpoint?.replace('repos/' + repo.full_name, '');
-    const page = Number(new URLSearchParams(resource?.split('?')[1]).get('page') ?? 1);
+    const query = new URLSearchParams(resource?.split('?')[1]);
+    const page = Number(query.get('page') ?? 1);
     pr.auto_merge = session.armed ? { enabled_by: { id: 202 }, merge_method: 'squash' } : null;
     if (route === '') return ++repoReads === 2 && remote.secondRepo ? remote.secondRepo(repo) : repo;
     if (route === 'user') return { id: 202, login: 'fixture-publisher' };
@@ -203,11 +204,17 @@ function githubDouble(remote, branch, number, url) {
     if (route.startsWith('/git/commits/')) return commits[route.split('/').at(-1)];
     if (route === '/pulls/' + number) {
       if (++pullReads === 2 && remote.secondPull) return remote.secondPull(pr);
+      if (remote.failArmedRead && pr.auto_merge) throw Error('Leitura simulada indisponível');
+      if (pullReads === 1 && remote.firstBaseRepo) {
+        return { ...pr, base: { ...pr.base, repo: { ...pr.base.repo, full_name: remote.firstBaseRepo } } };
+      }
       return remote.pullResponse ? remote.pullResponse(pr, pullReads) : pr;
     }
     if (route === '/pulls' || route === '/commits/' + headSha + '/pulls') {
-      if (page > 1 || merged) return [];
-      return [pr];
+      if (remote.failList && route === '/pulls') throw Error('Lista indisponível');
+      if (page > 1) return [];
+      if (merged && route === '/pulls' && query.get('state') === 'open') return remote.openPulls ?? [];
+      return merged ? [] : [pr];
     }
     if (route === '/issues/' + number + '/events' || route === '/issues/' + number + '/timeline') return events;
     if (route === '/commits/' + headSha + '/check-runs' || (mergeSha && route === '/commits/' + mergeSha + '/check-runs')) {

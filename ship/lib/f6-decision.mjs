@@ -16,6 +16,9 @@ const requireProof = (ok, reason) => { if (!ok) throw new Refusal(reason); };
 const required = (stage, ...values) => requireProof(values.every(value => value != null), 'missing:' + stage);
 const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const text = value => typeof value === 'string' && value.trim() === value && value.length > 0;
+const nonemptyList = rows => Array.isArray(rows) && rows.length > 0;
+const validAuthors = authors => nonemptyList(authors) && authors.every(text);
+const blobMode = mode => mode === '100644' || mode === '100755';
 
 // The core can reject a readable record either by returning false or throwing.
 function requireApproval(stage, check) {
@@ -50,7 +53,7 @@ function decisionTarget(input) {
 function revisionOf(tree) {
   const files = Object.keys(tree).sort().map(path => {
     const { digest, mode } = tree[path];
-    requireProof(text(path) && hash(digest) && ['100644', '100755'].includes(mode), 'rejected:blob');
+    requireProof(text(path) && hash(digest) && blobMode(mode), 'rejected:blob');
     return [path, digest];
   });
   return createHash('sha256').update(JSON.stringify(Object.fromEntries(files))).digest('hex');
@@ -69,16 +72,27 @@ function requireMaterial(material, reconstructed) {
   if (reconstructed) required('material', delivered);
 }
 
-function checkMaterialInputs(material, target, reconstructed) {
-  requireMaterial(material, reconstructed);
-  const { root, reportPath, contextPath, report, revision, contextDigest, proofDigest,
-    evaluated, delivered } = material;
-  requireProof([root, reportPath, contextPath].every(text) && report && evaluated && (!reconstructed || delivered) &&
-    [revision, contextDigest, proofDigest].every(hash), 'rejected:material');
-  const branch = report.context?.environment?.branch;
-  required('branch', branch);
-  requireProof(text(branch), 'rejected:branch');
-  requireProof(branch === target.sourceRef, 'mismatch:branch');
+function checkMaterialInputs(material, target, reconstructed, inspect) {
+  // Only the first version refusal continues past missing or unreadable
+  // fields. The joint decision still checks presence before any format.
+  const common = check => inspect ? inspect('common', check) : check();
+  common(() => requireMaterial(material, reconstructed));
+  const field = (name, valid) => common(() => {
+    const value = material?.[name];
+    if (inspect && value == null) return;
+    requireProof(valid(value), 'rejected:material');
+  });
+  for (const name of ['root', 'reportPath', 'contextPath']) field(name, text);
+  field('report', Boolean);
+  field('evaluated', Boolean);
+  if (reconstructed) field('delivered', Boolean);
+  for (const name of ['revision', 'contextDigest', 'proofDigest']) field(name, hash);
+  common(() => {
+    const branch = material?.report?.context?.environment?.branch;
+    required('branch', branch);
+    requireProof(text(branch), 'rejected:branch');
+    requireProof(branch === target.sourceRef, 'mismatch:branch');
+  });
 }
 
 function readQuality({ root, reportPath, contextPath }) {
@@ -112,6 +126,15 @@ function checkInventoryEntries({ base, head }) {
   }
 }
 
+// A partial tree can prove a format violation without supplying a revision.
+function checkBlobFormats(tree) {
+  if (!tree || typeof tree !== 'object' || Array.isArray(tree)) return;
+  for (const [path, blob] of Object.entries(tree)) {
+    requireProof(text(path) && (blob?.digest == null || hash(blob.digest)) &&
+      (blob?.mode == null || blobMode(blob.mode)), 'rejected:blob');
+  }
+}
+
 function inventoryDiff({ evaluated, delivered, report, revision }) {
   const { base, head } = evaluated;
   requireProof(base && head && equal(evaluated, delivered) &&
@@ -124,16 +147,19 @@ function inventoryDiff({ evaluated, delivered, report, revision }) {
 // visits the same checks independently, including those interleaved here.
 function checkMaterial(input, target, {
   inspect = (_, check) => check(), reconstructed = true, rootVerified = true, inspectReport, read = readQuality,
+  versionVerdicts = false,
 } = {}) {
   const { material, review } = input;
-  inspect('common', () => checkMaterialInputs(material, target, reconstructed));
+  inspect('common', () => checkMaterialInputs(material, target, reconstructed, versionVerdicts ? inspect : undefined));
   inspect('review', () => checkReviewScope(review));
   if (rootVerified) inspect('common', () => checkQuality(material, read(material), inspectReport));
   inspect('review', () => requireProof(material.revision === review.revision, 'stale:revision'));
   inspect('common', () => checkInventoryEntries(material.evaluated));
   if (reconstructed) {
     inspect('common', () => checkInventoryEntries(material.delivered));
-    const diff = inspect('common', () => inventoryDiff(material));
+    // Equal but incomplete trees can also fail revisionOf. Only present
+    // fields establish a blob rejection for the first direct version refusal.
+    const diff = inspect('common', () => inventoryDiff(material), { lossOnly: versionVerdicts && input.route === 'direct' });
     if (diff) {
       inspect('review', () => requireProof(equal(diff, [...review.files].sort()), 'mismatch:diff'));
       inspect('common', () => {
@@ -162,31 +188,87 @@ function checkReturn(row, revision) {
   requireProof(row.revision === revision, 'stale:review');
 }
 
+// Mirror validateFinding for partial v1 records. A missing field prevents
+// aggregation, but cannot hide a malformed sibling or another finding.
+const findingText = value => typeof value === 'string' && value.trim().length > 0;
+const findingLine = value => Number.isInteger(value) && value > 0;
+const findingFields = {
+  title: value => findingText(value) && value.trim().length <= 80,
+  body: findingText,
+  file_path: findingText,
+  priority: value => Number.isInteger(value) && value >= 0 && value <= 3,
+  confidence: value => Number.isFinite(value) && value >= 0 && value <= 1,
+  line_start: findingLine,
+  line_end: findingLine,
+};
+
+function checkFindingFormat(finding) {
+  requireProof(finding && typeof finding === 'object' && !Array.isArray(finding), 'rejected:review');
+  for (const key of Reflect.ownKeys(finding)) {
+    const field = Object.getOwnPropertyDescriptor(finding, key);
+    requireProof(Object.hasOwn(findingFields, key) && field.enumerable && Object.hasOwn(field, 'value') &&
+      (field.value == null || findingFields[key](field.value)), 'rejected:review');
+  }
+  const { line_start: start, line_end: end } = finding;
+  if (start != null && end != null) requireProof(end >= start && end - start < 10, 'rejected:review');
+}
+
+function requireFindingFields(row) {
+  for (const finding of row.findings) {
+    for (const key of Object.keys(findingFields)) {
+      requireProof(Object.hasOwn(finding, key) && finding[key] != null, 'missing:review');
+    }
+  }
+}
+
 // An opinion needs its own assignment and revision. Only joint approval
 // requires the inventory and the other reviewers' coverage.
-function checkOpinion(row, revision, assignments, executions) {
+function checkOpinion(row, revision, assignments, executions, directVersion) {
   checkReturn(row, revision);
   const assignment = assignments.get(row.assignmentId);
   requireAssignment(assignment);
   const { assignmentId: id, role: agent, files } = assignment;
+  if (directVersion) requireFindingFields(row);
+  requireApproval('review', () => { addReviewExecution(executions, row.executionId); return true; });
   requireApproval('review', () => {
-    addReviewExecution(executions, row.executionId);
     const peer = aggregatePeerInstances([{ id, result: row }], revision, [{ id, agent, files }]);
     return peer.ok && peer.value.status === 'APPROVED';
   });
 }
 
+const reviewLists = review => [review?.files, review?.authors, review?.assignments, review?.returns];
+
+// Present fields can disprove a review before there is enough evidence to
+// compare participants, bind an opinion or check dispatch coverage.
+function checkReviewFormats(review, link) {
+  requireProof(reviewLists(review).every(rows => rows == null || nonemptyList(rows)), 'rejected:review');
+  if (review?.authors != null) requireProof(validAuthors(review.authors), 'rejected:author');
+  for (const id of [review?.revision, link?.author, link?.reviewer]) {
+    if (id != null) requireProof(text(id), 'rejected:review');
+  }
+  for (const row of review?.returns ?? []) {
+    for (const value of [row?.assignmentId, row?.executionId, row?.revision]) {
+      if (value != null) requireProof(text(value), 'rejected:review');
+    }
+    // A well-formed BLOCKED is only a verdict once checkOpinion binds it.
+    if (row?.status != null) requireProof(['PASS', 'BLOCKED'].includes(row.status), 'rejected:review');
+    if (row?.evidence != null) requireProof(typeof row.evidence === 'string' && row.evidence.trim(), 'rejected:review');
+    if (row?.findings != null) {
+      requireProof(Array.isArray(row.findings), 'rejected:review');
+      for (const finding of row.findings) checkFindingFormat(finding);
+    }
+  }
+}
+
 // Preserve the original evidence for checkReview. Only comparisons use folded IDs.
-function checkParticipants(review, link, expectedRevision) {
+function checkParticipants(review, link, expectedRevision, directVersion = false) {
   const { author, reviewer } = link ?? {};
   required('author', review.authors, author);
-  requireProof(Array.isArray(review.authors) && review.authors.length && review.authors.every(text) &&
-    text(author), 'rejected:author');
+  requireProof(validAuthors(review.authors) && text(author), 'rejected:author');
   const participants = new Set(review.authors.map(id => id.toLowerCase()));
   requireProof(participants.size === review.authors.length && participants.has(author.toLowerCase()), 'mismatch:author');
   required('review', reviewer, review.assignments, review.returns);
-  requireProof(text(reviewer) && [review.assignments, review.returns].every(rows =>
-    Array.isArray(rows) && rows.length), 'rejected:review');
+  requireProof(text(reviewer) && [review.assignments, review.returns].every(nonemptyList), 'rejected:review');
   requireProof(!participants.has(reviewer.toLowerCase()), 'mismatch:reviewer');
   for (const row of review.assignments) requireAssignment(row);
   for (const row of review.returns) {
@@ -198,6 +280,7 @@ function checkParticipants(review, link, expectedRevision) {
   checkReviewScope(review);
   // A review and its opinions can agree on the same obsolete revision.
   requireProof(review.revision === expectedRevision, 'stale:revision');
+  if (directVersion) review.returns.forEach(requireFindingFields);
   // The core checks independence across axes and authors. The report reviewer
   // may share an axis, but every participant must be distinct from the validator.
   requireApproval('review', () => checkReview(review).ok);
@@ -797,6 +880,18 @@ function inspectPresence(input, reconstructed, approval, inspect, rejected) {
   const versionVerdicts = rejected && input.expected?.prClass === 'version';
   const directVersion = versionVerdicts && route === 'direct';
   const reviewers = directVersion ? new Set() : undefined;
+  if (directVersion) {
+    inspect('review', () => {
+      checkReviewFormats(review, material?.report?.review);
+      if (review) checkReviewDispatch(review, material?.revision);
+    });
+    const inventories = [material?.evaluated];
+    if (reconstructed) inventories.push(material?.delivered);
+    for (const inventory of inventories) {
+      inspect('common', () => checkBlobFormats(inventory?.base));
+      inspect('common', () => checkBlobFormats(inventory?.head));
+    }
+  }
   if (rejected && text(review?.revision) && review.revision === material?.revision &&
       Array.isArray(review.assignments) && Array.isArray(review.returns)) {
     const assignments = new Map(review.assignments.map(row => [row?.assignmentId, row]));
@@ -805,7 +900,7 @@ function inspectPresence(input, reconstructed, approval, inspect, rejected) {
     const author = reviewers && reviewAuthor(material.report, material);
     if (author) executions.add(author);
     for (const row of review.returns) inspect('review', () => {
-      checkOpinion(row, review.revision, assignments, executions);
+      checkOpinion(row, review.revision, assignments, executions, directVersion);
       // Only complete opinions can collide with the author verified on disk.
       reviewers?.add(row.executionId.toLowerCase());
     });
@@ -828,15 +923,16 @@ function inspectPresence(input, reconstructed, approval, inspect, rejected) {
     }
   });
   inspect('review', () => {
-    const lists = [review?.files, review?.authors, review?.assignments, review?.returns];
-    // A missing list cannot hide a malformed one or prove a rejection by itself.
-    if (versionVerdicts) requireProof(lists.every(rows => rows == null || Array.isArray(rows)), 'rejected:review');
-    if (directVersion && review) checkReviewDispatch(review, material?.revision);
+    const lists = reviewLists(review);
+    if (versionVerdicts && !directVersion) {
+      requireProof(lists.every(rows => rows == null || Array.isArray(rows)), 'rejected:review');
+    }
     required('review', review?.revision, ...lists);
     // The aggregate verifier also refuses incomplete opinions. Keep missing
     // fields distinct from a verdict against the review.
     if (Array.isArray(review.assignments)) review.assignments.forEach(requireAssignment);
     if (Array.isArray(review.returns)) review.returns.forEach(requireReturn);
+    if (directVersion) review.returns.forEach(requireFindingFields);
     // Withdrawal checks each opinion at its own revision. Only a current
     // set can establish a joint rejection alongside the individual checks.
     const lossOnly = directVersion && (review.revision !== material?.revision ||
@@ -885,7 +981,7 @@ function inspectPresence(input, reconstructed, approval, inspect, rejected) {
 // validator. Check its own evidence against the material instead. Absence of
 // a proven loss here never grants eligibility or replaces the joint decision.
 export function lostF6Controls(input, options = {}) {
-  return inspectLosses(input, options);
+  return inspectLosses(input, options, undefined, options.generated);
 }
 
 function inspectLosses(input, { suspended = true, reconstructed = true, rootVerified = reconstructed, approval,
@@ -934,7 +1030,7 @@ function inspectLosses(input, { suspended = true, reconstructed = true, rootVeri
     // can attribute a negative verdict to this artifact and operation.
     inspect('validation', () => checkRelease(input, generated), { boundTrial, lossOnly: versionVerdicts });
   }
-  checkMaterial(input, input.expected, { inspect, reconstructed, rootVerified, read,
+  checkMaterial(input, input.expected, { inspect, reconstructed, rootVerified, read, versionVerdicts,
     inspectReport(quality) {
       if (quality.losses) {
         lost.common ||= quality.losses.common;
@@ -950,8 +1046,9 @@ function inspectLosses(input, { suspended = true, reconstructed = true, rootVeri
       }
       if (quality.ok) return inspectQuality(input, quality, inspect, current, original);
     } });
+  const directVersion = versionVerdicts && input.route === 'direct';
   const participants = inspect('review', () => checkParticipants(review, material.report.review,
-    versionVerdicts && input.route === 'direct' ? material.revision : review.revision));
+    directVersion ? material.revision : review.revision, directVersion));
   inspect('validation', () => checkValidation(validation, material, participants ?? new Set()), { lossOnly: versionVerdicts });
   inspect('validation', () => checkPromotions(input, input.expected, rootVerified));
   inspect('review', () => checkLocalAuthors(input));

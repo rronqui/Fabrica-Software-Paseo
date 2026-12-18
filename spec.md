@@ -361,6 +361,163 @@ Sem efeitos adicionais, exposição de dados ou nova autorização. Preservar v1
 
 Ambos os erros bloqueiam sem escrita nem exposição de dados. Manter v1, autorização, destinos, Q26, Q45, §14.1 e Ship integralmente. Sem novas leituras ou efeitos.
 
+**F6 · Q127 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** Como operador de produto em `ship` com PR existente ou `reconcile`, quero retomar o PR correto quando dois PRs usam a mesma ponta.
+
+1. **Q127a** Com decisão de 42, só desarmar 41 por proteção com autoridade vigente e destino exato. Persistir o merge observado de 41 mesmo sem SHA. Em erro, troca de base ou ponta, retorno à original ou evento contraditório, zero novos desarmes, POSTs ou pedidos para 41. Recusar integração alheia. Preservar alvo, prova, elegibilidade e histórico de 42, sem transferir aprovação nem dispensar suspensões obrigatórias.
+2. **Q127b** Se 41 integrar primeiro, inclusive aprovado em A e desarmado em B, permitir renovar 42 após reavaliação vinculada com três execuções novas. Apenas listar 42 aberto não basta. Completar o SHA de 41 só com destino e evento originais coerentes, mantendo a aprovação renovada de 42 e demais pendências.
+
+Exigir recuperação durável em v1 dentro dos prazos de Q125. Preservar reabertura, pedidos próprios Q119–121, guardas Q126, versão e bootstrap.
+
+**F6 · Q126 · DRAFT · P1 · AC6.3/4/7 · §14.3.** Como operador de `ship` ou `reconcile`, quero que a retomada de um PR de produto preserve uma divergência já vista e encerre ações após o merge.
+
+1. **Q126a** Com agendamento ou desarme pendente, conferir identidade sob a reserva correta desde a primeira leitura do PR existente, inclusive na preparação de `ship --body-file`, antes de classificar ou agir. Mesmo número e URL em outro repositório de base exigem suspensão durável antes da recusa. Restaurar o destino não confirma a aprovação antiga nem permite novo pedido sem reavaliação vinculada. Preservar indisponibilidade isolada, retorno coerente, merge próprio e fluxo sem pendência.
+2. **Q126b** Se o PR 41 integrar no destino exato B do desarme autorizado de auto-merge externo, persistir o merge com ou sem SHA, inclusive com recibo mínimo. Preservar eventual aprovação em A sem transferi-la. Recusar alvo alheio. Mesmo após erro, reabertura em C, troca de ponta ou histórico contraditório, impedir novos efeitos nesse PR. Só completar o SHA por leitura coerente da integração original. Preservar pedidos próprios, versão, Q125 e sigilo v1.
+
+**F6 · Q125 · DRAFT · P2 · AC6.3/4/7 · §14.3.** Como operador de `ship` ou `reconcile`, quero confirmar o merge de 41 sem interromper a entrega renovada de 42. Hoje, 42 aberto na mesma ponta impede até a leitura dos eventos de 41.
+
+1. **Q125** Com 41 integrado em rascunho e sem SHA na evidência anterior, aceitar a confirmação de Q124b mesmo com 42 ainda aberto. Se o alvo original, o histórico e o evento confirmarem C, gravar apenas C em 41. Leitura ausente, inconclusiva ou contraditória mantém a pendência e permite nova consulta. Preservar integralmente a decisão de 42 e demais vínculos. Sem pedido, desarme, POST, transferência de aprovação, promoção ou reativação. Elegibilidade, publicação e pedido de merge exigem ponta exclusiva. O desarme protetivo autorizado independe dessa exclusividade e exige destino e autoridade vigentes.
+
+**F6 · Q124 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** Como operador de `ship` ou `reconcile`, quero confirmar a integração anterior sem interferir na entrega vigente.
+
+1. **Q124a · P1** O PR 41 integrado em rascunho, com ou sem SHA, continua terminal após renovação legítima do PR 42 na mesma ponta. Buscar pelo PR em toda a cadeia v1 antes de reservar pela ponta. Mesmo se 41 reaparecer aberto e armado em outra ponta ou base, inclusive em erro, não desarmar, publicar, pedir merge, criar reserva acionável ou transferir decisão.
+2. **Q124b · P2** Se 41 voltar fechado e integrado no alvo original com SHA C e evento C, completar por leitura apenas seu registro. Com D contra C, evento ausente ou histórico indisponível, manter a confirmação pendente e permitir nova consulta. Preservar vínculos, decisão e retomada legítima de 42, isolamento entre PRs, versão e pré-merge.
+
+**F6 · Q123 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** Como operador de `ship` ou `reconcile`, quero retomar a entrega de um PR já integrado sem repetir ações nem perder a possibilidade de confirmar o SHA correto.
+
+1. **Q123a · P1** Antes de escolher a reserva pela ponta, reconhecer o merge registrado do próprio PR, mesmo sem pedido pendente ou SHA. Se reaparecer aberto com outra ponta ou base, inclusive em recuperação de erro, não criar segunda reserva capaz de agir, desarmar, publicar ou pedir merge. Outro PR na mesma ponta conserva seu fluxo e sua classificação.
+2. **Q123b · P2** Na raiz ou na base alternativa, só completar o SHA após confirmar por leitura o alvo e o evento no histórico. Se a leitura indicar D e o evento C, faltar evento ou a leitura for inconclusiva, manter o merge terminal sem fixar SHA. Aceitar C quando ambos confirmarem C. Preservar aprovação, isolamento, v1, versão e fluxo pré-merge.
+
+**F6 · Q122 · DRAFT · P1 · AC6.3/4/7 · §14.3.** Como operador de `ship` ou `reconcile`, quero retomar uma entrega sem agir novamente sobre um PR já integrado.
+
+1. **Q122a** Após aprovação em A e merge observado do PR vinculado na base B do desarme, encerrar ações mesmo sem SHA e em recuperação de erro. Se o PR reaparecer aberto com auto-merge ativo ou o histórico divergir em A, B ou C, nenhuma repetição pode gerar desarme, POST ou pedido.
+2. **Q122b** Preservar o vínculo em B e a aprovação em A sem transferi-la. Recusar outra integração em A, mesmo com SHA válido. Só completar por leitura o SHA ausente da integração original confirmada. Manter isolamento entre PRs, fluxo anterior ao merge, versão e compatibilidade v1.
+
+**F6 · Q121 · DRAFT · P1 · AC6.3/4/7 · §14.3.** Como operador de `ship` ou `reconcile`, quero que uma divergência durante o primeiro desarme de produto impeça reutilizar a aprovação ao voltar a pronto.
+
+1. **Q121a** Com agendamento confirmado e PR de volta a rascunho, desde a gravação do desarme até sua confirmação, verificar identidade sob reserva em cada leitura, inclusive na mesma chamada e em recuperação de erro, com ou sem resposta. Antes de classificar ou interpretar `merged`, persistir suspensão por destino comprovadamente alheio, mesmo com `merged=true` e labels ilegíveis. Sem anúncio de merge, SHA ou efeito alheio.
+2. **Q121b** Restaurar o PR original e voltar a pronto sem reavaliação não autoriza novo auto-merge, mesmo na mesma ponta. Preservar renovação vinculada, merge próprio com SHA, confirmação tardia sem reenvio e repetição sob autoridade atual. Falha de rede isolada não prova divergência. Manter sigilo, idempotência, Q99.7 e fluxos sem pendência.
+
+**F6 · Q120 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** Como operador, quero retomar em `ship` ou `reconcile` o desarme inconclusivo do meu pedido de produto, mesmo se o agendamento foi confirmado desde o início ou só na volta a pronto.
+
+1. **Q120a · P1** Após desarme sem efeito em rascunho, com ou sem resposta, voltar a pronto sem outra mudança mantém Q99.7, avisos, status e idempotência. Na retomada, inclusive em erro, PR em B com proteção em C, destino divergente, troca de emissor ou método ou falta de autoridade impedem desarme. Se ainda necessário, repetir só com prova vigente. Confirmar desligamento tardio sem reenvio. Uma confirmação encerra as tentativas correspondentes, sem apagar pendência posterior.
+2. **Q120b · P2** Conferir identidade antes de classificar cada leitura ou interpretar `merged`. Mesmo número, URL e ponta em outro repositório de base não autorizam anúncio, SHA ou efeito. Confirmar integração própria com SHA. Preservar sigilo, suspensão até reavaliação vinculada, versão, demais desarmes e retiradas e fluxos sem pendência.
+
+**F6 · Q119 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** Como operador, quero retomar o mesmo pedido de produto com segurança por qualquer entrada de entrega, inclusive `ship --body-file` com PR existente. A intenção pendente do PR determina a recuperação, independentemente do comando.
+
+1. **Q119a · P1** Desde a primeira observação na entrega até confirmar, manter o vínculo sob reserva, inclusive em erro e após um ou mais desarmes pendentes com ou sem resposta. Aplicar Q116–118 a cada tentativa. Se o PR 41 ainda indica B e a proteção já indica C, recusar repetição. Destino divergente, método ou emissor trocado e perda de autoridade também impedem repetir. Com B vigente e pedido próprio ativo comprovado, repetir e reler. Já desligado, confirmar sem reenvio.
+2. **Q119b · P2** Conferir identidade antes de classificar cada resposta ou interpretar `merged`. Mesmo número e URL em outro repositório de base não permitem anúncio, registro de SHA ou efeito. Confirmar merge próprio com SHA. Preservar sigilo, suspensão até reavaliação vinculada e fluxo sem pendência. Corpo do PR e envio da branch ficam fora do escopo.
+
+**F6 · Q118 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** Como operador, quero retomar com segurança o pedido próprio de produto cuja primeira releitura falhou e cujo desarme ficou sem confirmação.
+
+1. **Q118a · P1** Sob reserva, manter a intenção e a suspensão após um ou mais `disable` pendentes, com ou sem resposta. Se o PR 41 avançou de A para B e ainda indica B quando a proteção já indica C, não repetir, nem ao recuperar erro. A cada retomada, exigir as guardas de Q117 e pedido ativo próprio com emissor e autoridade atuais antes de repetir. Com B comprovado e pedido ainda ativo, repetir e reler. Já desligado, confirmar por releitura sem reenvio. Pedido alheio, troca de emissor ou perda de permissão impedem desarme.
+2. **Q118b · P2** Conferir identidade em cada resposta antes de classificar ou anunciar integração. Mesmo número e URL com outro repositório de base e `merged=true` não geram anúncio, registro de SHA ou efeito. Confirmar merge próprio com SHA. Preservar sigilo, isolamento, demais desarmes e retiradas e exigir reavaliação vinculada à geração atual sem reutilizar a avaliação suspensa.
+
+**F6 · Q117 · DRAFT · P1 · AC6.3/4/7 · §14.3.** Como operador, quero que a retomada de um pedido próprio de produto pendente por falha da primeira releitura retire o auto-merge quando só avançar o SHA da mesma base protegida.
+
+1. **Q117a · Avanço exclusivo** Sob reserva, observar antes da classificação e de interpretar `merged`, persistindo a suspensão da avaliação antiga ao detectar a divergência. No PR 41 aberto, pronto ou em rascunho, reconfirmar destino e autoridade atuais conforme o contrato v1, desarmar o pedido ativo na mesma retomada e reler a confirmação. Em duas retomadas, um único desarme se já desligado na segunda. Sem aprovação antiga, novo pedido ou POST pelo destino vencido.
+2. **Q117b · Limites** A observação não concede autoridade. Destino distinto, base atual sem comprovação ou falta de autoridade impedem desarme. Sem avanço, manter confirmação legítima sem reenvio. Preservar Q116, sigilo, persistência e recuperação de resposta incerta, demais retiradas e reavaliação vinculada. Confirmar merge próprio com SHA, sem efeito, registro ou anúncio de integração alheia.
+
+**F6 · Q99.18 · DRAFT · P2 · AC6.4/7 · §14.3.** Como operador, quero que cada nova chamada de `reconcile` confira o PR solicitado mesmo quando um diretório já ocupa o lugar do recibo.
+
+1. **Q99.18 · Q65 1f** Se a inspeção parar nesse diretório, consultar o PR uma vez e recusar por `recibo privado inválido`. Não seguir, adotar, alterar ou remover o objeto, expor dados privados ou autorizar efeitos. A troca durante uma releitura continua sendo divergência.
+2. **Q99.18 · Controles** Sem anomalia, manter as consultas normais. Com intenção própria pendente, preservar a reserva e a observação anterior à classificação de Q116, o isolamento entre PRs e a precedência de indícios e erros.
+
+**F6 · Q116 · DRAFT · Operação após Q99.17.** Como operador, quero impedir auto-merge quando não consigo verificar a proteção e retomar um pedido de produto sem atribuir a ele a integração de outro destino.
+
+1. **Q116a · P1 · AC6.5/7 · §14.4** Sem política, exigir tipo textual legível e não vazio em cada regra efetiva e do projeto na preparação e na releitura. Array, objeto, texto vazio ou só espaços bloqueiam o legado sem efeito, mesmo só na segunda consulta. Preservar a prioridade de indícios reais e a comparação integral sem distinguir caixa de Q99.17a. Com tipo válido, `Fabrica/Review` indica adesão, `audit`, sufixos e URLs em metadados por si só não.
+2. **Q116b · P2 · AC6.3/4/7 · §14.3** Se a leitura após o pedido falhar, conferir a primeira observação disponível em `reconcile` antes de classificar ou interpretar `merged`. No PR 41, mesma URL e base de outro repositório, suspender mesmo se a resposta for recusada. Nunca anunciar ou registrar merge alheio, inclusive com suspensão anterior. Restaurar os dados com pedido ativo na mesma geração não recupera a aprovação nem permite reenvio. Nova falha de rede isolada mantém pendência. Merge próprio confirma com SHA.
+
+Manter isolamento sob reserva, inclusive entre PRs do mesmo commit, recuperação Q113 e compatibilidade v1. Escopo local de produto, sem promoção, mudança de bootstrap ou da posição de versão.
+
+**F6 · Q99.17 A · DRAFT · Dois P2 após a promoção 29.** Como operador, quero continuar uma entrega legada com verificações adicionais e saber se a integração anunciada corresponde ao meu pedido.
+
+1. **Q99.17a · AC6.5/7 · §14.4** Sem política, na preparação e na releitura, comparar cada contexto reservado por inteiro, sem distinguir caixa, nas regras efetivas e locais, no resumo e na proteção clássica completa aplicável. Com fontes legíveis e sem outro indício, `fabrica/review-extra` ou `audit` com URL contendo `fabrica/review-app` permitem o legado. Recusar por adesão se surgir `fabrica/review` ou `Fabrica/Review`, mesmo só na segunda consulta. Preservar prioridade dos indícios reais, configuração explícita, vínculo, reserva e recusa por leitura inconclusiva.
+2. **Q99.17b · AC6.3/4/7 · §14.3** Após pedido de produto no PR 41, com mesma URL e número, labels válidos e `merged=true`, se `base.repo.full_name` divergir ou houver outra divergência comprovada de repositório, referência ou destino, recusar com diagnóstico seguro e manter suspensão Q115. Sem anunciar “Merge consumado”, registrar integração alheia, renovar autorização ou repetir efeitos. Preservar precedência e confirmação do merge próprio, recuperação por resposta perdida, avisos de gravação, desarme e retirada independentes.
+
+**F6 · Q115 A · DRAFT · AC6.3/4/7 · §14.3.** Como operador, quero que a retomada do pedido de produto no PR 41 preserve a suspensão se a primeira releitura mostrar o PR 42, aberto ou integrado.
+
+1. **Q115 · P2** Comparar os campos conhecidos do destino antes de interpretar `merged` ou descartar a resposta por classificação. Divergência comprovada exige suspensão no recibo próprio sob reserva, sem atribuir integração alheia nem conferir autoridade ou produzir efeitos no outro alvo. Restaurar o PR 41 na mesma geração com pedido ativo não libera `armed=true`, aprovação antiga ou reenvio. Preservar a precedência do merge próprio consumado e o registro do seu SHA. Indisponibilidade isolada mantém a confirmação pendente e permite retomada legítima.
+
+**F6 · Q114 A · DRAFT · AC6.3/4/7 · §14.3.** Como operador, quero que a retomada conserve a divergência que a classificação ocultaria e me avise se falhar o registro do desarme.
+
+1. **Q114a · P2** Na primeira releitura após pedir merge de produto, suspender a decisão sob reserva no recibo próprio se um campo conhecido provar outro destino, mesmo com `head.ref=release/foo` ou `base.repo.full_name` divergente e labels ilegíveis. Sem autoridade ou efeitos no alvo alheio. Restaurar os dados na mesma geração com pedido ativo não autoriza `armed`, aprovação antiga ou novo pedido. Leitura indisponível deixa a confirmação pendente e admite retomada legítima.
+2. **Q114b · P2** Se falhar a gravação de `answered` do desarme antes ou depois da troca, avisar da falha local sem dados sensíveis, separá-la do erro remoto e interromper os POSTs restantes. Reler e conservar a confirmação válida do mesmo destino sem repetir o desarme. Preservar intenção e diagnóstico de conflito.
+
+**F6 · Q113 A · DRAFT · AC6.3/4/7 · §14.3.** Como operador, quero retomar um pedido de merge de produto sem perder uma revogação ou divergência já observada.
+
+1. **Q113a · P1** Com resposta normal ou perdida e falha ao gravar `answered` antes ou depois da substituição, realinhar apenas imagem própria comprovada sob reserva. Recusar conflito real. Conservar intenção e erro, bloquear novos POSTs nessa chamada e reler o PR. Merge consumado prevalece. Nunca repetir pedido incerto.
+2. **Q113b · P1** No mesmo destino, se o PR voltar a rascunho armado com revisão revogada, apurar e persistir perda e suspensão já nessa chamada sob reserva, mesmo na falha de (a). Desarmar independentemente da retirada após reconfirmar autoridade e destino. Sem essas garantias ou reserva, recusar a ação. Com prontidão e prova restauradas na chamada seguinte, retirar só a revisão atribuível, manter validação válida e não reutilizar a avaliação suspensa nem pedir merge de novo.
+3. **Q113c · P2** Divergência na primeira releitura suspende a decisão no recibo v1 sem efeito no alvo alheio. Restaurar até o nome da base na mesma geração com o pedido ainda ativo não apaga a divergência nem confirma `armed`. Reconciliar só com autoridade e destino vigentes, sem aprovação antiga ou novo pedido.
+
+**F6 · Q112 A · DRAFT · AC6.2/3/4/7.** Como operador, quero manter credenciais e referências privadas fora do Git e reconhecer apenas o agendamento autorizado do produto.
+
+1. **Q112a · AC6.2/7 · §14.1 · P1** Em `ship` e `reconcile`, excluir do ambiente de cada chamada Git as seis chaves do contrato em qualquer caixa, desde a primeira consulta e no adaptador, mesmo sem política. Preservar as demais chaves, o ambiente do coordenador e os dados de `gh`, sem expor valores em nenhum sistema operacional.
+2. **Q112b · AC6.3/4 · §§14.2–14.3** Após pedir auto-merge, inclusive com resposta incerta, priorizar merge consumado. Só confirmar `armed=true` no mesmo PR aberto e pronto, com destino integral, emissor e método devidos. Mesmo com SHAs iguais, nome, ID ou referência ausente ou divergente de origem ou base suspende a confirmação, sem ação no alvo alheio. Preservar intenção e divergência observada, sem repetir pedido incerto.
+3. **Q112c · AC6.3/4 · Q67.1** Se o mesmo produto voltar a rascunho com pedido ativo, apurar perdas e tratar o desarme na própria chamada, mesmo com retirada pendente. Reconfirmar autoridade e destino antes de desarmar. Sem novo pedido, inclusive sob falha de escrita. Preservar Q111 antes do envio, produto válido e versão manual.
+
+**F6 · Q111 A · DRAFT · AC6.3/4/7.** Como operador, quero impedir uma integração com destino incerto e distinguir uma negativa comprovada de uma prova incompleta, inclusive após reinício.
+
+1. **Q111a · AC6.3/4 · P1** Na última consulta do passo 5 de §14.2, exigir origem e base internas completas em produto e versão. Mesmo com IDs e SHAs iguais, nome ausente ou divergente em qualquer lado implica zero pedidos de merge. Manter sucesso do produto válido e decisão manual da versão.
+2. **Q111b · AC6.4/7** Na primeira negativa de versão sem `review.files`, com retorno `BLOCKED`, IDs canônicos e resposta vazia sem efeito, remover só `proof.executions` do recibo impede todo novo POST, inclusive em retomadas sucessivas. Com lista íntegra ou omissão genuína por identidade incerta, preservar a repetição legítima e a confirmação.
+3. **Q111c · AC6.4/7** Na primeira negativa direta de versão sem `review.files` e `review.authors`, um parecer `PASS` com achado P3 sem `confidence` não permite enviar `failure` por coincidência de autoria. Exigir parecer completo para colisão nas três fontes, mantendo a reprovação comprovada e os erros de formato Q109.
+
+Preservar sigilo, idempotência, diagnósticos e compatibilidade v1. Sem ampliação de permissões.
+
+**F6 · Q99.16 A · DRAFT · AC6.4/7.** Como operador, quero retomar uma negativa legítima sem repetir uma falha com uma lista de execuções que a versão anterior jamais gravaria.
+
+1. **Q99.16a** Na comparação Q99.15, exigir o conjunto completo pré-Q110 conforme §14.2. Um único ID desconhecido ou em branco impede a lista inteira. Preservar o controle com texto e espaço final.
+2. **Q99.16b** Sem `review.files`, com ID de revisão igual a um espaço ou uma tabulação e resposta vazia sem efeito, confirmar a ausência no histórico. Repetir uma única falha de revisão com recibo antigo íntegro sem `executions`, nenhuma com lista artificial. Nova consulta sem envio. Manter saída 1, stdout vazio, causa `missing:review`, referência e histórico anterior, sem avanço.
+3. **Q99.16c** Preservar Q71.1, Q72, Q73, Q99.14, Q110 e Q99.15, inclusive negativas válidas, bloqueio por mudança de título, alvo ou prova e rigor na captura e leitura de toda renovação. Manter esquema, demais decisões, desarme, retiradas, dependências e bootstrap.
+
+<a id="q99-15"></a>
+**F6 · Q99.15 A · DRAFT · AC6.4/7.** Como operador, quero concluir a mesma negativa de versão após atualizar o adaptador. A diferença entre os registros de execução pode travar a retirada ou indicar pendência já resolvida.
+
+1. **Q99.15a** Sem `review.files`, com espaço final no `executionId` de um revisor e resposta vazia ao primeiro POST, retomar o recibo v1 pré-Q110 vigente e não suspenso. Com ausência de efeito comprovada, enviar um único `failure` de revisão na mesma referência. Com efeito comprovado, confirmar sem repetir. Concluir conforme o [contrato](contracts/interface-contract.md#q99-15) e reconciliar novamente sem POST nem pendência espúria.
+2. **Q99.15b** Exigir comparação integral da negativa vinculada, inclusive se restar outro controle a retirar. Prova ou título alterados e conflitos impedem envio. Preservar Q72 por tentativa, Q73.2 e [Q110](#q110) na captura e em toda renovação.
+3. **Q99.15c** Preservar formato v1, recibos íntegros, primeiras causas, desarme, retiradas, proteção, bootstrap e dependências. Captura incerta continua sem IDs. Conferir retomadas legítimas e bloqueadas de Q99.14 e Q110 nos [limites locais](tasks.md#q99-15).
+
+<a id="q110"></a>
+**F6 · Q110 A · DRAFT · AC6.4/7.** Como operador, quero renovar uma negativa vinculada de versão suspensa antes do envio somente se puder distinguir as novas execuções de todas as anteriores. Um espaço na borda do ID pode ocultar reutilização e liberar aprovações indevidas.
+
+1. **Q110a** Na primeira negativa de [Q99.14](#q99-14), aplicar o [formato v1](contracts/interface-contract.md#q110) a cada revisor e ao validador. Lista ausente ou ID inválido mantém a autoria incerta e veta a renovação, sem lista parcial, preservando causa e suspensão. Zero retornos explícitos com validador válido têm autoria conhecida.
+2. **Q110b** Mesmo com renovação completa, bloquear ID inválido em qualquer elo gravado ou reutilização entre papéis ou caixas distintas. Em `space` (espaço final no revisor), `padding` e `validator` (espaço inicial no revisor ou validador), inclusive se o ID reaparecer sem espaço, exigir saída 1, zero POSTs, sem substituição nem avanço.
+3. **Q110c** Com zero, um ou dois pareceres anteriores conhecidos, ausência de efeito comprovada e todos os vínculos, renovar com quatro POSTs e histórico intacto. Preservar elegibilidade, desarme, retiradas, bootstrap, dependências e demais fluxos. Manter compatibilidade v1 e os [limites de prova](tasks.md#q110).
+
+<a id="q99-14"></a>
+**F6 · Q99.14 A · DRAFT · AC6.4/7.** Como operador, quero renovar na mesma ponta uma negativa de versão direta suspensa antes do envio, mesmo quando a revisão original teve menos de dois retornos. O mínimo histórico universal impede essa retomada.
+
+1. **Q99.14a** Sem `review.files`, com `review.returns=[]` ou um retorno identificado `BLOCKED`, trocar o título antes do POST persiste a suspensão sem ação nem status. Restaurar o título ou renovar parcialmente mantém o bloqueio. Com ausência de efeito comprovada e [renovação completa](contracts/interface-contract.md#q99-14), obter os quatro envios do controle de dois pareceres, nova referência e histórico preservado, sem merge.
+2. **Q99.14b** Aceitar lista curta conhecida só na negativa vinculada. Exigir ao menos três execuções em cada aprovação anterior e na nova avaliação. Vetar autoria incerta, reutilização em toda a cadeia sem distinguir caixa, prova incompleta ou ação pendente.
+3. **Q99.14c** Preservar primeira negativa e causa v1, Q72 por envio, Q73.2, Q74.4, Q108, Q109, Q99 e §14.3. Sem alterar elegibilidade, retiradas, desarme, bootstrap ou dependências, nem produzir efeitos fora do destino. Exigir [provas cumulativas e revisão independente](tasks.md#q99-14).
+
+<a id="q109"></a>
+**F6 · Q109 A · DRAFT · AC6.4/7.** Como operador, quero identificar no PR a reprovação comprovada mesmo quando falta outra prova. Na primeira negativa de versão direta com histórico vazio e destino confirmado, os dois P2 de Q108 exigem estes [cenários v1](contracts/interface-contract.md#q109).
+
+1. **Q109a** Conferir cada formato presente de cada achado independentemente das ausências. Sem `review.files`, prioridade 4 em achado completo reprova só revisão com ou sem `evidence`. Prioridade 3 válida ou falta isolada não bastam. Preservar `missing:review`.
+2. **Q109b** Conservar a versão comprovada pelos gerados Git da tentativa. Sem `evaluated.head`, só o FAIL de inspeção vinculado ao pacote correto reprova validação nesse contraste. PASS ou FAIL de outra versão não gera envio. Preservar `inconclusive:material`.
+3. **Q109c** Manter Q108, Q72 por tentativa, Q77, Q85.4, Q88.2 e v1 sem avanço, alteração de elegibilidade, desarme ou retiradas independentes. Exigir [prova cumulativa isolada](tasks.md#q109) sem mudar bootstrap ou dependências.
+
+<a id="q108"></a>
+**F6 · Q108 A · DRAFT · AC6.4/7.** Como operador, quero ver no PR cada reprovação comprovada mesmo se faltar autoria ou a reconstrução Git parar cedo. A revisão integrada de Q107 encontrou três P2 nesses dois caminhos. Aplicam-se os [cenários v1](contracts/interface-contract.md#q108) à primeira negativa de versão direta com histórico vazio e destino confirmado.
+
+1. **Q108a** Conferir separadamente cada formato presente da revisão e do vínculo privado antes de exigir o conjunto, filtrar ou comparar. Retornos vazios ou identidade privada com espaço inicial reprovam só revisão mesmo com as faltas indicadas. Preservar `missing:review` sem inferir colisão.
+2. **Q108b** No adaptador Git, reprovar ambos os controles por formato inválido verificável em qualquer lado vinculado mesmo antes da decisão. Falta, divergência bem formada ou normalização inconclusiva isoladas não autorizam POST.
+3. **Q108c** Reconfirmar Q72 a cada tentativa. Preservar primeira causa, efeitos autorizados, desarme, retiradas e elegibilidade de Q99.2 e Q100–107. Exigir [provas locais isoladas e limitadas](tasks.md#q108).
+
+<a id="q107"></a>
+**F6 · Q107 A · DRAFT · AC6.4/7.** Como operador, quero saber quais controles reprovaram a prova mesmo quando a primeira mensagem indica falta ou divergência. Dois P2 persistem sobre Q99.13 aprovada localmente. Escopo restrito à primeira negativa de versão direta sob as [condições e cenários v1](contracts/interface-contract.md#q107).
+
+1. **Q107a** Detectar lista de autores vazia ou identidade presente malformada apesar das duas ausências de revisão. Publicar só em revisão. Com lista válida e apenas as ausências, não publicar. Preservar Q102–104.
+2. **Q107b** Detectar formato inválido de blob vinculado em cada árvore confiável, inclusive com inventários diferentes ou material incompleto. Publicar em ambos os controles. Falta ou divergência válida isolada não gera envio.
+3. **Q107c** Preservar diagnóstico inicial, elegibilidade, retirada independente, desarme e guardas por envio. Exigir [provas locais limitadas e revisão independente](tasks.md#q107) em ciclo único. Versão separada.
+
+<a id="q99-13"></a>
+**F6 · Q99.13 · DRAFT · AC6.4/7.** Como operador, quero identificar a reprovação comum mesmo quando falta parte da prova. A guarda coletiva oculta os dois avisos sem permitir a entrega.
+
+1. **Q99.13a** Na primeira negativa de versão direta, com destino, título, vigência e leituras confirmados, Q72 satisfeita, histórico vazio e restante válido, exigir a [matriz de cinco casos](contracts/interface-contract.md#q99-13). Nenhum sucesso ou avanço.
+2. **Q99.13b** Conferir independentemente o formato v1 de cada campo presente do material comum. Preservar a primeira causa e distinguir rejeição comprovada de ausência, divergência e incerteza. Manter elegibilidade, desarme e retiradas.
+3. **Q99.13c** Revalidar a F6 integral e demais origens com lock Q106 intacto, nos [limites locais e etapas independentes](tasks.md#q99-13). Versão separada.
+
 <a id="q99-12"></a>
 **F6 · Q99.12 · DRAFT · AC6.5.** Como operador, quero revisar e retomar uma proposta sem divulgar revisores no relatório compartilhado. Mesmo após corrigir os vetos, a proposta ainda expõe identidades fora de `differences`.
 

@@ -827,6 +827,69 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     });
   }
 
+  const malformedDigest = 'z'.repeat(64);
+  for (const [label, fields, cause, rejected] of [
+    ['sem contextDigest', { contextDigest: undefined }, 'missing', false],
+    ['proofDigest inválido', { proofDigest: malformedDigest }, 'rejected', true],
+    ['sem contextDigest e proofDigest inválido', { contextDigest: undefined, proofDigest: malformedDigest }, 'missing', true],
+    ['sem proofDigest', { proofDigest: null }, 'missing', false],
+    ['sem proofDigest e contextDigest inválido', { proofDigest: null, contextDigest: malformedDigest }, 'missing', true],
+  ]) {
+    test('Q99.13a/b AC6.4/7 · primeira negativa de versão · ' + label, t => {
+      const s = scenario(t);
+      Object.assign(s.proof.material, fields);
+      const { onRejected } = inspectDecision(s.proof, run => run(), cause, 'material');
+      const { status, stdout, stderr, calls } = reconcile(s);
+      assert.equal(status, 1);
+      assert.equal(stdout, '');
+      assert.match(stderr, new RegExp('^E_QUALITY:' + cause + ':material\\b'));
+      assert.ok(!s.remote.session.armed);
+      assert.deepEqual({ onRejected, posts: calls.filter(post).length, states: latest(s) }, {
+        onRejected: [{ review: rejected, validation: rejected }],
+        posts: rejected ? 2 : 0,
+        states: rejected ? ['failure', 'failure'] : [undefined, undefined],
+      });
+    });
+  }
+
+  const partialReview = authors => ({ review: r, material }) => {
+    delete r.files;
+    delete material.report.review.author;
+    if (authors !== undefined) r.authors = authors;
+  };
+  const evaluatedMode = (mode, omitContext = false) => ({ material }) => {
+    const blob = material.evaluated.head['package.json'];
+    if (mode === undefined) delete blob.mode;
+    else blob.mode = mode;
+    if (omitContext) delete material.contextDigest;
+  };
+  for (const [label, change, cause, failures] of [
+    ['a · autor numérico', partialReview([42]), 'missing:review', [review]],
+    ['a · autor com espaço inicial', partialReview([' autor']), 'missing:review', [review]],
+    ['a · lista vazia', partialReview([]), 'missing:review', [review]],
+    ['a · lista válida', partialReview(), 'missing:review', []],
+    ['b · modo numérico', evaluatedMode(42), 'mismatch:inventory', [review, validation]],
+    ['b · modo 100600', evaluatedMode('100600'), 'mismatch:inventory', [review, validation]],
+    ['b · modo numérico sem contexto', evaluatedMode(42, true), 'missing:material', [review, validation]],
+    ['b · modo 100600 sem contexto', evaluatedMode('100600', true), 'missing:material', [review, validation]],
+    ['b · modo 100755 divergente', evaluatedMode('100755'), 'mismatch:inventory', []],
+    ['b · modo ausente', evaluatedMode(), 'missing:blob', []],
+  ]) {
+    test('Q107' + label + ' · AC6.4/7 primeira negativa de versão', t => {
+      const s = scenario(t);
+      change(s.proof);
+      const { status, stdout, stderr, calls } = reconcile(s);
+      assert.equal(status, 1);
+      assert.equal(stdout, '');
+      assert.match(stderr, new RegExp('^E_QUALITY:' + cause + '\\b'));
+      assert.ok(!s.remote.session.armed);
+      assert.deepEqual({ posts: calls.filter(post).length, states: latest(s) }, {
+        posts: failures.length,
+        states: [review, validation].map(context => failures.includes(context) ? 'failure' : undefined),
+      });
+    });
+  }
+
   const withoutRevision = change => ({ material, review: r }, second) => {
     delete material.revision;
     r.revision = r.returns[0].revision = second.revision;

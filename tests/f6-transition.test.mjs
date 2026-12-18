@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
@@ -7,6 +8,456 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { decideF6 } from '../release-bootstrap/scripts/lib/f6-policy.mjs'
 import { branchA, call, cli, fixture } from './ship-run.test.mjs'
+import { failReceiptOnce, latestStates, payload, reads, receipt, resume, review, revoke, scenario, url, writes }
+  from './f6-publication.test.mjs'
+
+// Executado no filho após instalar o transporte de ship-run. Um objeto comum
+// conserva grafias distintas em qualquer SO. Só saem nomes filtráveis e flags.
+async function observeEnvironment() {
+  const { default: child } = await import('node:child_process')
+  const { syncBuiltinESMExports } = await import('node:module')
+  const { writeSync } = await import('node:fs')
+  const names = ['Gh_Token', 'github_token', 'GH_Enterprise_Token', 'Github_ENTERPRISE_TOKEN']
+  if (process.env.FABRICA_POLICY) names.push('Fabrica_Proof', 'fabrica_policy')
+  const markers = { GH_TOKEN_EXTRA: 'controle' }
+  for (const name of names) {
+    const key = name.toUpperCase()
+    markers[key] = process.env[key] ?? 'controle-' + key
+    markers[name] = 'controle-' + name
+  }
+  process.env = { ...process.env, ...markers }
+  const intact = env => Object.entries(markers).every(([k, v]) => env[k] === v)
+  const seen = { initial: false, adapter: false, gh: false, preserved: true }
+  const leaked = new Set()
+  for (const method of ['execFileSync', 'spawnSync']) {
+    const simulated = child[method]
+    child[method] = (command, args, options) => {
+      const env = options?.env ?? process.env
+      if (command === 'git') {
+        if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') seen.initial = true
+        if (args[0] === 'ls-tree') seen.adapter = true
+        seen.preserved &&= env.GH_TOKEN_EXTRA === markers.GH_TOKEN_EXTRA
+        for (const name of Object.keys(env)) {
+          if (names.some(key => key.toUpperCase() === name.toUpperCase())) leaked.add(name)
+        }
+      }
+      if (command === 'gh') {
+        seen.gh = true
+        seen.preserved &&= intact(env)
+      }
+      return simulated(command, args, options)
+    }
+  }
+  syncBuiltinESMExports()
+  process.on('exit', () => writeSync(1, '\n' + JSON.stringify({ ...seen, coordinator: intact(process.env), leaked: [...leaked] })))
+  await import(process.argv[1])
+}
+
+test('Q112a AC6.2/7 · ambiente do Git inicial e do adaptador em ship e reconcile', t => {
+  const leaks = {}
+  for (const command of ['ship', 'reconcile']) for (const policy of [true, false]) {
+    const { root, env, remote, trees } = scenario(t, { direct: true })
+    const result = spawnSync(process.execPath, [
+      '--import', new URL('./ship-run.test.mjs', import.meta.url).href,
+      '--input-type=module', '-e', '(' + observeEnvironment.toString() + ')()',
+      new URL('../ship/bin/ship.mjs', import.meta.url).href, command, command === 'ship' ? 'Ajustar' : url,
+    ], { cwd: root, encoding: 'utf8', env: {
+      HOME: tmpdir(), USERPROFILE: tmpdir(), TEMP: tmpdir(), TMP: tmpdir(),
+      ...(policy ? env : { GH_HOST: env.GH_HOST }),
+      SHIP_RUN_DOUBLE: JSON.stringify({ branch: branchA, remote, trees }),
+    } })
+    if (result.error) throw result.error
+    const { leaked, ...seen } = JSON.parse(result.stdout.trim().split('\n').at(-1))
+    assert.equal(result.status, policy ? 0 : 1, command)
+    assert.deepEqual(seen, { initial: true, adapter: policy, gh: true, preserved: true, coordinator: true })
+    if (leaked.length) leaks[command + (policy ? ' com política' : ' sem política')] = leaked
+  }
+  assert.deepEqual(leaks, {})
+})
+
+function afterRequest(t, change, uncertain = false) {
+  const setup = scenario(t, { direct: true })
+  const { remote, run, privateDir } = setup
+  if (uncertain) {
+    let armed = false
+    Object.defineProperty(remote.session, 'armed', {
+      get: () => armed,
+      set(value) {
+        armed = value
+        if (value) throw Error('Resposta perdida após o pedido')
+      },
+    })
+  }
+  let observed = 0
+  remote.pullResponse = pr => {
+    if (!pr.auto_merge) return pr
+    // O simulador compartilha o repositório dos dois lados. Variar só um lado.
+    const copy = structuredClone(pr)
+    copy.head.repo = { ...copy.head.repo }
+    return change(copy, ++observed, setup, pr)
+  }
+  const result = run()
+  const current = receipt(privateDir)
+  const requests = result.calls.filter(args => args.includes('--auto'))
+  assert.equal(requests.length, 1)
+  assert.ok(observed > 0)
+  assert.deepEqual(current.actions.filter(a => a.operation === 'merge').map(a => a.answered), [!uncertain])
+  const disarmed = current.actions.some(a => a.operation === 'disable' && a.confirmed)
+  assert.equal(current.merge, !disarmed)
+  const after = result.calls.slice(result.calls.indexOf(requests[0]) + 1)
+  return { ...setup, result, current, after, disables: after.filter(args => args.includes('--disable-auto')) }
+}
+
+test('Q112b AC6.3/4 · confirmar produto pronto, reconhecer merge e não repetir pedido incerto', t => {
+  for (const uncertain of [false, true]) {
+    const { result, current, run, disables } = afterRequest(t, pr => pr, uncertain)
+    assert.equal(result.status, 0)
+    assert.equal(current.armed, true)
+    assert.equal(disables.length, 0)
+    assert.equal(call(resume(run), 'gh', 'pr', 'merge'), undefined)
+  }
+  const sha = 'c'.repeat(40)
+  const merged = afterRequest(t, pr => ({ ...pr, state: 'closed', merged: true, auto_merge: null, merge_commit_sha: sha }), true)
+  assert.equal(merged.current.integrated, sha)
+  assert.equal(merged.current.armed, false)
+  assert.equal(merged.disables.length, 0)
+})
+
+test('Q112b AC6.3/4 · a primeira resposta divergente suspende a confirmação mesmo se a próxima for íntegra', t => {
+  const confirmed = []
+  function check(name, mutate, { uncertain = false, canDisarm = false } = {}) {
+    const { result, current, after, disables, run, remote } = afterRequest(t, (pr, n) => {
+      if (n === 1) mutate(pr)
+      return pr
+    }, uncertain)
+    assert.equal(writes(after).length, 0, name)
+    if (!canDisarm) assert.equal(disables.length, 0, name)
+    if (current.armed || result.status !== 1) confirmed.push(name)
+    if (uncertain) {
+      remote.session.armed = false
+      assert.equal(call(resume(run), 'gh', 'pr', 'merge'), undefined)
+    }
+  }
+  for (const side of ['head', 'base']) {
+    for (const [field, other] of [['full_name', 'other/repo'], ['id', 77], ['ref', 'other'], ['sha', 'd'.repeat(40)]]) {
+      for (const value of [undefined, other]) {
+        check([side, field, value === undefined ? 'ausente' : 'divergente'].join(' '), pr => {
+          const owner = ['id', 'full_name'].includes(field) ? pr[side].repo : pr[side]
+          owner[field] = value
+        }, {
+          uncertain: side === 'base' && field === 'ref' && value === other,
+          // §14.3 distingue avanço na mesma base de troca de destino.
+          canDisarm: side === 'base' && field === 'sha' && value === other,
+        })
+      }
+    }
+  }
+  check('fechado', pr => { pr.state = 'closed' })
+  check('emissor', pr => { pr.auto_merge.enabled_by.id = 303 }, { canDisarm: true })
+  check('método', pr => { pr.auto_merge.merge_method = 'merge' }, { canDisarm: true })
+  assert.deepEqual(confirmed, [])
+})
+
+for (const mode of ['sem perda', 'revisão revogada', 'retirada pendente', 'falha de gravação', 'sem autoridade', 'destino mudou']) {
+  test('Q112c AC6.3/4 · rascunho armado logo após pedido · ' + mode, t => {
+    let fault
+    const { current, remote, result, after, disables } = afterRequest(t, (pr, n, setup, source) => {
+      pr.draft = true
+      if (n === 1) {
+        if (mode !== 'sem perda') revoke(setup)
+        if (mode === 'sem autoridade') source.head.repo.permissions.push = false
+        if (mode === 'retirada pendente') setup.remote.failWithdrawal = 'status'
+        if (mode === 'falha de gravação') fault = failReceiptOnce(t, setup.privateDir, next => next.revoked)
+      } else if (mode === 'destino mudou') pr.base.ref = 'other'
+      return pr
+    }, mode === 'revisão revogada')
+    const allowed = !['sem autoridade', 'destino mudou'].includes(mode)
+    assert.deepEqual({ armed: current.armed, status: result.status, disables: disables.length },
+      { armed: false, status: 1, disables: Number(allowed) })
+    assert.deepEqual(disables, allowed ? [['gh', 'pr', 'merge', url, '--disable-auto']] : [])
+    assert.equal(current.merge, !allowed)
+    assert.equal(remote.session.armed, !allowed)
+    if (allowed) assert.ok(reads(after.slice(after.indexOf(disables[0]) + 1), '/pulls/41').length)
+    const withdrawn = mode === 'revisão revogada'
+    assert.deepEqual(writes(after).map(payload), withdrawn || mode === 'retirada pendente'
+      ? [{ context: review, state: 'failure', description: current.ref }] : [])
+    assert.deepEqual(latestStates(remote.session), [withdrawn ? 'failure' : 'success', 'success'])
+    if (mode === 'falha de gravação' || mode === 'retirada pendente') {
+      assert.deepEqual(current.withdrawal, [review])
+      assert.match(result.stderr, /Retirada pendente/i)
+      if (mode === 'falha de gravação') {
+        assert.equal(fault.count, 1)
+        assert.equal(current.suspendedAt, fault.next.suspendedAt)
+        assert.doesNotMatch(result.stderr, /EIO|Falha pontual/)
+      }
+    }
+  })
+}
+
+// A intenção já está em disco quando o transporte recebe o pedido. Falhar
+// somente na troca que acrescenta answered, antes da primeira releitura.
+function failMergeAnswer(t, uncertain, replaced, change, conflict) {
+  const setup = scenario(t, { direct: true })
+  const { privateDir, remote, run } = setup
+  let armed = false, fault, foreign, observed = 0
+  Object.defineProperty(remote.session, 'armed', {
+    get: () => armed,
+    set(value) {
+      armed = value
+      if (!value || fault) return
+      fault = failReceiptOnce(t, privateDir, (next, prior) =>
+        prior.actions.at(-1).operation === 'merge' && !Object.hasOwn(prior.actions.at(-1), 'answered') &&
+        next.actions.at(-1).operation === 'merge' && next.actions.at(-1).answered === !uncertain, () => {
+        if (!conflict) return
+        const dir = join(privateDir, 'policy.json.ship')
+        const file = join(dir, readdirSync(dir).find(name => name.endsWith('.json')))
+        const lock = conflict === 'reserva'
+        const path = lock ? file + '.lock' : file
+        const bytes = JSON.stringify(lock ? { pid: process.pid, token: 'outro' } : { ...fault.prior, at: fault.prior.at + 1 })
+        writeFileSync(path, bytes)
+        foreign = () => readFileSync(path, 'utf8') === bytes
+      }, replaced)
+      if (uncertain) throw Error('Resposta perdida após o pedido')
+    },
+  })
+  remote.pullResponse = pr => {
+    if (!pr.auto_merge) return pr
+    const copy = structuredClone(pr)
+    copy.head.repo = { ...copy.head.repo }
+    return change(copy, ++observed, setup, pr)
+  }
+  const result = run()
+  const requests = result.calls.filter(args => args.includes('--auto'))
+  assert.equal(requests.length, 1)
+  assert.equal(fault.count, 1)
+  assert.equal(fault.prior.merge, true)
+  const after = result.calls.slice(result.calls.indexOf(requests[0]) + 1)
+  assert.deepEqual(writes(after), [])
+  assert.doesNotMatch(result.stderr + result.stdout, /EIO|Falha pontual/)
+  const current = receipt(privateDir)
+  if (conflict) {
+    assert.ok(foreign(), 'imagem concorrente preservada')
+    if (conflict === 'reserva') assert.deepEqual(current, fault.prior)
+  } else {
+    assert.ok(observed > 0, 'reler o PR após o pedido')
+    assert.equal(current.ref, fault.prior.ref)
+    assert.deepEqual(current.actions.filter(a => a.operation === 'merge').map(a => a.at), [fault.prior.actions.at(-1).at])
+  }
+  return { ...setup, result, current, after, disables: after.filter(args => args.includes('--disable-auto')) }
+}
+
+const writeError = /Falha (?:ao gravar o recibo|de gravação local)/i
+for (const uncertain of [false, true]) for (const replaced of [false, true]) {
+  const mode = (uncertain ? 'resposta perdida' : 'resposta normal') + (replaced ? ' após troca' : ' antes da troca')
+  test('Q113a AC6.3/4/7 · preservar erro, intenção e precedência do merge · ' + mode, t => {
+    const sha = 'c'.repeat(40)
+    const merged = failMergeAnswer(t, uncertain, replaced, pr =>
+      ({ ...pr, state: 'closed', merged: true, auto_merge: null, merge_commit_sha: sha }))
+    assert.equal(merged.current.integrated, sha)
+    assert.equal(merged.current.armed, false)
+    assert.deepEqual(merged.disables, [])
+    const pending = failMergeAnswer(t, uncertain, replaced, pr => ({ ...pr, auto_merge: null }))
+    assert.equal(pending.current.merge, true)
+    assert.equal(pending.current.armed, false)
+    pending.remote.session.armed = false
+    const again = resume(pending.run)
+    assert.equal(call(again, 'gh', 'pr', 'merge'), undefined)
+    assert.equal(again.status, 1)
+    assert.match(pending.result.stderr, writeError)
+  })
+
+  test('Q113b AC6.3/4/7 · revogação no rascunho e retomada sem nova aprovação · ' + mode, t => {
+    let original
+    const { result, remote, current, after, disables, env, run, privateDir } =
+      failMergeAnswer(t, uncertain, replaced, (pr, n, setup) => {
+        if (n === 1) {
+          original = readFileSync(setup.env.FABRICA_PROOF)
+          revoke(setup)
+        }
+        return { ...pr, draft: true }
+      })
+    assert.equal(result.status, 1)
+    assert.deepEqual(latestStates(remote.session), ['success', 'success'])
+    const stillArmed = remote.session.armed
+    writeFileSync(env.FABRICA_PROOF, original)
+    delete remote.pullResponse
+    const again = resume(run)
+    const final = receipt(privateDir)
+    assert.deepEqual({
+      disables: disables.length, stillArmed, revoked: current.revoked, withdrawal: current.withdrawal,
+      suspended: current.suspended, reissued: again.calls.some(args => args.includes('--auto')),
+      resumed: again.status, states: latestStates(remote.session),
+    }, {
+      disables: 1, stillArmed: false, revoked: true, withdrawal: [review],
+      suspended: true, reissued: false, resumed: 1, states: ['failure', 'success'],
+    })
+    assert.deepEqual(disables, [['gh', 'pr', 'merge', url, '--disable-auto']])
+    assert.ok(reads(after.slice(after.indexOf(disables[0]) + 1), '/pulls/41').length)
+    assert.ok(current.actions.some(a => a.operation === 'disable' && a.confirmed))
+    assert.equal(current.merge, false)
+    assert.equal(current.armed, false)
+    assert.ok(Number.isSafeInteger(current.suspendedAt))
+    assert.match(result.stderr, writeError)
+    assert.match(result.stderr, /Retirada pendente/i)
+    assert.deepEqual(writes(again.calls).map(payload), [{ context: review, state: 'failure', description: current.ref }])
+    assert.equal(final.suspendedAt, current.suspendedAt)
+    assert.equal(final.armed, false)
+  })
+}
+
+test('Q113a/b AC6.3/4/7 · recusar recibo concorrente e desarme sem reserva, autoridade ou destino', t => {
+  for (const guard of ['recibo', 'reserva', 'autoridade', 'destino']) {
+    const conflict = ['recibo', 'reserva'].includes(guard) ? guard : undefined
+    const { result, remote, disables, after } = failMergeAnswer(t, false, false, (pr, n, setup, source) => {
+      if (n === 1) {
+        revoke(setup)
+        if (guard === 'autoridade') source.head.repo.permissions.push = false
+      } else if (guard === 'destino') pr.base.ref = 'other'
+      return { ...pr, draft: true }
+    }, conflict)
+    assert.equal(result.status, 1, guard)
+    assert.equal(remote.session.armed, true, guard)
+    assert.deepEqual(disables, [], guard)
+    if (conflict) assert.match(result.stderr, guard === 'recibo' ? /recibo divergente/i : /reserva de publicação perdida/i)
+    else assert.doesNotMatch(result.stderr, /recibo divergente/i, guard)
+    if (guard === 'destino') assert.ok(reads(after, '/pulls/41').length >= 2, 'reconfirmar o destino')
+  }
+})
+
+for (const uncertain of [false, true]) {
+  test('Q113c AC6.3/4/7 · nome da base restaurado com pedido ativo · ' + (uncertain ? 'incerto' : 'normal'), t => {
+    // Q112: sem divergência nem perda, o desarme confirmado permite retomar o produto pronto.
+    const valid = afterRequest(t, pr => ({ ...pr, draft: true }), uncertain)
+    assert.equal(valid.disables.length, 1)
+    delete valid.remote.pullResponse
+    const ready = resume(valid.run)
+    assert.equal(ready.status, 0)
+    assert.equal(receipt(valid.privateDir).armed, true)
+    assert.deepEqual(writes(ready.calls), [])
+
+    const { result, current, remote, run, privateDir, after, disables } = afterRequest(t, (pr, n) => {
+      if (n === 1) pr.base.repo.full_name = 'other/repo'
+      return pr
+    }, uncertain)
+    assert.equal(result.status, 1)
+    assert.equal(remote.session.armed, true)
+    assert.equal(current.armed, false)
+    assert.deepEqual(writes(after), [])
+    assert.deepEqual(disables, [])
+    const again = resume(run)
+    const final = receipt(privateDir)
+    assert.equal(final.ref, current.ref)
+    assert.deepEqual(final.generation, current.generation)
+    assert.deepEqual({ suspended: current.suspended, retained: final.suspended, armed: final.armed, status: again.status },
+      { suspended: true, retained: true, armed: false, status: 1 })
+    assert.ok(Number.isSafeInteger(current.suspendedAt))
+    assert.equal(final.suspendedAt, current.suspendedAt)
+    assert.ok(!again.calls.some(args => args.includes('--auto')))
+    assert.ok(!writes(again.calls).some(args => payload(args).state === 'success'))
+  })
+}
+
+for (const [field, uncertain] of [['release/foo', false], ['base divergente com labels ilegíveis', true]]) {
+  test('Q114a AC6.3/4/7 · distinguir leitura indisponível de ' + field, t => {
+    for (const divergent of [false, true]) {
+      const { result, current, remote, run, privateDir, after } = afterRequest(t, (pr, n) => {
+        if (n !== 1) return pr
+        if (!divergent) throw Error('Leitura indisponível')
+        if (field === 'release/foo') pr.head.ref = field
+        else {
+          pr.base.repo.full_name = 'other/repo'
+          pr.labels = null
+        }
+        return pr
+      }, uncertain)
+      assert.equal(result.status, 1)
+      assert.equal(current.armed, false)
+      assert.equal(remote.session.armed, true)
+      assert.deepEqual(writes(after), [])
+      assert.ok(!after.some(args => args.includes('--auto') || args.includes('--disable-auto')))
+      delete remote.pullResponse
+      const again = resume(run)
+      const final = receipt(privateDir)
+      assert.equal(final.ref, current.ref)
+      assert.deepEqual(final.generation, current.generation)
+      assert.ok(!again.calls.some(args => args.includes('--auto')))
+      assert.ok(!writes(again.calls).some(args => payload(args).state === 'success'))
+      assert.deepEqual({ suspended: current.suspended, retained: final.suspended, armed: final.armed, status: again.status },
+        divergent ? { suspended: true, retained: true, armed: false, status: 1 }
+          : { suspended: undefined, retained: undefined, armed: true, status: 0 })
+      if (divergent) assert.ok(Number.isSafeInteger(current.suspendedAt))
+      else {
+        assert.equal(current.suspendedAt, undefined)
+        assert.match(result.stderr, /Confirmação pendente/i)
+        assert.equal(call(again, 'gh', 'pr', 'merge'), undefined)
+      }
+      assert.equal(final.suspendedAt, current.suspendedAt)
+    }
+  })
+}
+
+for (const replaced of [false, true]) {
+  test('Q114b AC6.3/4/7 · aviso local e desarme confirmado ' + (replaced ? 'após' : 'antes da') + ' troca', t => {
+    const failed = afterRequest(t, (pr, n, setup) => {
+      setup.remote.failWithdrawal = 'disable'
+      return { ...pr, draft: true }
+    })
+    assert.equal(failed.disables.length, 1)
+    assert.equal(failed.remote.session.armed, true)
+    assert.doesNotMatch(failed.result.stderr, writeError)
+
+    let fault
+    const { current, remote, result, after, disables } = afterRequest(t, (pr, n, setup) => {
+      if (n === 1) fault = failReceiptOnce(t, setup.privateDir, (next, prior) =>
+        prior.actions.at(-1).operation === 'disable' && !Object.hasOwn(prior.actions.at(-1), 'answered') &&
+        next.actions.at(-1).answered === true, undefined, replaced)
+      return { ...pr, draft: true }
+    })
+    assert.equal(fault.count, 1)
+    assert.equal(result.status, 1)
+    assert.deepEqual(disables, [['gh', 'pr', 'merge', url, '--disable-auto']])
+    assert.ok(reads(after.slice(after.indexOf(disables[0]) + 1), '/pulls/41').length)
+    assert.deepEqual(writes(after), [])
+    assert.equal(remote.session.armed, false)
+    assert.equal(current.armed, false)
+    assert.equal(current.ref, fault.prior.ref)
+    assert.deepEqual(current.actions.filter(a => a.operation === 'disable').map(a => [a.at, a.confirmed]),
+      [[fault.prior.actions.at(-1).at, true]])
+    assert.doesNotMatch(result.stdout + result.stderr, /EIO|Falha pontual|proof\.json|policy\.json|Desarme pendente/i)
+    assert.match(result.stderr, writeError)
+  })
+}
+
+for (const merged of [false, true]) {
+  test('Q115 AC6.3/4/7 · pedido no PR 41 e primeira releitura do PR 42 ' + (merged ? 'integrado' : 'aberto'), t => {
+    const { result, current, remote, run, privateDir, after } = afterRequest(t, (pr, n) => {
+      if (n !== 1) return pr
+      pr.number = 42
+      pr.html_url = url.replace(/41$/, '42')
+      if (merged) Object.assign(pr, { state: 'closed', merged, auto_merge: null, merge_commit_sha: 'c'.repeat(40) })
+      return pr
+    })
+    assert.equal(result.status, 1)
+    assert.equal(current.target.prNumber, 41)
+    assert.equal(current.armed, false)
+    assert.deepEqual(writes(after), [])
+    assert.ok(!after.some(args => args.includes('--auto') || args.includes('--disable-auto')))
+    assert.equal(remote.session.armed, true)
+    delete remote.pullResponse
+    const again = resume(run)
+    const final = receipt(privateDir)
+    assert.equal(final.ref, current.ref)
+    assert.deepEqual(final.generation, current.generation)
+    for (const record of [current, final]) assert.ok(!record.integrated && !record.mergeObserved)
+    assert.ok(!again.calls.some(args => args.includes('--auto')))
+    assert.ok(!writes(again.calls).some(args => payload(args).state === 'success'))
+    assert.deepEqual({ suspended: current.suspended, retained: final.suspended, armed: final.armed, status: again.status },
+      { suspended: true, retained: true, armed: false, status: 1 })
+    assert.deepEqual(current.suspension, { expected: current.target, generation: current.generation })
+    assert.ok(Number.isSafeInteger(current.suspendedAt))
+    assert.equal(final.suspendedAt, current.suspendedAt)
+  })
+}
 
 test('F6.04c · AC6.5–6.7 · perfil, aplicação por proposta e retorno exclusivo após interrupção', t => transition(t))
 

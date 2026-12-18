@@ -325,6 +325,148 @@ Antecipar e reutilizar o vínculo no sucesso perderia mudanças durante as consu
 
 Manter `ProtectionError`, a precedência de Q68 e a conferência final do vínculo no sucesso. Nenhuma projeção diagnóstica alimenta proposta, histórico ou autorização. Sem infraestrutura, dependência nova, consulta adicional ou migração v1. Em regressão, suspender a operação, preservar reserva, vínculo e emissor, reverter apenas a mudança Q69 e reconciliar antes de retomar.
 
+**F6 · Q127 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** Proposta para revisão após bloqueio 140. Em `ship/lib/f6-publish.mjs`, usar uma decisão comum na preparação, entrega e recuperação das duas entradas, da consulta à gravação e confirmação.
+
+- **Q127a** Antes de reservar pela ponta atual, procurar o PR em todos os recibos e níveis de `previous`. Selecionar a reserva original por merge ou intenção vigente e reconferir a imagem sob trava. Sem vínculo, reservar pela ponta e repetir a seleção. Separar dono da decisão e destino do desarme. Manter recibo mínimo e raiz para alvo próprio. Para destino distinto comprovado pelo desarme, usar `otherBaseMerge` inelegível, inclusive se mudar o PR. Nunca sobrescrever outro vínculo. Em conflito de armazenamento, recusar e escalar antes de ampliar escopo.
+- **Q127b** Aplicar o contrato v1 por PR antes de escolher a ação. Usar só a última operação global oculta pendências ou recupera desarme encerrado. Manter o caminho da evidência para confirmação isolada e a decisão vigente para renovação via `ship/lib/f6-github.mjs`. Em falha reler sob reserva e reconciliar por leitura antes de qualquer efeito. Sem migração ou dependência nova.
+
+**F6 · Q126 · DRAFT · P1 · AC6.3/4/7 · §14.3.** Em `.factory/runs/f6-operacao/`, `bloqueio139.json` e `antes-da-reserva139/{leituras,externo,externo-aprovado}.json` mostram reuso da aprovação e segundo desarme após merge.
+
+- **Q126a** Em `ship/bin/ship.mjs`, manter a guarda de versão e a conferência antes de editar ou fazer push. Compartilhar entre preparação e entrega a localização do recibo e a reserva em `ship/lib/f6-publish.mjs`. Em `ship/lib/f6-github.mjs`, observar a identidade antes da classificação em `prepare`. Adiar até a entrega perde a divergência transitória.
+- **Q126b** Em `recordMerge` e na recuperação sob reserva, conferir o destino integral da intenção de desarme externa de produto. Exigir pedido próprio excluiria esse caso. Aceitar só o número confundiria alvos. Conservar a raiz A e registrar B inelegível em `otherBaseMerge` quando só a base mudar. Com recibo mínimo, vincular B sem criar aprovação. Após falha, reler o recibo, respeitar a suspensão ou o merge terminal e consultar apenas o SHA faltante nesse destino. Sem migração ou nova dependência.
+
+**F6 · Q125 · DRAFT · P2 · AC6.3/4/7 · §14.3.** Em `.factory/runs/f6-operacao/`, `bloqueio138.json` e `contraste-aberto138.json` mostram que a guarda de ponta interrompe Q124b antes dos eventos nas duas entradas. Omitir 42 no simulador mascara a falha.
+
+Em `ship/lib/f6-publish.mjs`, sob a trava de Q124, restringir a leitura histórica em `recordMerge` à confirmação local do SHA ausente na evidência já vinculada. Em `ship/lib/f6-github.mjs`, compartilhar a validação real de destino, histórico e evento com a via ativa. Elegibilidade, publicação e pedido de merge exigem ponta exclusiva. O desarme protetivo autorizado independe dessa exclusividade e exige destino e autoridade vigentes. Uma exceção geral para PR integrado enfraqueceria as consultas ativas. Em falha, reler o recibo durável e repetir só a consulta. Sem migração, dependência nova ou mudança de v1, versão ou bootstrap.
+
+**F6 · Q124 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** A coordenação autorizou um ciclo local sem promoção. Em `.factory/runs/f6-operacao/`, `bloqueio137.json`, `ameacas137.json` e `anterior137.json` registram novos desarmes e confirmação perdida após renovação.
+
+**Q124a–b** Em `ship/lib/f6-publish.mjs`, sob a trava de `delivery`, compartilhar entre entradas e recuperação a busca por repositório e PR antes de `reserve`. A decisão atual pode ocultar integrações antigas. Percorrer toda a cadeia `previous`, inclusive `previous.previous`, verificando raiz e `otherBaseMerge` em cada nível. Manter a reserva original e o caminho da evidência separados da decisão vigente. Em `recordMerge`, validar alvo e histórico pelo serviço existente antes de completar somente essa evidência. Promover o registro antigo trocaria a decisão de PR. Em erro reler o estado durável e retomar por consulta sem repetir efeitos. Reusar v1 sem migração ou dependência nova. Preservar versão e bootstrap.
+
+**F6 · Q123 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** A coordenação autorizou um ciclo local sem promoção. Em `.factory/runs/f6-operacao/`, `bloqueio136.json`, `ameacas136.json` e `raiz136.json` documentam quatro desarmes após troca de ponta e duas gravações de D contra evento C na raiz.
+
+**Q123a–b** Em `ship/lib/f6-publish.mjs`, resolver sob trava em `delivery` o vínculo terminal pelo PR antes de `reserve`. Depender só de `pendingProduct` perde integrações na raiz e filtrar apenas por ponta confunde PRs. Em `recordMerge`, compartilhar a conferência tardia do alvo e histórico antes de preencher qualquer dos dois registros. Validar depois da gravação pode impedir a correção. Reusar serviço e recibo v1 sem migração ou dependência nova. Em erro recuperar o vínculo durável, preservar a classificação e retomar por leitura. Manter versão e bootstrap.
+
+**F6 · Q122 · DRAFT · P1 · AC6.3/4/7 · §14.3.** A coordenação autorizou um ciclo local sem promoção. Em `.factory/runs/f6-operacao/`, `bloqueio135.json` e `ameacas135.json` apontam a dependência da base atual em `mergeKnown`. Em `termino135.json`, B conteve ações, mas A e C permitiram oito desarmes. Em `duplo135.json`, quatro recibos aceitaram outra integração.
+
+**Q122a–b** Em `delivery` de `ship/lib/f6-publish.mjs`, centralizar a precedência do merge pelo PR vinculado nas vias normal e de erro. Reservar a comparação com o alvo exato para confirmar a evidência original em `recordMerge`. Corrigir só o desarme deixaria aberta a gravação de outro SHA. Reusar reserva e recibo v1, inclusive `otherBaseMerge`, sem migração ou dependência nova. Em falha, recuperar o vínculo durável e reconciliar por leitura, sem repetir efeitos. Preservar versão e bootstrap.
+
+**F6 · Q121 · DRAFT · P1 · AC6.3/4/7 · §14.3.** A coordenação autorizou um ciclo local sem promoção. Em `.factory/runs/f6-operacao/`, `bloqueio134.json` e `ameacas134.json` identificam a lacuna na primeira releitura. `durante134.json`, `restaurado134.json` e `rearme134.json` documentam a sequência até o risco de novo auto-merge indevido.
+
+**Q121a–b** Em `delivery` de `ship/lib/f6-publish.mjs`, decidir pela pendência v1 vigente a cada leitura sob reserva, inclusive em erro. O valor inicial de `resuming` descreve a entrada e perde intenções gravadas depois. Reusar guardas comuns sem forçar retomada global, que confundiria o alvo original com o do desarme após avanço da base. Em falha, reconciliar recibo durável e PR antes de repetir, preservando suspensão. Sem migração ou dependência nova. Manter demais retiradas e desarmes, posição de versão e bootstrap.
+
+**F6 · Q120 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** A coordenação autorizou um ciclo local sem promoção. Em `.factory/runs/f6-operacao/`, `bloqueio133.json`, `ameacas133.json` e `pronto133.json` mostram que filtrar por `armed=false` perde a proteção após Q99.7 e permite desarme indevido ou anúncio alheio. Buscar qualquer tentativa antiga reabriria ações encerradas.
+
+**Q120a–b** Em `delivery` de `ship/lib/f6-publish.mjs`, compartilhar entre seleção, releitura sob reserva e recuperação de erro a decisão v1 do contrato sobre o pedido vigente e seu histórico. Reusar Q119 desde a primeira observação, sem duplicar guardas por entrada. Se leitura ou gravação falhar, preservar suspensão e reconciliar recibo durável e estado remoto antes de repetir. Sem migração, dependência nova ou mudança em versão, bootstrap, corpo do PR ou envio da branch.
+
+**F6 · Q119 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** A coordenação autorizou um ciclo local sem promoção sobre Q118, Q117, Q99.18, Q116 e Q99.17. Em `.factory/runs/f6-operacao/`, `bloqueio132.json` e `ameacas132.json` registram a divergência entre `repeticao132.json` e as entradas de `ship` em `entrada-ship132.json` e `cli-ship132.json`. Restringir a busca a `reconcile` expõe a primeira leitura a desarme indevido na recuperação de erro e anúncio alheio.
+
+**Q119a–b** Em `delivery` de `ship/lib/f6-publish.mjs`, selecionar a intenção de produto pendente pelo PR antes da leitura comum. Reutilizar a seleção, reserva e reconferência do recibo v1 e a recuperação Q116–118 até confirmação, inclusive em erro e após desarmes sucessivos. Duplicar guardas por comando permite nova divergência. Em falha de leitura ou gravação, preservar a suspensão e retomar pelo recibo durável e estado remoto. Sem dependência nova ou migração. Preservar política, restrições de versão, preparação, entrega sem pendência, demais retiradas e desarmes, gestão do corpo e envio da branch.
+
+**F6 · Q118 · DRAFT · P1 e P2 · AC6.3/4/7 · §14.3.** A coordenação autorizou um ciclo local sem promoção sobre Q117, Q99.18, Q116 e Q99.17. Em `.factory/runs/f6-operacao/`, `bloqueio131.json` e `ameacas131.json` apontam perda do vínculo na transição de `merge` para `disable`. `pendente131.json` e `repeticao131.json` mostram desarme indevido e anúncio alheio.
+
+**Q118a–b** Em `ship/lib/f6-publish.mjs`, reconhecer em `pendingProduct` o pedido original até confirmação, inclusive após sucessivos desarmes pendentes vinculados. Selecionar e reconferir o recibo sob reserva. Reutilizar Q116 para observar identidade antes da classificação e Q117 para validar cada tentativa, inclusive em recuperação. Depender só da última operação exclui a retomada. Aceitar qualquer desarme capturaria retiradas independentes. Evitar guardas duplicadas e autoridade residual após erro. Sem dependência nova ou migração v1. Após falha de gravação ou leitura, retomar pelo recibo durável e estado remoto, sem inferir confirmação da resposta ao comando. Manter suspensão até reavaliação vinculada.
+
+**F6 · Q117 · DRAFT · P1 · AC6.3/4/7 · §14.3.** A coordenação aprovou um ciclo local sobre Q99.18, Q116 e Q99.17 sem promoção. Em `.factory/runs/f6-operacao/`, `bloqueio130.json` e `ameacas130.json` identificam a recusa antecipada de Q116b. Em `avanco130.json`, duas retomadas deixam o pedido ativo apesar da suspensão. Em `avanco130-antes.json`, a primeira já o desarma. Sem avanço, ambas as revisões confirmam o pedido.
+
+**Q117a–b** Em `ship/lib/f6-publish.mjs`, manter observação e suspensão sob reserva antes da classificação. Evitar que a recusa antecipada ou a igualdade integral na retomada impeçam alcançar o desarme v1 por avanço exclusivo. Reutilizar a validação do PR, a proteção atual e a reconfirmação de autoridade desse caminho. Ignorar o SHA revalidaria prova vencida e duplicar o desarme arriscaria divergir na recuperação. Sem migração de recibos ou consumidores. Após falha de gravação ou resposta incerta, reconciliar pelo estado durável e releitura remota, preservando a pendência sem presumir sucesso ou repetir efeito confirmado. Exigir reavaliação vinculada à geração atual para substituir a decisão suspensa.
+
+**F6 · Q99.18 · DRAFT · P2 · AC6.4/7 · §14.3.** A coordenação registrou em `.factory/runs/f6-operacao/decisao129.json` regressão independente após Q116. Na mesma pasta, `q65-129-red.log` e `controles129-local.log` mostram zero consultas no caso Q65 1f, única falha em 755 casos.
+
+Em `ship/lib/f6-publish.mjs`, limitar a correção à entrada de `delivery` em `reconcile`. Se o diretório interromper `findRequest`, usar a consulta existente do PR solicitado e encerrar com a recusa prevista. Ignorar a entrada permitiria avançar sem recibo confiável. Antecipar a consulta para todos duplicaria leituras ou perderia a observação sob reserva de Q116. Sem dependência nova ou migração v1. Em regressão, retirar só o ajuste local e manter o bloqueio, sem tocar nos recibos. Base cumulativa Q99.17 e Q116 sem promoção.
+
+**F6 · Q116 · DRAFT · §§14.3–14.4.** Sobre Q99.17 sem promoção, a coordenação elevou Q116a de P2 para P1 e manteve Q116b em P2 conforme `.factory/runs/f6-operacao/bloqueio128.json`. Na mesma pasta, `ameacas128.json` registra a análise e `regra-ilegivel128.json`, `regra-local128.json` e `retoma-merge128.json` isolam os casos.
+
+**Q116a · AC6.5/7** Em `ship/lib/f6-github.mjs`, alinhar a guarda das regras efetivas e a leitura comum das duas fontes. Aceitar qualquer valor verdadeiro pode liberar o legado. Recusar na primeira entrada inválida pode ocultar indícios de adesão nas demais. Preservar a precedência desses indícios antes de concluir sobre legibilidade.
+
+**Q116b · AC6.3/4/7** Em `ship/lib/f6-publish.mjs`, reutilizar a observação Q115 e a suspensão sob reserva da intenção própria na retomada. Esperar a classificação perde evidência recusada. Concluir pelo estado integrado antes do confronto produz aviso falso. Associar por SHA isolado atingiria outro PR.
+
+Sem nova dependência ou migração v1. Corrigir a fonte ilegível e repetir a conferência. Retomar pendência por `reconcile`, preservando suspensão e recuperação de gravação Q113. Manter Q26, Q45, Q105–115, Q99.17, bootstrap e versão separada.
+
+**F6 · Q99.17 A · DRAFT · AC6.3/4/5/7 · §§14.3–14.4.** Após promoção 29 aprovada, a revisão integral bloqueou por dois P2. A coordenação delimitou um ciclo local em `.factory/runs/f6-operacao/decisao127.json`, com reproduções em `metadados127.json` e `aviso-integracao127.json` na mesma pasta.
+
+**Q99.17a** Em `f6-github.mjs`, aplicar a mesma comparação integral sem distinção de caixa aos campos de contexto locais e remotos nos dois exames. Buscar trechos no JSON inclui URLs e sufixos. Manter guardas de leitura e precedência dos indícios reais. **Q99.17b** Em `f6-publish.mjs`, usar a divergência observada após pedido do produto para interromper antes de `finish`. Esperar por `recordMerge` permite aviso falso. Manter suspensão sob reserva e precedência do merge próprio.
+
+Sem dependência nova, migração v1 ou alteração de versão e bootstrap. Preservar Q26, Q45 e Q105–115. Reconciliar adesão real, corrigir fontes ilegíveis e retomar por `reconcile` se faltar resposta, sem revalidar aprovação suspensa.
+
+**F6 · Q115 A · DRAFT · AC6.3/4/7 · §14.3.** A coordenação delimita um ciclo local pelo P2 de `.factory/runs/f6-operacao/bloqueio126.json`, reproduzido em `ameacas126.json` e `merge-destino126.json` na mesma pasta. Em `ship/lib/f6-publish.mjs`, preferir ajustar apenas a ordem em `observeRequestDestination`. O retorno antecipado por `merged=true` oculta divergências e permite reutilizar aprovação vencida. Comparar primeiro os campos já observados pelo adaptador, sem depender do sucesso da classificação. Suspender por mera indisponibilidade bloquearia retomadas legítimas.
+
+Sem dependência nova ou migração v1. Retomar por `reconcile` com destino e autoridade reconfirmados, respeitando a suspensão. Preservar Q26, Q45, Q105–114, inclusive incerteza e falha de gravação Q113, aviso local Q114, desarme e retirada independentes, filtro Windows e bootstrap.
+
+**F6 · Q114 A · DRAFT · AC6.3/4/7 · §14.3.** A coordenação delimita um ciclo local sobre Q112 e Q113 sem promoção pelos dois P2 de `.factory/runs/f6-operacao/bloqueio125.json`, com evidências em `ameacas125.json`, `destino-adaptador125.json` e `desarme125.json` na mesma pasta.
+
+**Q114a** Em `ship/lib/f6-github.mjs`, permitir ao publicador observar campos conhecidos na releitura pós-pedido antes de `classify`. Esperar o retorno de `pull` perde divergências na recusa. Usar a observação apenas para suspender sob reserva, sem relaxar a classificação nem suspender por falta de leitura.
+
+**Q114b** Em `ship/lib/f6-publish.mjs`, separar falha de persistência de falha remota em `disable`. Aplicar a comparação de imagens próprias de Q113a, preservar o aviso e reler independentemente. Repetir a ação arriscaria duplicá-la. Retomar por `reconcile` com autoridade e destino reconfirmados. Sem dependência nova ou migração v1. Preservar Q26, Q45, Q105–113, filtro Windows, bootstrap e independência entre desarme e retirada.
+
+**F6 · Q113 A · DRAFT · AC6.3/4/7 · §14.3.** A coordenação autoriza um ciclo local sobre Q112 ainda sem promoção. Os dois P1 e o P2 de `.factory/runs/f6-operacao/bloqueio124.json` vêm de `ameacas124.json` e `persistencia124.json` na mesma pasta.
+
+**Q113a–b** Em `ship/lib/f6-publish.mjs`, sob reserva, comparar a releitura do recibo com as imagens próprias anterior e tentada. Aceitar qualquer imagem confundiria conflito com falha local. Manter a interrupção dos POSTs separada da gravação de perdas e da observação Q67.1. Abortar toda a recuperação pode impedir o desarme ou permitir nova solicitação após restaurar a prova.
+
+**Q113c** Registrar a suspensão v1 ao detectar a divergência na releitura imediata. Só retornar pendência perde essa evidência entre chamadas. Preservar avanço da base, ausência de efeito, resposta incerta e posição de versão, Q26, Q45, Q105–112, filtro Windows e bootstrap. Sem nova dependência ou migração. Em regressão, parar, preservar recibo e histórico, reverter só a mudança Q113 e reconciliar sob as guardas vigentes sem reenvio incerto.
+
+**F6 · Q112 A · DRAFT · AC6.2/3/4/7.** A coordenação mantém o bloqueio de `.factory/runs/f6-operacao/bloqueio123.json` e autoriza um ciclo local. Na mesma pasta, `ambiente123.json` mostra a retenção das seis grafias mistas no Windows e `apos-envio123.json` mostra confirmações indevidas após pedido simulado.
+
+**Q112a** Centralizar em `ship/lib/f6-github.mjs` a cópia filtrada por comparação das chaves sem distinguir caixa. Aplicá-la também em `ship/bin/ship.mjs` desde a descoberta da raiz. Apagar só grafias canônicas ou depender da presença de política deixa dados acessíveis a hooks.
+
+**Q112b–c** Em `ship/lib/f6-publish.mjs`, comparar a primeira releitura com o destino do recibo pelo fluxo comum, após verificar merge consumado. Comparar só SHAs admite outra base. Adiar a decisão para outra consulta pode ocultar divergência ou manter um rascunho armado. Reusar Q67.1 e as guardas de retirada e desarme, inclusive sob falha de gravação.
+
+Sem protocolo, dependência ou migração v1 novos. Preservar Q26, Q45, Q105–111, Q99.14–16, retiradas, bootstrap e diagnósticos. Em regressão, suspender o avanço, preservar recibo e histórico, reverter só a mudança Q112 e reconciliar sem reenviar pedido incerto.
+
+**F6 · Q111 A · DRAFT · AC6.3/4/7.** A coordenação mantém o bloqueio de `.factory/runs/f6-operacao/bloqueio122.json` e autoriza um ciclo local pelos contrastes de `identidade-final122.json` e `negativas-confirmadas122.json`. O transporte simulado demonstrou pedidos indevidos, sem comprovar integração real.
+
+Em `f6-publish.mjs`, compartilhar `internal` na leitura final (Q111a) e reconstruir em `readProof` a captura fornecida pelo adaptador antes de comparar o recibo (Q111b). Só conferir IDs deixa passar nomes contraditórios. Deixar o recibo selecionar campos oculta supressões. Em `f6-decision.mjs`, conferir também os achados antes de registrar a execução (Q111c), sem antecipar a saída por ausência a ponto de ocultar formatos inválidos.
+
+Sem nova dependência ou migração v1. Preservar Q26, Q45, Q105–110, Q99.14–16, desarme, retiradas, bootstrap e diagnósticos. Em regressão, suspender, preservar recibo e histórico, reverter somente Q111 e reconciliar efeitos antes de qualquer retomada autorizada.
+
+**F6 · Q99.16 A · DRAFT · AC6.4/7.** A coordenação delimita em `.factory/runs/f6-operacao/decisao121.json` o segundo e último ajuste da mesma causa sob Q99. As seis transições de `transicao121.json` preservam Q99.15. O P2 único Q99.15-T1 de `ameacas121.json` e o contraste de `espacos121.json` mostram repetição indevida com lista artificial.
+
+Restringir a correção a `compareLegacy` no adaptador GitHub, conforme a base pré-Q110 em `.factory/runs/f6-rotas-de-renovacao/base/ship/lib/f6-github.mjs:422` e §14.2. Verificar só o comprimento aceita brancos. Aparar o valor perde a identidade histórica. Preservar a comparação integral no publicador e a captura estrita Q110. Sem migração ou dependência nova. Em divergência, conservar recibo e intenção, conferir histórico via `reconcile` e bloquear reenvio enquanto faltar vínculo íntegro.
+
+<a id="q99-15"></a>
+**F6 · Q99.15 A · DRAFT · [AC6.4/7](spec.md#q99-15).** Em `.factory/runs/f6-operacao/decisao120.json`, a coordenação registra o P1 de Q110 resolvido e bloqueia a candidata pelo P2 de Q71.1/Q72.2. Primeiro ciclo sob Q99. Em `transicao120.json`, só a troca antigo → atual perde a repetição ou mantém pendência após confirmação. `identidades120.json` distingue renovação legítima de autoria incerta.
+
+Isolar a [comparação histórica](contracts/interface-contract.md#q99-15) na releitura da negativa entre o adaptador GitHub e a conferência da primeira falha na publicação. Ignorar IDs mascara divergências e restaurar a captura antiga reabre o P1. Sem dependência nova, migração ou conversão do recibo. Se faltar evidência, conservar a intenção e recuperar pelo histórico em `reconcile` antes de qualquer repetição. Suspensões seguem [Q110](#q110).
+
+<a id="q110"></a>
+**F6 · Q110 A · DRAFT · [AC6.4/7](spec.md#q110).** A coordenação bloqueou a candidata por P1 em `.factory/runs/f6-operacao/bloqueio118.json`. De `identidades118-base.json` a `identidades118.json`, três renovações de origem incerta passaram de zero a quatro POSTs simulados. O caso `missing` sem suspensão não demonstra essa regressão. Preservar os controles de `contraprova118.json`, sem promover Q108, Q109 ou Q99.14. Após o timeout, a coordenação determinou em `ajuste119.json` nova preparação local sem aceite da tentativa anterior nem mudança funcional.
+
+Em `ship/lib/f6-github.mjs`, aplicar o [contrato v1](contracts/interface-contract.md#q110) antes de converter caixa na captura e ao percorrer cada `previous` na renovação. Validar só na entrada deixa recibos antigos expostos. Aparar inventa equivalência e exigir três IDs em toda negativa impede retomadas lícitas. Manter as guardas de destino e efeito de [Q99.14](#q99-14). Sem novas dependências, migração ou regravação de recibos antigos. Em falha, conservar a suspensão e reconciliar ações e histórico. Só retomar com origem comprovada e nova avaliação vinculada. Se o P1 persistir ou surgir P0/P1, interromper o ciclo e devolver à coordenação.
+
+<a id="q99-14"></a>
+**F6 · Q99.14 A · DRAFT · [AC6.4/7](spec.md#q99-14).** Em `.factory/runs/f6-operacao`, `decisao117.json` registra os dois P2 de Q109 resolvidos e outro P2 em Q74.4 + Q108a. Em `retomada117.json`, a renovação completa falha com uma ou duas execuções anteriores e passa com três. Primeiro ciclo desta causa, sem promoção de Q108 ou Q109.
+
+- Na renovação de `ship/lib/f6-github.mjs`, usar a origem da decisão e as identidades conservadas por `bindRejection` em cada elo segundo o [contrato v1](contracts/interface-contract.md#q99-14). O mínimo único bloqueia negativas legítimas. Ignorar elos curtos permitiria reutilizar o validador ou revisor. Manter a avaliação integral e a reconciliação de histórico e ações antes de substituir a referência.
+- Sem migração, novos campos, dependências ou mudança de bootstrap. Em regressão, interromper a entrega, voltar à candidata local anterior ainda bloqueada, preservar recibos e intenções e reconciliar qualquer efeito incerto antes de repetir.
+
+<a id="q109"></a>
+**F6 · Q109 A · DRAFT · [AC6.4/7](spec.md#q109).** Em `.factory/runs/f6-operacao`, `contraprova116.json` preserva os 18 contrastes de Q108. A análise independente em `ameacas116.json` bloqueou a entrega por Q108-T1/T2, reproduzidos em `contrastes116.json` e registrados em `bloqueio116.json`. Examinar Q108 + Q109 desde `scope115.json`.
+
+- Em `f6-decision.mjs`, inspecionar os formatos presentes antes das guardas conjuntas. Exigir o retorno completo ocultaria erros, e tratar toda falta como erro de formato geraria falsas rejeições.
+- Em `f6-github.mjs`, reter localmente a versão assim que os gerados forem confirmados e passá-la via `lostF6Controls` a `inspectLosses` mesmo se a reconstrução falhar. Reusar os [vínculos v1](contracts/interface-contract.md#q109) sem reconstruir por declaração nem compartilhar estado entre tentativas. Preservar a decisão conjunta e proteger o publicador contra troca de alvo ou prova.
+- Sem migração, mudança de bootstrap, dependências ou lock Q106. Em regressão, interromper a entrega, restaurar a candidata local Q108 ainda bloqueada, preservar histórico e intenções e reconciliar efeitos incertos antes de repetir.
+
+<a id="q108"></a>
+**F6 · Q108 A · DRAFT · [AC6.4/7](spec.md#q108).** Em `.factory/runs/f6-operacao`, a ponte `q107-links.json` preserva Q107. A aprovação local permanece no histórico. A revisão integrada em `bloqueio115.json` mantém a entrega bloqueada pelos três P2 de `contrastes115.json` e `adaptador115.json`.
+
+- Em `ship/lib/f6-decision.mjs`, separar os predicados v1 de formato das comparações de participantes. Em `ship/lib/f6-github.mjs`, reutilizar a coleta Q107 sobre a avaliação vinculada independentemente de `inventory` concluir. Conservar a rejeição comprovada para o publicador mesmo sem chegar a `decideF6`. Só a reconstrução confiável fornece a entrega. Antecipar a decisão conjunta mudaria o diagnóstico e depender só de `onRejected` perderia os retornos precoces.
+- Analisar [Q108a–c](contracts/interface-contract.md#q108) contra omissão seletiva, colisão presumida, entrega forjada, troca de alvo e repetição após resposta incerta. Separar evidência de formato da autorização de envio.
+- Sem migração de dados ou mudança de bootstrap, dependências ou lock Q106. Em regressão, reter a candidata, restaurar a base local da ponte Q107 preservando histórico e intenções e reconciliar efeitos incertos antes de repetir.
+
+<a id="q107"></a>
+**F6 · Q107 A · DRAFT · [AC6.4/7](spec.md#q107).** Em `.factory/runs/f6-operacao`, `bloqueio114.json` registra os dois P2 e `contrastes114.json` mostra zero envios nos dois casos combinados com transporte simulado. A aprovação local de Q99.13 permanece no histórico. A entrega integral segue bloqueada.
+
+- Em `ship/lib/f6-decision.mjs`, separar a coleta por origem da ordem do diagnóstico. Validar autores antes da guarda conjunta de `inspectPresence` e do filtro de participantes. Reusar os predicados de `revisionOf` em cada árvore acessível antes dos atalhos de `inventoryDiff`. Manter condicionais de comparação, vínculo e cálculo. Reordenar a decisão conjunta mudaria a primeira causa e ainda permitiria ocultar outra rejeição.
+- Ameaças para análise independente [Q107a–c](contracts/interface-contract.md#q107) incluem ocultar formato inválido por omissão ou divergência, fabricar colisão por normalização, publicar por dados sem vínculo ou duplicar envio após resposta incerta. Exigir evidência direta, Q72 a cada POST e reconciliação de intenções pendentes.
+- Sem migração de dados, mudança de bootstrap, dependências ou lock Q106. Se houver regressão, reter a candidata, restaurar a base local Q99.13 preservando histórico e intenções e reconciliar efeitos incertos antes de repetir.
+
+<a id="q99-13"></a>
+**F6 · Q99.13 · DRAFT · [AC6.4/7](spec.md#q99-13).** A decisão impeditiva P2 em `decisao113.json` e os três casos de `contrastes113.json` mostram a omissão na combinação. A decisão também registra a inversão. O escopo é o material comum recebido, distinto dos revisores Q102–104.
+
+- Em `f6-decision`, compartilhar os predicados de `checkMaterialInputs` com a coleta de rejeições independentes da primeira negativa. Manter a ordem v1 da decisão. Antecipar a rejeição mudaria o erro público. Inferi-la de dados incompletos produziria falsos avisos.
+- Conservar a [atribuição comum](contracts/interface-contract.md#q99-13) e a reconferência Q72 por envio para evitar omissão, duplicação ou publicação em destino vencido. Sem mudança de política, produto, bootstrap, dependências ou formatos. Não há migração de dados ou recibos.
+- Em regressão, reter a candidata e retomar a base local anterior a Q99.13 com histórico e intenções preservados. Reconciliar efeitos incertos antes de qualquer repetição.
+
 <a id="q99-12"></a>
 **F6 · Q99.12 · DRAFT · [AC6.5](spec.md#q99-12).** A análise independente `ameacas111.json` (F1, P2) e `q111-proposta.json` localizam a exposição em `effective` e `previous` quando há proposta. A lista local explícita bloqueava esse caminho. A coordenação em `decisao111.json` mantém o bloqueio e distingue esta primeira correção da saída da proposta da causa já corrigida dos vetos.
 
