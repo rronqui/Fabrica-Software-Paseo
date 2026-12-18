@@ -1,6 +1,6 @@
 # Execução do plano
 
-**Situação consolidada em 13/12/2026** — G2 aprovado nos ambientes declarados e G3 aprovado para demandas locais acompanhadas. O [piloto de integridade](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/piloto.md) encerrou o plano de adoção. As ressalvas abaixo registram o que se sabia em cada fase. A decisão não inclui operação em produção ou homologação de todos os harnesses.
+**Registro histórico de F0–F3 (v0.1.0, consolidado em 13/12/2026)** — G2 aprovado nos ambientes declarados e G3 aprovado para demandas locais acompanhadas. O [piloto de integridade](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/piloto.md) encerrou o plano de adoção inicial. Para as fases seguintes (F4–F9, versões `v0.2.0` a `v0.7.0`), consulte o [plano de evolução](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/evolucao.md) e o [CHANGELOG](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/CHANGELOG.md). As ressalvas abaixo registram o que se sabia em cada fase inicial. A decisão não inclui operação em produção ou homologação de todos os harnesses.
 
 Para escolher uma combinação de ferramentas, consulte a [matriz de compatibilidade](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/arquitetura.md#compatibilidade). Os links do laboratório de validação referem-se a um repositório privado separado e dependem da disponibilidade desse ambiente.
 
@@ -93,4 +93,4 @@ O [primeiro disparo manual](https://github.com/rronqui/fabrica-validacao-01a26fa
 
 O [segundo disparo](https://github.com/rronqui/fabrica-validacao-01a26fac/actions/runs/49136430735) publicou a [pré-release do catálogo v0.2.0-rc.1](https://github.com/rronqui/fabrica-validacao-01a26fac/releases/tag/v0.2.0-rc.1). Tag e pré-release apontam para c3dd445. A árvore coincide com a revisada e as versões do pacote, do lockfile e do manifesto conferem. O CI de main também passou. Ver `F2/release-proof/published.json`, `tag.json`, `verified.json` e `ci-main11.json`.
 
-A prova cobre o GitHub privado autorizado com identidade efêmera e aprovação do CI. A proteção permaneceu igual e o laboratório terminou sem segredos de repositório. Nova geração nesse modo requer reautorizar a criação de PRs. O modelo de distribuição mantém o segredo dedicado para CI automático. Esse caminho com PAT não foi exercitado. A distribuição da Fábrica permanece em 0.1.0.
+A prova acima cobre o GitHub privado autorizado com identidade efêmera e aprovação do CI na fase inicial (`0.1.0`, 160 arquivos). A evolução posterior de F4 a F9 está registrada no [CHANGELOG](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/CHANGELOG.md) até a versão `v0.7.0` (167 arquivos).

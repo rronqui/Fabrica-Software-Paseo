@@ -406,7 +406,7 @@ adiamento, sem conceder dispensa do gate.
      referências à documentação funcional atualizada e refaça contexto
      e recibos antes de validar novamente.
 
-     Na [Q102](../contracts/interface-contract.md#q102) (DRAFT), na primeira
+     Na [Q102](../contracts/interface-contract.md#q102), na primeira
      negativa direta de versão, confira separadamente a lista de autores e os
      relatórios privado e validado em disco. Mesmo sem as listas de arquivos
      e autores, compare o segundo retorno sem distinguir caixa. Se só o

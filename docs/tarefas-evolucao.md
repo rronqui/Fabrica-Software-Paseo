@@ -2,7 +2,7 @@
 
 [Plano e critérios comuns](evolucao.md) · [F4](#f4) · [F5](#f5) · [F6](#f6) · [F7](#f7) · [F8](#f8) · [F9](#f9)
 
-**Revisão da F6 após a 0.6.0.** F4, F5 e F7–F9 permanecem como histórico. A abertura da F6 já foi decidida. A revisão local está em curso. Ativação e entrega dependem de [G6](../tasks.md#f6). Cada linha pode virar um ticket. A coluna **Após** contém todos os predecessores diretos obrigatórios, encurtados para o sufixo da fase. Por exemplo, `02 + 03` na F4 exige F4.02 **e** F4.03 concluídas. `Entrada` exige a decisão de abertura e a versão de partida aceita. A linha do gate inclui o fechamento de versão previsto no plano.
+**Situação após a v0.7.0.** F4 (`0.2.0`), F5 (`0.3.0`), F7 (`0.4.0`), F8 (`0.5.0`), F9 (`0.6.0`) e F6 (`0.7.0`) foram concluídas e entregues. Este arquivo preserva o backlog, as dependências e as matrizes de verificação de referência de cada fase. A ativação da F6 em cada repositório continua opt-in e sujeita a autorização operacional.
 
 ## Uso da skill `$fabrica` em cada fase
 
@@ -114,7 +114,7 @@ Em `07` e no gate, conferir o vínculo **aceite → tarefa → teste ou prova se
 
 **F6.05 · Q71 · Retomada.** Após desarme isolado confirmado, confira a primeira decisão no mesmo PR e ponta. Em produto ou versão, verifique o `failure` de cada controle explicitamente reprovado. Se a resposta vier vazia, interrompa a publicação e use `reconcile` para conferir o histórico antes de repetir. Preserve o recibo. Com destino divergente, mantenha o bloqueio. Corrija a prova e retome no destino conferido. A versão continua exigindo decisão própria. Consulte o [contrato](../contracts/interface-contract.md#q71).
 
-**Planejamento original após F9.** O [plano de tarefas](../tasks.md#f6) é a fonte das dependências e dos marcos de G6. A [especificação](../spec.md#f6--governança-automática-de-prs) define os sete aceites. Usar a [decisão de arquitetura](../plan.md#f6), o [contrato de publicação](../contracts/interface-contract.md#f6) e o [roteiro de implantação](releases.md#f6) juntos.
+**Entregue na v0.7.0 (ativação opt-in).** O [plano de tarefas](../tasks.md#f6) registra as dependências e os marcos de G6. A [especificação](../spec.md#f6--governança-automática-de-prs) define os sete aceites. Usar a [decisão de arquitetura](../plan.md#f6), o [contrato de publicação](../contracts/interface-contract.md#f6) e o [roteiro de implantação](releases.md#f6) juntos.
 
 ```mermaid
 flowchart LR

@@ -32,7 +32,7 @@ Se o comando `fabrica` estiver instalado, ele pode substituir `node bin/factory.
 
 ## 3. Monte um exemplo sem dados reais
 
-Use a candidata da F5 em ambiente isolado para validação ou uma versão que inclua a fase após o aceite. Em uma pasta nova fora da Fábrica, crie `ativos.mjs` com o conteúdo abaixo. Deixe `ativos.test.mjs` ausente para que o fluxo também cubra um arquivo novo. A função existe desde o começo para que a primeira falha seja uma asserção sobre o filtro.
+Use qualquer versão a partir da v0.3.0 (que inclui a F5). Em uma pasta nova fora da Fábrica, crie `ativos.mjs` com o conteúdo abaixo. Deixe `ativos.test.mjs` ausente para que o fluxo também cubra um arquivo novo. A função existe desde o começo para que a primeira falha seja uma asserção sobre o filtro.
 
 ```js
 export function ativos(itens) {
