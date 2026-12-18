@@ -13,7 +13,7 @@ Avalie cada controle uma vez, nesta ordem.
 5. `lint` — Confira a análise estática sem correção automática.
 6. `type_check` — Confira os tipos quando aplicável.
 7. `build` — Verifique a construção do produto.
-8. `security` — Confira as provas exigidas pelo risco, inclusive segredos, dependências e revisão independente. Achados P0 ou P1 válidos em aberto impedem aprovação.
+8. `security` — Confira as provas exigidas pelo risco, inclusive segredos, dependências, `threat-model` (obrigatório em risco alto) e revisão independente. Achados P0 ou P1 válidos em aberto impedem aprovação; P2/P3 preservados em parecer `PASS` seguem para acompanhamento.
 9. `contract` — Compare implementação e testes com a versão acordada.
 10. `git_sanity` — Quando aplicável, confira o estado das alterações e a integridade das diferenças.
 
