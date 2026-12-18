@@ -63,15 +63,28 @@ function writeOperation(root, file, content, previous, options = {}) {
   };
 }
 
-function readManifest(root, snapshot, allowedPaths) {
+function safeManagedPath(file) {
+  if (typeof file !== 'string' || !file || file.startsWith('/') || file.endsWith('/') || file.includes('\\') || file.includes('//')) {
+    return false;
+  }
+  const segments = file.split('/');
+  if (segments.some(segment => !segment || segment === '.' || segment === '..')) return false;
+  const rootDir = segments[0].toLowerCase();
+  return rootDir !== '.factory-install' && rootDir !== '.omp';
+}
+
+function readManifest(root, snapshot) {
   if (!snapshot.exists) return null;
   const manifest = JSON.parse(snapshotBytes(root, metadata, snapshot).toString('utf8'));
   if (manifest?.version !== 1 || !['installed', 'rolling-back', 'rolled-back'].includes(manifest.status)
     || !manifest.files || Object.getPrototypeOf(manifest.files) !== Object.prototype) throw Error('invalid installation manifest');
+  const seen = new Set();
   for (const [file, record] of Object.entries(manifest.files)) {
-    if (!allowedPaths.has(file) || !record || typeof record.installed !== 'string' || !hashPattern.test(record.installed)) {
+    const key = typeof file === 'string' ? file.toLowerCase() : '';
+    if (!safeManagedPath(file) || seen.has(key) || !record || typeof record.installed !== 'string' || !hashPattern.test(record.installed)) {
       throw Error(`invalid managed path in installation manifest: ${file}`);
     }
+    seen.add(key);
     const { original } = record;
     if (original !== null && (!original || typeof original.batch !== 'string' || !batchPattern.test(original.batch)
       || typeof original.hash !== 'string' || !hashPattern.test(original.hash)
@@ -96,6 +109,7 @@ function install(source, root, desired, live, manifest) {
   const backups = [];
   const writes = [];
   const changed = [];
+  const removals = [];
   for (const [file, destination] of desired) {
     const before = live.get(file);
     const last = previousFiles.get(file);
@@ -113,8 +127,43 @@ function install(source, root, desired, live, manifest) {
     records.set(file, { installed: destination.hash, original });
     if (!equal) changed.push(file);
   }
+  for (const [file, last] of previousFiles) {
+    if (desired.has(file)) continue;
+    const before = live.get(file);
+    if (!before?.exists || before.hash !== last.installed) continue;
+    if (last.original) {
+      const { batch: origBatch, hash, mode } = last.original;
+      const bytes = snapshotBytes(root, backupPath(origBatch, file), { hash });
+      writes.push(writeOperation(root, file, bytes, before, { mode }));
+    } else {
+      removals.push(file);
+    }
+    changed.push(file);
+  }
   const next = { version: 1, status: 'installed', files: Object.fromEntries(records) };
-  if (changed.length || JSON.stringify(manifest) !== JSON.stringify(next)) {
+  if (removals.length) {
+    const intermediateFiles = Object.fromEntries([
+      ...records,
+      ...removals.map(file => [file, previousFiles.get(file)]),
+    ]);
+    const intermediate = { version: 1, status: 'installed', files: intermediateFiles };
+    writes.push(saveManifest(root, live.get(metadata), intermediate));
+    transact(writes, { home: root });
+    const afterCommit = snapshots(root, [metadata]);
+    const marker = afterCommit.get(metadata);
+    if (marker.hash !== sha256(manifestBytes(intermediate))) throw Error('installation changed during retired file cleanup');
+    const area = checkedPath(root, '.factory-install', true);
+    const quarantine = fs.mkdtempSync(path.join(area, 'retire-'));
+    try {
+      for (const file of removals) {
+        snapshotBytes(root, metadata, marker);
+        removeInstalled(root, file, live.get(file), quarantine);
+      }
+    } finally {
+      if (fs.readdirSync(quarantine).length === 0) fs.rmdirSync(quarantine);
+    }
+    transact([saveManifest(root, marker, next)], { home: root });
+  } else if (changed.length || JSON.stringify(manifest) !== JSON.stringify(next)) {
     writes.push(saveManifest(root, live.get(metadata), next));
     transact(writes, { home: root });
   }
@@ -205,15 +254,25 @@ function main(args) {
   checkedPath(root, '.omp/install-transactions', true);
   checkedPath(source, 'package.json');
   const files = packageFiles(source);
-  const live = snapshots(root, [...files, metadata]);
-  const manifest = readManifest(root, live.get(metadata), new Set(files));
-  if (mode === '--rollback') return rollback(root, files, live, manifest);
+  const initialMeta = snapshots(root, [metadata]);
+  const manifest = readManifest(root, initialMeta.get(metadata));
+  const managedFiles = [...new Set([...files, ...Object.keys(manifest?.files ?? {})])];
+  const live = snapshots(root, [...managedFiles, metadata]);
+  if (live.get(metadata).hash !== initialMeta.get(metadata).hash || live.get(metadata).id !== initialMeta.get(metadata).id) {
+    throw Error('installation manifest changed during inspection');
+  }
+  if (mode === '--rollback') return rollback(root, managedFiles, live, manifest);
   const desired = new Map(files.map(file => {
     const bytes = readQualityFile(source, file);
     return [file, { bytes, hash: sha256(bytes) }];
   }));
   if (mode === '--check') {
     const drift = files.filter(file => live.get(file).hash !== desired.get(file).hash);
+    if (manifest?.status === 'installed') {
+      for (const [file, record] of Object.entries(manifest.files)) {
+        if (!desired.has(file) && live.get(file).exists && live.get(file).hash === record.installed) drift.push(file);
+      }
+    }
     return { ok: drift.length === 0, mode: 'check', drift };
   }
   return install(source, root, desired, live, manifest);

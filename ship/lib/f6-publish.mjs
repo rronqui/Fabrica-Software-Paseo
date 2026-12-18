@@ -1,315 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync,
-  unlinkSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { contexts, digest, github, Refusal, requireF6, withdrawalResponseLost } from './f6-github.mjs';
+import {
+  affectedControls, boundRejection, buildDestination, createMinimalReceipt, getSuccessIntents,
+  isMinimalReceipt, isOwnRequest, isPendingRejection, matches, reconcileHistory, scheduleEnded,
+} from './f6-state.mjs';
+import {
+  changedBaseOnly, ciPending, diagnostics, disarmed, disarmPending, exists, findRequest,
+  inconclusive, mergePending, mergeUnconfirmed, noCurrentProof, pending, policyConflict,
+  receiptWriteFailure, recoveredWrite, requestState, reserve, revokedMerge, samePolicy,
+  suspendedDecision, targetMismatch, titleDigest, titleMismatch, unconfirmed, withdrawalElsewhere,
+} from './f6-store.mjs';
 
 const [review, validation] = contexts;
-const pending = 'Confirmação pendente. Retome com reconcile.';
-const unconfirmed = 'Escrita sem confirmação. ' + pending;
-const inconclusive = 'Leitura inconclusiva na entrega. ' + pending;
-const recoveredWrite = 'Falha de gravação local recuperada.';
-const receiptWriteFailure = 'Falha ao gravar o recibo.';
-const withdrawalElsewhere = 'Retirada pendente em outro destino.';
-const suspendedDecision = 'Decisão suspensa, comprovar reavaliação da geração atual';
-const disarmPending = 'Desarme pendente.';
-const disarmed = 'Pedido anterior desarmado, reconciliar antes de publicar';
-const policyConflict = 'reserva ou mudança de política';
-const ciPending = 'CI final pendente.';
-const mergePending = 'Merge consumado. ' + ciPending;
-const mergeUnconfirmed = 'Merge consumado. Confirmação pendente.';
-const revokedMerge = 'Merge consumado com prova revogada. Suspender entrega.';
-const noCurrentProof = 'Sem prova vigente. Suspender entrega.';
-const titleMismatch = 'E_QUALITY:mismatch:generated';
-const targetMismatch = 'destino ou origem do PR divergente';
-const titleDigest = title => digest(JSON.stringify(title));
-const exists = file => lstatSync(file, { throwIfNoEntry: false });
-const createPrivate = file => openSync(file, 'wx', 0o600);
-
-function writeDurable(fd, bytes) {
-  try {
-    writeFileSync(fd, bytes);
-    fsyncSync(fd);
-  } finally { closeSync(fd); }
-}
-
-function receiptName(config, head) {
-  const { host, repositoryId } = config.policy;
-  return digest(JSON.stringify([host, repositoryId, head])) + '.json';
-}
-
-function changedBaseOnly(receipt, target) {
-  return !!target && equal({ ...receipt.target, baseSha: target.baseSha }, target);
-}
-
-// The head owns the lock, not the actions. A merge anywhere in the chain
-// wins over every generation of this PR, even an unanswered disable.
-function requestState(receipt, config, number) {
-  const matchesPR = target => target?.prNumber === number && target.host === config.policy.host &&
-    target.repositoryId === config.repo.id;
-  let selected;
-  for (let decision = receipt; decision; decision = decision.previous) {
-    const terminal = [decision.otherBaseMerge, decision].find(item =>
-      matchesPR(item?.target) && (item.integrated || item.mergeObserved === true));
-    if (terminal) return { decision, terminal, target: terminal.target };
-    if (selected || !Array.isArray(decision.actions)) continue;
-    const own = matchesPR(decision.target);
-    // A minimal receipt has only the PR number and the reserved head.
-    // Its targetless confirmation still closes earlier attempts of that PR.
-    const implicit = own || (decision.target?.prNumber === number && decision.target.host === undefined);
-    // A merge intent belongs to its decision. A protective disable has
-    // its own destination. Confirmed v1 actions can omit the latter.
-    const last = decision.actions.findLast(a => a?.operation === 'disable' ?
-      (a.target ? matchesPR(a.target) : implicit) : a?.operation === 'merge' && own);
-    if (!last && !own) continue;
-    const disarm = last?.operation === 'disable' && !last.confirmed ? last : undefined;
-    const scheduled = own && decision.merge === true && decision.actions.some(a => a?.operation === 'merge');
-    const pendingSchedule = scheduled && decision.target.prClass === 'product' &&
-      (decision.armed === false || (disarm && changedBaseOnly(decision, disarm.target)));
-    const target = disarm?.target?.prClass === 'product' ? disarm.target :
-      pendingSchedule ? decision.target : undefined;
-    // Previous decisions can bind a pending read, never a current schedule.
-    selected = { decision, disarm, scheduled: decision === receipt && scheduled, pendingSchedule, target };
-  }
-  return selected ?? {};
-}
-
-// The reply can contradict even the head SHA. Locate the requested PR in
-// the private v1 receipts, then verify the exact image under its own lock.
-function findRequest(config, number, pullRequestedPR) {
-  const directory = config.file + '.ship';
-  const stat = exists(directory);
-  if (!stat) return;
-  requireF6(stat.isDirectory(), 'diretório de recibos inválido');
-  let request;
-  for (const name of readdirSync(directory)) {
-    if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
-    const file = path.join(directory, name);
-    const entry = exists(file);
-    if (entry?.isDirectory()) {
-      // Reconcile still checks the PR, but no remote result can clear the local refusal.
-      try { pullRequestedPR(); } catch { /* The invalid receipt takes precedence. */ }
-    }
-    requireF6(entry?.isFile() && entry.nlink === 1, 'recibo privado inválido');
-    const image = readFileSync(file, 'utf8');
-    const receipt = JSON.parse(image);
-    const { target } = requestState(receipt, config, number);
-    if (!target) continue;
-    const { headSha, host, repositoryId, repository, sourceRepository } = target;
-    requireF6(!request && host === config.policy.host && repositoryId === config.repo.id &&
-      repository === config.repo.full_name && sourceRepository === repository &&
-      typeof headSha === 'string' && /^[a-f0-9]{40}$/.test(headSha) && name === receiptName(config, headSha),
-      'recibo divergente');
-    request = { headSha, image };
-  }
-  return request;
-}
-
-// One coordinator, one private location per policy. Only recover a stale lock
-// when its local owner demonstrably exited. A recovery race fails closed.
-function reserve(config, head, image) {
-  const directory = config.file + '.ship';
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  requireF6(exists(directory).isDirectory(), 'diretório de recibos inválido');
-  const file = path.join(directory, receiptName(config, head));
-  const lock = file + '.lock';
-  const recovery = lock + '.recover';
-  const owner = { pid: process.pid, token: randomUUID() };
-  const reservation = JSON.stringify(owner);
-  const claim = name => writeDurable(createPrivate(name), reservation);
-  const read = name => JSON.parse(readFileSync(name, 'utf8'));
-  requireF6(!exists(recovery), 'recuperação de reserva pendente');
-  try { claim(lock); }
-  catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    claim(recovery);
-    try {
-      const other = read(lock);
-      let dead = false;
-      try { process.kill(other.pid, 0); } catch (e) { dead = e.code === 'ESRCH'; }
-      requireF6(dead && equal(read(lock), other), 'reserva de publicação ocupada');
-      unlinkSync(lock);
-      claim(lock);
-    } finally { unlinkSync(recovery); }
-  }
-  // Keep the exact durable image apart from the mutable receipt. Only the
-  // initial read and our own replacement can establish a new baseline.
-  // image is undefined until inspected, null for confirmed absence.
-  const lostLock = 'reserva de publicação perdida';
-  // Any failed check blocks further writes. Only a proven loss rules out
-  // independently checking ownership during cleanup.
-  let checkFailure = null;
-  function ownershipFailure() {
-    try { return equal(read(lock), owner) ? null : lostLock; }
-    catch (error) {
-      return error?.code === 'ENOENT' ? lostLock : 'Falha ao conferir a reserva de publicação.';
-    }
-  }
-  function checkOwner() {
-    checkFailure ??= ownershipFailure();
-    requireF6(!checkFailure, checkFailure);
-  }
-  function verify(replacement) {
-    checkOwner();
-    let stored;
-    try {
-      const stat = exists(file);
-      requireF6(!stat || (stat.isFile() && stat.nlink === 1),
-        image === undefined ? 'recibo privado inválido' : 'recibo divergente');
-      stored = stat ? readFileSync(file, 'utf8') : null;
-      requireF6(image === undefined || stored === image || stored === replacement, 'recibo divergente');
-    } catch (error) {
-      checkFailure = error instanceof Refusal ? error.message :
-        error?.code === 'ENOENT' ? 'recibo divergente' : 'Falha ao conferir o recibo.';
-      throw new Refusal(checkFailure);
-    }
-    image = stored;
-  }
-  return {
-    get checkFailure() { return checkFailure; },
-    check() {
-      verify();
-      return image === null ? null : JSON.parse(image);
-    },
-    save(value) {
-      const bytes = JSON.stringify(value);
-      if (bytes === image) return verify();
-      checkOwner();
-      const next = file + '.' + randomUUID();
-      // Only a successful exclusive open gives us a temporary to clean up.
-      const fd = createPrivate(next);
-      let replacing = false;
-      try {
-        writeDurable(fd, bytes);
-        verify();
-        replacing = true;
-        renameSync(next, file);
-        image = bytes;
-      } catch (error) {
-        try { unlinkSync(next); } catch { /* The rename may have completed. */ }
-        if (replacing) verify(bytes);
-        throw error;
-      }
-      if (process.platform !== 'win32') {
-        const fd = openSync(directory, 'r');
-        try { fsyncSync(fd); } finally { closeSync(fd); }
-      }
-    },
-    // Return a safe notice so cleanup cannot replace the publication outcome.
-    release() {
-      if (checkFailure === lostLock) return;
-      const failure = ownershipFailure();
-      if (failure) return failure;
-      try { unlinkSync(lock); }
-      catch { return 'Falha ao liberar a reserva de publicação.'; }
-    },
-  };
-}
-
-function samePolicy(a, b) {
-  return equal(a.policy, b.policy) && a.file === b.file && a.user === b.user && a.app === b.app &&
-    a.repo.id === b.repo.id && a.repo.default_branch === b.repo.default_branch;
-}
-
-function matches(status, intent, ref, user) {
-  return status && status.context === intent.context && status.description === ref &&
-    status.state === intent.state && status.creator?.id === user &&
-    Number.isSafeInteger(status.id) && status.id > 0 && (!intent.id || intent.id === status.id);
-}
-
-function affectedControls({ eligible, stage, missing, lost }) {
-  if (eligible || stage === 'renewal') return [];
-  if (stage === 'proof') return missing ? contexts : [];
-  return contexts.filter(key => key === review ? lost.review : lost.validation);
-}
-
-function boundRejection(proof) {
-  return proof.stage === 'decision' && !!proof.fingerprint;
-}
-
-// Only a complete close/reopen cycle after the confirmed request can explain
-// its disappearance. The previous generation must still prefix this PR's history.
-function scheduleEnded(receipt, { expected, generation }, eventTypes, request) {
-  // Base advancement does not change which request ended. Renewal still
-  // checks the complete current target, including the new base commit.
-  if (!receipt.suspendedAt || !request.scheduled || request.disarm || !receipt.armed ||
-    !changedBaseOnly(receipt, expected)) return false;
-  const prior = receipt.generation;
-  if (!Array.isArray(prior) || !equal(generation.slice(0, prior.length), prior)) return false;
-  const changes = eventTypes.slice(prior.length).filter(type => type === 'closed' || type === 'reopened');
-  return changes.length > 0 && changes.length % 2 === 0 &&
-    changes.every((type, i) => type === (i % 2 === 0 ? 'closed' : 'reopened'));
-}
-
-// A response is evidence of the request only. Each current value, including
-// one left by an interrupted POST, must be recovered from the remote history.
-function reconcileHistory(receipt, { latest, history }, user) {
-  const confirmed = {};
-  for (const context of contexts) {
-    const intent = receipt?.actions.findLast(a => a.context === context);
-    const status = latest[context];
-    if (!intent && !status) continue;
-    if (!intent && receipt?.replaces?.[context] === status?.id && status) continue;
-    // An unanswered first rejection can be retried only against the same
-    // empty history. A missing prior status is never evidence of absence.
-    const unanswered = intent?.state === 'failure' && !intent.confirmed && !intent.id && !intent.answered;
-    if (unanswered && !status &&
-      !receipt.proof.eligible && receipt.revoked && receipt.withdrawal?.includes(context) &&
-      !receipt.replaces?.[context] && !receipt.actions.some(a => a !== intent && a.context === context) &&
-      !history.some(s => s.context === context)) continue;
-    if (unanswered && status?.state === 'success') {
-      // Only the exact last confirmed success proves that this withdrawal
-      // can be retried. A later success must never mask an earlier failure.
-      const prior = receipt.actions.findLast(a => a.context === context && a.confirmed);
-      requireF6(receipt.revoked && prior?.id && matches(status, prior, receipt.ref, user) &&
-        !history.some(s => s.context === context && s.description === receipt.ref && s.state === 'failure'),
-        'retirada divergente, reconciliação pendente');
-      continue;
-    }
-    requireF6(intent && matches(status, intent, receipt.ref, user),
-      'histórico divergente ou intenção sem confirmação, reconciliação pendente');
-    intent.id = status.id;
-    intent.confirmed = true;
-    confirmed[context] = status.state;
-  }
-  return confirmed;
-}
-
-// Local to one delivery. Keep causes in observation order, separate from the
-// outstanding effects and from the checks that can still fail during cleanup.
-function diagnostics(store) {
-  const causes = new Set();
-  return {
-    causes,
-    withdrawals: new Set(),
-    elsewhere: false,
-    disarm: false,
-    resumeReadFailed: false,
-    prefix: null,
-    record(error) {
-      if (!(error instanceof Refusal)) return;
-      if (error.message === withdrawalElsewhere) this.elsewhere = true;
-      else if (error.message === disarmPending) this.disarm = true;
-      else causes.add(error.message);
-    },
-    message(result, cleanup) {
-      const check = store.checkFailure;
-      // Recovery may have proved a conflict already reported by the caller.
-      causes.delete(check);
-      // A cleanup failure preserves the normal result, including its CI notice.
-      if (result === mergePending) causes.delete(ciPending);
-      const withdrawal = this.elsewhere ? withdrawalElsewhere : this.withdrawals.size && 'Retirada pendente.';
-      const parts = [result, this.prefix, ...causes, withdrawal].filter(Boolean);
-      // A historical action must not mask an otherwise unexplained read failure.
-      if (!parts.length && !check && (!this.disarm || this.resumeReadFailed)) parts.push(inconclusive);
-      if (this.disarm) parts.push(disarmPending);
-      if (check) parts.push(check);
-      if (cleanup && cleanup !== check) parts.push(cleanup);
-      return parts.join(' ');
-    },
-  };
-}
 
 function publish({ service, config, number, url, branch, now, sleep, initial, store, facts, preflight }) {
   const { policy, user } = config;
@@ -358,6 +62,7 @@ function publish({ service, config, number, url, branch, now, sleep, initial, st
     }
   }
   let pr = initial;
+  let authorityConfirmed = false;
   let generatedTitle;
   let first = true;
   let until = Infinity;
@@ -391,13 +96,10 @@ function publish({ service, config, number, url, branch, now, sleep, initial, st
     }
   }
   function newReceipt() {
-    return { ref: randomUUID(), policyVersion: policy.policyVersion, policyDigest, state: policy.state,
-      user, at: now(), target: minimalTarget, proof: { eligible: false }, actions: [] };
+    return createMinimalReceipt({ policy, policyDigest, user, now, target: minimalTarget });
   }
   function minimalReceipt(decision = receipt) {
-    return equal(decision?.target, minimalTarget) && equal(decision.proof, { eligible: false }) &&
-      !decision.generation && !decision.revoked && !decision.withdrawal && !decision.merge &&
-      decision.actions.every(a => a.operation === 'disable');
+    return isMinimalReceipt(decision, minimalTarget);
   }
   function suspend(context, recoveryNotice, decision = receipt) {
     // The first durable image must already invalidate the previous evaluation.
@@ -416,8 +118,7 @@ function publish({ service, config, number, url, branch, now, sleep, initial, st
   // A completed negative decision can be replaced normally. A remaining
   // intent, including the next control, must never outlive its evaluation.
   function pendingRejection() {
-    return receipt?.revoked && !receipt.suspended && !receipt.suspendedAt && boundRejection(receipt.proof) &&
-      receipt.withdrawal.some(key => !receipt.actions.some(a => a.context === key && a.state === 'failure' && a.confirmed));
+    return isPendingRejection(receipt);
   }
   function invalidateReplacement(fingerprint) {
     if (!pendingRejection()) return;
@@ -564,19 +265,10 @@ function publish({ service, config, number, url, branch, now, sleep, initial, st
     write({ context, state }, () => service.post(head, context, state, receipt.ref));
   }
 
-  // pull verifies the URL and number. Recheck the latest PR even on error,
-  // since it may have changed after this observation confirmed authority.
-  let authorityConfirmed = false;
   // The reservation is per head. A recorded merge or title belongs to one
   // complete target, even when another PR uses the same commit.
   function destination(snapshot) {
-    const { base, head: source, prClass } = snapshot;
-    if (!internal(base.repo) || !internal(source.repo)) return;
-    return {
-      host: policy.host, repositoryId: config.repo.id, repository: config.repo.full_name,
-      prNumber: snapshot.number, prClass, baseRef: base.ref, baseSha: base.sha,
-      sourceRepository: source.repo.full_name, sourceRef: source.ref, headSha: source.sha,
-    };
+    return buildDestination(snapshot, { policy, config, internal });
   }
   const sameDestination = () => !!receipt?.target && equal(receipt.target, destination(pr));
   const mergeKnown = () => pr.merged || !!request().terminal;
@@ -589,7 +281,7 @@ function publish({ service, config, number, url, branch, now, sleep, initial, st
   // Count an unanswered success as a candidate. Only the paginated history
   // under fresh authority can authorize a withdrawal.
   function successIntents() {
-    return contexts.filter(key => receipt.actions.findLast(a => a.context === key)?.state === 'success');
+    return getSuccessIntents(receipt);
   }
 
   // Check the durable binding also on recovery, before a product can use
@@ -665,7 +357,7 @@ function publish({ service, config, number, url, branch, now, sleep, initial, st
   }
 
   function ownRequest(snapshot) {
-    return snapshot.auto_merge?.enabled_by.id === user && snapshot.auto_merge.merge_method === 'squash';
+    return isOwnRequest(snapshot, user);
   }
 
   // The first valid read may be followed by a refresh before confirmation.
