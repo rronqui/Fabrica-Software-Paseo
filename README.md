@@ -156,12 +156,12 @@ No clone da Fábrica, execute `npm ci --ignore-scripts`, `npm run hooks:install`
 |---|---|
 | [Especificação e matriz de paridade](spec.md) | Critérios de aceite e decisões sobre cada capacidade do UsefulSkills. |
 | [Plano](plan.md) e [tarefas](tasks.md) · F0 a F3 | Da prova de conceito à adoção local acompanhada. |
-| [Evolução proposta](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/evolucao.md) e [tarefas](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/tarefas-evolucao.md) · F4 a F9 | Entregas independentes, trabalho em paralelo, critérios de aceite e publicação por fase. |
+| [Plano de evolução](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/evolucao.md) e [tarefas](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/tarefas-evolucao.md) · F4 a F9 | Entregas independentes, trabalho em paralelo, critérios de aceite e publicação por fase. |
 | [Contrato](contracts/interface-contract.md) | Responsabilidades, compatibilidade, concorrência e transferência de uma entrega. |
 | [Política de qualidade](tdd-orchestrator/references/quality-policy.md) | Provas exigidas, documentação, segurança e revisão. |
 | [Licença](LICENSE) e [atribuições](NOTICE) | Origem dos materiais e condições de uso. |
 
-Os guias complementares do GitHub exigem acesso a este repositório privado. Os links relativos acima continuam disponíveis na distribuição.
+**F6 em planejamento após a 0.6.0.** Hoje a proteção exige `quality`. A proposta acrescenta `fabrica/review` e `fabrica/validation` para manter a integração automática dos PRs comuns elegíveis. O Ship só solicitará a integração após três resultados `success` e uma nova conferência da revisão. A decisão sobre a versão continua separada. A ativação depende de ensaio e autorização por repositório. Consulte [requisitos](spec.md#f6--governança-automática-de-prs), [tarefas e gates](tasks.md#f6) e [implantação e retorno](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/releases.md#f6).
 
 ## F4 · Abrir e entregar uma demanda com suas provas
 

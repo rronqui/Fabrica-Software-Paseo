@@ -10,7 +10,10 @@ const bareNa = /^(?:n\s*\/?\s*a|not applicable|n[aã]o se aplica)[.! ]*$/i;
 // No semantic inference. FAIL requires a structured origin and cannot use this form.
 export function readGates(result) {
   const parts=result.evidence.split(/\r?\nGates: /);
-  if (parts.length===1 && Object.hasOwn(result,'gates')) return result.gates;
+  if (parts.length===1) {
+    if (Object.hasOwn(result,'gates')) return result.gates;
+    throw Error('Missing or ambiguous gate report', { cause: 'missing:gates' });
+  }
   if (parts.length!==2 || Object.hasOwn(result,'gates')) throw Error('Missing or ambiguous gate report');
   const rows=parts[1].split('; ');
   if (rows.length!==gateNames.length) throw Error('Incomplete gate record');

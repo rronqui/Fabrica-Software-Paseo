@@ -121,4 +121,84 @@ Registre o alvo e a origem da branch identificada, os arquivos preparados, os
 checks locais aprovados e os resultados observados no servidor. Considere CI e
 ruleset preparados localmente até observar execução e enforcement no provedor.
 
+## Governança F6 por adesão explícita
+
+O modelo mantém apenas `quality` do GitHub Actions (15368 no GitHub.com).
+Confirme a integração no alvo. Prepare CI, PR obrigatório, atualização estrita
+e auto-merge antes da adesão. Use uma distribuição confiável fora do alvo e
+um arquivo JSON exclusivo por destino em diretório persistente protegido fora
+do checkout. Confirme o remote, os escritores e as integrações autorizadas.
+
+```text
+node release-bootstrap/scripts/f6.mjs check --repo DONO/NOME --root ALVO --policy ARQUIVO
+```
+
+- `check` apenas lê. Substitua por `setup` em projeto novo já protegido,
+  `upgrade` em existente ou `restore` para propor retorno. Confira o destino,
+  a proteção efetiva, o delta local e remoto e o digest. Com autorização,
+  repita a mesma operação com `--apply --proposal DIGEST`. Em divergência
+  ou após uma etapa parcial, obtenha nova proposta. Repetir uma operação
+  já conforme dispensa escrita.
+- A CLI usa a sessão atual do `gh` no GitHub.com. Confira separadamente a
+  publicação de status e a administração necessária para restaurar a regra.
+  Use um ruleset ativo do próprio repositório, exclusivo da branch padrão,
+  sem bypass, fork, fila de merge ou aprovação obrigatória. Reconcilie
+  controles locais ausentes e origens divergentes antes da adesão.
+  Em `setup` e `upgrade`, confira também o `integration_id` dos checks extras
+  do ruleset efetivo. Se informado e não nulo, deve ser inteiro seguro positivo.
+  Em caso de origem inválida, reconcilie com o responsável antes de solicitar
+  nova proposta. Preserve as origens obrigatórias e a referência de retorno.
+  Consulte [Q90.3](../contracts/interface-contract.md#q90-bootstrap) para os casos aceitos.
+- A primeira aplicação salva a política v1 em `preparing` com a regra anterior
+  em `previous` e as proteções independentes em `additional` e `protection`.
+  Se faltar prova, mantenha as entregas suspensas. Use um único
+  PR em rascunho do próprio repositório, sem auto-merge armado. Após avaliação
+  real pelo Ship, leia e autorize a nova proposta. A CLI confere na ponta
+  o sucesso recente de `quality` e o `creator.id` do status mais recente de
+  cada contexto na lista paginada. Verifica a regra separadamente, acrescenta apenas
+  `fabrica/review` e `fabrica/validation` e confirma as regras antes de gravar
+  `active`. Uma interrupção exige nova leitura antes da retomada.
+- O coordenador registra no JSON confiável, em metadados opcionais `proofs`,
+  somente evidências verificadas no alvo. Use `headSha` para identificar a
+  ponta ensaiada após fechar o PR e `cycle: true` após confirmar integração
+  automática protegida e CI final. Invalide provas vencidas. Registre os
+  ensaios de versão separadamente em `manual` e `automatic` (booleanos) e
+  a permissão demonstrada de geração automática em `permission` (`granted`
+  ou `denied`). Sem prova, mantenha a capacidade pendente. Nunca inclua
+  credenciais. A CLI consulta apenas metadados de segredos.
+- Use um único coordenador e o mesmo `ARQUIVO` por destino. Durante a aplicação
+  a CLI reserva `ARQUIVO.lock` junto da política. O Ship deve reter a entrega
+  enquanto houver reserva, reconciliação pendente ou leitura inconclusiva.
+  Em `busy`, aguarde. Nunca apague a reserva para liberar o fluxo legado.
+- Mesmo sem lock, em `setup` e `upgrade` uma transição confirmada pode ter
+  prioridade sobre o erro de proteção ([Q68 A · §14.4](../contracts/interface-contract.md#f6)).
+  Em `busy`, aguarde mesmo com `--resume`. Em `reconciliation-pending`,
+  suspenda e reconcilie a aquisição. Em `restore-pending`, preserve o emissor
+  e conclua o retorno. Preserve o vínculo em todos os casos.
+  Sem impedimento prioritário, siga [Q69–Q70 A · §14.4](../contracts/interface-contract.md#f6)
+  na proposta e na aplicação. Em `additional-protection`, suspenda e reconcilie
+  o resumo com a proteção completa, inclusive se divergirem ao mesmo tempo
+  usuários e `strict` ou usuários e emissores por contexto. Em Q70, se houver
+  troca de usuário comprovada entre fontes legíveis, mantenha essa orientação
+  mesmo que o detalhe acrescente `enabled` à URL de `enforce_admins` do resumo
+  ou que uma revisão obrigatória pelos donos do código ou da última alteração
+  impeça a adesão. Preserve a exigência de revisão. Em
+  `additional-protection-unavailable`, restabeleça a consulta ou obtenha os
+  dados faltantes antes de comparar. Nenhum dos motivos autoriza aplicar
+  ou retomar.
+
+- Após interrupção, preserve a instalação e a reserva. Somente após confirmar
+  a ausência de escritor, declare a retomada com a operação original e
+  `--resume --repo DONO/NOME --root ALVO --policy ARQUIVO`. Essa leitura
+  confere o PID local e apresenta a identidade da reserva e o estado efetivo.
+  Examine a nova proposta, mantenha `--resume` e acrescente
+  `--apply --proposal DIGEST` com o novo digest. Se o PID estiver ativo ou
+  não puder ser verificado, a retomada fica ocupada.
+- Para retorno, suspenda entregas e desarme pedidos pendentes. `restore`
+  registra `restoring`, desfaz o delta e confere a proteção anterior, inclusive
+  controles independentes, antes de limpar a adesão. A reserva mantém essa
+  referência até reconfirmar as proteções e a ausência da adesão. Em
+  `restore-pending` mantenha o emissor. Só o retire após `restored`.
+  Se faltar a referência histórica, reconcilie com o responsável.
+
 [Origem e licença](SOURCE.md)

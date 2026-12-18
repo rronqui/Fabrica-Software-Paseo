@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ship.mjs — motor determinístico do fluxo de releases (skill "ship").
-// Subcomandos: setup | new | plan | ship | deploy. Requer: Node; exceto plan, git e gh autenticado.
+// Subcomandos: setup | new | plan | ship | reconcile | deploy. Requer: Node; exceto plan, git e gh autenticado.
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -8,9 +8,14 @@ import { extractServedVersion, flagValue, isValidSemVer, performBackup, requireB
 import { validateQualityReportFile } from "../../tdd-orchestrator/lib/quality.mjs";
 import { verifyGitHandoff } from "../../core/handoff.mjs";
 import { openRun } from "../../core/store.mjs";
+import { delivery, prepareDelivery } from "../lib/f6-publish.mjs";
+import { gitEnvironment } from "../lib/f6-github.mjs";
+import { semverLessThan } from "../lib/f6-version.mjs";
 
 const [cmd, ...rest] = process.argv.slice(2);
-const root = cmd === "plan" ? process.cwd() : execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+const gitEnv = cmd === "ship" || cmd === "reconcile" ? gitEnvironment() : process.env;
+const gitRoot = cmd === "plan" ? process.cwd() : execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env: gitEnv }).trim();
+const root = cmd === "ship" ? realpathSync(gitRoot) : gitRoot;
 const CONFIG = path.join(root, "ship.config.json");
 function readConfig() {
   const value = JSON.parse(readFileSync(CONFIG, "utf8"));
@@ -28,7 +33,7 @@ function gh(args) {
   return execFileSync("gh", args, { encoding: "utf8", cwd: root }).trim();
 }
 function git(args) {
-  return execFileSync("git", args, { encoding: "utf8", cwd: root }).trim();
+  return execFileSync("git", args, { encoding: "utf8", cwd: root, env: gitEnv }).trim();
 }
 function runShell(command) {
   return spawnSync(command, { shell: true, cwd: root, stdio: "inherit" }).status === 0;
@@ -116,24 +121,6 @@ function packagePathForUnit(unit) {
     versionSourceError(`unidade '${unit}' está fora do repositório`);
   }
   return repoRegularPath(packagePath, `package.json da unidade '${unit}'`);
-}
-
-function semverLessThan(left, right) {
-  const split = value => value.split('+')[0].split(/-(.*)/s);
-  const [leftCore, leftPre] = split(left), [rightCore, rightPre] = split(right);
-  const leftParts = leftCore.split('.').map(BigInt), rightParts = rightCore.split('.').map(BigInt);
-  for (let i = 0; i < 3; i++) if (leftParts[i] !== rightParts[i]) return leftParts[i] < rightParts[i];
-  if (leftPre === undefined || rightPre === undefined) return leftPre !== undefined && rightPre === undefined;
-  const a = leftPre.split('.'), b = rightPre.split('.');
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if (a[i] === b[i]) continue;
-    if (a[i] === undefined || b[i] === undefined) return a[i] === undefined;
-    const an = /^\d+$/.test(a[i]), bn = /^\d+$/.test(b[i]);
-    if (an && bn) return BigInt(a[i]) < BigInt(b[i]);
-    if (an !== bn) return an;
-    return a[i] < b[i];
-  }
-  return false;
 }
 
 function validateVersionSources() {
@@ -488,10 +475,25 @@ function validateResourceUrl(raw, repository, resource) {
   if (!/^\d+$/.test(number)) return null;
   return { url: value, number };
 }
-function enableAutoMerge(prUrl) {
+const githubHost = () => (process.env.GH_HOST ?? "github.com").trim().toLowerCase();
+function deliverProduct(prUrl, options) {
+  const result = delivery({ ...options, url: prUrl });
+  if (!result.legacy) {
+    console.log(result.message);
+    return;
+  }
   const auto = spawnSync("gh", ["pr", "merge", prUrl, "--auto", "--squash"], { cwd: root, encoding: "utf8" });
   if (auto.status === 0) console.log("Auto-merge habilitado — o PR mergeia quando o CI ficar verde.");
-  else console.warn("Auto-merge não habilitado (repo sem allow_auto_merge?) — mergue manualmente após o CI.");
+  else console.warn("Auto-merge sem confirmação. Confira a política e o estado do PR antes de retomar.");
+}
+
+function cmdReconcile(argv) {
+  if (argv.length !== 1) usage();
+  requireGhAuth();
+  const repository = repoSlug();
+  const pr = validateResourceUrl(argv[0], repository, "pull");
+  if (!pr) fail("URL do PR inválido para o repositório.");
+  deliverProduct(pr.url, { root, host: githubHost(), repository, reconcile: true });
 }
 
 function usage() {
@@ -500,6 +502,7 @@ function usage() {
   ship.mjs new (--bug <título> | --feat <título> | --type <${newTypeNames.join("|")}> <título>) [--desc <texto>] [--run <id>]
   ship.mjs plan --target <branch> [--root <diretório>] [--run <id>] [--report <arquivo relativo>] [--context <arquivo relativo>]
   ship.mjs ship <descrição> [--body-file <arquivo>] [--run <id> | [--quality-report <arquivo relativo>] [--quality-context <arquivo relativo>]]
+  ship.mjs reconcile <URL_DO_PR>
   ship.mjs deploy`);
   process.exit(1);
 }
@@ -955,6 +958,14 @@ function cmdShip(argv) {
   if (prUrl && !validateResourceUrl(prUrl, repository, "pull")) {
     fail(`PR existente retornou URL inválida: ${redactUrlForMessage(prUrl)}`);
   }
+  const options = { root, host: githubHost(), repository, branch };
+  const prepared = prepareDelivery({ ...options, url: prUrl });
+  if (prepared.repo.default_branch !== def) fail("Branch padrão divergente. Reconcilie o destino.");
+  if (prepared.resumeOnly) {
+    checkQuality();
+    deliverProduct(prUrl, { ...options, prepared });
+    return;
+  }
   if (!prUrl) {
     checkQuality();
     if (route.legacyFlag) lookupIssueLabel(route);
@@ -969,7 +980,7 @@ function cmdShip(argv) {
     const mergedBody = rawPayload.trim() ? mergePrBody(existingBody, mergePayload, n) : existingBody;
     if (mergedBody !== existingBody) { checkQuality(); gh(["pr", "edit", prUrl, "--body", mergedBody]); }
     checkQuality();
-    enableAutoMerge(prUrl);
+    deliverProduct(prUrl, { ...options, prepared });
     return;
   }
 
@@ -986,7 +997,7 @@ function cmdShip(argv) {
   const excluded = ["[.]factory/runs", "[.]omp"].flatMap(dir =>
     [":(exclude,top,glob)" + dir, ":(exclude,top,glob)" + dir + "/**"]);
   git(["add", "-A", "--", ".", ...excluded]);
-  if (spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: root }).status === 0) {
+  if (spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: root, env: gitEnv }).status === 0) {
     const unpublished = Number(git(["rev-list", "--count", "HEAD", "--not", "--remotes"]));
     if (!unpublished) {
       try {
@@ -1029,7 +1040,7 @@ function cmdShip(argv) {
   }
   console.log(`PR ${prUrl}`);
   checkQuality();
-  enableAutoMerge(prUrl);
+  deliverProduct(prUrl, { ...options, prepared });
 }
 
 function runRollbackCommand(failures, command, failureMessage) {
@@ -1362,6 +1373,7 @@ try {
   if (cmd === "setup") setup();
   else if (cmd === "new") cmdNew(rest);
   else if (cmd === "ship") cmdShip(rest);
+  else if (cmd === "reconcile") cmdReconcile(rest);
   else if (cmd === "plan") cmdPlan(rest);
   else if (cmd === "deploy") await deploy();
   else usage();

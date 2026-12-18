@@ -2,7 +2,7 @@
 
 [Início](../README.md) · [Tarefas e dependências](tarefas-evolucao.md) · [Entrega e versões](releases.md) · [Decisão da F3](piloto.md)
 
-**Proposta de planejamento · 13/12/2026 · base 0.1.0, commit `c754be0`.** Nenhuma fase iniciada. Os comportamentos descritos como objetivos ainda precisam de implementação e validação. O [plano anterior](../plan.md) e as [tarefas F0–F3](../tasks.md) continuam como histórico.
+**Atualização de 14/12/2026.** A proposta original partiu da 0.1.0, commit `c754be0`. F4, F5, F7, F8 e F9 chegaram respectivamente às versões 0.2.0, 0.3.0, 0.4.0, 0.5.0 e [0.6.0](https://github.com/rronqui/Fabrica-Software-Paseo/releases/tag/v0.6.0). F6 foi adiada e está em planejamento. Os [requisitos](../spec.md#f6--governança-automática-de-prs) e as [tarefas da F6](../tasks.md#f6) substituem a proposta de atestação por comentário.
 
 ## Decisão de produto
 
@@ -12,27 +12,27 @@ Entregar seis incrementos que um usuário possa adotar separadamente. Depois de 
 |---|---|---|---|
 | [F4](tarefas-evolucao.md#f4) · Provas por demanda | Iniciar e entregar duas demandas seguidas sem editar a configuração global | O bloqueio atual afeta o próprio desenvolvimento da Fábrica | O operador já consegue repetir o ciclo com a revisão atual |
 | [F5](tarefas-evolucao.md#f5) · Preparação da revisão | Revisores recebem a base correta sem cópia manual | Reduz a intervenção observada no piloto antes de exigir mais provas no PR | Uma demanda local funciona mesmo sem GitHub |
-| [F6](tarefas-evolucao.md#f6) · Revisão vinculada ao PR | Bloquear integração com parecer ausente ou de outra revisão | Fecha a distância entre validação local e o check remoto | Funciona com as rotas atuais e também com PR preparado manualmente |
+| [F6](tarefas-evolucao.md#f6) · Governança automática | Integrar PR comum elegível sem intervenção humana recorrente | Exigir revisão e validação além do CI | Adoção explícita pelo bootstrap. Preservar o fluxo dos projetos que não adotarem a F6 |
 | [F7](tarefas-evolucao.md#f7) · Tipos de demanda | Entregar documentação e manutenção pelo Ship com classificação correta | Resolve o desvio praticado no PR #4 e esclarece o impacto de versão | A entrega usa o procedimento de release já disponível |
 | [F8](tarefas-evolucao.md#f8) · Recuperação | Saber se uma implantação autorizada ficou saudável e como voltar | Só adiciona controles onde existe implantação | Projetos sem serviço continuam encerrando na entrega do pacote |
 | [F9](tarefas-evolucao.md#f9) · Estabilidade observada | Obter um balanço reproduzível de entregas e decidir o escopo de adoção | Aproveita ciclos reais acumulados sem obrigar a aprovar uma expansão | O relatório continua útil mesmo quando recomenda manter supervisão |
 
 ### Dependência técnica e ordem de trabalho
 
-**Uma fase ativa por vez.** A sequência normal é F4 → F5 → F6 → F7 → F8 → F9. Cada fase parte de uma versão aceita, usa contratos públicos existentes e termina com o pacote utilizável. O número identifica o objetivo e seu gate, não fixa uma versão SemVer. Não há uma cadeia de funcionalidades inacabadas entre as fases.
+**Uma fase ativa por vez.** A sequência revista é F4 → F5 → F7 → F8 → F9 → F6. Cada fase parte de uma versão aceita, usa contratos públicos existentes e termina com o pacote utilizável. O número identifica o objetivo e seu gate, não fixa uma versão SemVer. Não há uma cadeia de funcionalidades inacabadas entre as fases.
 
 | Fase | Entrada mínima já existente | Se uma fase anterior não estiver instalada |
 |---|---|---|
 | F4 | Relatório e contexto independentes da política v1, checkout limpo e Ship | Para entregar a própria correção, seguir o caminho assistido abaixo |
 | F5 | Inventário de `begin`, escopo da fatia, checkpoints e despacho | Exercitar no alvo local, sem depender dos argumentos novos do Ship |
-| F6 | Pareceres, validador, GitHub Actions e proteção de `main` | Usar os caminhos explícitos de entrega atuais e a base preservada pelo coordenador |
+| F6 | Provas atuais, Ship, bootstrap, GitHub com proteção estrita, emissão e retorno demonstrados | Usar a base 0.6.0. Sem depender de novo provedor de modelos, serviço ou credencial dedicada para o PR comum |
 | F7 | Convenções do repositório, parser do Ship e política de impacto | Usar configuração v1 válida por alvo. Se F4 estiver presente, compartilhar o parser já estendido |
 | F8 | Configuração de implantação opcional, reversão existente e alvo isolado | Usar o caminho atual de entrega aprovado, mesmo para `fix` ou `feat` |
 | F9 | `summary`, registros de entrega e responsável por observar o resultado | Aceitar histórico anterior e observação manual identificada. Ausência de dado fica explícita |
 
 Reordenar apenas antes da abertura de uma fase, por decisão do responsável pelo produto, revisando os pontos de integração e o próximo corte de versão. F4 e F7 editam o mesmo motor. F5 facilita a obtenção de provas para F6. F8 melhora os dados de recuperação da F9. Essas relações justificam a ordem e pedem regressão dirigida quando os dois incrementos coexistirem. Não exigem publicar dois juntos. Um gate aberto interrompe a sequência. Não antecipar tarefas de outra fase para ocupar agentes.
 
-## Evidências que orientam o plano
+## Evidências da base original de planejamento (0.1.0)
 
 - **Início de demanda.** O [Ship](../ship/bin/ship.mjs) lê caminhos do [bootstrap](../ship.config.json) em `new`. Na cópia examinada faltava o contexto e a verificação do relatório em `planning` retornou `planning baseline is stale`. O comando `plan` verifica uma entrega e, com `--run`, exige promoção Git. Ele não cria o planejamento inicial.
 - **Revisão.** O [exemplo do Paseo](paseo.md) pede uma cópia dos bytes anteriores a RED. O [piloto](piloto.md) registrou intervenções e reentradas. Cinco reservas cobrem o caminho ideal do exemplo. Aumentar o limite esconderia o custo das repetições.
@@ -46,7 +46,7 @@ Reordenar apenas antes da abertura de uma fase, por decisão do responsável pel
 
 ### Como a Fábrica desenvolve a si própria
 
-1. **Fixar a ferramenta da fase.** Conferir `fabrica --version` e registrar a instalação utilizada. A versão disponível no planejamento é 0.1.0. Manter essa instalação separada do checkout e inalterada durante a fase. Os testes exercitam o código candidato. Ensaiar a distribuição nova em destino isolado, inclusive na F5. Usá-la para coordenar a fase seguinte somente após aceitação e verificação da instalação. Preservar a anterior para retorno.
+1. **Fixar a ferramenta da fase.** Conferir `fabrica --version` e registrar a instalação utilizada. A referência original era a 0.1.0. Para a F6 usar a 0.6.0 estável na coordenação e a candidata isolada apenas nas provas e na transição autorizada do Ship e do bootstrap. Manter essa instalação separada do checkout e inalterada durante a fase. Os testes exercitam o código candidato. Ensaiar a distribuição nova em destino isolado, inclusive na F5. Usá-la para coordenar a fase seguinte somente após aceitação e verificação da instalação. Preservar a anterior para retorno.
 2. **Planejar por comportamento.** Uma fase é uma unidade de release. Na [CLI atual](../core/slice.mjs), cada `runId` comporta uma fatia com um ciclo RED/GREEN aceito. Agrupar aceites do mesmo comportamento quando couberem na mesma prova. Para outro comportamento, abrir uma execução própria e vincular os IDs à mesma fase. Não abrir uma execução por ticket administrativo.
 3. **Preparar a demanda.** Guardar o JSON operacional fora do produto. Informar ID, objetivo, aceites, risco, entrega, testes, arquivos de implementação e documentos aplicáveis. Conferir o catálogo atual do Paseo e escolher provedores, modelos, esforço e modos autorizados sem fixá-los nos papéis. Conferir `capacity` e `limit`. O caminho normal curto usa cinco envios e a preparação completa acrescenta três, antes de eventuais reentradas. O orçamento de cada execução deve caber no total autorizado para a fase.
 4. **Preservar a revisão.** A [integração](../core/wave.mjs) confere o inventário do alvo inteiro. Na mesma árvore, concluir e conferir uma fatia antes de iniciar a próxima escrita. Para desenvolvimento simultâneo, usar apenas alvos isolados já autorizados, com escopos independentes, e revalidar a candidata reunida. Na ausência deles, paralelizar leituras e preparação sem escrita no produto. Não criar projetos auxiliares por padrão.
@@ -108,11 +108,11 @@ Registrar o último estado comprovado na issue e no Progress, com SHA, evidênci
 | `RELEASE_READY` | PR de produto integrado, conteúdo conferido e CI verde na branch padrão. PR de versão revisado com `quality` verde, arquivos gerados coerentes, pacote e reversão verificados. | Submeter o merge manual do PR de versão ao responsável pelo produto. |
 | `RELEASED` | Merge de versão autorizado, tag no commit correto, release do GitHub e pacote dessa versão conferidos. Registrar a decisão de adoção separadamente. | Encerrar o gate e liberar a abertura da próxima fase na ordem aprovada. |
 
-Se o GitHub estiver indisponível, conservar o último marco válido e indicar o passo bloqueado. Se uma verificação revelar defeito, invalidar o marco afetado e seus sucessores. Uma alteração de conteúdo após a revisão exige nova validação. Uma alteração gerada de versão exige conferir o diff da versão e seu pacote antes do merge. O ensaio de publicação da F6 está descrito no [backlog](tarefas-evolucao.md#f6).
+Se o GitHub estiver indisponível, conservar o último marco válido e indicar o passo bloqueado. Se uma verificação revelar defeito, invalidar o marco afetado e seus sucessores. Uma alteração de conteúdo após a revisão exige nova validação. Uma alteração gerada de versão exige conferir o diff da versão e seu pacote antes do merge. Na F6, os [marcos adicionais de G6](../tasks.md#f6) exigem `success` nos três controles e conferência final antes de solicitar a integração dos PRs de produto e versão. A espera pelo CI tem prazo definido em F6.01. Ao expirar, retomar pelo mesmo PR sem antecipar o merge. A [transição de política](releases.md#f6) começa com prova isolada. Ativar a regra no alvo somente depois da aprovação técnica e da demonstração do emissor. A volta da F6 inclui restaurar a política antes de retirar o último emissor compatível.
 
 ### Primeira entrega e cortes seguintes
 
-**Resolver a publicação desde a primeira fase.** Na consulta inicial não havia tag remota ou release, o segredo dedicado não aparecia no repositório e a permissão nativa de criação de PR por Actions estava desativada. Revalidar antes da execução. A versão `0.1.0` do pacote não prova uma publicação. Escolher com o responsável uma das rotas já [documentadas](releases.md) antes de contar com ela. Não mudar permissões, cadastrar credenciais ou gerar versões como efeito do planejamento.
+**Histórico de abertura da F4.** Na consulta inicial não havia tag remota ou release, o segredo dedicado não aparecia no repositório e a permissão nativa de criação de PR por Actions estava desativada. Revalidar antes da execução. A versão `0.1.0` do pacote não prova uma publicação. Escolher com o responsável uma das rotas já [documentadas](releases.md) antes de contar com ela. Não mudar permissões, cadastrar credenciais ou gerar versões como efeito do planejamento.
 
 - **Para abrir a F4 com a ferramenta atual**, preparar a demanda em árvore limpa e registrar a prova de planejamento com contexto independente. Conferir `node tdd-orchestrator/bin/quality.mjs check . RELATORIO planning --quality-context CONTEXTO`. Se `new` bloquear por configuração antiga, abrir a issue e a branch pelo fluxo assistido autorizado, com a mesma conferência da base. Para entrega, usar `ship` com caminhos explícitos ou o procedimento assistido do PR #4 com `plan --target BRANCH --report … --context …` e provas de entrega. Nunca reaproveitar o relatório do bootstrap ou desligar a política. Se o fluxo adotado exigir promoção Git, preservar a conferência de [handoff](../core/handoff.mjs).
 - **Um corte por fase.** Preferir um PR de produto com tarefas internas e um PR de versão separado. Se a entrega exigir vários PRs de produto, aplicar validação local, revisão e CI a cada unidade compatível antes de integrá-la. Manter o gate aberto até a conferência do conjunto. Reter o PR de versão até `RELEASE_READY`. Conferir todos os commits desde o último corte, inclusive o histórico inicial. Impedir que outra fase entre no mesmo corte.

@@ -7,7 +7,12 @@ import { createHash } from 'node:crypto';
 const OMIT = new Set(['.git', '.omp', 'node_modules']);
 const HASH = /^[a-f0-9]{64}$/;
 const text = v => typeof v === 'string' && v.trim().length > 0;
+// Diagnostics must not coerce malformed JSON while inspecting other fields.
+const diagnosticLabel = value => typeof value === 'string' ? value : '<invalid>';
 const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const missing = (value, ...keys) => value == null || (object(value) && keys.some(key => value[key] == null));
+// Classify the inputs to this check, independently of the first v1 diagnostic.
+const fieldCause = (value, ...keys) => missing(value, ...keys) ? 'missing' : 'rejected';
 const hash = data => createHash('sha256').update(data).digest('hex');
 const digest = files => hash(JSON.stringify(Object.fromEntries(Object.entries(files).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))));
 const factoryRunPath = file => file === '.factory/runs' || file.startsWith('.factory/runs/');
@@ -126,28 +131,262 @@ export function readQualityContext(root, file, report, reportPath) {
   return contextFromJSON(file, report, reportPath, readQualityJSON(root, file));
 }
 
-function contextFromJSON(file, report, reportPath, value) {
+function contextFromJSON(file, report, reportPath, value, { includeCause = false, losses, rejected } = {}) {
   canonical(file);
-  const forbidden = [reportPath, report.review?.evidence?.path, ...(report.security?.checks ?? []).map(check => check.evidence?.path)];
-  if (forbidden.some(p => typeof p === 'string' && p.toLowerCase() === file.toLowerCase())) throw Error('independent quality context must not be report or receipt');
-  if (!object(value) || value.schema_version !== 1 || typeof value.context_digest !== 'string' || !HASH.test(value.context_digest) || Object.keys(value).some(key => !['schema_version', 'context_digest'].includes(key))) throw Error('invalid independent quality context');
+  // Keep the first v1 diagnostic while inspecting any distinct context.
+  const checks = report?.security?.checks;
+  let firstError;
+  if (report == null || (includeCause && !object(report)) || (checks != null && !Array.isArray(checks))) {
+    firstError = Error('invalid quality report', includeCause ? { cause: fieldCause(report) } : undefined);
+  } else if (checks?.some(check => check == null)) {
+    firstError = Error('security check required', includeCause ? { cause: 'missing' } : undefined);
+  }
+  // Finding evidence must be distinct from the context, but remains eligible as a receipt source.
+  const findings = report?.security?.findings;
+  const findingPaths = Array.isArray(findings) ? findings.map(finding => finding?.evidence?.path) : [];
+  if (proofArtifactPaths(report, [reportPath, ...findingPaths]).has(file.toLowerCase())) {
+    throw firstError ?? Error('independent quality context must not be report or receipt', includeCause ? { cause: 'mismatch' } : undefined);
+  }
+  const fields = { schema_version: version => version === 1, context_digest: digestField };
+  const violation = groupCause(value, fields);
+  const extra = object(value) && Object.keys(value).some(key => !Object.hasOwn(fields, key));
+  if (violation || extra) {
+    // A missing field takes diagnostic precedence even when another rule fails.
+    if (losses) losses.common = true;
+    if (rejected && (violation === 'rejected' || extra)) rejected.common = true;
+    const cause = fieldCause(value, ...Object.keys(fields));
+    firstError ??= Error('invalid independent quality context', includeCause ? { cause } : undefined);
+  }
+  if (firstError) throw firstError;
   return value.context_digest;
 }
 
+const proofReads = () => ({ hashes: new Map(), conflicted: false });
+
 function recordProof(proofs, file, bytes) {
   const sha256 = hash(bytes);
-  if (proofs.has(file) && proofs.get(file) !== sha256) throw Error(`proof changed during validation: ${file}`);
-  proofs.set(file, sha256);
+  if (proofs.hashes.has(file) && proofs.hashes.get(file) !== sha256) {
+    // Keep the first hash for the final comparison, even after A/B/A.
+    proofs.conflicted = true;
+    throw Error(`proof changed during validation: ${file}`);
+  }
+  proofs.hashes.set(file, sha256);
+  return sha256;
 }
 
-function revalidateProofs(root, proofs) {
-  for (const [file, sha256] of proofs) {
-    if (hash(readQualityFile(root, file)) !== sha256) throw Error(`proof changed during validation: ${file}`);
+function revalidateProofs(root, proofs, onLosses) {
+  let stable = false;
+  try {
+    for (const [file, sha256] of proofs.hashes) {
+      if (hash(readQualityFile(root, file)) !== sha256) throw Error(`proof changed during validation: ${file}`);
+    }
+    stable = !proofs.conflicted;
+    return stable;
+  } finally {
+    // A first diagnostic may still be valid for refusal. Signal separately
+    // that it cannot stand in for evidence of a loss in this decision.
+    if (!stable) onLosses?.onUnavailable?.();
   }
 }
 
 function proofReference(value) {
   return object(value) && typeof value.path === 'string' && typeof value.sha256 === 'string' && HASH.test(value.sha256);
+}
+
+const documentationKeys = ['catalog', 'specification', 'guide', 'history'];
+const documentationFields = Object.fromEntries(documentationKeys.map(key => [key, validPath]));
+const changeLists = ['features', 'acceptance', 'tests', 'docs'];
+const requiredChecks = risk => ['secrets', 'dependencies', ...(risk === 'high' ? ['threat-model'] : [])];
+const criterionFields = { id: text, description: text, type: value => ['behavioral', 'normative'].includes(value) };
+const instructionsPresent = context => Array.isArray(context.instructions) &&
+  (context.instructions.length > 0 || text(context.instructions_rationale));
+const evidenceFields = value => proofReference(value) && text(value.path);
+const supportedReport = report => object(report) && report.schema_version === 1;
+const riskCause = security => groupCause(security, {
+  risk: value => ['low', 'medium', 'high'].includes(value), rationale: text,
+});
+// Missing fields prevent approval, but only the checks that need them.
+// A present invalid field independently establishes rejection.
+function groupCause(value, rules) {
+  if (!object(value)) return fieldCause(value);
+  let cause;
+  for (const [key, valid] of Object.entries(rules)) {
+    if (value[key] == null) cause = 'missing';
+    else if (!valid(value[key])) return 'rejected';
+  }
+  return cause;
+}
+
+const affirmative = value => value === true;
+const semanticCause = review => groupCause(review, {
+  documentation_current: affirmative, security_reviewed: affirmative,
+});
+function independenceCause(review) {
+  const cause = groupCause(review, { author: text, reviewer: text, independent: affirmative });
+  if (text(review?.author) && text(review?.reviewer) &&
+      review.author.trim().toLowerCase() === review.reviewer.trim().toLowerCase()) return 'rejected';
+  return cause;
+}
+
+// Keep v1 diagnostics in order. Withdrawal runs the same checks without a
+// checkout, replacing receipt and evidence reads with structural checks.
+function checkContext(context, reject, evidence) {
+  canonicalJSON(context);
+  const identity = groupCause(context, { run_id: text, purpose: text });
+  if (identity) reject('context run_id and purpose required', identity);
+  if (!object(context.environment) || !Object.keys(context.environment).length) reject('context environment required', fieldCause(context.environment));
+  const criteria = new Set();
+  if (!Array.isArray(context.criteria) || !context.criteria.length) reject('context criteria required', fieldCause(context.criteria));
+  for (const criterion of Array.isArray(context.criteria) ? context.criteria : []) {
+    const cause = groupCause(criterion, criterionFields);
+    const duplicate = text(criterion?.id) && criteria.has(criterion.id);
+    if (cause || duplicate) reject('invalid or duplicate context criterion', duplicate ? 'rejected' : cause);
+    if (text(criterion?.id)) criteria.add(criterion.id);
+  }
+  if (!instructionsPresent(context)) reject('context instructions or explicit absence rationale required',
+    fieldCause(Array.isArray(context.instructions) ? context.instructions_rationale : context.instructions));
+  for (const instruction of Array.isArray(context.instructions) ? context.instructions : []) evidence(instruction, 'context instruction');
+}
+
+function documentationUpdated(docs, delta, current) {
+  if (docs == null) return false;
+  if (!Array.isArray(docs)) return undefined;
+  for (const doc of docs) {
+    // Preserve v1 short-circuit order without throwing on a non-text reference.
+    if (typeof doc !== 'string') return undefined;
+    const file = doc.split('#')[0];
+    if (delta.has(file) && current.files[file]) return true;
+  }
+  return false;
+}
+
+function checkChanges(changes, reject, {
+  delta, current, deltaError, fail, checkReference = canonical, referenceError = (file, message) => reject(message, fieldCause(file)),
+} = {}) {
+  const seen = new Set();
+  let missingPath = false;
+  if (!Array.isArray(changes)) reject('changes inventory required', fieldCause(changes));
+  for (const change of Array.isArray(changes) ? changes : []) {
+    if (missing(change, 'path')) missingPath = true;
+    if (!object(change)) { reject('invalid change', fieldCause(change)); continue; }
+    const label = diagnosticLabel(change.path);
+    if (!validPath(change.path)) {
+      reject('invalid change path', fieldCause(change.path));
+      if (delta) continue; // Only the structural pass can proceed without a path.
+    } else {
+      if (seen.has(change.path)) reject(`duplicate change: ${label}`);
+      seen.add(change.path);
+      if (delta && !delta.has(change.path)) deltaError(`change not in delta: ${label}`);
+    }
+    const cause = groupCause(change, { impact: value => ['functional', 'none'].includes(value), reason: text });
+    if (cause) reject(`impact and reason required: ${label}`, cause);
+    for (const field of changeLists) {
+      const values = change[field];
+      if (!Array.isArray(values) || values.some(v => !text(v))) {
+        const malformed = Array.isArray(values) ? values.some(v => v != null && !text(v)) : values != null;
+        reject(`${label}: ${field} must be strings`, malformed ? 'rejected' : 'missing');
+      }
+      if (change.impact === 'functional' && !values?.length) reject(`${label}: functional ${field} required`, fieldCause(values));
+    }
+    for (const field of ['tests', 'docs']) for (const ref of Array.isArray(change[field]) ? change[field] : []) {
+      const file = typeof ref === 'string' ? ref.split('::')[0].split('#')[0] : ref;
+      try { checkReference(file); }
+      catch { referenceError(file, `${label}: invalid ${field} reference: ${diagnosticLabel(ref)}`); }
+    }
+    if (delta && change.impact === 'functional') {
+      const updated = documentationUpdated(change.docs, delta, current);
+      if (updated === undefined) fail('inconclusive', `${label}: cannot compare functional documentation`);
+      else if (!updated) deltaError(`${label}: functional documentation not updated`, fieldCause(change.docs));
+    }
+  }
+  // An absent path leaves coverage unknown for otherwise unmatched files.
+  if (delta) for (const file of delta) if (!seen.has(file)) {
+    deltaError(`unclassified change: ${file}`, missingPath ? 'missing' : fieldCause(changes));
+  }
+}
+
+function checkSecurity(security, reject, checkReceipt, evidence, structural = false) {
+  const checks = security?.checks;
+  if (!Array.isArray(checks)) reject('security checks required', fieldCause(checks));
+  const checkIds = new Set();
+  for (const check of Array.isArray(checks) ? checks : []) {
+    if (!object(check) || !['secrets', 'dependencies', 'threat-model'].includes(check.id) || checkIds.has(check.id)) {
+      reject('invalid or duplicate security check', fieldCause(check, 'id'));
+      // A missing ID prevents receipt reads, not inspection of the fields.
+      if (!structural || !object(check)) continue;
+    } else checkIds.add(check.id);
+    const label = diagnosticLabel(check.id);
+    const cause = groupCause(check, { status: value => ['PASS', 'NA'].includes(value), method: text });
+    if (cause) reject(`${label}: security status/method required`, cause);
+    if (check.status === 'NA' && (!text(check.reason) || /(?:unavailable|not installed|missing tool|indispon[ií]vel|n[aã]o instalad|sem ferramenta)/i.test(check.reason))) reject(`${label}: NA needs content-based reason, not missing tool`, fieldCause(check.reason));
+    if (check.id === 'threat-model' && security.risk === 'high' && check.status !== 'PASS') reject('high risk threat-model must PASS', fieldCause(check.status));
+    checkReceipt(check, label);
+  }
+  for (const id of requiredChecks(security?.risk)) if (!checkIds.has(id)) reject(`missing security check: ${id}`, 'missing');
+  if (!Array.isArray(security?.findings)) reject('security findings array required', fieldCause(security?.findings));
+  const findingIds = new Set();
+  for (const finding of Array.isArray(security?.findings) ? security.findings : []) {
+    const cause = groupCause(finding, {
+      id: text, severity: value => ['critical', 'high', 'medium', 'low'].includes(value),
+      status: value => ['open', 'fixed'].includes(value),
+    });
+    const duplicate = text(finding?.id) && findingIds.has(finding.id);
+    if (cause || duplicate) {
+      reject('invalid security finding', duplicate ? 'rejected' : cause);
+      if (!structural || !object(finding)) continue;
+    }
+    if (text(finding.id)) findingIds.add(finding.id);
+    const label = diagnosticLabel(finding.id);
+    if (finding.status === 'open' && ['critical', 'high'].includes(finding.severity)) reject(`blocking security finding: ${label}`);
+    evidence(finding.evidence, `finding ${label}`);
+  }
+}
+
+function validPath(file) {
+  try { canonical(file); return true; } catch { return false; }
+}
+
+const digestField = value => typeof value === 'string' && HASH.test(value);
+const evidenceCause = value => groupCause(value, { path: validPath, sha256: digestField });
+const receiptDigestCause = owner => groupCause(owner, { revision: digestField, context_digest: digestField });
+
+export function hasQualityReview(review, rejected = undefined) {
+  const causes = [independenceCause(review), semanticCause(review), evidenceCause(review?.evidence), receiptDigestCause(review)];
+  if (rejected && causes.includes('rejected')) rejected.review = true;
+  return !causes.some(Boolean);
+}
+
+export function hasQualityMaterial(report, rejected = undefined) {
+  let valid = true;
+  const commonFailure = (_, category = 'rejected') => {
+    valid = false;
+    if (rejected && category === 'rejected') rejected.common = true;
+  };
+  const collect = cause => {
+    if (cause) commonFailure(null, cause);
+  };
+  const evidence = value => collect(evidenceCause(value));
+  if (!supportedReport(report)) collect(fieldCause(report, 'schema_version'));
+  if (!object(report)) return false;
+  const { baseline, context, changes, documentation, security } = report;
+  // Inspect each envelope independently in both copies. No checkout, digest
+  // comparison or receipt read is required to reject a malformed field.
+  if (!digestField(report.revision)) collect(fieldCause(report.revision));
+  snapshot(baseline, commonFailure, true);
+  collect(groupCause(documentation, documentationFields));
+  collect(riskCause(security));
+  checkSecurity(security, commonFailure, check => {
+    evidence(check.evidence);
+    collect(receiptDigestCause(check));
+  }, evidence, true);
+  checkChanges(changes, commonFailure);
+  if (!object(context)) collect(fieldCause(context));
+  else {
+    collect(groupCause(context.environment, { branch: value => text(value) && value.trim() === value }));
+    try { checkContext(context, commonFailure, evidence); }
+    catch { commonFailure('invalid JSON context'); }
+  }
+  return valid;
 }
 
 function artifactRole(value) {
@@ -160,32 +399,73 @@ function artifactRole(value) {
 }
 
 function proofArtifactPaths(report, extra = []) {
+  const checks = report?.security?.checks;
   return new Set([
     ...extra,
-    report.review?.evidence?.path,
-    ...(report.security?.checks ?? []).map(check => check?.evidence?.path),
+    report?.review?.evidence?.path,
+    ...(Array.isArray(checks) ? checks : []).map(check => check?.evidence?.path),
   ].filter(text).map(file => file.toLowerCase()));
 }
 
 // Internal consumer seam: fingerprint the exact bytes used by this validation,
 // not a separately reread/reconstructed graph. This is distinct from context.
-export function validateQualityReportFile(root, reportPath, contextPath, stage = 'delivery') {
-  const proofs = new Map();
-  const reportBytes = readQualityFile(root, reportPath);
+export function validateQualityReportFile(root, reportPath, contextPath, stage = 'delivery',
+  { includeCause = false, onLosses } = {}) {
+  const proofs = proofReads();
+  const read = file => {
+    if (includeCause) {
+      try { canonical(file); }
+      catch (error) { throw Error(error.message, { cause: file == null ? 'missing' : 'rejected' }); }
+    }
+    return readQualityFile(root, file);
+  };
+  const reportBytes = read(reportPath);
   recordProof(proofs, reportPath, reportBytes);
   const report = parseQualityJSON(reportBytes);
-  const contextBytes = readQualityFile(root, contextPath);
-  recordProof(proofs, contextPath, contextBytes);
-  const expectedContextDigest = contextFromJSON(contextPath, report, reportPath, parseQualityJSON(contextBytes));
+  const rejected = onLosses ? { common: false, review: false } : undefined;
+  const losses = onLosses ? {
+    common: !hasQualityMaterial(report, rejected),
+    review: !hasQualityReview(report?.review, rejected),
+  } : undefined;
+  let expectedContextDigest;
+  try {
+    const contextBytes = read(contextPath);
+    recordProof(proofs, contextPath, contextBytes);
+    expectedContextDigest = contextFromJSON(contextPath, report, reportPath, parseQualityJSON(contextBytes), {
+      includeCause, losses, rejected,
+    });
+  } catch (error) {
+    // The context alone can establish a loss. Recheck all consumed bytes
+    // before the caller can use either the observations or the first cause.
+    if (losses) {
+      let stable;
+      try { stable = revalidateProofs(root, proofs, onLosses); }
+      catch { throw error; }
+      losses.common ||= error.cause === 'missing' || error.cause === 'rejected';
+      rejected.common ||= error.cause === 'rejected';
+      if (stable && (losses.common || losses.review)) onLosses(losses, rejected);
+    }
+    throw error;
+  }
+  // Structural absence can coexist with a refusal from a different origin.
+  // Publish both observations only after revalidating the consumed bytes.
   const validation = validateQualityInternal(root, report, {
     stage,
+    includeCause,
+    losses,
+    rejected,
     expectedContextDigest,
     forbiddenPaths: [reportPath, contextPath],
   }, proofs);
   // The report must remain the exact artifact that was consumed through the
   // validation decision, not merely the object parsed before context loading.
-  revalidateProofs(root, proofs);
-  return { ...validation, report: validation.ok ? report : null, proofDigest: validation.ok ? digest(Object.fromEntries(proofs)) : null };
+  const stable = revalidateProofs(root, proofs, onLosses);
+  // The v1 default cause also covers diagnostics without a proven loss.
+  // Supply the empty result in that case instead of blaming both controls.
+  if (stable && losses && (losses.common || losses.review || validation.cause === 'rejected')) {
+    onLosses(losses, rejected);
+  }
+  return { ...validation, report: validation.ok ? report : null, proofDigest: validation.ok ? digest(Object.fromEntries(proofs.hashes)) : null };
 }
 
 // Bounded README navigation adapted from OpenBot-Skill-Workflow/quality-control.mjs.
@@ -314,13 +594,14 @@ function inlineDestination(text,start,codeEnds,image=false){
  if(i>=limit)return bounded();
  return text[i]===')'?{destination,end:i+1}:null;
 }
-function localMarkdownLinks(text,root,readme){
+function localMarkdownLinks(text,root,readme,unreadable){
  const links=new Set();let hidden=null;for(const block of markdownProseBlocks(text)){text=block.text;const codeEnds=block.eligible?inlineCodeEnds(text):new Map();
  for(let i=0;i<text.length;i++){
   if(hidden){const close=rawTextClose(text,i,hidden);if(close===null)break;hidden=null;i=close-1;continue;}
   if(block.eligible&&markdownEscape(text,i)){i++;continue;}const token=literalInlineToken(text,i);if(token?.rawTag){hidden=token.rawTag;i=token.end-1;continue;}const end=token?.end??codeEnds.get(i);if(end){i=end-1;continue;}if(!block.eligible)continue;const image=text[i]==='!'&&text[i+1]==='[';if(text[i]!=='['&&!image)continue;const parsed=inlineDestination(text,image?i+1:i,codeEnds,image);if(!parsed)continue;i=parsed.end-1;if(image)continue;
   try{const raw=parsed.destination.split('#')[0];if(!raw||/%(?:2f|5c|00)/i.test(raw))continue;const dest=decodeURIComponent(raw);if(/[\\:\u0000-\u001f]/.test(dest)||path.isAbsolute(dest)||raw.split('/').some(p=>/%2e/i.test(p)&&['.','..'].includes(decodeURIComponent(p))))continue;
-   const file=path.relative(root,path.resolve(root,readme,'..',dest)).split(path.sep).join('/');readQualityFile(root,file);links.add(file);
+   const file=path.relative(root,path.resolve(root,readme,'..',dest)).split(path.sep).join('/');
+   try{readQualityFile(root,file);links.add(file);}catch{unreadable.add(file);}
   }catch{/* Malformed/unsafe links cannot satisfy document coverage. */}
  }}
  return links;
@@ -353,60 +634,103 @@ export function captureInventory(projectRoot) {
   return { files, digest: digest(files) };
 }
 
-function snapshot(value, errors) {
-  if (!object(value) || !object(value.files) || !HASH.test(value.digest)) { errors.push('baseline inventory required'); return false; }
+function snapshot(value, reject, structural = false) {
+  // Keep the original v1 diagnostic path. Structural inspection also
+  // requires string hashes, even when a value would coerce to one.
+  const validDigest = structural ? digestField : sha => HASH.test(sha);
+  const cause = groupCause(value, { files: object, digest: validDigest });
+  if (cause) {
+    reject('baseline inventory required', cause);
+    if (!structural || !object(value?.files)) return false;
+  }
   const names = new Set();
   for (const [file, sha] of Object.entries(value.files)) {
-    try { canonical(file); } catch { errors.push(`invalid baseline path: ${file}`); }
-    if (factoryRunPath(file) || file.split('/').some(p => OMIT.has(p.toLowerCase()))) errors.push(`excluded baseline path: ${file}`);
-    if (!HASH.test(sha)) errors.push(`invalid baseline hash: ${file}`);
-    if (names.has(file.toLowerCase())) errors.push(`colliding baseline path: ${file}`);
+    try { canonical(file); } catch { reject(`invalid baseline path: ${file}`); }
+    if (factoryRunPath(file) || file.split('/').some(p => OMIT.has(p.toLowerCase()))) reject(`excluded baseline path: ${file}`);
+    if (!validDigest(sha)) reject(`invalid baseline hash: ${file}`, fieldCause(sha));
+    if (names.has(file.toLowerCase())) reject(`colliding baseline path: ${file}`);
     names.add(file.toLowerCase());
   }
-  if (digest(value.files) !== value.digest) errors.push('baseline digest mismatch');
-  return true;
+  return !cause;
 }
 
 export function validateQuality(projectRoot, report, { stage = 'delivery', expectedContextDigest } = {}) {
-  const proofs = new Map();
+  const proofs = proofReads();
   const validation = validateQualityInternal(projectRoot, report, { stage, expectedContextDigest }, proofs);
   try { revalidateProofs(projectRoot, proofs); }
   catch (error) { return { ok: false, errors: [...validation.errors, error.message] }; }
   return validation;
 }
 
-function validateQualityInternal(projectRoot, report, { stage, expectedContextDigest, forbiddenPaths = [] }, proofs) {
+function validateQualityInternal(projectRoot, report, { stage, expectedContextDigest, forbiddenPaths = [], includeCause, losses, rejected }, proofs) {
   const errors = [];
+  // Keep the first specific cause: a stale revision can also invalidate receipts.
+  // Existing consumers still receive only the original errors and verdict.
+  let cause;
+  let origin = 'common';
+  // Implicit rejections contribute to withdrawal without setting the first
+  // specific v1 cause. Comparisons and uncertain reads remain diagnostics only.
+  const reject = (message, category = 'rejected') => {
+    if (losses) losses[origin] = true;
+    if (rejected && category === 'rejected') rejected[origin] = true;
+    errors.push(message);
+  };
+  const fail = (category, message) => {
+    cause ??= category;
+    if (category === 'missing' || category === 'rejected') reject(message, category);
+    else errors.push(message);
+  };
+  const verdict = () => {
+    const result = { ok: errors.length === 0, errors };
+    if (includeCause && !result.ok) result.cause = cause ?? 'rejected';
+    return result;
+  };
   try {
     const root = rootPath(projectRoot);
     if (!['planning', 'delivery'].includes(stage)) throw Error('unknown quality stage');
-    if (!object(report) || report.schema_version !== 1) throw Error('quality schema_version must be 1');
-    if (!snapshot(report.baseline, errors)) return { ok: false, errors };
+    if (!supportedReport(report)) {
+      fail(missing(report, 'schema_version') ? 'missing' : 'rejected', 'quality schema_version must be 1');
+      return verdict();
+    }
+    if (!snapshot(report.baseline, reject)) {
+      if (missing(report.baseline, 'files', 'digest')) cause = 'missing';
+      return verdict();
+    }
+    const baselineMatches = digest(report.baseline.files) === report.baseline.digest;
+    if (!baselineMatches) errors.push('baseline digest mismatch');
     const current = captureInventory(root);
     const security = report.security;
-    if (!object(security) || !['low', 'medium', 'high'].includes(security.risk) || !text(security.rationale)) errors.push('security risk and rationale required');
+    const risk = riskCause(security);
+    if (risk) reject('security risk and rationale required', risk);
     const context = report.context;
-    if (!object(context)) throw Error('quality context required');
-    canonicalJSON(context);
-    if (!text(context.run_id) || !text(context.purpose)) errors.push('context run_id and purpose required');
-    if (!object(context.environment) || !Object.keys(context.environment).length) errors.push('context environment required');
-    const criteria = new Set();
-    if (!Array.isArray(context.criteria) || !context.criteria.length) errors.push('context criteria required');
-    for (const criterion of Array.isArray(context.criteria) ? context.criteria : []) {
-      if (!object(criterion) || !text(criterion.id) || !text(criterion.description) || !['behavioral', 'normative'].includes(criterion.type) || criteria.has(criterion.id)) errors.push('invalid or duplicate context criterion');
-      criteria.add(criterion?.id);
+    if (!object(context)) {
+      fail(context == null ? 'missing' : 'rejected', 'quality context required');
+      return verdict();
     }
-    const evidence = (value, label) => {
+    // Apply the same reference and path checks at every hop. Only failures
+    // after this preflight can be inconclusive reads.
+    const evidence = (value, label, visited) => {
+      const absent = missing(value, 'path', 'sha256');
+      if (absent || !evidenceFields(value)) {
+        if (rejected && evidenceCause(value) === 'rejected') rejected[origin] = true;
+        return fail(absent ? 'missing' : 'rejected', `${label} evidence: path and sha256 required`);
+      }
+      try { canonical(value.path); }
+      catch (error) { return fail('rejected', `${label} evidence: ${error.message}`); }
+      if (visited) {
+        const key = value.path.toLowerCase();
+        if (artifacts.has(key)) throw Error('receipt source must be an original proof, not a quality artifact');
+        if (visited.has(key)) throw Error('receipt source cycle');
+        visited.add(key);
+      }
       try {
-        if (!object(value) || typeof value.sha256 !== 'string' || !HASH.test(value.sha256)) throw Error('path and sha256 required');
         const bytes = readQualityFile(root, value.path);
-        if (hash(bytes) !== value.sha256) throw Error('hash mismatch');
-        recordProof(proofs, value.path, bytes);
+        // Revalidate consumed bytes even when the declared hash differs.
+        if (recordProof(proofs, value.path, bytes) !== value.sha256) return fail('mismatch', `${label} evidence: hash mismatch`);
         return bytes;
-      } catch (error) { errors.push(`${label} evidence: ${error.message}`); }
+      } catch (error) { fail('inconclusive', `${label} evidence: ${error.message}`); }
     };
-    if (!Array.isArray(context.instructions) || (!context.instructions.length && !text(context.instructions_rationale))) errors.push('context instructions or explicit absence rationale required');
-    for (const instruction of Array.isArray(context.instructions) ? context.instructions : []) evidence(instruction, 'context instruction');
+    checkContext(context, reject, evidence);
     if (stage === 'planning') {
       if (current.digest !== report.baseline.digest) errors.push('planning baseline is stale');
       for (const field of ['documentation', 'security', 'review']) if (!text(report.plan?.[field])) errors.push(`plan.${field} required`);
@@ -419,22 +743,31 @@ function validateQualityInternal(projectRoot, report, { stage, expectedContextDi
       }
       return { ok: errors.length === 0, errors };
     }
-    const contextDigest = qualityContextDigest(report);
-    if (typeof expectedContextDigest !== 'string' || !HASH.test(expectedContextDigest)) errors.push('independent expected context digest required');
-    else if (expectedContextDigest !== contextDigest) errors.push('independent expected context digest mismatch');
-    if (report.revision !== current.digest) errors.push('stale report revision');
+    // The digest consumes these envelopes before their detailed checks below.
+    // A malformed in-memory record is distinct from an unreadable file.
+    const incomplete = missing(report, 'revision', 'changes', 'documentation', 'review', 'security') ||
+      missing(security, 'checks', 'findings');
+    if (incomplete) cause ??= 'missing';
+    let contextDigest;
+    try { contextDigest = qualityContextDigest(report); }
+    catch (error) {
+      if (report.review !== undefined && !object(report.review)) origin = 'review';
+      // Preserve the v1 digest diagnostic, but an absent envelope cannot
+      // independently disqualify the remaining evidence.
+      const missingFinding = Array.isArray(security?.findings) && security.findings.includes(null);
+      cause ??= 'rejected';
+      reject(error.message, incomplete || missingFinding ? 'missing' : 'rejected');
+      return verdict();
+    }
+    if (typeof expectedContextDigest !== 'string' || !HASH.test(expectedContextDigest)) reject('independent expected context digest required');
+    else if (expectedContextDigest !== contextDigest) fail('mismatch', 'independent expected context digest mismatch');
+    if (report.revision !== current.digest) fail('stale', 'stale report revision');
     const artifacts = proofArtifactPaths(report, forbiddenPaths);
     const proofSource = (sourceRef, label, ownerPath) => {
       let reference = sourceRef;
       const visited = new Set([ownerPath.toLowerCase()]);
       while (true) {
-        if (!object(reference) || typeof reference.path !== 'string') throw Error('receipt source path required');
-        canonical(reference.path);
-        const key = reference.path.toLowerCase();
-        if (artifacts.has(key)) throw Error('receipt source must be an original proof, not a quality artifact');
-        if (visited.has(key)) throw Error('receipt source cycle');
-        visited.add(key);
-        const sourceBytes = evidence(reference, `${label} source`);
+        const sourceBytes = evidence(reference, `${label} source`, visited);
         if (!sourceBytes) return;
         let source;
         try { source = parseQualityJSON(sourceBytes); } catch { return; }
@@ -445,77 +778,74 @@ function validateQualityInternal(projectRoot, report, { stage, expectedContextDi
         // shape. Only then does it participate in the controlled proof graph.
         const nested = source.source;
         if (!object(nested) || (!Object.hasOwn(nested, 'path') && !Object.hasOwn(nested, 'sha256'))) return;
-        if (!proofReference(nested)) throw Error('receipt source proof reference invalid');
         reference = nested;
       }
     };
     const receipt = (owner, label, isReview = false) => {
+      const invalid = (category, message) => fail(category, `${label} receipt evidence: ${message}`);
       try {
-        if (owner?.context_digest !== contextDigest) throw Error('receipt owner context mismatch');
+        if (owner?.context_digest !== contextDigest) {
+          return invalid(missing(owner, 'context_digest') ? 'missing' : 'mismatch', 'receipt owner context mismatch');
+        }
         const bytes = evidence(owner?.evidence, label);
         if (!bytes) return;
         const value = parseQualityJSON(bytes);
-        if (!object(value) || value.revision !== current.digest || value.context_digest !== contextDigest || value.context_digest !== expectedContextDigest) throw Error('receipt revision/context mismatch');
-        if (isReview && (value.author !== owner.author || value.reviewer !== owner.reviewer)) throw Error('receipt author/reviewer identity mismatch');
-        if (typeof value.source?.path !== 'string') throw Error('receipt source path required');
+        if (!object(value) || value.revision !== current.digest || value.context_digest !== contextDigest ||
+            value.context_digest !== expectedContextDigest) {
+          const cause = missing(value, 'revision', 'context_digest') ? 'missing' :
+            !object(value) ? 'rejected' : value.revision !== current.digest ? 'stale' : 'mismatch';
+          return invalid(cause, 'receipt revision/context mismatch');
+        }
+        if (isReview && (value.author !== owner.author || value.reviewer !== owner.reviewer)) {
+          return invalid(missing(value, 'author', 'reviewer') ? 'missing' : 'mismatch', 'receipt author/reviewer identity mismatch');
+        }
         proofSource(value.source, label, owner.evidence.path);
-      } catch (error) { errors.push(`${label} receipt evidence: ${error.message}`); }
+      } catch (error) {
+        invalid(error instanceof SyntaxError ? 'inconclusive' : 'rejected', error.message);
+      }
     };
     const delta = new Set([...Object.keys(report.baseline.files), ...Object.keys(current.files)].filter(f => report.baseline.files[f] !== current.files[f]));
-    const seen = new Set();
-    const changes = report.changes;
-    if (!Array.isArray(changes)) errors.push('changes inventory required');
-    for (const change of Array.isArray(changes) ? changes : []) {
-      if (!object(change)) { errors.push('invalid change'); continue; }
-      try { canonical(change.path); } catch { errors.push('invalid change path'); continue; }
-      if (seen.has(change.path)) errors.push(`duplicate change: ${change.path}`);
-      seen.add(change.path);
-      if (!delta.has(change.path)) errors.push(`change not in delta: ${change.path}`);
-      if (!['functional', 'none'].includes(change.impact) || !text(change.reason)) errors.push(`impact and reason required: ${change.path}`);
-      for (const field of ['features', 'acceptance', 'tests', 'docs']) {
-        if (!Array.isArray(change[field]) || change[field].some(v => !text(v))) errors.push(`${change.path}: ${field} must be strings`);
-        if (change.impact === 'functional' && !change[field]?.length) errors.push(`${change.path}: functional ${field} required`);
-      }
-      for (const field of ['tests', 'docs']) for (const ref of Array.isArray(change[field]) ? change[field] : []) {
-        try { regular(root, ref.split('::')[0].split('#')[0]); } catch { errors.push(`${change.path}: invalid ${field} reference: ${ref}`); }
-      }
-      if (change.impact === 'functional' && !change.docs?.some(doc => delta.has(doc.split('#')[0]) && current.files[doc.split('#')[0]])) errors.push(`${change.path}: functional documentation not updated`);
-    }
-    for (const file of delta) if (!seen.has(file)) errors.push(`unclassified change: ${file}`);
-    let readme = '';
-    try { readme = readQualityFile(root, 'README.md').toString('utf8'); } catch { errors.push('README.md required'); }
-    const linked = localMarkdownLinks(readme, root, 'README.md');
-    for (const key of ['catalog', 'specification', 'guide', 'history']) {
+    // A different checkout or baseline can legitimately produce another delta.
+    const sameRevision = report.revision === current.digest;
+    const diagnostic = message => errors.push(message);
+    const deltaError = baselineMatches && sameRevision ? reject : diagnostic;
+    // A failed read alone is inconclusive. A malformed path or an omission
+    // from the matching inventory can be established without another read.
+    const referenceError = (file, message) => {
+      try { canonical(file); } catch { return reject(message, fieldCause(file)); }
+      const tracked = !factoryRunPath(file) && !file.split('/').some(p => OMIT.has(p.toLowerCase()));
+      if (sameRevision && tracked && !Object.hasOwn(current.files, file)) reject(message);
+      else diagnostic(message);
+    };
+    checkChanges(report.changes, reject, {
+      delta, current, deltaError, fail, referenceError, checkReference: file => regular(root, file),
+    });
+    let readme;
+    try { readme = readQualityFile(root, 'README.md').toString('utf8'); } catch { referenceError('README.md', 'README.md required'); }
+    const unreadable = new Set();
+    const linked = localMarkdownLinks(readme ?? '', root, 'README.md', unreadable);
+    for (const key of documentationKeys) {
       const file = report.documentation?.[key];
-      try { regular(root, file); } catch { errors.push(`documentation.${key}: regular file required`); }
-      if (file !== 'README.md' && !linked.has(file)) errors.push(`README missing documentation link: ${key}`);
+      try { regular(root, file); } catch { referenceError(file, `documentation.${key}: regular file required`); }
+      if (file !== 'README.md' && !linked.has(file)) {
+        const linkError = sameRevision && readme !== undefined && !unreadable.has(file) ? reject : diagnostic;
+        linkError(`README missing documentation link: ${key}`, fieldCause(file));
+      }
     }
+    // Include failures down the receipt's source chain, even after a prior error.
+    origin = 'review';
     const review = report.review;
-    if (!object(review) || !text(review.author) || !text(review.reviewer) || review.author.trim().toLowerCase() === review.reviewer.trim().toLowerCase() || review.independent !== true) errors.push('independent review with author and reviewer required');
-    if (review?.revision !== current.digest) errors.push('stale review revision');
-    if (review?.documentation_current !== true || review?.security_reviewed !== true) errors.push('semantic documentation and security review required');
+    const independence = independenceCause(review);
+    if (independence) reject('independent review with author and reviewer required', independence);
+    if (review?.revision !== current.digest) fail(missing(review, 'revision') ? 'missing' : 'stale', 'stale review revision');
+    const semantic = semanticCause(review);
+    if (semantic) reject('semantic documentation and security review required', semantic);
     receipt(review, 'review', true);
-    const checks = security?.checks;
-    if (!Array.isArray(checks)) errors.push('security checks required');
-    const checkIds = new Set();
-    for (const check of Array.isArray(checks) ? checks : []) {
-      if (!object(check) || !['secrets', 'dependencies', 'threat-model'].includes(check.id) || checkIds.has(check.id)) { errors.push('invalid or duplicate security check'); continue; }
-      checkIds.add(check.id);
-      if (!['PASS', 'NA'].includes(check.status) || !text(check.method)) errors.push(`${check.id}: security status/method required`);
-      if (check.status === 'NA' && (!text(check.reason) || /(?:unavailable|not installed|missing tool|indispon[ií]vel|n[aã]o instalad|sem ferramenta)/i.test(check.reason))) errors.push(`${check.id}: NA needs content-based reason, not missing tool`);
-      if (check.id === 'threat-model' && security.risk === 'high' && check.status !== 'PASS') errors.push('high risk threat-model must PASS');
-      if (check.revision !== current.digest) errors.push(`${check.id}: stale security revision`);
-      receipt(check, check.id);
-    }
-    for (const id of ['secrets', 'dependencies', ...(security?.risk === 'high' ? ['threat-model'] : [])]) if (!checkIds.has(id)) errors.push(`missing security check: ${id}`);
-    if (!Array.isArray(security?.findings)) errors.push('security findings array required');
-    const findingIds = new Set();
-    for (const finding of Array.isArray(security?.findings) ? security.findings : []) {
-      if (!object(finding) || !text(finding.id) || findingIds.has(finding.id) || !['critical', 'high', 'medium', 'low'].includes(finding.severity) || !['open', 'fixed'].includes(finding.status)) { errors.push('invalid security finding'); continue; }
-      findingIds.add(finding.id);
-      if (finding.status === 'open' && ['critical', 'high'].includes(finding.severity)) errors.push(`blocking security finding: ${finding.id}`);
-      evidence(finding.evidence, `finding ${finding.id}`);
-    }
-  } catch (error) { errors.push(error.message); }
-  return { ok: errors.length === 0, errors };
+    origin = 'common';
+    checkSecurity(security, reject, (check, label) => {
+      if (check.revision !== current.digest) fail(missing(check, 'revision') ? 'missing' : 'stale', `${label}: stale security revision`);
+      receipt(check, label);
+    }, evidence);
+  } catch (error) { fail('inconclusive', error.message); }
+  return verdict();
 }
