@@ -84,7 +84,9 @@ export async function requestReview(run,adapter,axis,fallbackReason,retryReason)
     '\nBase preservada para leitura: '+JSON.stringify(copies)+'. Ausências iniciais: '+JSON.stringify(absent)+'.'+
     ' Leia pessoalmente a base e a candidata. Registre em evidence o arquivo, um detalhe verificável exclusivo da base e a diferença observada na candidata.'+
     ' Para arquivo novo, registre a ausência inicial e o que foi acrescentado. Se faltar acesso à base, informe BLOCKED com findings vazio.'+
-    ' Informe status PASS ou BLOCKED e inclua no JSON findings como lista, vazia quando não houver achados.'+
+    ' Retorne status PASS quando não houver achados ou quando restarem apenas P2/P3 (preservando P2/P3 em findings para acompanhamento).'+
+    ' Reserve status BLOCKED estritamente para defeitos P0/P1 demonstráveis ou falta de acesso à base.'+
+    ' Inclua no JSON findings como lista, vazia quando não houver achados.'+
     ' Cada achado deve ter title,body,priority (0-3),confidence (0-1),file_path,line_start,line_end.'+
     (last ? '\nEvidência adicional para a nova leitura: '+retryReason : '');
   const assignmentId=history.length ? taskId+(history.length+1) : taskId;
@@ -111,6 +113,12 @@ function observed(state,id) {
   return job;
 }
 
+function blockedOnlyMinor(reports) {
+  return reports.some(({ result }) => result.status === 'BLOCKED' &&
+    Array.isArray(result.findings) && result.findings.length > 0 &&
+    result.findings.every(finding => finding.priority > 1));
+}
+
 function reviewed(state) {
   const revision=integrated(state);
   const reports=axes.map(axis=>observed(state,reviewId(axis)));
@@ -118,7 +126,15 @@ function reviewed(state) {
     authors:state.jobs.filter(job=>job.writes.length && job.executionId).map(job=>job.executionId),
     assignments:reports.map(({assignmentId,axis,role,files})=>({assignmentId,axis,role,files})),
     returns:reports.map(({assignmentId,executionId,result})=>({...result,assignmentId,executionId}))});
-  if (!review.ok) throw Error('Review blocked');
+  if (!review.ok) {
+    const round=state.reviewRound ?? 1;
+    const max=state.maxReviewRounds ?? 2;
+    if (review.findings.some(finding=>finding.priority<=1) && round>=max && !state.roundOverrideReason) {
+      throw Error('BLOCKED: review round limit reached');
+    }
+    if (blockedOnlyMinor(reports)) throw Error('Review protocol violation: BLOCKED with only P2/P3 findings');
+    throw Error('Review blocked');
+  }
   return review;
 }
 
@@ -185,6 +201,19 @@ export function status(run) {
       if (validation && ['failed','completed'].includes(validation.state)) {
         try { approved(state); }
         catch (error) { return {status:'BLOCKED',reason:error.message}; }
+      }
+      if (state.integration.revision && axes.every(axis=>{
+        const job=state.jobs.filter(j=>j.taskId===reviewId(axis) && j.state!=='absent').at(-1);
+        return job?.state==='completed' && job.valid && !blockedReader(job,state.integration.revision);
+      })) {
+        try { reviewed(state); }
+        catch (error) {
+          const round=state.reviewRound ?? 1;
+          const max=state.maxReviewRounds ?? 2;
+          return error.message==='BLOCKED: review round limit reached'
+            ? {status:'BLOCKED',reason:error.message,reviewRound:round,maxReviewRounds:max}
+            : {status:'BLOCKED',reason:error.message};
+        }
       }
     } catch (error) { return {status:'STALE',reason:error.message}; }
   }

@@ -55,6 +55,7 @@ export async function prepare(run,adapter,step) {
     'Demanda confirmada: '+JSON.stringify(alignment),
     draft ? 'Consolide os cinco documentos em UTF-8 explícito e confira o conteúdo gravado.' : 'Confronte os documentos com as decisões sem receber a conclusão de quem escreveu.',
     'Arquivos autorizados na ordem de especificação, plano, tarefas, contrato e guia: '+JSON.stringify(documents),
+    ...(alignment.risk==='high' ? ['Para risco alto, explicite a fronteira de ameaças (threat-model): ativos, fronteiras de confiança, vetores no escopo e exclusões ou riscos aceitos antes de liberar RED.'] : []),
     'Confira consumidores, erros, migração e impacto funcional. Retorne COMPLETE só com os cinco documentos efetivamente cobertos, senão INCOMPLETE.',
     'Em sources liste exclusivamente os documentos da atribuição efetivamente conferidos. Para COMPLETE são os cinco caminhos relativos do formato abaixo. Registre outros insumos, parecer e limitações em evidence.'
   ].join('\n');

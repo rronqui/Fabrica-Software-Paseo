@@ -23,7 +23,9 @@ function roleContext({implementer,alignment,specialties: enabled=[]}, {role,axis
   if (role==='spec-kit-author') refs.push('alignment/references/domain-modeling.md','alignment/references/writing-for-agents.md');
   const reviewer=role==='deep-reviewer' || role==='peer-reviewer';
   if (reviewer) refs.push('deep-review/SKILL.md','deep-review/references/fresh-review.md','tdd-orchestrator/references/quality-policy.md');
-  if (reviewer && axis==='technical' && alignment?.risk==='high') refs.push('deep-review/references/application-security.md');
+  if (alignment?.risk==='high' && ((reviewer && axis==='technical') || role==='architect' || role==='spec-kit-author' || role==='validator')) {
+    refs.push('deep-review/references/application-security.md');
+  }
   const checking=reviewer || role==='validator' || role==='refactorer';
   if (role==='frontend-developer' || (checking && implementer==='frontend-developer')) {
     refs.push('tdd-orchestrator/references/frontend-design.md','deep-review/references/accessibility.md');

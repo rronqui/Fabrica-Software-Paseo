@@ -4,8 +4,34 @@ import {inventory,checkNewSliceBase,preserveSliceBase} from './store.mjs';
 import {prove} from './proof.mjs';
 import {documentation,planningSteps,preparedRevision} from './planning.mjs';
 
+const validRunId = value => typeof value === 'string' && /^[a-zA-Z0-9][\w.-]{0,100}$/.test(value);
+const positiveInt = value => Number.isSafeInteger(value) && value > 0;
+
+function reviewRoundConfig(plan) {
+  const { reviewRound, maxReviewRounds, parentRunId, roundOverrideReason } = plan;
+  if (reviewRound === undefined && maxReviewRounds === undefined && parentRunId === undefined && roundOverrideReason === undefined) {
+    return {};
+  }
+  const round = reviewRound === undefined ? 1 : reviewRound;
+  const max = maxReviewRounds === undefined ? 2 : maxReviewRounds;
+  if (!positiveInt(round) || !positiveInt(max)) throw Error('Invalid review round limit');
+  if (parentRunId !== undefined && (!validRunId(parentRunId) || parentRunId === plan.runId)) {
+    throw Error('Invalid parentRunId');
+  }
+  if (round > 1 && !validRunId(parentRunId)) throw Error('Follow-up review round requires a valid parentRunId');
+  const override = typeof roundOverrideReason === 'string' ? roundOverrideReason.trim() : '';
+  if (round > max && !override) throw Error('BLOCKED: review round limit reached');
+  return {
+    reviewRound: round,
+    maxReviewRounds: max,
+    ...(parentRunId ? { parentRunId } : {}),
+    ...(override ? { roundOverrideReason: override } : {}),
+  };
+}
+
 export function begin(run,root,plan) {
   const {runId,capacity,limit,options,allowedProviders,tests,sources,demand}=plan;
+  const roundConfig=reviewRoundConfig(plan);
   const alignment=align(demand);
   const documents=documentation(plan,alignment);
   const implementer=plan.implementer ?? 'backend-developer';
@@ -20,7 +46,7 @@ export function begin(run,root,plan) {
   if (run.read().version) throw Error('Slice already initialized');
   checkNewSliceBase(root,runId,names);
   const checkpoint=initialize(run,{runId,capacity,limit,options,allowedProviders,maxCost:plan.maxCost ?? null,
-    tests,sources,alignment,tasks,root,documents,implementer,specialties:plan.specialties ?? [],baseline:inventory(root)});
+    tests,sources,alignment,tasks,root,documents,implementer,specialties:plan.specialties ?? [],...roundConfig,baseline:inventory(root)});
   preserveSliceBase(checkpoint.value);
   return checkpoint;
 }
