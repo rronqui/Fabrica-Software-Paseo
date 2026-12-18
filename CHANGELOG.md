@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.6.0...v0.7.0) (2026-12-18)
+
+
+### Features
+
+* automatizar a governança de pull requests ([#25](https://github.com/rronqui/Fabrica-Software-Paseo/issues/25)) ([82daf07](https://github.com/rronqui/Fabrica-Software-Paseo/commit/82daf072a4c8152a503f4997b4eaa151b290415c))
+
 ## [0.6.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.5.0...v0.6.0) (2026-12-14)
 
 
