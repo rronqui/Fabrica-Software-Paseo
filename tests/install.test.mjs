@@ -99,3 +99,77 @@ test('refuses an implicit target, a redirected path, and a case alias without mo
   assert.deepEqual(fs.readdirSync(dest), ['license']);
   assert.equal(fs.readFileSync(path.join(dest, 'license'), 'utf8'), 'foreign spelling');
 });
+
+test('handles retired managed files safely on check and reinstall while still rejecting unsafe manifest paths', (t) => {
+  const { dest } = fixture(t);
+  const live = name => path.join(dest, name);
+  const sha = bytes => {
+    const { createHash } = process.getBuiltinModule('node:crypto');
+    return createHash('sha256').update(bytes).digest('hex');
+  };
+  assert.equal(run('--dest', dest).status, 0);
+
+  const manifestFile = live('.factory-install/manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  const batch = '11111111-1111-4111-8111-111111111111';
+  const origBytes = Buffer.from('original before older install');
+  const cleanBytes = Buffer.from('retired installed file');
+  const editedInstalledBytes = Buffer.from('retired installed before edit');
+  fs.mkdirSync(live(`.factory-install/backups/${batch}`), { recursive: true });
+  fs.writeFileSync(live(`.factory-install/backups/${batch}/retired-original.txt`), origBytes);
+  fs.writeFileSync(live('retired-original.txt'), cleanBytes);
+  fs.writeFileSync(live('retired-clean.txt'), cleanBytes);
+  fs.writeFileSync(live('retired-edited.txt'), 'user local modification');
+  manifest.files['retired-original.txt'] = {
+    installed: sha(cleanBytes),
+    original: { batch, hash: sha(origBytes), mode: 0o644 },
+  };
+  manifest.files['retired-clean.txt'] = { installed: sha(cleanBytes), original: null };
+  manifest.files['retired-edited.txt'] = { installed: sha(editedInstalledBytes), original: null };
+  fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+
+  const checked = run('--dest', dest, '--check');
+  assert.equal(checked.status, 1, checked.stderr);
+  assert.ok(JSON.parse(checked.stdout).drift.includes('retired-clean.txt'));
+
+  fs.writeFileSync(live('README.md'), 'changed before read-only failure');
+  fs.chmodSync(live('README.md'), 0o444);
+  try {
+    const failed = run('--dest', dest);
+    assert.equal(failed.status, 1, 'read-only target must fail transaction preflight');
+    assert.equal(fs.existsSync(live('retired-clean.txt')), true, 'retired file must survive failed transaction');
+    assert.equal(fs.readFileSync(live('retired-clean.txt'), 'utf8'), 'retired installed file');
+    assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(manifestFile, 'utf8')).files, 'retired-clean.txt'), true);
+  } finally {
+    fs.chmodSync(live('README.md'), 0o644);
+  }
+
+  const upgraded = run('--dest', dest);
+  assert.equal(upgraded.status, 0, upgraded.stderr);
+  assert.equal(fs.existsSync(live('retired-clean.txt')), false);
+  assert.equal(fs.readFileSync(live('retired-original.txt'), 'utf8'), 'original before older install');
+  assert.equal(fs.readFileSync(live('retired-edited.txt'), 'utf8'), 'user local modification');
+  const after = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  for (const retired of ['retired-clean.txt', 'retired-original.txt', 'retired-edited.txt']) {
+    assert.equal(Object.hasOwn(after.files, retired), false);
+  }
+  assert.equal(run('--dest', dest, '--check').status, 0);
+
+  for (const unsafe of [
+    '../escape.txt',
+    '.factory-install/evil.txt',
+    '.FACTORY-INSTALL/evil.txt',
+    '.omp/evil.txt',
+    '.OMP/evil.txt',
+    'a//b.txt',
+    'a\\b.txt',
+  ]) {
+    const poisoned = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+    poisoned.files[unsafe] = { installed: sha(cleanBytes), original: null };
+    fs.writeFileSync(manifestFile, `${JSON.stringify(poisoned, null, 2)}\n`);
+    const bad = run('--dest', dest);
+    assert.equal(bad.status, 1, `must reject unsafe path ${unsafe}`);
+    assert.match(bad.stderr, /invalid managed path/i);
+    fs.writeFileSync(manifestFile, `${JSON.stringify(after, null, 2)}\n`);
+  }
+});

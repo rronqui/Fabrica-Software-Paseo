@@ -25,7 +25,15 @@ function reevaluate(proof, previous, events) {
   return fresh;
 }
 
-function publishRenewal({ run, privateDir, remote }, candidate, viaShip = false, completedAt = Date.now()) {
+const waitClock = new Int32Array(new SharedArrayBuffer(4));
+
+function nextTickAfter(minExclusive) {
+  const min = (minExclusive ?? 0) + 1;
+  while (Date.now() < min) Atomics.wait(waitClock, 0, 0, Math.max(1, min - Date.now()));
+  return Date.now();
+}
+
+function publishRenewal({ run, privateDir, remote }, candidate, viaShip = false, completedAt = nextTickAfter(candidate.renewal?.suspendedAt)) {
   write(privateDir, 'proof.json', candidate);
   write(privateDir, 'proof.json.renewal.json', { ...candidate.renewal, completedAt,
     review: candidate.review, validation: candidate.validation });
@@ -89,9 +97,10 @@ test('Q128a AC6.3/4/7 · desarme histórico pendente verifica compartilhamento e
 
 test('Q128b AC6.3/4/7 · merge de 41 na recuperação após falha de listagem mantém 42 renovável com e sem SHA', t => {
   const sha = 'c'.repeat(40);
-  for (const mode of ['sha', 'late']) {
-    const setup = scenario(t, { direct: true, productOnly: true });
+  for (const [route, mode] of [['reconcile', 'sha'], ['reconcile', 'late'], ['ship', 'sha']]) {
+    const setup = scenario(t, { existing: route === 'ship', direct: route === 'reconcile', productOnly: route === 'reconcile' });
     const { run, remote, privateDir, proof } = setup;
+    const invoke = () => route === 'ship' ? run() : resume(run, remote.number);
     remote.draft = true;
     remote.number = proof.proven.prNumber = 42;
     write(privateDir, 'proof.json', proof);
@@ -108,15 +117,15 @@ test('Q128b AC6.3/4/7 · merge de 41 na recuperação após falha de listagem ma
     assert.equal(first.status, 1);
     assert.equal(first.calls.filter(a => a.includes('--disable-auto')).length, 1);
     const prev = receipt(privateDir);
-    assert.ok(prev.suspended && Number.isSafeInteger(prev.suspendedAt), `${mode}: gravar suspendedAt na suspensão alheia`);
+    assert.ok(prev.suspended && Number.isSafeInteger(prev.suspendedAt), `${route}/${mode}: gravar suspendedAt na suspensão alheia`);
     assert.equal(prev.otherBaseMerge?.target?.prNumber, 41);
     assert.equal(mode === 'sha' ? prev.otherBaseMerge.integrated : prev.otherBaseMerge.mergeObserved,
       mode === 'sha' ? sha : true);
 
     remote.number = 42;
     remote.session.armed = false;
-    refused(resume(run, 42), `${mode}: 42 exige renovação`);
-    const renewed = publishRenewal(setup, reevaluate(proof, prev, []));
+    refused(invoke(), `${route}/${mode}: 42 exige renovação`);
+    const renewed = publishRenewal(setup, reevaluate(proof, prev, []), route === 'ship');
     assert.equal(renewed.status, 0, renewed.stderr);
     const current = receipt(privateDir);
     assert.ok(current.proof.eligible && !current.suspended && current.ref !== prev.ref);

@@ -144,6 +144,8 @@
     "ship/lib/f6-decision.mjs",
     "ship/lib/f6-github.mjs",
     "ship/lib/f6-publish.mjs",
+    "ship/lib/f6-state.mjs",
+    "ship/lib/f6-store.mjs",
     "ship/lib/f6-version.mjs",
     "ship/references/integrated-delivery.md",
     "spec.md",

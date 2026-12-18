@@ -469,7 +469,15 @@ function reevaluate(proof, previous, events) {
   return fresh;
 }
 
-function publishRenewal({ run, privateDir, remote }, candidate, completedAt = Date.now()) {
+const waitClock = new Int32Array(new SharedArrayBuffer(4));
+
+function nextTickAfter(minExclusive) {
+  const min = (minExclusive ?? 0) + 1;
+  while (Date.now() < min) Atomics.wait(waitClock, 0, 0, Math.max(1, min - Date.now()));
+  return Date.now();
+}
+
+function publishRenewal({ run, privateDir, remote }, candidate, completedAt = nextTickAfter(candidate.renewal?.suspendedAt)) {
   write(privateDir, 'proof.json', candidate);
   write(privateDir, 'proof.json.renewal.json', { ...candidate.renewal, completedAt,
     review: candidate.review, validation: candidate.validation });
