@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.7.0...v0.8.0) (2026-12-18)
+
+
+### Features
+
+* impor governança anti-loop nas revisões e planejamento ([#29](https://github.com/rronqui/Fabrica-Software-Paseo/issues/29)) ([#30](https://github.com/rronqui/Fabrica-Software-Paseo/issues/30)) ([84e3835](https://github.com/rronqui/Fabrica-Software-Paseo/commit/84e38356889b497012e737e09b8c72db10e6290a))
+
 ## [0.7.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.6.0...v0.7.0) (2026-12-18)
 
 
