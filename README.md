@@ -14,7 +14,7 @@ A Fábrica coordena agentes de código para levar uma demanda dos critérios de 
 
 ## O que está disponível
 
-A versão [0.1.0](package.json) foi adotada para **demandas locais acompanhadas**. O piloto verificou a integridade de um pacote e detectou uma cópia alterada em um único bit. Consulte o [histórico das provas](docs/execucao.md) e a [decisão de adoção](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/piloto.md).
+A distribuição atual está na versão [0.7.0](package.json) (com F4–F9 entregues; adoção comprovada para **demandas locais acompanhadas**). O piloto inicial na 0.1.0 verificou a integridade de um pacote e detectou uma cópia alterada em um único bit. Consulte o [histórico das provas](docs/execucao.md) e a [decisão de adoção](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/piloto.md).
 
 - **Escolha por demanda.** Os papéis descrevem responsabilidades. O plano informa as opções permitidas de provedor, modelo e esforço. O adaptador consulta o catálogo do Paseo antes de delegar.
 - **Execução recuperável.** Cada envio tem identidade, escopo e revisão. O registro local permite investigar uma interrupção ou entregar a coordenação a outra pessoa.
@@ -58,7 +58,7 @@ A primeira conferência pode sair com código 1 por arquivos ausentes. Leia o di
 <details>
 <summary>Referência rápida da CLI para quem está com a distribuição local</summary>
 
-Use este roteiro com a candidata da F5 em ambiente isolado para validação ou com uma versão que inclua F5 após o aceite. Comece com uma pasta separada e uma função já importável em `ativos.mjs`, como `export function ativos(itens) { return itens; }`. Deixe `ativos.test.mjs` ausente no alvo inicial para o cenário de arquivo novo. Salve o plano fora do alvo. Substitua as opções em maiúsculas pelo que foi autorizado e verificado com `paseo --json provider models -- PROVEDOR`. Este exemplo usa uma opção elegível para todas as fases. Prefira acrescentar uma opção restrita a leitura com perfil `review` para as revisões.
+Use este roteiro com qualquer versão a partir da v0.3.0 (que inclui a F5). Comece com uma pasta separada e uma função já importável em `ativos.mjs`, como `export function ativos(itens) { return itens; }`. Deixe `ativos.test.mjs` ausente no alvo inicial para o cenário de arquivo novo. Salve o plano fora do alvo. Substitua as opções em maiúsculas pelo que foi autorizado e verificado com `paseo --json provider models -- PROVEDOR`. Este exemplo usa uma opção elegível para todas as fases. Prefira acrescentar uma opção restrita a leitura com perfil `review` para as revisões.
 
 ```json
 {
@@ -161,11 +161,11 @@ No clone da Fábrica, execute `npm ci --ignore-scripts`, `npm run hooks:install`
 | [Política de qualidade](tdd-orchestrator/references/quality-policy.md) | Provas exigidas, documentação, segurança e revisão. |
 | [Licença](LICENSE) e [atribuições](NOTICE) | Origem dos materiais e condições de uso. |
 
-**F6 em planejamento após a 0.6.0.** Hoje a proteção exige `quality`. A proposta acrescenta `fabrica/review` e `fabrica/validation` para manter a integração automática dos PRs comuns elegíveis. O Ship só solicitará a integração após três resultados `success` e uma nova conferência da revisão. A decisão sobre a versão continua separada. A ativação depende de ensaio e autorização por repositório. Consulte [requisitos](spec.md#f6--governança-automática-de-prs), [tarefas e gates](tasks.md#f6) e [implantação e retorno](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/releases.md#f6).
+**F6 entregue na v0.7.0 (ativação opt-in por repositório).** Projetos sem adesão mantêm a proteção padrão com `quality`. Ao ativar a F6 via `release-bootstrap/scripts/f6.mjs`, o repositório passa a exigir também `fabrica/review` e `fabrica/validation`, mantendo a integração automática dos PRs comuns elegíveis após três resultados `success` e reconferência da revisão. A decisão sobre a versão continua separada e manual. A ativação depende de ensaio e autorização por repositório. Consulte [requisitos](spec.md#f6--governança-automática-de-prs), [tarefas e gates](tasks.md#f6) e [implantação e retorno](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/releases.md#f6).
 
 ## F4 · Abrir e entregar uma demanda com suas provas
 
-**Proposta em construção.** Use estes exemplos com uma versão que inclua F4 após o aceite. Execute a partir da raiz do alvo. Para a demanda `demanda-a`, prepare `.factory/runs/demanda-a/quality.json` com a prova de planejamento vigente e `quality-context.json` com o digest do contexto do relatório aprovado de forma independente. Inclua no relatório de planejamento os campos do digest da política vigente, entre eles `revision`, `changes`, `documentation`, `security.checks` e `security.findings`. Em um clone da Fábrica que também seja o alvo, abra a demanda.
+**Disponível desde a v0.2.0.** Execute a partir da raiz do alvo. Para a demanda `demanda-a`, prepare `.factory/runs/demanda-a/quality.json` com a prova de planejamento vigente e `quality-context.json` com o digest do contexto do relatório aprovado de forma independente. Inclua no relatório de planejamento os campos do digest da política vigente, entre eles `revision`, `changes`, `documentation`, `security.checks` e `security.findings`. Em um clone da Fábrica que também seja o alvo, abra a demanda.
 
 ```powershell
 node ship/bin/ship.mjs new --feat "Melhorar busca" --run demanda-a
@@ -185,7 +185,7 @@ Na consolidação de A+B, prepare um relatório que cubra da base de A à saída
 
 ## F5 · Preservar a base da fatia automaticamente
 
-**Proposta em construção.** O [roteiro da primeira demanda](#primeira-demanda) demonstra a preservação automática com uma candidata isolada. Na rota completa a base antecede a escrita de draft. Na curta antecede RED. O coordenador retoma a demanda e verifica a comparação dos dois eixos na mesma candidata. O procedimento de [estado e retomada](#estado-e-retomada) cobre cópias perdidas ou divergentes e execuções antigas. [Escopo e aceites](spec.md#f5--preservar-a-base-da-fatia-automaticamente) · [Evolução da F5](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/tarefas-evolucao.md#f5).
+**Disponível desde a v0.3.0.** O [roteiro da primeira demanda](#primeira-demanda) demonstra a preservação automática da base da fatia. Na rota completa a base antecede a escrita de draft. Na curta antecede RED. O coordenador retoma a demanda e verifica a comparação dos dois eixos na mesma candidata. O procedimento de [estado e retomada](#estado-e-retomada) cobre cópias perdidas ou divergentes e execuções antigas. [Escopo e aceites](spec.md#f5--preservar-a-base-da-fatia-automaticamente) · [Evolução da F5](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/tarefas-evolucao.md#f5).
 
 ## F7 · Abrir e entregar por tipo
 
@@ -217,7 +217,7 @@ Se precisar voltar à versão anterior, preserve a issue, a branch, os commits e
 
 ## F8 · Operação e recuperação
 
-**Pacote.** A CLI sem serviço dispensa endpoint e banco. Antes de atualizar, preserve o pacote 0.4.0 aprovado, seu hash de referência e o registro `.factory-install`. Para voltar à 0.4.0, suspenda a adoção e a promoção e proteja as alterações locais. Confira o hash do pacote com o valor aprovado e extraia-o à parte. Na origem 0.4.0 extraída, reinstale diretamente no mesmo destino com `node install.mjs --dest DESTINO`. Execute `node install.mjs --dest DESTINO --check` sem divergências e confirme que `node DESTINO/bin/factory.mjs --version` informa `0.4.0`. Se faltar prova ou houver divergência, interrompa. Não retome automaticamente. [Desfazer a instalação](#se-você-acabou-de-clonar-o-repositório) com `--rollback` não seleciona a 0.4.0. A reinstalação afeta apenas o pacote. Confira o serviço manualmente.
+**Pacote.** A CLI sem serviço dispensa endpoint e banco. Antes de atualizar, preserve o pacote anterior aprovado (ex.: `0.6.0`), seu hash de referência e o registro `.factory-install`. Para voltar a uma versão anterior, suspenda a adoção e a promoção e proteja as alterações locais. Confira o hash do pacote com o valor aprovado e extraia-o à parte. Se a versão anterior possuir menos arquivos gerenciados do que a atual (como ao voltar da `0.7.0` para a `0.6.0`), instale em um **destino isolado novo** com `node install.mjs --dest NOVO_DESTINO` (o `install.mjs` da versão anterior recusa manifestos que contenham arquivos gerenciados novos). Execute `node install.mjs --dest DESTINO --check` sem divergências e confirme `node DESTINO/bin/factory.mjs --version`. Se faltar prova ou houver divergência, interrompa. Não retome automaticamente. [Desfazer a instalação](#se-você-acabou-de-clonar-o-repositório) com `--rollback` não seleciona uma versão anterior. A reinstalação afeta apenas o pacote. Confira o serviço manualmente.
 
 **Dados persistentes.** Antes de uma implantação incompatível, o responsável pelos dados deve verificar o backup, apresentar prova de restauração, identificar até onde a mudança é reversível e registrar a decisão de prosseguir ou parar. Sem qualquer prova aplicável, limite conhecido ou decisão favorável, bloqueie essa implantação. Um snapshot sozinho não comprova restauração. Voltar a revisão do serviço não desfaz uma migração de dados.
 
