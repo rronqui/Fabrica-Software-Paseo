@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="338" viewBox="0 0 880 338" role="img" aria-labelledby="title">
+  <title id="title">node examples/demo.mjs — demo-1</title>
+  <rect width="880" height="338" rx="18" fill="#09152c"/>
+  <path d="M0 50h880" stroke="#29425d"/>
+  <g fill="#7391ad"><circle cx="30" cy="25" r="6"/><circle cx="51" cy="25" r="6"/><circle cx="72" cy="25" r="6"/></g>
+  <g font-family="Consolas,DejaVu Sans Mono,monospace" font-size="23">
+    <text x="850" y="32" fill="#a4bcd3" font-size="19" text-anchor="end">bin/factory.mjs</text>
+    <text x="34" y="90" fill="#71f5d3">$ <tspan fill="#f4fbff">node examples/demo.mjs</tspan></text>
+    <text x="60" y="130" fill="#b8cde4">runId</text><text x="433" y="130" fill="#e6f2ff">demo-1</text>
+    <text x="60" y="165" fill="#b8cde4">begin.status</text><text x="433" y="165" fill="#71f5d3">READY</text>
+    <text x="60" y="200" fill="#b8cde4">route</text><text x="433" y="200" fill="#e6f2ff">short</text>
+    <text x="60" y="235" fill="#b8cde4">current.status</text><text x="433" y="235" fill="#f7ce77">PENDING</text>
+    <text x="60" y="270" fill="#b8cde4">handoff.jobs.length</text><text x="433" y="270" fill="#e6f2ff">0</text>
+    <text x="60" y="305" fill="#b8cde4">handoff.nextAction</text><text x="433" y="305" fill="#e6f2ff">Preparar RED</text>
+  </g>
+</svg>
