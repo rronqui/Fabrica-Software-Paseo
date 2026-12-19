@@ -4,7 +4,7 @@
 
 Use este roteiro para experimentar a Fábrica com uma função pequena e dados fictícios. A primeira parte cria uma demanda local e permite consultar seu estado **sem solicitar uma sessão de agente**. A segunda envia trabalho real ao Paseo e pode consumir a cota do provedor.
 
-Se você já executou o [ensaio local do README](../README.md#se-você-acabou-de-clonar-o-repositório), pode reutilizar a pasta de teste com a função original intacta. Preserve o histórico de `demo-1`. Este guia abre outra demanda, `ativos-1`, com as opções autorizadas do seu ambiente.
+A [demonstração do README](../README.md#primeira-demanda) remove a pasta temporária ao terminar. Aqui você vai criar um alvo persistente e abrir a demanda `ativos-1` com as opções autorizadas do seu ambiente.
 
 ## 1. Escolha onde trabalhar
 
@@ -181,7 +181,7 @@ Em uma sessão nova, informe a pasta original e o ID. Peça ao coordenador que l
 | `STALE` ou `Unexpected change` | Confira o inventário, inclusive arquivos novos. Preserve mudanças e histórico. Revalide a revisão afetada. |
 | `Unknown run or root changed` | Confirme o ID e restaure o caminho original, incluindo `.factory/runs`. Não edite checkpoints à mão. |
 
-Uma reabertura reutiliza a base íntegra, inclusive em execuções legadas com cópias que conferem com `baseline.files`. Se a captura parar após o checkpoint inicial, `status` e `summary` continuam disponíveis no mesmo ID. Outro `begin` com esse ID é recusado, assim como um `begin` com cópias órfãs preexistentes. Cópia esperada ausente ou divergente bloqueia nova reserva e envio. Preserve o histórico e reconcilie atribuições anteriores. Para recuperar, obtenha autorização externa ao fluxo de `begin` e comprove a origem dos bytes e o SHA-256 inicial no caminho canônico. Preserve qualquer cópia divergente como evidência antes de restaurar e confira a base antes de retomar. Somente bytes originais comprovados podem ser restaurados. Se forem irrecuperáveis, abandone a tentativa e inicie outra demanda com novo ID sobre a base reconciliada. [Contrato da F5](../contracts/interface-contract.md#10-f5--base-preservada-da-fatia).
+Uma reabertura reutiliza a base íntegra, inclusive em execuções legadas com cópias que conferem com `baseline.files`. Se a captura parar após o checkpoint inicial, `status` e `summary` continuam disponíveis no mesmo ID. Outro `begin` com esse ID é recusado, assim como um `begin` com cópias órfãs preexistentes. Cópia esperada ausente ou divergente bloqueia nova reserva e envio. Preserve o histórico e reconcilie atribuições anteriores. Para recuperar, obtenha autorização externa ao fluxo de `begin` e comprove a origem dos bytes e o SHA-256 inicial no caminho canônico. Preserve qualquer cópia divergente como evidência antes de restaurar e confira a base antes de retomar. Somente bytes originais comprovados podem ser restaurados. Se forem irrecuperáveis, abandone a tentativa e inicie outra demanda com novo ID sobre a base reconciliada. [Contrato de preservação da base](../contracts/interface-contract.md#10-f5--base-preservada-da-fatia).
 
 ## Quando o exemplo curto não basta
 

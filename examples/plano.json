@@ -1,0 +1,36 @@
+{
+  "runId": "demo-1",
+  "capacity": 1,
+  "limit": 5,
+  "allowedProviders": [
+    "PROVEDOR"
+  ],
+  "options": [
+    {
+      "provider": "PROVEDOR",
+      "model": "MODELO",
+      "effort": "ESFORCO",
+      "mode": "MODO",
+      "capabilities": [
+        "read",
+        "write",
+        "test"
+      ],
+      "profile": "development"
+    }
+  ],
+  "demand": {
+    "goal": "Filtrar itens ativos em ativos.mjs.",
+    "criteria": [
+      "Criar uma nova lista com os itens cujo campo ativo seja exatamente true, na ordem original e sem alterar a entrada, inclusive quando vazia."
+    ],
+    "risk": "low",
+    "delivery": "local"
+  },
+  "tests": [
+    "ativos.test.mjs"
+  ],
+  "sources": [
+    "ativos.mjs"
+  ]
+}

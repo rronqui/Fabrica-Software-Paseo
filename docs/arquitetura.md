@@ -69,7 +69,7 @@ Leia as qualificações abaixo como evidência do **projeto**. As listas dos fab
 
 | ADE ou forma de uso | Situação na Fábrica | O que isso permite |
 |---|---|---|
-| [Paseo Desktop](https://paseo.sh/docs) no Windows | Integração exercitada com a versão 0.21.2 | Catálogo, espaços locais, envio, coleta, retomada, revisão e validação em demandas acompanhadas. Ver [provas](execucao.md) e [piloto](piloto.md). |
+| [Paseo Desktop](https://paseo.sh/docs) no Windows | Integração exercitada com a versão 0.21.2 | Catálogo, espaços locais, envio, coleta, retomada, revisão e validação em demandas acompanhadas. Ver [provas](execucao.md) e [piloto](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/piloto.md). |
 | Paseo em outro sistema | Caminho de CLI previsto pelo adaptador | Fora do Windows, ele chama `paseo` pelo PATH. CI no Ubuntu e ensaios no WSL não comprovam o ciclo completo com o daemon e todos os provedores nesses sistemas. |
 | [T3 Code](https://github.com/pingdotgg/t3code) | Sem adaptador próprio no repositório | Pode servir para consultar os procedimentos. Executar a CLI atual em seu terminal ainda delega ao Paseo. |
 | [Orca](https://orca.dev/) | Sem adaptador próprio no repositório | A existência de sessões e worktrees no ADE não implementa a passagem de identidades e provas da Fábrica. |
@@ -101,7 +101,7 @@ O coordenador fornece `allowedProviders` e `options` no plano. O núcleo compara
 1. Registre SO, versões, provedor, modo e capacidades autorizadas. Confira `paseo --json provider ls` e `paseo --json provider models -- PROVEDOR`.
 2. Em um alvo descartável, valide uma atribuição de leitura. Confira o diretório, a identidade, o formato da resposta e a revisão. Compare o solicitado com a escolha e os campos efetivamente observados.
 3. Para anunciar suporte de escrita, rode o [exemplo completo](paseo.md) com teste real, revisão por instâncias distintas e validação. Retome uma atribuição após encerrar o processo do coordenador e confira que ela não foi duplicada.
-4. Registre falhas, limites e condições de retorno. Para outro ADE, implemente e teste as operações equivalentes a `catalog`, `workspace`, `start`, `find`, `inspect`, `parseResult` e `cancel`. Integre a seleção do adaptador à CLI. Consulte [testes do adaptador](../tests/paseo.test.mjs) e [testes do despacho](../tests/dispatch.test.mjs).
+4. Registre falhas, limites e condições de retorno. Para outro ADE, implemente e teste as operações equivalentes a `catalog`, `workspace`, `start`, `find`, `inspect`, `parseResult` e `cancel`. Integre a seleção do adaptador à CLI. Consulte [testes do adaptador](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/tests/paseo.test.mjs) e [testes do despacho](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/tests/dispatch.test.mjs).
 
 ## Limites operacionais
 
