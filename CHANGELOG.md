@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.8.0...v0.8.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* incluir o exemplo offline e seus guias na instalação portátil ([b49e087](https://github.com/rronqui/Fabrica-Software-Paseo/commit/b49e087cac207876bc014d3dd17ed8de262949f6))
+
 ## [0.8.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.7.0...v0.8.0) (2026-12-18)
 
 
