@@ -4,6 +4,8 @@
 
 Use este roteiro para experimentar a Fábrica com uma função pequena e dados fictícios. A primeira parte cria uma demanda local e permite consultar seu estado **sem solicitar uma sessão de agente**. A segunda envia trabalho real ao Paseo e pode consumir a cota do provedor.
 
+Se você já executou o [ensaio local do README](../README.md#se-você-acabou-de-clonar-o-repositório), pode reutilizar a pasta de teste com a função original intacta. Preserve o histórico de `demo-1`. Este guia abre outra demanda, `ativos-1`, com as opções autorizadas do seu ambiente.
+
 ## 1. Escolha onde trabalhar
 
 | Local | O que fica ali |
@@ -32,7 +34,7 @@ Se o comando `fabrica` estiver instalado, ele pode substituir `node bin/factory.
 
 ## 3. Monte um exemplo sem dados reais
 
-Use qualquer versão a partir da v0.3.0 (que inclui a F5). Em uma pasta nova fora da Fábrica, crie `ativos.mjs` com o conteúdo abaixo. Deixe `ativos.test.mjs` ausente para que o fluxo também cubra um arquivo novo. A função existe desde o começo para que a primeira falha seja uma asserção sobre o filtro.
+Em uma pasta de ensaio fora da Fábrica, crie `ativos.mjs` com o conteúdo abaixo. Deixe `ativos.test.mjs` ausente para que o fluxo também cubra um arquivo novo. A função existe desde o começo para que a primeira falha seja uma asserção sobre o filtro.
 
 ```js
 export function ativos(itens) {
@@ -90,7 +92,7 @@ node bin/factory.mjs summary ALVO ativos-1
 node bin/factory.mjs status ALVO ativos-1
 ```
 
-**Resultado esperado** — `begin` devolve `route: short` e `status: READY`. Em seguida, `current.status` é `PENDING`, com `jobs` vazio. O alinhamento foi concluído e o trabalho ainda não foi delegado. Essa verificação não garante que o catálogo aceite os valores do plano. Se quiser apenas conhecer o fluxo, pare aqui.
+**Resultado esperado** — `begin` devolve `route: short` e `status: READY`. Em seguida, `current.status` é `PENDING`, com `handoff.jobs` vazio no resumo. O alinhamento foi concluído e o trabalho ainda não foi delegado. Essa verificação não garante que o catálogo aceite os valores do plano. Se quiser apenas conhecer o fluxo, pare aqui.
 
 Para uma pergunta material, o plano pode incluir `demand.questions` como lista de textos. Em `BLOCKED`, responda antes de enviar trabalho com `node bin/factory.mjs answer ALVO ativos-1 respostas.json`. O arquivo contém uma lista como `[{"question":"Preservar a ordem?","answer":"Sim"}]`. Reproduza o texto da pergunta registrada. Editar o plano externo depois de `begin` não atualiza o checkpoint.
 
@@ -142,7 +144,13 @@ node bin/factory.mjs collect ALVO ativos-1 Review-requirements
 
 Com dois lugares livres, `review ALVO ativos-1` solicita as duas leituras. Se `deep-reviewer` estiver indisponível desde o início, `review ALVO ativos-1 both "MOTIVO"` seleciona `peer-reviewer` para a rodada. Em série, use o nome do primeiro eixo no lugar de `both`. O fallback vale para a rodada inteira.
 
-Depois dos dois pareceres válidos e sem bloqueios, solicite a validação.
+Confira os dois pareceres na mesma revisão antes de pedir a validação. Siga o [protocolo de revisão](../deep-review/SKILL.md) para decidir o próximo passo.
+
+- **Apenas P2 ou P3.** O parecer deve retornar `PASS` e manter os achados em `findings` para acompanhamento. Um `BLOCKED` só com essas prioridades viola o protocolo.
+- **P0 ou P1 comprovado.** Interrompa a promoção e trate a causa. Para abrir uma segunda rodada de correção, use um novo `runId` e inclua `"reviewRound": 2` e `"parentRunId": "ativos-1"` na raiz do novo plano. Desde a versão 0.8.0, o limite padrão é de duas rodadas. Se o bloqueio persistir, replaneje com o responsável antes de prosseguir. O núcleo exige uma justificativa em `roundOverrideReason` para ultrapassar o limite configurado.
+- **Falta de acesso à base.** Um parecer `BLOCKED` com `findings` vazio por esse motivo requer [recuperação do acesso](#5-retomar-sem-duplicar-trabalho).
+
+Com os dois pareceres válidos e sem bloqueios, solicite a validação.
 
 ```sh
 node bin/factory.mjs validate ALVO ativos-1

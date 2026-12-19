@@ -2,7 +2,7 @@
 
 [Início](../README.md) · [Uso no Paseo](paseo.md) · [Arquitetura](arquitetura.md)
 
-O repositório público é [rronqui/Fabrica-Software-Paseo](https://github.com/rronqui/Fabrica-Software-Paseo). A branch padrão é `main`. O pacote Node é privado e o fluxo não publica no npm. A unidade de versão é a raiz (versão atual `0.7.0`, partida inicial `0.1.0`).
+O repositório público é [rronqui/Fabrica-Software-Paseo](https://github.com/rronqui/Fabrica-Software-Paseo). A branch padrão é `main`. O pacote Node é privado e o fluxo não publica no npm. A versão da distribuição vem do [package.json](../package.json) da raiz. Confira as mudanças de cada versão no [changelog](../CHANGELOG.md).
 
 ## Preparar um clone
 
@@ -81,7 +81,21 @@ Os históricos locais, provas da execução, inventário da máquina e backups f
 
 ## Implantação e recuperação
 
-**Pacote.** A CLI sem serviço dispensa endpoint e banco. Preserve antes da atualização o pacote anterior aprovado (ex.: `0.6.0`), seu hash e o registro `.factory-install`. [Desfazer a instalação](../README.md#se-você-acabou-de-clonar-o-repositório) com `--rollback` restaura o estado original gerenciado e pode remover a CLI se o destino era vazio. Não seleciona a versão anterior. Para voltar a uma versão anterior, suspenda a adoção e a promoção, preserve as evidências e proteja as alterações locais. Confira o hash aprovado e extraia o pacote à parte. Se a versão anterior possuir menos arquivos gerenciados (como ao voltar da `0.7.0` para a `0.6.0`), instale em um **destino isolado novo** com `node install.mjs --dest NOVO_DESTINO` (o `install.mjs` da versão anterior recusa manifestos que contenham arquivos gerenciados novos). Execute `node install.mjs --dest DESTINO --check` sem divergências e confirme `node DESTINO/bin/factory.mjs --version`. Se faltar prova ou houver divergência, interrompa. Não retome automaticamente.
+**Atualizar a distribuição.** A CLI dispensa endpoint e banco. Antes de atualizar, preserve o pacote aprovado, o hash de referência e o registro `.factory-install`. Confira as alterações locais. Desde a versão 0.8.0, o [instalador](../install.mjs) trata arquivos retirados da distribuição. Se o conteúdo ainda corresponder ao instalado, ele restaura o original salvo ou remove o arquivo que a instalação criou. Se o conteúdo tiver sido modificado localmente, ele preserva o arquivo.
+
+**Desfazer a instalação.** Para arquivos que ainda correspondem à instalação, o [comando de reversão](../README.md#se-você-acabou-de-clonar-o-repositório) com `--rollback` restaura os originais ou remove os arquivos criados pelo instalador. Se o destino estava vazio, a CLI pode ser removida. Confira os caminhos em `preserved` mesmo com `ok: true`. Eles indicam divergências locais que o comando manteve. Para selecionar uma versão anterior, reinstale o pacote correspondente.
+
+**Voltar à versão aprovada.**
+
+1. Suspenda a adoção e a promoção. Preserve as evidências e proteja as alterações locais.
+2. Confira o hash de referência do pacote anterior e extraia-o à parte. Use o instalador desse pacote. Se ele não aceitar o manifesto atual, prepare um destino novo e isolado. Isso pode ocorrer ao voltar da 0.7.0 para a 0.6.0.
+3. Na raiz do pacote extraído, substitua `DESTINO` pela pasta existente escolhida e execute os comandos abaixo. Se faltar prova, houver divergência ou a versão estiver incorreta, interrompa a recuperação. Confirme a compatibilidade das demandas em aberto antes de retomar.
+
+```sh
+node install.mjs --dest DESTINO
+node install.mjs --dest DESTINO --check
+node DESTINO/bin/factory.mjs --version
+```
 
 **Dados persistentes.** Antes de uma implantação incompatível, o responsável pelos dados deve registrar backup verificável, prova de restauração, limite de reversibilidade e decisão de prosseguir. Bloqueie a implantação se faltar qualquer evidência ou autorização aplicável. Um snapshot isolado é insuficiente. Reverter o pacote ou confirmar o serviço anterior não desfaz migrações.
 
