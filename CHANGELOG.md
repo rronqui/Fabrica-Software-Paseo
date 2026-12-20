@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.8.1...v0.9.0) (2026-12-20)
+
+
+### Features
+
+* selecionar modelo e esforço por etapa com retomada segura ([#39](https://github.com/rronqui/Fabrica-Software-Paseo/issues/39)) ([#40](https://github.com/rronqui/Fabrica-Software-Paseo/issues/40)) ([2e597a4](https://github.com/rronqui/Fabrica-Software-Paseo/commit/2e597a40bb26b3760b95022aaaec7076ed951110))
+
 ## [0.8.1](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.8.0...v0.8.1) (2026-12-19)
 
 
