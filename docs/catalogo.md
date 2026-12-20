@@ -50,28 +50,28 @@ Quando o harness descobrir uma skill, use a forma de invocação oferecida por e
 
 ## Os doze papéis
 
-O coordenador escolhe as atribuições pertinentes. Os arquivos de papel não instalam agentes permanentes e não fixam nomes de modelos. A coluna final distingue o que aparece diretamente na CLI da Fábrica dos papéis usados em procedimentos complementares.
+O coordenador aciona a etapa pertinente. Para um run roteado, a etapa determina o papel e a matriz delimita o trabalho autorizado. Provedor, modelo, esforço e ID nativo de modo vêm da seleção sobre os destinos autorizados e a oferta observada. A coleta confere a execução no escopo concedido. Os papéis complementares continuam disponíveis nos seus procedimentos. [Oito atribuições roteadas](arquitetura.md#oito-atribuições-roteadas) · [Contrato de despacho](../contracts/interface-contract.md#v090-routing-dispatch)
 
-| Papel | Responsabilidade | Onde aparece |
+| Papel | Responsabilidade | Etapa ou procedimento |
 |---|---|---|
-| [spec-kit-author](../agents/spec-kit-author.md) | Redigir especificação, plano, tarefas, contrato e guia com decisões confirmadas. | `prepare … draft` na rota completa. |
-| [requirements-reader](../agents/requirements-reader.md) | Confrontar os documentos com o pedido e apontar inconsistências. | `prepare … requirements`. |
-| [architect](../agents/architect.md) | Examinar limites, riscos de compatibilidade e consumidores. | `prepare … architecture`. |
-| [test-author](../agents/test-author.md) | Escrever o teste que demonstra a falha esperada. | `request … RED`. |
-| [backend-developer](../agents/backend-developer.md) | Implementar o mínimo que satisfaz o teste aprovado. | `request … GREEN` por padrão. |
-| [frontend-developer](../agents/frontend-developer.md) | Implementar a interface e conferir estados e experiência de uso. | GREEN quando `implementer` seleciona esse papel. |
-| [refactorer](../agents/refactorer.md) | Melhorar a estrutura preservando o comportamento comprovado. | Procedimento de refatoração. Não existe subcomando `refactor` na CLI atual. |
+| [spec-kit-author](../agents/spec-kit-author.md) | Redigir especificação, plano, tarefas, contrato e guia com decisões confirmadas. | `draft` via `prepare` na rota completa. |
+| [requirements-reader](../agents/requirements-reader.md) | Confrontar os documentos com o pedido e apontar inconsistências. | `requirements` via `prepare`. |
+| [architect](../agents/architect.md) | Examinar limites, riscos de compatibilidade e consumidores. | `architecture` via `prepare`. |
+| [test-author](../agents/test-author.md) | Escrever o teste que demonstra a falha esperada. | `RED` via `request`. |
+| [backend-developer](../agents/backend-developer.md) | Implementar o mínimo que satisfaz o teste aprovado. | `GREEN` via `request`, papel padrão de implementação. |
+| [frontend-developer](../agents/frontend-developer.md) | Implementar a interface e conferir estados e experiência de uso. | A mesma etapa `GREEN` quando o plano seleciona o papel em `implementer`. |
+| [refactorer](../agents/refactorer.md) | Melhorar a estrutura preservando o comportamento comprovado. | Procedimento de refatoração, fora das atribuições roteadas. |
 | [integrator](../agents/integrator.md) | Conferir compatibilidade da onda, base e recursos compartilhados. | Papel do procedimento de integração. Para uma fatia local, `integrate` fixa o inventário no núcleo. |
-| [deep-reviewer](../agents/deep-reviewer.md) | Examinar a alteração sem herdar as conclusões de quem escreveu. | `review` em instâncias distintas para `technical` e `requirements`. |
-| [peer-reviewer](../agents/peer-reviewer.md) | Fazer a revisão independente alternativa com os mesmos critérios. | Substituição justificada para a rodada inteira. |
-| [validator](../agents/validator.md) | Executar as verificações e registrar evidência dos controles. | `validate` depois da aprovação dos dois eixos. |
+| [deep-reviewer](../agents/deep-reviewer.md) | Examinar a alteração sem herdar as conclusões de quem escreveu. | `review-technical` e `review-requirements` via `review`, em instâncias distintas. |
+| [peer-reviewer](../agents/peer-reviewer.md) | Fazer a revisão independente alternativa com os mesmos critérios. | Substituição motivada nos mesmos eixos, com papel e motivo preservados na rodada. |
+| [validator](../agents/validator.md) | Executar as verificações e registrar evidência dos controles. | `validate` depois da aprovação dos dois eixos. O poder de teste autoriza executar testes. A coleta verifica o delta final e recusa alterações fora do escopo autorizado. |
 | [host-operator](../agents/host-operator.md) | Executar somente a operação de infraestrutura atribuída. | Procedimento de hospedagem, fora da rota de aplicação. |
 
 ### O que pode bloquear uma promoção
 
 - **Revisão.** Os autores não podem revisar o próprio trabalho. Os dois eixos precisam cobrir todos os arquivos atribuídos na mesma revisão. P0 e P1 válidos bloqueiam. P2 e P3 ficam registrados. Confira o [protocolo de revisão](../deep-review/references/fresh-review.md).
 - **Validação.** O [validador](../core/validation.mjs) exige os dez controles da [política compartilhada](../tdd-orchestrator/references/quality-policy.md). Testes, rastreabilidade, coerência da especificação, segurança e contrato devem passar. Cobertura, lint, tipos, build e sanidade do Git também exigem resultado. A inaplicabilidade exige justificativa concreta.
-- **Revisão desatualizada.** Uma alteração posterior pode invalidar os resultados anteriores. Confira `current.status` na [retomada](paseo.md#5-retomar-sem-duplicar-trabalho). Preserve a base e as provas originais.
+- **Revisão desatualizada.** Uma alteração posterior pode invalidar os resultados anteriores. Preserve a base e as provas originais. Confira a [retomada legada](paseo.md#5-retomar-sem-duplicar-trabalho) ou a [reconciliação roteada](arquitetura.md#diagnóstico-e-recuperação), conforme o run.
 
 ## Referências especializadas
 

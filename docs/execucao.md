@@ -1,8 +1,22 @@
 # Execução do plano
 
+[Referência da CLI](cli.md) · [Matriz de compatibilidade](arquitetura.md#compatibilidade) · [Contrato vigente da operação roteada](../contracts/interface-contract.md#v090-t15-contrato)
+
+## Operação local e evidência de distribuição
+
+A CLI coordenadora estável é a 0.8.0 e usa o plano legado com `options`. A v0.9.0 é o marco candidato de T15 a T17. Este registro antecede sua publicação. Para identificar a versão de desenvolvimento instalada, execute `node bin/factory.mjs --version` na raiz da distribuição. O comando lê o [manifesto do pacote](../package.json).
+
+A referência da CLI descreve os comandos gerais e a visão legada de `summary`. No opt-in, use o contrato T15 para a sintaxe exata dos comandos, a revisão dupla, a retomada e os códigos de saída. O `summary` roteado mostra a geração confirmada, os estados das oito etapas e o registro de promoção. `status` e o alinhamento retornado por `begin` são privados. A CLI padrão opera sem publicar eventos de progresso. [Referência da CLI](cli.md) · [Projeção T15](../contracts/interface-contract.md#resumo-e-publicação-do-núcleo)
+
+T16 cobre abertura e leituras locais com arquivos fictícios distribuídos. O ensaio verifica alinhamento `READY`, rota `short`, ausência de jobs, resumo mínimo e balanço com observação em `drills`. A consulta fictícia é validada como entrada e o ensaio termina antes da coleta de catálogo ou do envio de sessões. O plano legado continua disponível para o percurso com `options`. [Ensaio local](../README.md#v090-t16-uso) · [Contrato de distribuição T16](../contracts/interface-contract.md#v090-t16-contrato) · [Guia legado](paseo.md)
+
+T17 documenta o uso e a recuperação para AC17. G-F depende também do ensaio isolado de distribuição, instalação, atualização e retorno em Windows e Ubuntu pela coordenação. Os registros abaixo descrevem os ambientes e as versões de cada prova histórica. [Critério de G-F](../plan.md#v090-gates) · [Retorno de versão](../contracts/interface-contract.md#v090-compatibilidade)
+
+## Histórico de execução
+
 **Registro histórico de F0–F3 (v0.1.0, consolidado em 13/12/2026)** — G2 aprovado nos ambientes declarados e G3 aprovado para demandas locais acompanhadas. O [piloto de integridade](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/piloto.md) encerrou o plano de adoção inicial. Para as fases seguintes (F4–F9, versões `v0.2.0` a `v0.7.0`), consulte o [plano de evolução](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/evolucao.md) e o [CHANGELOG](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/CHANGELOG.md). As ressalvas abaixo registram o que se sabia em cada fase inicial. A decisão não inclui operação em produção ou homologação de todos os harnesses.
 
-Para escolher uma combinação de ferramentas, consulte a [matriz de compatibilidade](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/arquitetura.md#compatibilidade). Os links do laboratório de validação referem-se a um repositório privado separado e dependem da disponibilidade desse ambiente.
+Os links do laboratório de validação referem-se a um repositório privado separado e dependem da disponibilidade desse ambiente.
 
 Este registro acompanha o [backlog](../tasks.md) e a [especificação](../spec.md). A referência é o UsefulSkills 0.5.0 na revisão 946bb59. Os comprovantes locais ficam em `.omp/state/execucao/`, fora do pacote. O progresso das demandas processadas pela fábrica fica em cada alvo, em `.factory/runs/`.
 

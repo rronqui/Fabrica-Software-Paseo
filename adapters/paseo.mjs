@@ -1,23 +1,52 @@
 import { execFile } from 'node:child_process';
 import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import {
+  compareObservedRoot, paseoHome, projectAuthority, projectWorkspace, resolveListedWorkspace, routingError,
+} from '../core/routing-authority.mjs';
+import { nativeId } from '../core/execution-identity.mjs';
 
 const execute = promisify(execFile);
+const cancelledStatuses = new Set(['cancelled', 'canceled', 'stopped']);
+const incompleteStatuses = new Set(['error', 'failed', 'pending', 'queued', 'running', 'in_progress']);
+const readable = value => typeof value === 'string' && value.trim().length > 0;
 
 function required(value, field) {
   if (typeof value !== 'string' || !value.trim()) throw Error(`Invalid ${field}`);
   return value;
 }
 
-export function parseResult(text, assignment) {
+function readResultEnvelope(text) {
   const result = JSON.parse(required(text, 'text').trim().replace(/^---[ \t]*\r?\n/, ''));
-  if (required(result.assignment, 'assignment') !== assignment.assignmentId ||
-      required(result.revision, 'revision') !== assignment.revision) {
-    throw Error('Assignment or revision mismatch');
-  }
+  required(result.assignment, 'assignment');
+  required(result.revision, 'revision');
   required(result.status, 'status');
   required(result.evidence, 'evidence');
   return result;
+}
+
+export function parseResult(text, assignment) {
+  const result = readResultEnvelope(text);
+  if (result.assignment !== assignment.assignmentId || result.revision !== assignment.revision) {
+    throw Error('Assignment or revision mismatch');
+  }
+  return result;
+}
+
+function hasResultEnvelope(text) {
+  try {
+    readResultEnvelope(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasHistoryOpening(item) {
+  return (item?.type === 'user_message' && readable(item.text)) ||
+    (item?.type === 'tool_call' && item.name === 'agent_message' &&
+      item.status === 'completed' && (readable(item.agentMessage) ||
+        (item.agentMessage?.event === 'message' && readable(item.agentMessage.text))));
 }
 
 function command() {
@@ -41,10 +70,15 @@ function command() {
 }
 
 async function cli(...args) {
+  return invoke(args);
+}
+
+async function invoke(args, timeout = 30_000, diagnostic = false) {
   const { file, prefix, env } = command();
   try {
     const { stdout } = await execute(file, [...prefix, '--json', ...args], {
-      env, shell: false, windowsHide: true, timeout: 30_000, maxBuffer: 16 * 1024 * 1024,
+      env, shell: false, windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024,
+      ...(diagnostic && { killSignal: 'SIGKILL' }),
     });
     return JSON.parse(stdout.trim());
   } catch (error) {
@@ -64,22 +98,37 @@ function labels({ runId, assignmentId }) {
   return ['--label', `run=${required(runId, 'runId')}`, '--label', `assignment=${required(assignmentId, 'assignmentId')}`];
 }
 
-function handle(executionId, cwd) {
-  required(executionId, 'executionId');
+function handle(executionId, cwd, routed = false) {
+  if (!routed) required(executionId, 'executionId');
+  else if (!nativeId(executionId)) throw Error('Invalid executionId');
   if (typeof cwd !== 'string' || !cwd.trim()) {
     throw Object.assign(Error('Missing execution directory'), { executionId });
   }
   return { executionId, cwd };
 }
 
-async function identity(executionId) {
-  const info = await cli('inspect', '--', required(executionId, 'executionId'));
-  if (info.Id !== executionId) throw Error('Execution identity mismatch');
+async function identity(executionId, routed = false) {
+  const info = await cli('inspect', '--', routed ? executionId : required(executionId, 'executionId'));
+  if (routed) return info;
+  if (info?.Id !== executionId) throw Error('Execution identity mismatch');
   return info;
 }
 
 export class Paseo {
   parseResult = parseResult;
+  #expectedCwd;
+
+  constructor(expectedCwd) {
+    this.#expectedCwd = expectedCwd;
+  }
+
+  listProviders(timeout) {
+    return invoke(['provider', 'ls'], timeout, true);
+  }
+
+  listModels(provider, timeout) {
+    return invoke(['provider', 'models', '--', provider], timeout, true);
+  }
 
   async catalog(provider) {
     const providers = await cli('provider', 'ls');
@@ -102,38 +151,129 @@ export class Paseo {
     return { workspaceId: required(row.workspaceId, 'workspaceId'), cwd: row.cwd };
   }
 
-  async start({ workspaceId, provider, model, effort, mode, prompt, assignmentId, runId }) {
+  async authority() {
+    const home = paseoHome();
+    return projectAuthority(await cli('status'), home);
+  }
+
+  async lookupWorkspace(root, id) {
+    return projectWorkspace(await cli('workspace', 'ls', '--background'), root, id);
+  }
+
+  async resolveWorkspace(root) {
+    const contextId = process.env.PASEO_WORKSPACE_ID;
+    try {
+      return resolveListedWorkspace(await cli('workspace', 'ls', '--background'), root, contextId);
+    } catch {
+      throw routingError('ROUTING_IDENTITY_UNVERIFIED');
+    }
+  }
+
+  async start({ workspaceId, provider, model, effort, mode, prompt, assignmentId, runId, correlation }) {
+    const correlationLabel = correlation === undefined ? [] : ['--label', `correlation=${required(correlation, 'correlation')}`];
     const row = await cli('run', '--no-wait', '--workspace', required(workspaceId, 'workspaceId'),
       '--provider', required(provider, 'provider'), '--model', required(model, 'model'),
       '--thinking', required(effort, 'effort'), '--mode', required(mode, 'mode'),
-      '--title', assignmentId, ...labels({ assignmentId, runId }), '--', required(prompt, 'prompt'));
-    return handle(row.agentId, row.cwd);
+      '--title', assignmentId, ...labels({ assignmentId, runId }), ...correlationLabel, '--', required(prompt, 'prompt'));
+    return handle(row.agentId, row.cwd, correlation !== undefined);
   }
 
-  async find({ assignmentId, runId, workspaceId }) {
+  async find({ assignmentId, runId, workspaceId, correlation, cwd, executionId }) {
     required(workspaceId, 'workspaceId');
-    const rows = await cli('ls', '--global', '--all', ...labels({ assignmentId, runId }));
+    const correlationLabel = correlation === undefined ? [] : ['--label', `correlation=${required(correlation, 'correlation')}`];
+    const rows = await cli('ls', '--global', '--all', ...labels({ assignmentId, runId }), ...correlationLabel);
     if (!Array.isArray(rows)) throw Error('Invalid execution list');
     if (rows.length === 0) return null;
     const [row] = rows;
-    if (rows.length !== 1 || row.labels?.run !== runId || row.labels?.assignment !== assignmentId ||
+    if (correlation !== undefined) {
+      const root = cwd;
+      let complete = 0;
+      let contradictory = false;
+      for (const entry of rows) {
+        const fields = [
+          [entry?.labels?.run, runId], [entry?.labels?.assignment, assignmentId],
+          [entry?.labels?.correlation, correlation], [entry?.workspaceId, workspaceId],
+        ];
+        const hasId = nativeId(entry?.id);
+        const rootBinding = compareObservedRoot(entry?.cwd, root);
+        if (fields.some(([value, expected]) => readable(value) && value !== expected) ||
+            rootBinding === 'mismatch' ||
+            (hasId && executionId !== undefined && entry.id !== executionId)) contradictory = true;
+        else if (hasId && rootBinding === 'match' && fields.every(([value]) => readable(value))) complete++;
+      }
+      if (contradictory || complete > 1)
+        throw Error('Ambiguous execution identity');
+      if (rows.length !== 1 || complete !== 1 || compareObservedRoot(root, root) !== 'match')
+        throw Error('Incomplete execution identity');
+      return handle(row.id, cwd, true);
+    }
+    if (rows.length !== 1 || row?.labels?.run !== runId || row.labels?.assignment !== assignmentId ||
         row.workspaceId !== workspaceId) throw Error('Ambiguous execution identity');
     return handle(row.id, row.cwd);
   }
 
-  async inspect(executionId) {
-    const info = await identity(executionId);
-    const timeline = await cli('logs', '--tail', '80', '--', executionId);
-    if (timeline.agentId !== executionId) throw Error('Log identity mismatch');
-    const last = timeline.items.at(-1);
+  async inspect(executionId, routedCwd) {
+    const routed = arguments.length > 1;
+    const root = routedCwd;
+    if (routed && (compareObservedRoot(root, root) !== 'match' || !nativeId(executionId)))
+      throw Error('Incomplete execution identity');
+    const home = process.env.PASEO_HOME;
+    const host = process.env.FABRICA_ROUTING_HOST_ID;
+    const info = await identity(executionId, routed);
+    if (routed) {
+      if (process.env.PASEO_HOME !== home || process.env.FABRICA_ROUTING_HOST_ID !== host)
+        throw Error('Cannot verify execution');
+      if (nativeId(info?.Id) && info.Id !== executionId) throw Error('Execution identity mismatch');
+      const rootBinding = compareObservedRoot(info?.Cwd, root);
+      if (rootBinding === 'mismatch') throw Error('Workspace path mismatch');
+      if (!nativeId(info?.Id) || rootBinding !== 'match' || compareObservedRoot(root, root) !== 'match')
+        throw Error('Incomplete execution identity');
+    }
+    const execution = handle(executionId, routed ? routedCwd : info.Cwd, routed);
+    if (this.#expectedCwd) {
+      const binding = routed ? compareObservedRoot(this.#expectedCwd, root) : undefined;
+      if (routed && binding === 'inconclusive') throw Error('Incomplete execution identity');
+      if (routed ? binding === 'mismatch' : relative(this.#expectedCwd, execution.cwd))
+        throw Error('Workspace path mismatch');
+    }
+    // A prova de uma sessão roteada fechada precisa do histórico inteiro.
+    const routedClosed = routed && info.Status === 'closed';
+    const tail = routedClosed ? [] : ['--tail', '80'];
+    const timeline = await cli('logs', ...tail, '--', executionId);
+    if (routed) {
+      if (process.env.PASEO_HOME !== home || process.env.FABRICA_ROUTING_HOST_ID !== host)
+        throw Error('Cannot verify execution');
+      if (nativeId(timeline?.agentId) && timeline.agentId !== executionId) throw Error('Log identity mismatch');
+      const rootBinding = compareObservedRoot(timeline?.cwd, root);
+      if (rootBinding === 'mismatch') throw Error('Workspace path mismatch');
+      if (!nativeId(timeline?.agentId) || (Object.hasOwn(timeline, 'cwd') && rootBinding !== 'match') ||
+          compareObservedRoot(root, root) !== 'match')
+        throw Error('Incomplete log identity');
+    } else if (timeline.agentId !== executionId) throw Error('Log identity mismatch');
+    const items = timeline.items;
+    if (routed && !Array.isArray(items)) throw Error('Incomplete log identity');
+    const last = items.at(-1);
     const text = last?.type === 'assistant_message' && typeof last.text === 'string' ? last.text : '';
-    const state = new Map([
+    const cancelled = cancelledStatuses.has(info.Status);
+    let state = new Map([
       ['running', 'active'], ['idle', 'completed'], ['failed', 'failed'], ['error', 'failed'],
-      ['cancelled', 'failed'], ['canceled', 'failed'], ['stopped', 'failed'],
     ]).get(info.Status) ?? 'unknown';
+    if (cancelled) state = 'failed';
+    // O núcleo valida a atribuição e a revisão do envelope.
+    if (routedClosed && typeof info.Archived === 'boolean' && !info.Error &&
+        Array.isArray(info.PendingPermissions) && info.PendingPermissions.length === 0 &&
+        !timeline.error && !incompleteStatuses.has(timeline.status) && !cancelledStatuses.has(timeline.status) &&
+        !timeline.truncated && hasHistoryOpening(items[0]) && hasResultEnvelope(text) &&
+        !items.some(item => !readable(item?.type) || item.type === 'error' || item.error ||
+          (item.type === 'tool_call' && item.status !== 'completed') ||
+          incompleteStatuses.has(item.status) || cancelledStatuses.has(item.status) ||
+          cancelledStatuses.has(item.type))) {
+      state = 'completed';
+    }
     return {
-      ...handle(executionId, info.Cwd), provider: info.Provider, model: info.Model,
+      ...execution, provider: info.Provider, model: info.Model,
       effort: info.Thinking ?? null, mode: info.Mode ?? null, state, text,
+      ...(cancelled ? { cancelled: true } : {}),
       createdAt: info.CreatedAt ?? null, updatedAt: info.UpdatedAt ?? null, usage: info.LastUsage ?? null,
     };
   }

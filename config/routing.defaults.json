@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "strategy": "balanced",
+  "qualityClasses": [1, 2, 3],
+  "floors": {
+    "routine": 1,
+    "development": 2,
+    "architecture": 2,
+    "review": 2,
+    "highRisk": 2
+  },
+  "assignments": {
+    "draft": {"floor": "routine", "write": "documents", "test": false, "rank": "economy"},
+    "requirements": {"floor": "routine", "write": "none", "test": false, "rank": "economy"},
+    "architecture": {"floor": "architecture", "write": "none", "test": false, "rank": "quality"},
+    "RED": {"floor": "development", "write": "tests", "test": true, "rank": "fit"},
+    "GREEN": {"floor": "development", "write": "sources", "test": true, "rank": "fit"},
+    "review-technical": {"floor": "review", "write": "none", "test": false, "rank": "quality"},
+    "review-requirements": {"floor": "review", "write": "none", "test": false, "rank": "quality"},
+    "validate": {"floor": "routine", "write": "none", "test": true, "rank": "fit"}
+  }
+}

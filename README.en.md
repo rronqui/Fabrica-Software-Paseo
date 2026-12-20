@@ -1,8 +1,9 @@
+# Coordinate coding agents from request to pull request
+
 <p align="center">
   <img src="docs/assets/fabrica.svg" alt="Fábrica de Software com Paseo" width="100%">
 </p>
 
-<h1 align="center">Coordinate coding agents from request to pull request</h1>
 <p align="center"><strong>Tests, independent review and a record of every decision.</strong></p>
 <p align="center"><a href="README.md">Português</a> · <strong>English</strong></p>
 
@@ -11,11 +12,26 @@
 [![Node.js](https://img.shields.io/badge/Node.js-20%20%7C%2022%20%7C%2024%2B-287858)](package.json)
 [![MIT](https://img.shields.io/badge/license-MIT-5e55b5)](LICENSE)
 
-**[Try it](#first-run) · [Workflow](#how-it-works) · [PR governance](#automated-pull-request-governance) · [Installation](#installation) · [Guides](#documentation) · [Contributing](#contributing)**
+**[Current workflow](#current-workflow) · [Try it](#first-run) · [Workflow](#how-it-works) · [PR governance](#automated-pull-request-governance) · [Installation](#installation) · [Guides](#documentation) · [Contributing](#contributing)**
 
 Fábrica helps teams using coding agents answer three questions before accepting a change. **Which requirement does it meet? Which test proves it? Who reviewed the files that will ship?**
 
 Paseo manages agent sessions. Fábrica coordinates their work, defines and checks the scope of each task and records the evidence for each delivery. The executor controls write access. Start in a local folder and adopt the GitHub workflow when your project is ready.
+
+## Current workflow
+
+Open a new authorized run using the [routing example](examples/plano-roteado.json) with `"routing": {}` and omit `options`. The default **`balanced`** strategy favors lower comparable cost for routine work, a suitable quality class for development, and higher quality for architecture, critical reviews and high-risk work. Preferences apply in this order: request, personal project, global, and default. An unavailable exact request blocks the choice. Authorization and budget limits still apply.
+
+Run `node bin/factory.mjs --version` to check your distribution. The [legacy example](examples/plano.json) uses `options` and remains compatible with 0.8.x.
+
+1. [Try the CLI offline](docs/cli.md#ensaio-local-t16) in a disposable environment without dispatching work.
+2. Keep the authorized registry at `~/.config/fabrica/routing.json` in the trusted operator profile outside the target. Copy the native mode ID reported by the provider. Confirm the default ID with `defaultMode` or confirm an alternate ID in the existing provider inspector. See the [registry contract](contracts/interface-contract.md#v090-routing-schema).
+3. Check the [command matrix](docs/cli.md#matriz-de-comandos) and [simulate the choice](docs/cli.md#simular-e-configurar-o-envio). The simulation reports only `providers` and `models` in `queries` and leaves the run unchanged. Titles in `modes` cannot establish an ID. An evaluated mode whose ID remains unconfirmed has `modeVerification: "unverified"`. A valid exhaustive ID list that excludes the mode yields `MODE_INCOMPATIBLE` for that destination. See the [current contract](contracts/interface-contract.md#v090-t17-contrato).
+4. Dispatch only with authorization and an existing workspace for the target root. The first intent pins the authority and workspace. After a lost or inconclusive response, preserve the reservation and [collect the same attempt](docs/cli.md#revisar-e-retomar) through the original connection.
+
+For rejected experimental records, preserve the original files and distribution. Reconcile pending work there before opening an equivalent run with a current registry and a new request. See [installation](docs/installation.md#proteger-o-perfil-e-a-configuração) and [recovery](docs/recovery.md#escolher-a-distribuição-para-retomar).
+
+This workflow and the CLI reference take precedence over the [historical transition notes](README.md#v090). The CLI reference is in Portuguese.
 
 ## First run
 
@@ -37,7 +53,7 @@ Open the project that will receive the change. Use `$fabrica` if your agent reco
 
 > Use Fábrica to fix `ativos(itens)`. Return a new list of items whose `ativo` field is exactly `true`, in the original order. Preserve the input, including empty lists. Only change `ativos.mjs` and `ativos.test.mjs`. Run `node --test ativos.test.mjs`. Show me the available models, permissions and dispatch limit before delegating. Deliver locally.
 
-Follow the [Paseo walkthrough](docs/paseo.md) to run the change and inspect the evidence. Live sessions can consume provider credits. Detailed guides and agent instructions are in Portuguese.
+Follow the [legacy Paseo walkthrough](docs/paseo.md) to run the change and inspect the evidence. Live sessions can consume provider credits. Detailed guides and agent instructions are in Portuguese.
 
 ## How it works
 
@@ -113,7 +129,7 @@ The CLI coordinates one behavioral change per request using Node `*.test.mjs` te
 
 ### Resume work
 
-Replace `TARGET` with the original project folder and `ID` with the run identifier. Inspect `handoff.nextAction` and `current.status` before sending another assignment.
+Replace `TARGET` with the original project folder and `ID` with the run identifier. For legacy runs, inspect `handoff.nextAction` and `current.status`. For routed runs, follow the [CLI recovery steps](docs/cli.md#revisar-e-retomar).
 
 ```sh
 node bin/factory.mjs summary TARGET ID
