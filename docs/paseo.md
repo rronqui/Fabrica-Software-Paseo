@@ -2,6 +2,8 @@
 
 [Início](../README.md) · [Catálogo](catalogo.md) · [Arquitetura e compatibilidade](arquitetura.md) · [Releases](releases.md)
 
+Este tutorial preserva a rota legada com planos que usam `options` e a CLI coordenadora estável 0.8.0. Para usar o roteamento da candidata, siga o [roteiro vigente](../README.md#uso-vigente) e a [referência da CLI](cli.md#matriz-de-comandos).
+
 Use este roteiro para experimentar a Fábrica com uma função pequena e dados fictícios. A primeira parte cria uma demanda local e permite consultar seu estado **sem solicitar uma sessão de agente**. A segunda envia trabalho real ao Paseo e pode consumir a cota do provedor.
 
 A [demonstração do README](../README.md#primeira-demanda) remove a pasta temporária ao terminar. Aqui você vai criar um alvo persistente e abrir a demanda `ativos-1` com as opções autorizadas do seu ambiente.
@@ -17,7 +19,7 @@ A [demonstração do README](../README.md#primeira-demanda) remove a pasta tempo
 
 No Paseo Desktop, abra o alvo e inicie uma conversa com o coordenador. Se já houver uma conversa sobre a mesma demanda, informe o `runId` e peça a retomada. Para trabalhar por conversa, use o [pedido do README](../README.md#primeira-demanda). O coordenador pode executar a sequência abaixo. Escolha um só responsável por comandá-la para evitar dois envios da mesma tarefa.
 
-O [adaptador](../adapters/paseo.mjs) procura um espaço com o mesmo diretório e pode criar um espaço local se ele não existir. Dois espaços pelo mesmo caminho tornam a escolha ambígua. Use uma pasta separada de ensaio se não quiser alterar um projeto existente. Um espaço local compartilha o sistema de arquivos e as permissões do processo.
+Neste fluxo legado, o [adaptador](../adapters/paseo.mjs) procura um espaço com o mesmo diretório e pode criar um espaço local se ele não existir. Dois espaços pelo mesmo caminho tornam a escolha ambígua. Para a rota da candidata, confirme o workspace existente pelo [guia da CLI](cli.md#simular-e-configurar-o-envio). Um espaço local compartilha o sistema de arquivos e as permissões do processo.
 
 ## 2. Confira os recursos
 

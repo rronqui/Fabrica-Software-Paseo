@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { readQualityFile } from '../tdd-orchestrator/lib/quality.mjs';
+import { isRouted, validateRoutingCheckpoint } from './routing-config.mjs';
+import { progressPublisher } from './progress-projection.mjs';
+import { routingError } from './routing-authority.mjs';
 
 export { captureInventory as inventory } from '../tdd-orchestrator/lib/quality.mjs';
 
@@ -13,6 +17,7 @@ const unsafePathCharacters = /[<>:"/\\|?*\x00-\x1f\x7f]/;
 const windowsDeviceName = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?: *\.|$)/i;
 const portableSegment = name => name && name === name.trim() && !name.endsWith('.') &&
   name.toLowerCase() !== '.git' && !unsafePathCharacters.test(name) && !windowsDeviceName.test(name);
+export const isPortableRunId = value => typeof value === 'string' && Boolean(portableSegment(value));
 const basePath = runId => `.factory/runs/${runId}/base`;
 // Both versions of begin persist the ordered scope as the slice task's writes.
 function isSlice(state) {
@@ -89,13 +94,13 @@ export function sliceBase({ runId, baseline, tests, sources, documents = [] }) {
 }
 
 function requireEmptyBase(root, runId) {
-  if (typeof runId !== 'string' || !portableSegment(runId)) throw Error('invalid run ID');
+  if (!isPortableRunId(runId)) throw Error('invalid run ID');
   const relative = basePath(runId);
   const directory = findParent(root, relative.split('/'), false);
   if (directory && fs.readdirSync(directory).length) throw Error(`orphaned slice base: ${relative}`);
 }
 
-function checkSlicePaths(root, files) {
+export function checkSlicePaths(root, files) {
   // A shared prefix must have one spelling and kind even before it exists on disk.
   const prefixes = new Map();
   for (const file of files) {
@@ -178,7 +183,8 @@ function jsonValue(_key, value) {
 }
 
 function encodeCheckpoint(runId, version, value) {
-  const body = JSON.parse(JSON.stringify({ schemaVersion: 1, runId, version, value }, jsonValue));
+  const schemaVersion = isRouted(value) ? 2 : 1;
+  const body = JSON.parse(JSON.stringify({ schemaVersion, runId, version, value }, jsonValue));
   return { ...body, checksum: sha256(JSON.stringify(body)) };
 }
 
@@ -197,32 +203,43 @@ function latestVersion(directory) {
   return versions.length;
 }
 
-function decodeCheckpoint(bytes, runId, version) {
+function decodeCheckpoint(bytes, runId, version, root) {
+  let record;
+  try { record = JSON.parse(decoder.decode(bytes)); }
+  catch { throw routingError('ROUTING_CHECKPOINT_INVALID'); }
+  let routed = false;
   try {
-    const record = JSON.parse(decoder.decode(bytes));
     const { schemaVersion, runId: recordedRun, version: recordedVersion, value, checksum } = record;
     const body = { schemaVersion, runId: recordedRun, version: recordedVersion, value };
-    if (Object.keys(record).length !== 5 || schemaVersion !== 1 || recordedRun !== runId || recordedVersion !== version
+    routed = schemaVersion === 2 || isRouted(value);
+    if (Object.keys(record).length !== 5 || schemaVersion !== (isRouted(value) ? 2 : 1) || recordedRun !== runId || recordedVersion !== version
       || !Object.hasOwn(record, 'value') || checksum !== sha256(JSON.stringify(body))) {
       throw Error('checkpoint metadata or checksum mismatch');
     }
+    if (routed) validateRoutingCheckpoint(value, root, runId);
     return { version, value };
   } catch (error) {
+    if (routed) throw routingError('ROUTING_CHECKPOINT_INVALID');
     throw Error(`corrupt checkpoint ${version}: ${error.message}`, { cause: error });
   }
 }
 
 function staleVersion(expectedVersion, actualVersion) {
-  return Error(`stale checkpoint version: expected ${expectedVersion}, current ${actualVersion}`);
+  return Object.assign(Error(`stale checkpoint version: expected ${expectedVersion}, current ${actualVersion}`), {
+    code: 'CHECKPOINT_STALE_VERSION',
+  });
 }
 
-export function openRun(root, runId) {
-  if (typeof runId !== 'string' || !portableSegment(runId)) {
+export function openRun(root, runId, options = undefined) {
+  if (!isPortableRunId(runId)) {
     throw Error('invalid run ID');
   }
   if (typeof root !== 'string' || !root.trim()) throw Error('project root required');
   const projectRoot = path.resolve(root);
   const rootIdentity = inspectDirectory(projectRoot);
+  let publish;
+  try { publish = progressPublisher(options?.progress); }
+  catch { /* An unavailable optional destination leaves the store usable. */ }
 
   function checkpointDirectory(create = false) {
     if (!sameDirectory(rootIdentity, inspectDirectory(projectRoot))) throw Error('project root identity changed');
@@ -246,9 +263,9 @@ export function openRun(root, runId) {
       catch (error) {
         // On POSIX, another writer can change the ancestor directory link count.
         if (attempt < 3 && error.message.startsWith('path identity changed:')) continue;
-        throw error;
+        throw Object.assign(routingError('ROUTING_CHECKPOINT_INVALID'), { cause: error });
       }
-      return decodeCheckpoint(bytes, runId, version);
+      return decodeCheckpoint(bytes, runId, version, projectRoot);
     }
   }
 
@@ -261,6 +278,9 @@ export function openRun(root, runId) {
     if (expectedVersion === 0 && value && isSlice(value) &&
         (value.runId !== runId || path.resolve(value.root) !== projectRoot)) throw Error('slice checkpoint target mismatch');
     const version = expectedVersion + 1;
+    if (current.version && (isRouted(current.value) !== isRouted(value) ||
+        current.value?.routing?.digest !== value?.routing?.digest)) throw routingError('ROUTING_CHECKPOINT_INVALID');
+    if (isRouted(value)) validateRoutingCheckpoint(value, projectRoot, runId);
     const record = encodeCheckpoint(runId, version, value);
     const { directory, identity } = checkpointDirectory(true);
     const staging = fs.mkdtempSync(path.join(directory, '.pending-'));
@@ -285,22 +305,54 @@ export function openRun(root, runId) {
       // An already-published generation is nonempty, so a concurrent writer cannot replace it.
       try { fs.renameSync(staging, path.join(directory, String(version))); }
       catch (error) {
+        const code = error?.code;
+        // Windows can report EPERM for a nonempty destination.
+        const possibleCollision = code === 'EEXIST' || code === 'ENOTEMPTY' ||
+          (process.platform === 'win32' && code === 'EPERM');
+        if (!possibleCollision) throw error;
         const observed = read();
-        if (observed.version !== expectedVersion) throw staleVersion(expectedVersion, observed.version);
+        if (observed.version >= version) throw staleVersion(expectedVersion, observed.version);
         throw error;
       }
+      // Publication is visible here even if the durability sync below fails.
       committed = true;
       for (let ancestor = directory; ancestor !== projectRoot; ancestor = path.dirname(ancestor)) syncDirectory(ancestor);
       syncDirectory(projectRoot);
-      return { version, value: record.value };
     } finally {
       if (!committed && sameDirectory(stagingIdentity, inspectDirectory(staging))) {
         if (written) fs.unlinkSync(stagedFile);
         fs.rmdirSync(staging);
       }
     }
+    const saved = { version, value: record.value };
+    if (isRouted(saved.value)) publish?.({ confirm }, current, saved);
+    return saved;
+  }
+
+  function confirm(version) {
+    if (!Number.isSafeInteger(version) || version < 1) throw Error('invalid checkpoint version');
+    function directories() {
+      const location = checkpointDirectory();
+      if (!location) throw Error('checkpoint directory missing');
+      const entries = [[path.join(location.directory, String(version)),
+        inspectDirectory(path.join(location.directory, String(version)))]];
+      for (let directory = location.directory; ; directory = path.dirname(directory)) {
+        entries.push([directory, inspectDirectory(directory)]);
+        if (directory === projectRoot) return entries;
+      }
+    }
+    const before = directories();
+    const record = read();
+    if (record.version !== version) throw staleVersion(version, record.version);
+    for (const [directory] of before.slice(1)) syncDirectory(directory);
+    const current = read();
+    const after = directories();
+    if (!isDeepStrictEqual(record, current) ||
+        after.some(([directory, identity], index) =>
+          directory !== before[index][0] || !sameDirectory(identity, before[index][1])))
+      throw Error('checkpoint changed during confirmation');
   }
 
   checkpointDirectory();
-  return { read, save };
+  return { read, save, confirm };
 }

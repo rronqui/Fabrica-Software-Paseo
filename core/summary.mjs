@@ -1,4 +1,6 @@
 import { hasPlanningProof, planningSteps } from './planning.mjs';
+import { executionKey, hasExecutionProof, routedJob } from './execution-identity.mjs';
+import { lastAssignment } from './routing-history.mjs';
 
 const pending = job => ['intent', 'active', 'unknown'].includes(job.state);
 
@@ -8,7 +10,7 @@ function nextAction(state, jobs, blockers) {
   if (blockers.length) return 'Resolver os bloqueios antes de avançar.';
   if (state.delivery) return 'Conferir a revisão atual com status antes de usar a entrega registrada.';
   if (state.alignment?.route==='full') {
-    const step=planningSteps.find(id=>!jobs.some(job=>job.assignmentId===id && hasPlanningProof(state,job)));
+    const step=planningSteps.find(id=>!hasPlanningProof(state,lastAssignment(state,id,id)));
     if (step) return 'Verificar a preparação documental da etapa '+step;
   }
   for (const phase of ['RED', 'GREEN']) {
@@ -17,7 +19,7 @@ function nextAction(state, jobs, blockers) {
     return last?.state === 'completed' ? 'Conferir a prova e decidir sobre ' + phase : 'Preparar ' + phase;
   }
   if (!state.integration?.revision) return 'Integrar o resultado da fatia.';
-  const missing = state.integration.expected?.filter(id => !jobs.some(job => job.assignmentId === id));
+  const missing = state.integration.expected?.filter(id => !lastAssignment(state,id.toLowerCase(),id));
   if (missing?.length) return 'Conferir pré-condições e preparar a atribuição ' + missing[0];
   if (!jobs.some(job => job.phase === 'VALIDATE')) return 'Conferir ambos os eixos de revisão e solicitar validação.';
   return 'Conferir a validação e a revisão atual antes da promoção.';
@@ -45,7 +47,8 @@ export function summary(state, now = new Date()) {
   for (const job of jobs) {
     const { executionId, assignmentId, observed, result } = job;
     // Each usage reading belongs to a single execution. Partial readings cannot prove a total cost.
-    if (executionId) observations.set(executionId, {
+    const identity = routedJob(job) ? executionKey(job) : executionId;
+    if (identity && hasExecutionProof(state, job)) observations.set(identity, {
       executionId, assignmentId, provider: observed?.provider ?? null,
       observation: observed?.usage ?? null,
     });
@@ -58,7 +61,7 @@ export function summary(state, now = new Date()) {
       Object.values(result?.gates ?? {}).some(gate => gate?.status === 'FAIL');
     if (job.state !== 'failed' && !job.error && job.valid !== false && !rejected) continue;
     const cause = job.error ?? job.reason ?? (missingDocs ? 'Prova documental incompleta' : result?.evidence ?? job.state);
-    incidents.set(executionId ?? assignmentId, {
+    incidents.set(identity ?? assignmentId, {
       assignmentId, executionId: executionId ?? null, cause, impact: job.phase + ' sem aprovação',
     });
     if (!jobs.some(other => other.taskId === job.taskId && other.reentryId === assignmentId)) {

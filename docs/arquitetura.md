@@ -2,7 +2,7 @@
 
 [Início](../README.md) · [Uso no Paseo](paseo.md) · [Catálogo](catalogo.md) · [Contrato](../contracts/interface-contract.md)
 
-**Decisão da versão 0.1.0.** Os papéis não fixam provedor, modelo ou esforço. As regras de execução ficam em módulos Node. A CLI usa um único adaptador, o do Paseo. Trocar o modelo de uma nova demanda é uma decisão de configuração. Trocar o ambiente que gerencia as sessões exige integrar e validar outro adaptador.
+Desde a versão 0.1.0, os papéis descrevem responsabilidades e a escolha de provedor, modelo e esforço fica na configuração da execução. As regras ficam no núcleo Node.js. O Paseo é a única integração da CLI para operar sessões.
 
 ## Quatro termos que mudam a decisão
 
@@ -43,14 +43,14 @@ As duas sessões são um exemplo. O fluxo pode usar o mesmo provedor em instânc
 |---|---|---|
 | Entrada | Interpreta o comando, abre a execução no caminho real e confere o ID. | [CLI](../bin/factory.mjs) |
 | Alinhamento e preparação | Preserva decisões, bloqueia dúvidas e escolhe a rota. Na completa, verifica os cinco documentos e as leituras independentes. | [Alinhamento](../core/alignment.mjs) · [Preparação](../core/planning.mjs) |
-| Seleção e concorrência | Filtra opções e verifica dependências, capacidade, tentativas, arquivos e recursos compartilhados. | [Seleção](../core/selection.mjs) · [Agendamento](../core/scheduler.mjs) |
+| Seleção e concorrência | Filtra opções pelo percurso do run e verifica dependências, capacidade, tentativas, arquivos e recursos compartilhados. | [Seleção legada](../core/selection.mjs) · [Decisão roteada](../core/routing-decision.mjs) · [Agendamento](../core/scheduler.mjs) |
 | Envio e reconciliação | Reserva a intenção antes de iniciar a sessão, vincula identidade, confere o retorno e detecta mudanças fora do escopo. | [Despacho](../core/dispatch.mjs) · [Paseo](../adapters/paseo.mjs) |
 | Mudança comportamental | Compara o conteúdo do alvo, executa os testes e vincula o RED e o GREEN ao mesmo teste. | [Fatia](../core/slice.mjs) · [Prova](../core/proof.mjs) |
 | Integração | Fixa a revisão local, confere os dois eixos e os controles do validador, depois permite a promoção. | [Onda](../core/wave.mjs) · [Revisão](../core/review.mjs) · [Validação](../core/validation.mjs) |
 | Persistência | Mantém checkpoints versionados, sintetiza resultados e permite consultar o histórico importado. | [Armazenamento](../core/store.mjs) · [Síntese](../core/summary.mjs) · [Importação](../core/legacy.mjs) |
 | Entrega | Verifica a passagem para Git e a triagem pós-entrega. | [Passagem](../core/handoff.mjs) · [Ship](../ship/SKILL.md) · [Retrospectiva](../core/retro.mjs) |
 
-### Como uma atribuição atravessa o sistema
+### Como uma atribuição legada atravessa o sistema
 
 Considere o teste do [exemplo de filtro](paseo.md). `ativos-1` é o `runId` da demanda. A tarefa `slice` recebe a atribuição `SliceRED`. O agente escreve `ativos.test.mjs`. O campo `executionId` identifica a sessão criada no Paseo. Uma nova tentativa recebe outra identidade. O hash da revisão associa o resultado aos arquivos observados.
 
@@ -63,17 +63,16 @@ Os checkpoints em `.factory/runs/<id>/` permitem retomar uma demanda no alvo ori
 
 ## Compatibilidade
 
-Leia as qualificações abaixo como evidência do **projeto**. As listas dos fabricantes descrevem o que cada ambiente oferece. A presença em uma dessas listas, isoladamente, não certifica a Fábrica.
+As provas históricas valem para os ambientes e as tarefas registrados. A elegibilidade roteada é avaliada para cada destino e atribuição. O catálogo do fornecedor informa a oferta disponível.
 
 ### Ambientes de desenvolvimento
 
 | ADE ou forma de uso | Situação na Fábrica | O que isso permite |
 |---|---|---|
-| [Paseo Desktop](https://paseo.sh/docs) no Windows | Integração exercitada com a versão 0.21.2 | Catálogo, espaços locais, envio, coleta, retomada, revisão e validação em demandas acompanhadas. Ver [provas](execucao.md) e [piloto](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/piloto.md). |
+| [Paseo Desktop](https://paseo.sh/docs) no Windows | Integração legada exercitada com a versão 0.21.2 | Catálogo, espaços locais, envio, coleta, retomada, revisão e validação em demandas acompanhadas. Ver [histórico de execução](execucao.md#g1-aprovado-no-escopo-local-da-f1). |
 | Paseo em outro sistema | Caminho de CLI previsto pelo adaptador | Fora do Windows, ele chama `paseo` pelo PATH. CI no Ubuntu e ensaios no WSL não comprovam o ciclo completo com o daemon e todos os provedores nesses sistemas. |
-| [T3 Code](https://github.com/pingdotgg/t3code) | Sem adaptador próprio no repositório | Pode servir para consultar os procedimentos. Executar a CLI atual em seu terminal ainda delega ao Paseo. |
-| [Orca](https://orca.dev/) | Sem adaptador próprio no repositório | A existência de sessões e worktrees no ADE não implementa a passagem de identidades e provas da Fábrica. |
-| Terminal sem Paseo | Uso parcial | Leitura dos documentos, testes do projeto, instalação, consulta de versão e operações locais como `begin` e `summary`. Os envios e a consulta de sessões dependem do adaptador. |
+| T3 Code e Orca | Sem integração de sessões com a Fábrica | Os guias podem ser consultados nesses ambientes. A CLI continua usando Paseo para operar sessões. |
+| Terminal sem Paseo | Operações locais | Instalação, versão, abertura e leituras como `status`, `summary` e `balance`. Diagnósticos que consultam o catálogo e operações de sessão dependem do adaptador. |
 
 ### Harnesses e provedores
 
@@ -86,7 +85,7 @@ Leia as qualificações abaixo como evidência do **projeto**. As listas dos fab
 
 A versão dos executores acima é a registrada na [validação do laboratório](execucao.md). Não representa uma exigência de versão mínima ou uma garantia para versões posteriores. A prova de uma tarefa também não atesta o modelo físico usado pelo serviço remoto.
 
-### Escolha de modelo e esforço
+### Seleção legada
 
 O coordenador fornece `allowedProviders` e `options` no plano. O núcleo compara a lista com o catálogo na hora do envio.
 
@@ -96,12 +95,51 @@ O coordenador fornece `allowedProviders` e `options` no plano. O núcleo compara
 
 **Exemplo.** Uma opção de leitura com perfil `review` pode avaliar o código. Para validar executando testes, é preciso também `test`. Se nenhuma opção cumprir a exigência, o envio para com `No eligible candidate`. Mudar o nome do papel não concede a permissão ausente.
 
+## Roteamento local
+
+Abra um novo run autorizado de entrega local com `"routing": {}` e omita `options`. A estratégia herdada é `balanced`. Sem `routing`, a CLI usa a seleção legada por `options`. O único adaptador aceito é `paseo`, também usado quando o plano omite `adapter`. Confira o opt-in em perfil descartável com o cadastro e a consulta fictícios do ensaio T16. A abertura local grava a política congelada e ainda deixa o run sem jobs. [Ensaio local](../README.md#v090-t16-uso) · [Contrato T16](../contracts/interface-contract.md#v090-t16-contrato)
+
+### Política, seleção e executor
+
+| Responsabilidade | Fontes e limites |
+|---|---|
+| Política | Os padrões vêm da distribuição confiável. O cadastro pessoal em `~/.config/fabrica/routing.json` define os destinos aprovados. A abertura cruza as restrições por interseção, aplica os limites mais restritivos e congela política e preferências. O plano e o arquivo opcional `.factory/routing.json` do alvo podem restringir a autorização. Mudanças nas fontes vivas podem vetar envios. |
+| Seleção | O núcleo cruza o snapshot com a etapa, o escopo, o risco, a classe de dados e a oferta. `exact` é obrigatório quando declarado. As preferências seguem a ordem demanda, preferência pessoal para a raiz, preferência pessoal global e padrão. `balanced` usa custo comparável na rotina, classe adequada no desenvolvimento e qualidade em arquitetura, revisão crítica e alto risco. |
+| Executor | O adaptador Paseo observa a oferta e o workspace. O núcleo confere a conexão e autoriza apenas a escolha feita, sujeita a veto nas guardas de envio. A reserva grava a decisão antes de iniciar. A coleta usa o vínculo original entre tentativa, sessão e revisão. |
+
+Mantenha o cadastro regular no perfil privado e confiável do operador, fora do alvo, sem links ou redirecionamentos, com dono e escrita restrita em POSIX ou ACL privada em Windows. O snapshot e seu digest registram a política e sua integridade. A autorização para efeitos depende das guardas e das fontes confiáveis vigentes. O alvo e as observações do executor são entradas não confiáveis. [Abertura e fontes](../contracts/interface-contract.md#v090-routing-schema) · [Despacho](../contracts/interface-contract.md#v090-routing-dispatch)
+
+O operador declara o ID do host em `FABRICA_ROUTING_HOST_ID` e a classe dos dados acessíveis ao executor em `FABRICA_ROUTING_DATA_CLASS`. Na descoberta inicial, a Fábrica lista workspaces existentes e compara raízes canônicas na autoridade autorizada. Com várias entradas para a mesma raiz, só o ID válido e único do contexto confiável do Paseo pode desempatar. A primeira intenção fixa autoridade, raiz e workspace. Cada nova intenção registra o recibo da etapa e os envios seguintes validam o mesmo vínculo, inclusive após ausência comprovada. A coleta confere o retorno observado, inclusive provedor, modelo, esforço e modo, antes de aceitar a execução. [Resolução e coleta](../contracts/interface-contract.md#v090-resolucao-workspace) · [Operação local T15](../contracts/interface-contract.md#v090-t15-contrato)
+
+### Oito atribuições roteadas
+
+As instruções limitam o trabalho de cada atribuição ao escopo concedido. A escrita, quando prevista, cobre os arquivos autorizados da etapa. A permissão de teste é específica da etapa. Na coleta, a Fábrica compara o estado final e recusa alterações indevidas. Essa conferência não restringe as operações no sistema nem detecta efeitos transitórios. A distribuição fixa a matriz e os nomes dos pisos. O snapshot preserva os valores dos pisos e das restrições do run. [Matriz normativa](../contracts/interface-contract.md#v090-routing-decision)
+
+| Atribuição | Resultado e momento | Escrita | Teste | Preferência de classificação em risco baixo |
+|---|---|---|---|---|
+| `draft` | Produz os documentos da rota completa. | Documentos | Vedado | Economia |
+| `requirements` | Confere os documentos contra o pedido. | Vedada | Vedado | Economia |
+| `architecture` | Confere os documentos quanto a fronteiras e compatibilidade. | Vedada | Vedado | Qualidade |
+| `RED` | Demonstra a falha esperada antes da implementação. | Testes | Exigido | Classe mais próxima de 2 |
+| `GREEN` | Implementa o comportamento com o teste aprovado preservado. | Fontes | Exigido | Classe mais próxima de 2 |
+| `review-technical` | Examina riscos técnicos da revisão integrada. | Vedada | Vedado | Qualidade |
+| `review-requirements` | Confere a revisão integrada contra os requisitos. | Vedada | Vedado | Qualidade |
+| `validate` | Executa os controles da revisão com os dois pareceres vigentes. | Vedada | Exigido | Classe mais próxima de 2 |
+
+Risco alto eleva o piso conforme a política e prioriza qualidade entre as opções ainda elegíveis após as preferências. A classificação usa menor custo quando os preços do grupo comparado têm a mesma unidade e moeda. Empates restantes seguem a ordem do cadastro. Os papéis de cada etapa estão no [catálogo](catalogo.md#os-doze-papéis).
+
+### Diagnóstico e recuperação
+
+- Na abertura, confira perfil, permissões e formato ao receber `ROUTING_REGISTRY_REQUIRED`, `ROUTING_REGISTRY_UNTRUSTED` ou `ROUTING_REGISTRY_INVALID`. Com `ROUTING_PLAN_INVALID`, confira a presença de `routing`, a ausência de `options` e o escopo declarado. Interseção vazia ou base de preço incompatível exige corrigir as fontes autorizadas. [Erros de abertura](../contracts/interface-contract.md#v090-routing-schema)
+- O diagnóstico `routing` avalia uma hipótese de um run local roteado em `READY` com a base preservada. Consulta apenas provedores e modelos quando necessário. O cadastro informa o ID nativo. Títulos do catálogo não confirmam o ID alternativo, indicado por `modeVerification: "unverified"` quando a avaliação fica inconclusiva. Se uma lista completa de IDs válidos excluir o modo, o destino recebe `MODE_INCOMPATIBLE`. [Uso do diagnóstico](cli.md#simular-e-configurar-o-envio) · [Contrato de diagnóstico](../contracts/interface-contract.md#v090-routing-decision)
+- Um envio exige alinhamento `READY`, inventário e revisão válidos, dependências, escopo, capacidade e limite de despachos. Cada intenção reservada conta no limite, inclusive se ausente. São até três intenções por etapa, sujeitas aos demais limites. O teto de custo filtra o preço declarado por opção em base comparável. Fatura e gasto total ficam fora dessa medida. Os limites de entradas v1 e de coleta estão no contrato. [Entradas](../contracts/interface-contract.md#v090-routing-schema) · [Coleta](../contracts/interface-contract.md#v090-routing-decision) · [Retomada](../contracts/interface-contract.md#v090-routing-recovery)
+- Em operação parcial, incerta ou desatualizada, confira `status` em privado e reconcilie com `collect` pelo ID interno original. `review both` consulta os dois eixos na mesma revisão e preserva intenções existentes. Uma lista vazia ou um timeout no Paseo mantém a reserva. Use `retry-absent` somente para a última intenção com ausência comprovada. O Paseo atual permite comprovar a desistência local antes de `start`. A prova definitiva após `start` inconclusivo exigiria suporte do adaptador. Correção terminal tem guardas próprias para RED, GREEN, revisão de um eixo e validação. Falha terminal de preparação exige novo run. [Operação T15](../contracts/interface-contract.md#v090-t15-contrato) · [Ausência e correção](../contracts/interface-contract.md#v090-routing-recovery)
+- Diante de `ROUTING_CHECKPOINT_INVALID`, preserve os arquivos e investigue a leitura na distribuição compatível. Para voltar de distribuição, suspenda os envios, preserve a instalação e os registros e reconcilie o trabalho no runtime compatível. A CLI coordenadora estável 0.8.0 recusa o checkpoint roteado v2. Mantenha o checkpoint na origem e instale a versão de retorno em pasta separada. Se precisar prosseguir na versão estável, faça a passagem revalidada para um novo run legado autorizado. [Instalação](installation.md) · [Compatibilidade e retorno](../contracts/interface-contract.md#v090-compatibilidade)
+
 ### Verificar uma nova combinação
 
-1. Registre SO, versões, provedor, modo e capacidades autorizadas. Confira `paseo --json provider ls` e `paseo --json provider models -- PROVEDOR`.
-2. Em um alvo descartável, valide uma atribuição de leitura. Confira o diretório, a identidade, o formato da resposta e a revisão. Compare o solicitado com a escolha e os campos efetivamente observados.
-3. Para anunciar suporte de escrita, rode o [exemplo completo](paseo.md) com teste real, revisão por instâncias distintas e validação. Retome uma atribuição após encerrar o processo do coordenador e confira que ela não foi duplicada.
-4. Registre falhas, limites e condições de retorno. Para outro ADE, implemente e teste as operações equivalentes a `catalog`, `workspace`, `start`, `find`, `inspect`, `parseResult` e `cancel`. Integre a seleção do adaptador à CLI. Consulte [testes do adaptador](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/tests/paseo.test.mjs) e [testes do despacho](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/tests/dispatch.test.mjs).
+1. Confira a oferta com `paseo --json provider ls` e `paseo --json provider models -- PROVEDOR`. Confirme o ID nativo com o provedor antes de cadastrá-lo e simule a escolha para a atribuição e classe de dados autorizadas.
+2. Antes do envio, confirme a autorização e o workspace existente. Na coleta, confira diretório, identidade, revisão e destino observados pela tentativa registrada. Se o retorno ficar inconclusivo, preserve a reserva e [reconcilie a mesma tentativa](recovery.md#decidir-pela-evidência-disponível).
 
 ## Limites operacionais
 

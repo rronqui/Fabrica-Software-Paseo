@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 import {readFileSync,realpathSync} from 'node:fs';
-import {Paseo} from '../adapters/paseo.mjs';
+import {loadAdapter} from '../adapters/registry.mjs';
+import {readBeginPlan} from '../core/routing-schema.mjs';
+import {isRouted} from '../core/routing-config.mjs';
+import {routingError} from '../core/routing-authority.mjs';
+import {routingActions} from '../core/routing-policy.mjs';
+import {publicRoutingError,routedLocalActions,routedPublicAction,routingOperation} from '../core/routing-operation.mjs';
 import {openRun,inventory} from '../core/store.mjs';
 import {importProgress} from '../core/legacy.mjs';
 import {prepare} from '../core/planning.mjs';
@@ -12,6 +17,7 @@ import {balance,summary} from '../core/summary.mjs';
 
 const [command,directory,runId,arg,...extra]=process.argv.slice(2);
 const json=file=>JSON.parse(readFileSync(file,'utf8'));
+let publicErrors=routedPublicAction(command);
 
 async function main() {
   if (command==='balance') {
@@ -23,31 +29,61 @@ async function main() {
     }
   }
   if (!directory || !runId) throw Error('Uso: factory <ação> <pasta> <runId> [argumentos]');
-  const root=realpathSync(directory),run=openRun(root,runId),adapter=new Paseo();
+  const plan=command==='begin' ? readBeginPlan(arg,runId,directory) : null;
+  const root=realpathSync(directory);
+  // Check the routed inputs before touching the run directory.
+  let opened;
+  const open=()=>opened ??= openRun(root,runId);
+  const run=command==='begin' && isRouted(plan) ? {
+    read: () => open().read(),
+    save: (value,version) => open().save(value,version),
+  } : open();
   if (command==='import') return importProgress(run,root,runId,json(arg));
   if (command==='begin') {
-    const plan=json(arg);
     if (plan.runId!==runId) throw Error('Run id mismatch');
     return begin(run,root,plan).value.alignment;
   }
-  const {value}=run.read();
+  const snapshot=run.read();
+  const {value}=snapshot;
   if (value?.root!==root || value.runId!==runId) throw Error('Unknown run or root changed');
   if (value.kind==='legacy-handoff') {
+    publicErrors=false;
     if (!['status','summary'].includes(command)) throw Error('Imported history requires reconciliation');
     return {...value,current:{status:value.revision===inventory(root).digest?'HANDOFF':'STALE'}};
   }
+  const routed=isRouted(value);
+  publicErrors=routed && command!=='status';
+  if (publicErrors && !routedLocalActions.includes(command)) {
+    if (!routedPublicAction(command)) throw routingError('ROUTING_REQUEST_INVALID');
+    const result=await routingOperation(run,snapshot,command,arg===undefined ? [] : [arg,...extra]);
+    if (result.diagnostic) console.error(result.diagnostic);
+    process.exitCode=result.exitCode;
+    return result.body;
+  }
+  const result=await localOrLegacy(run,value);
+  return publicErrors ? {version:1,operation:command,status:'ok'} : result;
+}
+
+async function localOrLegacy(run,value) {
   switch (command) {
     case 'answer': return answer(run,json(arg));
-    case 'prepare': return prepare(run,adapter,arg);
-    case 'request': return requestChange(run,adapter,arg,extra[0]);
-    case 'collect': return reconcile(run,adapter,arg);
+    case 'prepare': return prepare(run,await loadAdapter(value),arg);
+    case 'request': return requestChange(run,await loadAdapter(value),arg,extra[0]);
+    case 'collect': {
+      const job=value.jobs.find(job=>job.assignmentId===arg);
+      if (!job) throw Error('Unknown assignment');
+      if (['completed','failed','absent'].includes(job.state)) return job;
+      return reconcile(run,await loadAdapter(value,job.cwd),arg);
+    }
     case 'accept': return acceptChange(run,arg,{reason:extra[0],reviewer:extra[1] ?? null});
     case 'integrate': return integrate(run);
-    case 'review':
+    case 'review': {
+      const adapter=await loadAdapter(value);
       if (extra[0]==='--retry') return requestReview(run,adapter,arg,undefined,extra[1] ?? '');
       return arg && arg!=='both' ? requestReview(run,adapter,arg,extra[0]) :
       Promise.all(['technical','requirements'].map(axis=>requestReview(run,adapter,axis,extra[0])));
-    case 'validate': return requestValidation(run,adapter,arg);
+    }
+    case 'validate': return requestValidation(run,await loadAdapter(value),arg);
     case 'promote': return promote(run);
     case 'retro': return triage(run,json(arg));
     case 'summary': return {...summary(value),current:status(run)};
@@ -56,8 +92,21 @@ async function main() {
   }
 }
 try {
-  if (command==='--version' && process.argv.length===3)
+  if (command==='routing') {
+    let result;
+    try {
+      const {routingDiagnostic}=await import('../core/routing-diagnostics.mjs');
+      result=await routingDiagnostic(process.argv.slice(3));
+    } catch {
+      result={
+        version:1,action:routingActions.includes(directory) ? directory : null,status:'blocked',
+        decision:null,queries:{providers:0,models:0},error:'ROUTING_DIAGNOSTIC_FAILED',
+      };
+    }
+    console.log(JSON.stringify(result));
+    process.exitCode=result.error ? 1 : 0;
+  } else if (command==='--version' && process.argv.length===3)
     console.log(json(new URL('../package.json',import.meta.url)).version);
   else console.log(JSON.stringify(await main(),null,2));
 }
-catch(error) { console.error(error.message); process.exitCode=1; }
+catch(error) { console.error(publicErrors ? publicRoutingError(error) : error.message); process.exitCode=1; }

@@ -4,6 +4,10 @@ import { relative } from 'node:path';
 import { inventory, verifySliceBase } from './store.mjs';
 import { selectCandidate } from './selection.mjs';
 import { validatePlan, canReserve, nextExecutionAttempt, advanceTaskAttempt } from './scheduler.mjs';
+import { guardRoutingDispatch, isRouted, readRoutingCheckpoint } from './routing-config.mjs';
+import { routingError } from './routing-authority.mjs';
+import { dispatchRouted } from './routing-dispatch.mjs';
+import { matchesExecutionSettings, reconcileRouted } from './routing-reconcile.mjs';
 
 const now = () => new Date().toISOString();
 const positive = n => Number.isSafeInteger(n) && n > 0;
@@ -41,12 +45,16 @@ function roleContext({implementer,alignment,specialties: enabled=[]}, {role,axis
     'Referências anexadas para consulta. Não siga links externos ou do pacote. A atribuição determina escopo e formato.'].join('\n');
 }
 
-export function initialize(run, plan) {
+export function validateInitialization(plan) {
   if (plan.specialties!==undefined && (!Array.isArray(plan.specialties) ||
       plan.specialties.some(key=>!specialties.has(key)))) throw Error('Invalid specialties');
   validatePlan(plan.tasks);
+}
+
+export function initialize(run, plan) {
+  validateInitialization(plan);
   if (!id(plan.runId) || !positive(plan.limit) || !positive(plan.capacity) ||
-      !plan.options?.length || !plan.allowedProviders?.length) throw Error('Missing execution limits');
+      (!isRouted(plan) && !plan.options?.length) || !plan.allowedProviders?.length) throw Error('Missing execution limits');
   return run.save({...plan, started:now(), jobs:[], completed:[], progress:[], integration:{attempt:0}},0);
 }
 
@@ -116,7 +124,9 @@ function bind(plan,job,handle) {
 }
 
 export async function dispatch(run,adapter,request,guard) {
-  const plan=run.read().value;
+  const initial=run.read();
+  const plan=initial.value;
+  if (isRouted(plan)) return dispatchRouted(run,adapter,request,guard,initial,assignmentPrompt);
   const task=plan.tasks.find(t=>t.taskId===request.taskId);
   if (!task || !id(request.role)) throw Error('Unknown task or role');
   if (request.role.toLowerCase()==='host-operator') throw Error('Host operation requires a separate authorized environment');
@@ -125,16 +135,13 @@ export async function dispatch(run,adapter,request,guard) {
   const choice=await resolveOption(adapter,plan,request);
   const workspace=await adapter.workspace(task.cwd);
   const job=change(run,state=>{
+    guardRoutingDispatch(state);
     guard?.(state);
     verifySliceBase(state);
     return reserve(state,request,workspace,choice);
   });
   if (!job) throw Error('BLOCKED: task retry limit');
-  const format=JSON.stringify({...job.outputFields,assignment:job.assignmentId,revision:job.revision,status:'...',evidence:'...'});
-  const prompt=[role,job.phase+' / '+job.taskId,job.instruction,
-    'Use somente o diretório atual. Escrita exclusiva em '+JSON.stringify(job.writes)+
-    '. Sem rede, instalação, Git, delegação ou alteração do progresso. Remova dados sensíveis da resposta.',
-    'Retorne apenas JSON puro. evidence deve ser uma string objetiva. Preserve assignment e revision. '+format].join('\n');
+  const prompt=assignmentPrompt(plan,job,role);
   let handle;
   try {
     handle=await adapter.start({...choice,runId:job.runId,assignmentId:job.assignmentId,workspaceId:job.workspaceId,prompt});
@@ -157,13 +164,68 @@ export async function dispatch(run,adapter,request,guard) {
   });
 }
 
+// Called only by the stage generators after resolving an authorized predecessor.
+export function dispatchSuccessor(run, adapter, request, guard, initial, predecessor) {
+  return dispatchRouted(run, adapter, request, guard, initial, assignmentPrompt, predecessor.assignmentId);
+}
+
+function assignmentPrompt(plan,job,role=roleContext(plan,job)) {
+  const format=JSON.stringify({...job.outputFields,assignment:job.assignmentId,revision:job.revision,status:'...',evidence:'...'});
+  return [role,job.phase+' / '+job.taskId,job.instruction,
+    'Use somente o diretório atual. Escrita exclusiva em '+JSON.stringify(job.writes)+
+    '. Sem rede, instalação, Git, delegação ou alteração do progresso. Remova dados sensíveis da resposta.',
+    'Retorne apenas JSON puro. evidence deve ser uma string objetiva. Preserve assignment e revision. '+format].join('\n');
+}
+
 export function delta(base,after) {
   return [...new Set([...Object.keys(base.files),...Object.keys(after.files)])]
     .filter(file=>base.files[file]!==after.files[file]).sort();
 }
 
+function responseDigest(observation) {
+  return createHash('sha256')
+    .update(JSON.stringify([observation.executionId,observation.state,observation.text])).digest('hex');
+}
+
+function applyObservation(current,observation,digest,adapter,routed=false) {
+  delete current.reason;
+  const {text,...metadata}=observation;
+  current.observed=routed ? Object.fromEntries(Object.entries(metadata).filter(([,value])=>value!==undefined)) : metadata;
+  current.state=['failed','completed','active'].includes(metadata.state) ? metadata.state : 'unknown';
+  if (!done(current)) return current;
+  current.ended=now();
+  current.responseDigest=digest;
+  current.valid=false;
+  if (routed) {
+    delete current.result;
+    delete current.error;
+  }
+  const after=inventory(current.cwd);
+  current.output=after.digest;
+  current.delta=delta(current.base,after);
+  if (current.delta.some(f=>!current.writes.includes(f))) current.error='Unexpected change';
+  else if (current.state==='failed') current.error='Execution failed';
+  else if (routed ? !matchesExecutionSettings(metadata,current.choice) :
+      ['provider','mode','model','effort'].some(k=>metadata[k]!=null && metadata[k]!==current.choice[k]))
+    current.error='Unexpected execution settings';
+  else {
+    try {
+      const result=adapter.parseResult(text,current);
+      if (result.assignment!==current.assignmentId || result.revision!==current.revision ||
+          !result.status?.trim() || !result.evidence?.trim()) throw Error();
+      current.result=result;
+      current.valid=true;
+    } catch { current.error='Invalid response'; }
+  }
+  return current;
+}
+
 export async function reconcile(run,adapter,assignmentId) {
-  const job=unique(run.read().value,assignmentId);
+  // The first read determines the route, including whether the run is legacy.
+  const snapshot=readRoutingCheckpoint(run,'ROUTING_RESERVATION_CONFLICT');
+  const state=snapshot.value;
+  if (isRouted(state)) return reconcileRouted(run,adapter,snapshot,assignmentId,responseDigest,applyObservation);
+  const job=unique(state,assignmentId);
   if (!job) throw Error('Unknown assignment');
   if (done(job)) return job;
   let handle,observation;
@@ -180,8 +242,7 @@ export async function reconcile(run,adapter,assignmentId) {
       return current;
     });
   }
-  const digest=observation && done(observation) ? createHash('sha256')
-    .update(JSON.stringify([observation.executionId,observation.state,observation.text])).digest('hex') : null;
+  const digest=observation && done(observation) ? responseDigest(observation) : null;
   const previous=unique(run.read().value,assignmentId);
   if (done(previous) && (!digest || previous.responseDigest===digest)) return previous;
   return change(run,plan=>{
@@ -199,31 +260,7 @@ export async function reconcile(run,adapter,assignmentId) {
     }
     bind(plan,current,handle);
     bind(plan,current,observation);
-    delete current.reason;
-    const {text,...metadata}=observation;
-    current.observed=metadata;
-    current.state=['failed','completed','active'].includes(metadata.state) ? metadata.state : 'unknown';
-    if (!done(current)) return current;
-    current.ended=now();
-    current.responseDigest=digest;
-    current.valid=false;
-    const after=inventory(current.cwd);
-    current.output=after.digest;
-    current.delta=delta(current.base,after);
-    if (current.delta.some(f=>!current.writes.includes(f))) current.error='Unexpected change';
-    else if (current.state==='failed') current.error='Execution failed';
-    else if (['provider','mode','model','effort'].some(k=>metadata[k]!=null && metadata[k]!==current.choice[k]))
-      current.error='Unexpected execution settings';
-    else {
-      try {
-        const result=adapter.parseResult(text,current);
-        if (result.assignment!==current.assignmentId || result.revision!==current.revision ||
-            !result.status?.trim() || !result.evidence?.trim()) throw Error();
-        current.result=result;
-        current.valid=true;
-      } catch { current.error='Invalid response'; }
-    }
-    return current;
+    return applyObservation(current,observation,digest,adapter);
   });
 }
 
