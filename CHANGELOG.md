@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.9.0...v0.10.0) (2026-12-21)
+
+
+### Features
+
+* preferências por atribuição e recomendações do produto na retrospectiva ([#42](https://github.com/rronqui/Fabrica-Software-Paseo/issues/42)) ([#43](https://github.com/rronqui/Fabrica-Software-Paseo/issues/43)) ([735e0de](https://github.com/rronqui/Fabrica-Software-Paseo/commit/735e0de15ce351466b7f2ca938b1883ad45c4dbc))
+
 ## [0.9.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.8.1...v0.9.0) (2026-12-20)
 
 
