@@ -1750,3 +1750,90 @@ for (const [reason, patch] of [
     assert.equal(github.writes().length, 1);
   });
 }
+
+test('destino · a raiz Git deve corresponder à árvore do run', async t => {
+  trapFetch(t);
+  const module = await loadRetroIssues();
+  for (const core of ['[core]\nbare', '[CoRe]\nBaRe = true', '[core]\nbare = 1', '[core]\nworktree = ../beta',
+    '[core]\nbare # implícito', '[core]\nbare = yes\nbare = false',
+    '[extensions]\nworktreeConfig = true']) {
+    const s = scenario(t);
+    writeConfig(s.root, core + '\n' + remoteSection('origin', ALFA));
+    const github = fakeGitHub();
+    const operator = fakeOperator();
+    assert.equal(itemOf(await prepare(module, s), 'P-1').code, 'RETRO_TARGET_AMBIGUOUS', core);
+    pendingAfterPublish(await publish(module, s, 'P-1', { github, operator }), 'P-1', 'RETRO_TARGET_AMBIGUOUS');
+    assert.deepEqual(operator.names(), ['channel']);
+    assert.equal(github.factoryCalls.length, 0);
+  }
+  const valid = scenario(t);
+  writeConfig(valid.root, '[core]\nbare = false\n' + remoteSection('origin', ALFA));
+  assert.equal(itemOf(await prepare(module, valid), 'P-1').state, 'AWAITING_APPROVAL');
+});
+
+test('privacidade · segurança em inglês retém ação e critério antes de qualquer leitura', async t => {
+  trapFetch(t);
+  const module = await loadRetroIssues();
+  for (const key of ['action', 'success_criterion']) {
+    const s = scenario(t, { proposals: root => [proposalOf(root, 'P-1', ACTION, { [key]: 'Fix critical security flaw in import' })] });
+    const github = fakeGitHub();
+    const operator = fakeOperator();
+    const result = itemOf(await prepare(module, s), 'P-1');
+    assert.equal(result.code, 'RETRO_REVIEW_REQUIRED', key);
+    assert.equal(result.preview, null);
+    pendingAfterPublish(await publish(module, s, 'P-1', { github, operator }), 'P-1', 'RETRO_REVIEW_REQUIRED');
+    assert.deepEqual(operator.names(), ['channel']);
+    assert.equal(github.factoryCalls.length, 0);
+  }
+});
+
+test('canal · pipe ou automação recusa publicação antes de resolver qualquer caminho', async t => {
+  trapFetch(t);
+  const module = await loadRetroIssues();
+  const prior = process.env.CI;
+  const calls = [];
+  const native = fs.realpathSync.native;
+  try {
+    process.env.CI = 'true';
+    fs.realpathSync.native = root => { calls.push(root); throw Error('sem acesso'); };
+    const result = await module.publishRetroIssue({ root: process.cwd(), runId: RUN, proposal: 'P-1' });
+    assert.equal(result.error, 'RETRO_OPERATOR_CHANNEL_UNAVAILABLE');
+    assert.equal(calls.length, 0);
+  } finally {
+    fs.realpathSync.native = native;
+    if (prior === undefined) delete process.env.CI;
+    else process.env.CI = prior;
+  }
+});
+
+test('origem · caminhos de rede são recusados antes da resolução nativa', async t => {
+  trapFetch(t);
+  const module = await loadRetroIssues();
+  const calls = [];
+  const native = fs.realpathSync.native;
+  try {
+    fs.realpathSync.native = root => { calls.push(root); throw Error('sem acesso'); };
+    for (const root of ['\\\\host.invalid\\share', '//host.invalid/share', '\\\\?\\UNC\\host.invalid\\share']) {
+      for (const read of [module.prepareRetroIssues, module.retroIssuesStatus]) {
+        assert.equal((await read({ root, runId: RUN })).error, 'RETRO_ANALYSIS_UNAVAILABLE');
+      }
+    }
+    assert.equal(calls.length, 0);
+  } finally { fs.realpathSync.native = native; }
+});
+
+test('concorrência · reconciliação tardia apresenta a confirmação já registrada', async t => {
+  trapFetch(t);
+  const { module, s, github, clock } = await lostAlfa(t);
+  const delayed = held(github, 'listIssues');
+  const resume = service => publish(module, s, 'P-1', { github: service, operator: fakeOperator(), clock });
+  const late = resume(delayed);
+  let winner;
+  try {
+    assert.ok(await reaches(delayed.arrived));
+    winner = await resume(github);
+    assert.equal(itemOf(winner, 'P-1').state, 'CONFIRMED');
+  } finally { delayed.open(); }
+  assert.deepEqual(await late, winner);
+  assert.equal(github.writes().length, 1);
+});

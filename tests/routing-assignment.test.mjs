@@ -13,7 +13,7 @@ import { decideRouting, modeReceipt, routingCandidates } from '../core/routing-d
 import { routingDiagnostic } from '../core/routing-diagnostics.mjs';
 import { assignments } from '../core/routing-policy.mjs';
 import { readBeginPlan, validateDefaults, validatePlan, validateProject, validateRegistry } from '../core/routing-schema.mjs';
-import { begin } from '../core/slice.mjs';
+import { begin, requestChange } from '../core/slice.mjs';
 import { openRun } from '../core/store.mjs';
 
 // Preferência por atribuição: contrato §17 (preferencia-por-atribuicao-contrato), AC01–AC08.
@@ -64,15 +64,15 @@ function targetsFor({ priced = false } = {}) {
 
 const registry = (extra = {}, options) => ({ version: 1, targets: targetsFor(options), aliases, ...extra });
 
-function profile(t) {
+function profile(t, environment = {}) {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'fabrica-assign-')));
   const home = join(directory, 'home');
   const target = join(directory, 'target');
   mkdirSync(join(home, '.config', 'fabrica'), { recursive: true, mode: 0o700 });
   mkdirSync(target, { mode: 0o700 });
-  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  process.env.HOME = home;
-  process.env.USERPROFILE = home;
+  const overrides = { HOME: home, USERPROFILE: home, PASEO_HOME: join(home, 'paseo'), ...environment };
+  const saved = Object.fromEntries(Object.keys(overrides).map(name => [name, process.env[name]]));
+  Object.assign(process.env, overrides);
   t.after(() => {
     for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[name];
@@ -371,7 +371,7 @@ test('AC06 · preferência não amplia autorização e a redução material cont
   assert.throws(() => verifyLiveRouting(f.target, snapshot), 'redução material veta mesmo com o mapa em outro destino');
 });
 
-test('AC07 · simulação e despacho: mesma função pura, sem mutação e sem consulta extra', t => {
+test('AC07 · decisão pura preserva a entrada e independe da ordem dos provedores', t => {
   const f = profile(t);
   const v1 = opened(f.open(registry()), 'cadastro v1 sem mapa deve abrir');
   const v2 = opened(f.open(registry({ preferByAssignment: { 'review-requirements': 'opus' } })));
@@ -384,10 +384,51 @@ test('AC07 · simulação e despacho: mesma função pura, sem mutação e sem c
   const simulated = decideRouting(input);
   assert.deepEqual(input, before, 'a decisão não escreve na entrada');
   input.catalog.providers = Object.fromEntries(Object.entries(input.catalog.providers).reverse());
-  const dispatched = decideRouting(input);
-  assert.deepEqual(dispatched, simulated);
+  assert.deepEqual(decideRouting(input), simulated);
   assert.deepEqual([simulated.selected, simulated.reason, simulated.observed], ['opus-5-5', 'APPROVED_ORDER', null]);
   assert.equal(simulated.preferences.length, 5);
+});
+
+test('AC07 · reserva de RED grava escolha, motivo e cinco origens de simulate v2', async t => {
+  const f = profile(t, { FABRICA_ROUTING_HOST_ID: 'host-b', FABRICA_ROUTING_DATA_CLASS: 'internal' });
+  f.writeRegistry(registry({ preferByAssignment: { RED: 'sol', GREEN: 'sonnet' } }));
+  const { documents, ...plan } = f.plan();
+  const run = openRun(f.target, runId);
+  const initial = begin(run, f.target, plan);
+  const targets = targetsFor();
+  const listProviders = t.mock.method(Paseo.prototype, 'listProviders', async () =>
+    targets.map(({ provider, mode }) => ({ provider, status: 'available', enabled: 'Enabled', defaultMode: mode })));
+  const listModels = t.mock.method(Paseo.prototype, 'listModels', async provider =>
+    targets.filter(target => target.provider === provider).map(({ model, effort }) => ({ id: model, thinkingOptionIds: [effort] })));
+  const query = join(f.directory, 'query.json');
+  writeFileSync(query, JSON.stringify({ version: 1, assignment: 'RED', dataClass: 'internal' }));
+  const simulated = await routingDiagnostic(['simulate', f.target, runId, query]);
+  assert.equal(simulated.error, null);
+  assert.equal(simulated.version, 2);
+  assert.deepEqual(simulated.queries, { providers: 1, models: targets.length });
+  assert.deepEqual([simulated.decision.selected, simulated.decision.reason], ['sol', 'APPROVED_ORDER']);
+  assert.deepEqual(simulated.decision.preferences, chain('absent', 'applied', 'absent', 'absent', 'absent'));
+  assert.deepEqual(run.read(), initial, 'simulate não grava reserva');
+
+  const workspace = async () => ({ workspaceId: 'ws-b', cwd: f.target });
+  let intent, submitted;
+  await requestChange(run, {
+    listProviders, listModels, authority: async () => ({ authority: 'local' }),
+    resolveWorkspace: workspace, lookupWorkspace: workspace,
+    start: async ({ provider, model, effort, mode }) => {
+      intent = openRun(f.target, runId).read().value.jobs[0];
+      submitted = { provider, model, effort, mode };
+      return { executionId: 'exec-b', cwd: f.target };
+    },
+  }, 'RED');
+  assert.equal(intent.state, 'intent');
+  assert.equal(intent.routingKey, 'RED');
+  assert.deepEqual(intent.routingDecision, simulated.decision);
+  assert.equal(intent.modeReceipt.target.id, simulated.decision.selected);
+  assert.deepEqual(intent.choice, { provider: 'p-sol', model: 'm-sol', effort: 'high', mode: 'fixture-mode' });
+  assert.deepEqual(submitted, intent.choice);
+  assert.deepEqual(run.read().value.jobs[0].routingDecision, simulated.decision);
+  assert.deepEqual([listProviders.mock.callCount(), listModels.mock.callCount()], [2, 2 * targets.length]);
 });
 
 test('AC08 · recibo v2 aceito na releitura e após edição do cadastro, sem recalcular com o mapa atual', t => {

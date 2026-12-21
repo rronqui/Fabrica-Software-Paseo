@@ -10,7 +10,7 @@ const MAX_TITLE = 80;
 const ALLOWED = /^[\p{L}\p{Nd} .,;:!?()'"%\-–—]*$/u;
 const LONG_TOKEN = /[\p{L}\p{Nd}_-]{24,}/u;
 const ADDRESS = /(?:\bwww\.|[\p{L}\p{Nd}]\.\p{L}{2,}(?![\p{L}\p{Nd}])|\b(?:\d{1,3}\.){3}\d{1,3}\b)/iu;
-const SENSITIVE = /vulnerab|seguran[cç]a|\bcve\b|exploit|senha|password|token|credencia|credential|segredo|secret/iu;
+const SENSITIVE = /vulnerab|seguran[cç]a|security|\bcve\b|exploit|senha|password|token|credencia|credential|segredo|secret/iu;
 
 const safe = value => typeof value === 'string' && value.trim() !== '' && value.length <= MAX_TEXT &&
   ALLOWED.test(value) && !LONG_TOKEN.test(value) && !SENSITIVE.test(value) && !ADDRESS.test(value);

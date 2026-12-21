@@ -60,6 +60,13 @@ export function parseRetroIssuesArgs(argv) {
   return { ok: true, operation, target, runId, proposal };
 }
 
+function terminalBlock({ platform, stdinTTY, stdoutTTY, envNames }) {
+  if (!['win32', 'linux'].includes(platform)) return 'platform';
+  if (stdinTTY !== true || stdoutTTY !== true) return 'tty';
+  const names = platform === 'win32' ? envNames.map(name => name.toUpperCase()) : envNames;
+  return names.some(name => name === 'CI' || name === 'GITHUB_ACTIONS' || name.startsWith('PASEO_')) ? 'automation' : null;
+}
+
 /**
  * Pure decision of the operator channel from collected facts. Reads nothing else.
  * @returns {{ interactive: true } | { interactive: false, reason: string }}
@@ -75,10 +82,8 @@ export function operatorChannel(facts) {
     !facts.envNames.every(name => typeof name === 'string') ||
     !['home', 'distribution', 'target'].every(name => typeof facts[name] === 'string' && paths.isAbsolute(facts[name])) ||
     !['uid', 'checkpointOwner', 'homeMode'].every(name => nullableInteger(facts[name]))) return no('facts');
-  if (!['win32', 'linux'].includes(facts.platform)) return no('platform');
-  if (facts.stdinTTY !== true || facts.stdoutTTY !== true) return no('tty');
-  const names = facts.envNames.map(name => windows ? name.toUpperCase() : name);
-  if (names.some(name => name === 'CI' || name === 'GITHUB_ACTIONS' || name.startsWith('PASEO_'))) return no('automation');
+  const refusal = terminalBlock(facts);
+  if (refusal) return no(refusal);
   const normal = value => {
     const resolved = paths.resolve(value);
     return windows ? resolved.toLowerCase() : resolved;
@@ -101,7 +106,7 @@ export function operatorChannel(facts) {
 // ---------------------------------------------------------------------------
 // Real dependencies.
 
-function collectFacts(target, runId) {
+function collectFacts(target, runId, terminal) {
   const real = value => realRoot(value) ?? '';
   const linux = process.platform === 'linux';
   const home = real(os.homedir());
@@ -121,8 +126,7 @@ function collectFacts(target, runId) {
     try { homeMode = fs.statSync(home).mode & 0o777; } catch { homeMode = null; }
   }
   return {
-    platform: process.platform, stdinTTY: process.stdin.isTTY === true, stdoutTTY: process.stdout.isTTY === true,
-    envNames: Object.keys(process.env), home, distribution, entryIsFile, target: root, storeTrusted,
+    ...terminal, home, distribution, entryIsFile, target: root, storeTrusted,
     uid: linux && typeof process.getuid === 'function' ? process.getuid() : null, checkpointOwner, homeMode,
   };
 }
@@ -158,7 +162,14 @@ function readTerminal(prompt, { hidden }) {
 
 function realOperator(target, runId) {
   return {
-    channel: () => operatorChannel(collectFacts(target, runId)),
+    channel() {
+      const terminal = { platform: process.platform, stdinTTY: process.stdin.isTTY === true,
+        stdoutTTY: process.stdout.isTTY === true, envNames: Object.keys(process.env) };
+      const reason = terminalBlock(terminal);
+      if (reason) return { interactive: false, reason };
+      if (!text(target) || networkPath(target)) return { interactive: false, reason: 'facts' };
+      return operatorChannel(collectFacts(target, runId, terminal));
+    },
     async authorizeRead({ host, owner, repo, proposal }) {
       if (process.stderr.isTTY !== true) return null;
       process.stderr.write(`Leitura do destino ${host}/${owner}/${repo} para a proposta ${proposal}.\n`);
@@ -191,9 +202,13 @@ const defaultCurrent = ({ root, runId }) => currentRetro(openRun(root, runId));
 // ---------------------------------------------------------------------------
 // Shared local revalidation (preparation steps 2 to 4).
 
+// Reject UNC and device paths lexically, before invoking the OS resolver.
+const networkPath = root => /^[\\/]{2}/.test(root) ||
+  (process.platform === 'win32' && /^[\\/]{2}/.test(path.resolve(root)));
+
 // Native real root, exactly as the system returns it, including case on Windows.
 function realRoot(root) {
-  try { return fs.realpathSync.native(root); } catch { return null; }
+  try { return networkPath(root) ? null : fs.realpathSync.native(root); } catch { return null; }
 }
 
 const pathKey = value => process.platform === 'win32' ? value.toLowerCase() : value;
@@ -390,8 +405,14 @@ function settle(store, record, labelled, number, url) {
   const next = labelled
     ? { ...record, state: 'CONFIRMED', code: null, number, url }
     : { ...record, state: 'PARTIAL', code: 'LABEL_REPAIR_REQUIRED', number, url };
-  if (JSON.stringify(next) !== JSON.stringify(record)) store.update(record.key, next);
-  return envelope('publish', labelled ? 'ok' : 'blocked', [itemOfRecord(next)], labelled ? null : 'LABEL_REPAIR_REQUIRED');
+  if (JSON.stringify(next) !== JSON.stringify(record)) {
+    try { store.update(record.key, next); }
+    catch {
+      // A concurrent reconciliation may already have committed the winning receipt.
+      return registeredDecision(store, record.key, record.origin.proposal);
+    }
+  }
+  return registeredDecision(store, record.key, record.origin.proposal);
 }
 
 // Read-only reconciliation on the frozen destination. Never calls current, approve or createIssue.

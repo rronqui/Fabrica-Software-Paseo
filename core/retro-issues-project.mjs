@@ -23,6 +23,15 @@ function parseRemote(url) {
   return null;
 }
 
+// A key without '=' can enable a boolean. Never follow a worktree path or load config.worktree.
+function uncertainWorktree(section, line) {
+  if (!section || section.sub !== undefined || !['core', 'extensions'].includes(section.name)) return false;
+  const key = /^[A-Za-z][A-Za-z0-9-]*/.exec(line)?.[0].toLowerCase();
+  if (section.name === 'core' && key === 'worktree') return true;
+  if (key !== (section.name === 'core' ? 'bare' : 'worktreeconfig')) return false;
+  return !/^\s*=\s*(?:false|no|off|0|"(?:false|no|off|0)")\s*(?:[#;].*)?$/i.test(line.slice(key.length));
+}
+
 // Remote URLs and whether some other origin is possible. Section and key names are case-insensitive.
 // Includes, URL rewrites and unreadable section headers count as an uncertain origin; nothing is followed.
 function scanConfig(text) {
@@ -45,6 +54,7 @@ function scanConfig(text) {
       section = { name, sub };
       continue;
     }
+    if (uncertainWorktree(section, line)) uncertain = true;
     const entry = /^([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*)$/.exec(line);
     if (!entry || !section) continue;
     const key = entry[1].toLowerCase();
