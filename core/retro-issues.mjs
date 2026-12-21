@@ -28,7 +28,8 @@ const distributionRoot = fileURLToPath(new URL('../', import.meta.url));
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const coded = code => Object.assign(Error(code), { code });
 const text = value => typeof value === 'string' && value.trim() !== '';
-const proposalId = value => text(value) && value === value.trim() && !/[\x00-\x1f\x7f]/.test(value);
+const proposalId = value => text(value) && value === value.trim() && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
+const safeLogin = value => text(value) && /^[a-z0-9][a-z0-9._-]*(?:\[bot\])?$/i.test(value);
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const iso = ms => new Date(ms).toISOString();
 const markerOf = body => /<!-- factory-retro:([0-9a-f]{32}) -->$/.exec(body ?? '')?.[1];
@@ -354,7 +355,8 @@ async function checkRemote(client, net, project, view) {
     if (view.owner === 'ship' && repository.id !== view.decision.delivery_proof.target.repositoryId)
       return { code: 'RETRO_TARGET_MISMATCH' };
     const actor = await net(() => client.getActor());
-    if (!plain(actor) || !text(actor.login)) return { code: 'RETRO_NETWORK_FAILED' };
+    if (!plain(actor) || !safeLogin(actor.login) || !['public', 'private', 'internal'].includes(repository.visibility))
+      return { code: 'RETRO_NETWORK_FAILED' };
     const label = await net(() => client.getLabel({ owner, repo, name: RETRO_LABEL }));
     if (!plain(label) || label.name !== RETRO_LABEL) return { code: 'LABEL_SETUP_REQUIRED' };
     return { repository, actor: actor.login };

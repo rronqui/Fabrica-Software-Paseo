@@ -83,7 +83,18 @@ export function parseRoutingJson(bytes) {
   return JSON.parse(source);
 }
 
-const hasAssignmentPreference = value => record(value) && Object.hasOwn(value, 'preferByAssignment');
+// Legacy extensions can be deeper than the routed schema and may share objects in memory.
+export function rejectAssignmentPreferences(plan) {
+  const pending = [plan];
+  const seen = new WeakSet();
+  while (pending.length) {
+    const value = pending.pop();
+    if (value === null || typeof value !== 'object' || seen.has(value)) continue;
+    if (Object.hasOwn(value, 'preferByAssignment')) throw Error('ROUTING_PLAN_INVALID');
+    seen.add(value);
+    for (const child of Object.values(value)) pending.push(child);
+  }
+}
 
 export function readBeginPlan(file, runId, target) {
   let input;
@@ -96,10 +107,7 @@ export function readBeginPlan(file, runId, target) {
     let plan;
     try { plan = JSON.parse(source); }
     catch { throw Error('Plano inválido.'); }
-    if (hasAssignmentPreference(plan) || hasAssignmentPreference(plan?.options) ||
-        (Array.isArray(plan?.options) && plan.options.some(hasAssignmentPreference))) {
-      throw Error('ROUTING_PLAN_INVALID');
-    }
+    rejectAssignmentPreferences(plan);
     return plan;
   }
   try {

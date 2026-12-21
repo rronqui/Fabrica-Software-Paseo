@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Paseo } from '../adapters/paseo.mjs';
 import { realDirectory } from '../core/routing-authority.mjs';
 import { routingForBegin, validateRoutingCheckpoint, verifyLiveRouting } from '../core/routing-config.mjs';
 import { decideRouting, modeReceipt, routingCandidates } from '../core/routing-decision.mjs';
+import { routingDiagnostic } from '../core/routing-diagnostics.mjs';
 import { assignments } from '../core/routing-policy.mjs';
 import { readBeginPlan, validateDefaults, validatePlan, validateProject, validateRegistry } from '../core/routing-schema.mjs';
 import { begin } from '../core/slice.mjs';
 import { openRun } from '../core/store.mjs';
 
 // Preferência por atribuição: contrato §17 (preferencia-por-atribuicao-contrato), AC01–AC08.
-// Fixtures sintéticas em memória e perfil temporário descartável, sem Git, rede, npm ou subprocessos.
+// Perfil temporário descartável, sem Git, rede ou npm. Apenas o teste da CLI abre um processo Node.
 
 const keys = Object.keys(assignments);
 const runId = 'assign-b';
@@ -90,7 +94,7 @@ function profile(t) {
     catch (error) { return { snapshot: null, error: codeOf(error) }; }
   }
   const noEffects = () => assert.equal(existsSync(join(target, '.factory')), false, 'recusa não cria checkpoint');
-  return { directory, home, target, writeRegistry, open, noEffects };
+  return { directory, home, target, writeRegistry, plan, open, noEffects };
 }
 
 function opened(result, message = 'o cadastro com preferByAssignment válido deve abrir') {
@@ -432,6 +436,35 @@ test('AC08 · snapshot ou recibo adulterado é recusado mesmo com digest recompu
   }
 });
 
+test('AC07/AC08 · explain usa v2 com cinco origens e volta a v1 se o snapshot for inválido', async t => {
+  const f = profile(t);
+  f.writeRegistry(registry({ preferByAssignment: { RED: 'sol' } }));
+  const { documents, ...plan } = f.plan();
+  begin(openRun(f.target, runId), f.target, plan);
+  t.mock.method(Paseo.prototype, 'listProviders', async () => [
+    { provider: 'p-sol', status: 'available', enabled: 'Enabled', defaultMode: 'fixture-mode' },
+  ]);
+  t.mock.method(Paseo.prototype, 'listModels', async () => [{ id: 'm-sol', thinkingOptionIds: ['high'] }]);
+  const query = join(f.directory, 'query.json');
+  writeFileSync(query, JSON.stringify({ version: 1, assignment: 'RED', dataClass: 'internal' }));
+  const explain = () => routingDiagnostic(['explain', f.target, runId, query]);
+  const result = await explain();
+  assert.equal(result.error, null);
+  assert.equal(result.version, 2);
+  assert.equal(result.decision.selected, 'sol');
+  assert.deepEqual(result.decision.preferences, chain('absent', 'applied', 'absent', 'absent', 'absent'));
+
+  const file = join(f.target, '.factory', 'runs', runId, 'checkpoints', '1', 'checkpoint.json');
+  const { checksum, ...body } = JSON.parse(readFileSync(file, 'utf8'));
+  body.value.routing.assignmentPreferences.RED = 'ghost';
+  body.value.routing = resign(body.value.routing);
+  writeFileSync(file, JSON.stringify({ ...body, checksum: sha256(JSON.stringify(body)) }));
+  assert.deepEqual(await explain(), {
+    version: 1, action: 'explain', status: 'blocked', error: 'ROUTING_CHECKPOINT_INVALID',
+    decision: null, queries: { providers: 0, models: 0 },
+  });
+});
+
 // AC04 da preferência (contrato §17), fechado sob T13/T15/T18 das recomendações da retrospectiva.
 function thrownCode(action) {
   try { action(); return null; } catch (error) { return codeOf(error); }
@@ -460,18 +493,67 @@ test('AC04 · plano legado sem mapa preserva options e a precedência de INVALID
 });
 
 const forbiddenMap = { preferByAssignment: { RED: 'sol' } };
+const demandWithMap = { ...legacy.demand, ...forbiddenMap };
+
+test('AC04 · CLI recusa demand.preferByAssignment antes de abrir o run legado', t => {
+  const f = profile(t);
+  const file = join(f.directory, 'plano.json');
+  writeFileSync(file, JSON.stringify({ ...legacy, demand: demandWithMap }));
+  const cli = fileURLToPath(new URL('../bin/factory.mjs', import.meta.url));
+  const child = spawnSync(process.execPath, [cli, 'begin', f.target, runId, file], {
+    cwd: f.directory, encoding: 'utf8', timeout: 5000, env: { ...process.env, NODE_OPTIONS: '' },
+  });
+  if (child.error) throw child.error;
+  assert.equal(child.status, 1);
+  assert.equal(child.stdout, '');
+  assert.equal(child.stderr.trim(), 'ROUTING_PLAN_INVALID');
+  f.noEffects();
+});
+
+test('AC04 · extensão profunda aceita texto e recusa a chave escapada antes da inicialização', t => {
+  const f = profile(t);
+  const file = join(f.directory, 'plano.json');
+  const read = value => {
+    const nested = '['.repeat(12000) + value + ']'.repeat(12000);
+    writeFileSync(file, JSON.stringify(legacy).slice(0, -1) + ',"extra":' + nested + '}');
+    return thrownCode(() => readBeginPlan(file, runId, f.target));
+  };
+  assert.equal(read('"preferByAssignment"'), null);
+  assert.equal(read('{"preferBy\\u0041ssignment":false}'), 'ROUTING_PLAN_INVALID');
+  f.noEffects();
+});
+
+test('AC04 · entrada direta preserva extensões compartilhadas e cíclicas sem a chave reservada', t => {
+  const f = profile(t);
+  const extra = { tag: 'preferByAssignment' };
+  extra.self = extra;
+  const run = openRun(f.target, runId);
+  begin(run, f.target, { ...legacy, extra: [extra, extra] });
+  assert.deepEqual(run.read().value.options, legacy.options);
+});
+
 for (const [location, extra] of [
   ['na raiz', forbiddenMap],
   ['em options', { options: { ...forbiddenMap, length: 1 } }],
   ['na segunda opção', { options: [option, { ...option, model: 'm2', ...forbiddenMap }] }],
   ['com valor nulo na opção', { options: [{ ...option, preferByAssignment: null }] }],
+  ['em demand', { demand: demandWithMap }],
+  ['em extensão da opção', { options: [{ ...option, extra: [null, forbiddenMap] }] }],
+  ['em extensão do plano', { extra: { entries: [[forbiddenMap]] } }],
 ]) {
-  test('AC04 · abertura legada recusa preferByAssignment ' + location + ' sem checkpoint', t => {
-    const f = profile(t);
-    const error = thrownCode(() => beginLegacy(f, { ...legacy, ...extra }));
-    assert.deepEqual({ error, checkpoint: existsSync(join(f.target, '.factory', 'runs')) },
-      { error: 'ROUTING_PLAN_INVALID', checkpoint: false });
-  });
+  for (const [entry, open] of [
+    ['arquivo', beginLegacy],
+    ['programática', (f, body) => begin(openRun(f.target, runId), f.target, body)],
+  ]) {
+    test('AC04 · entrada ' + entry + ' recusa preferByAssignment ' + location + ' sem checkpoint', t => {
+      const f = profile(t);
+      const body = { ...legacy, ...extra };
+      assert.equal(thrownCode(() => open(f, { ...body, adapter: null })), 'INVALID_ADAPTER');
+      const error = thrownCode(() => open(f, body));
+      assert.deepEqual({ error, checkpoint: existsSync(join(f.target, '.factory', 'runs')) },
+        { error: 'ROUTING_PLAN_INVALID', checkpoint: false });
+    });
+  }
 }
 
 test('AC04 · recusas do mapa fora do cadastro pessoal trazem o código tipado da origem, sem efeitos', t => {

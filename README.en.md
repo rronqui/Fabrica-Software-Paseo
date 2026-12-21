@@ -52,7 +52,7 @@ node bin/factory.mjs retro-issues status "ALVO" ID
 
 To create an issue in the project's GitHub repository, open a terminal in your operator account, separate from the agents' account. From the root of the distribution installed in your profile, run `node bin/factory.mjs retro-issues publish "ALVO" ID PROPOSTA`. The `factory:retrospective` label must already exist in the repository. Authorize read access, enter the credential when prompted, check the destination and text, and type the proposal ID to approve. After confirmation, repeating the operation returns the same link.
 
-For a Git delivery, the destination must be the repository Ship verified. If the remote points to a different repository, the proposal stays pending. Even with a single valid GitHub remote, an uncertain origin in `.git/config` leaves the proposal pending. Examples include a GitHub URL in an unrecognized format, in quotes or with credentials, an `include` directive or a line continuation.
+For a Git delivery, the destination must be the repository Ship verified. If the remote points to a different repository, the proposal stays pending. Even with a single valid GitHub remote, an uncertain origin in `.git/config` leaves the proposal pending. Examples include a GitHub URL in an unrecognized format, with quotes anywhere in the URL or with credentials, an `include` directive or a line continuation.
 
 Keep the private store in your profile separate from the project and the distribution. If either directory overlaps the store, `prepare` and `status` stop with `RETRO_STORE_UNTRUSTED` without writing. The CLI checks the `publish` channel first and may return `RETRO_OPERATOR_CHANNEL_UNAVAILABLE` before reporting the overlap. This also happens in an agent session, a pipe or automation, without network access.
 
@@ -80,7 +80,7 @@ Open the project that will receive the change. Use `$fabrica` if your agent reco
 
 > Use Fábrica to fix `ativos(itens)`. Return a new list of items whose `ativo` field is exactly `true`, in the original order. Preserve the input, including empty lists. Only change `ativos.mjs` and `ativos.test.mjs`. Run `node --test ativos.test.mjs`. Show me the available models, permissions and dispatch limit before delegating. Deliver locally.
 
-Follow the [legacy Paseo walkthrough](docs/paseo.md) to run the change and inspect the evidence. Live sessions can consume provider credits. Detailed guides and agent instructions are in Portuguese.
+Before delegating, check the connection and workspace in the [first dispatch guide](docs/cli.md#primeiro-envio). Live sessions can consume provider credits. Detailed guides and agent instructions are in Portuguese.
 
 ## Local routing drill
 
@@ -159,7 +159,7 @@ The CLI coordinates one behavioral change per request using Node `*.test.mjs` te
 
 | Goal | Guide |
 | --- | --- |
-| Run a request and select permissions | [Getting started](docs/paseo.md) · [CLI reference](docs/cli.md) |
+| Run a request and select permissions | [First dispatch](docs/cli.md#primeiro-envio) · [CLI reference](docs/cli.md) |
 | Understand coordination | [Architecture](docs/arquitetura.md) · [Skills and agents](docs/catalogo.md) · [Specification](spec.md) |
 | Publish, deploy or recover | [Governance](docs/governance.md) · [Releases](docs/releases.md) · [Recovery](docs/recovery.md) |
 | Assess delivery | [Metrics](docs/metrics.md) · [Retrospectives](retro/SKILL.md) |

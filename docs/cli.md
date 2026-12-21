@@ -132,11 +132,9 @@ O catálogo compara IDs de modelo literalmente. Se `modelo-demo` e `modelo-demo[
 
 O membro opcional `preferByAssignment` na raiz do cadastro privado indica um destino preferido por etapa. As chaves são exatamente `draft`, `requirements`, `architecture`, `RED`, `GREEN`, `review-technical`, `review-requirements` e `validate`, de 1 a 8 por cadastro. Cada valor é o ID ou alias de um destino cadastrado, e a mesma referência pode servir a várias chaves.
 
-```json
-"preferByAssignment": { "review-requirements": "revisor-ficticio" }
-```
+Por exemplo, acrescente o membro `"preferByAssignment": { "review-requirements": "revisor-ficticio" }` à raiz de um cadastro que já contenha esse destino ou alias.
 
-O [cadastro por atribuição](../examples/cadastro-por-atribuicao.json) traz um exemplo completo, com dois destinos fictícios, um alias e o mapa parcial. Ele abre com o [plano roteado](../examples/plano-roteado.json) em um perfil descartável. O plano, o arquivo `.factory/routing.json` do alvo, as entradas de `projects` e os padrões distribuídos recusam o campo.
+O [cadastro por atribuição](../examples/cadastro-por-atribuicao.json) traz um exemplo completo, com dois destinos fictícios, um alias e o mapa parcial. Ele abre com o [plano roteado](../examples/plano-roteado.json) em um perfil descartável. A CLI recusa o campo em qualquer nível do plano, inclusive no legado. O arquivo `.factory/routing.json` do alvo, as entradas de `projects` e os padrões distribuídos também recusam o campo.
 
 A consulta de `routing simulate` e `routing explain` continua no formato v1. Em um run aberto com o mapa, o envelope traz `version: 2` e `decision.preferences` lista cinco posições na ordem `demand`, `personalAssignment`, `personalProject`, `personalGlobal` e `defaults`, cada uma com apenas `origin` e `outcome`. `applied` indica a origem que restringiu a escolha. `incompatible` indica que o destino preferido não estava entre os elegíveis, inclusive quando foi excluído na abertura, e a escolha seguiu as origens seguintes e a classificação `balanced`. `absent` indica origem sem preferência para a etapa. Um bloqueio anterior à cadeia mantém a lista vazia. Antes de ler um snapshot válido, inclusive em erro, e em runs abertos sem o mapa, o envelope continua `version: 1`, com quatro posições. A saída não mostra o alias nem o seletor bruto.
 
@@ -201,14 +199,14 @@ A saída é uma única linha JSON com `version`, `operation`, `status` (`ok`, `s
 
 | Código | Causa e ação |
 | --- | --- |
-| `RETRO_ANALYSIS_UNAVAILABLE`, `RETRO_DELIVERY_UNVERIFIED` | Falta run, triagem, análise ou prova atual, ou o alvo mudou de caminho. Conclua a retrospectiva no alvo original. |
+| `RETRO_ANALYSIS_UNAVAILABLE`, `RETRO_DELIVERY_UNVERIFIED` | Falta run, triagem, análise ou prova atual, ou o alvo mudou de caminho. A revalidação também falha se os gatilhos ou `required` divergirem da triagem. Conclua a retrospectiva no alvo original. |
 | `RETRO_SCOPE_INVALID` | A análise tem item fora do produto, inclusive análise histórica. Ela fica preservada e não autoriza publicação. |
-| `RETRO_STORE_UNTRUSTED` | Registro privado com link, junção, forma inválida, origem divergente ou sobreposição com o alvo ou a distribuição. Escritas suspensas. Verifique se o diretório do registro coincide com uma dessas raízes, contém uma delas ou está dentro dela. Mantenha o registro separado de ambas. Na CLI, `publish` verifica primeiro o canal e pode retornar `RETRO_OPERATOR_CHANNEL_UNAVAILABLE` antes de informar a sobreposição. |
+| `RETRO_STORE_UNTRUSTED` | Registro privado com link, junção, forma inválida, confirmação sem recibo ou vínculo válido, origem divergente ou sobreposição com o alvo ou a distribuição. Escritas suspensas. Verifique se o diretório do registro coincide com uma dessas raízes, contém uma delas ou está dentro dela. Mantenha o registro separado de ambas. Na CLI, `publish` verifica primeiro o canal e pode retornar `RETRO_OPERATOR_CHANNEL_UNAVAILABLE` antes de informar a sobreposição. |
 | `RETRO_TARGET_UNRESOLVED` | Raiz não identificada, nenhum remoto GitHub aceito ou entrega Git sem vínculo. Confira a raiz do projeto, o remoto e a triagem do Ship. |
-| `RETRO_TARGET_AMBIGUOUS` | Repositórios GitHub distintos, fork ou um único repositório GitHub reconhecido junto de uma origem incerta. Confira o destino e revise o `.git/config` em busca de URLs do GitHub não reconhecidas, entre aspas ou com credencial, continuações de linha, `include`, `includeIf`, `insteadOf` ou `pushInsteadOf`. Elimine a ambiguidade e repita `prepare`. |
+| `RETRO_TARGET_AMBIGUOUS` | Repositórios GitHub distintos, fork ou um único repositório GitHub reconhecido junto de uma origem incerta. Confira o destino e revise o `.git/config` em busca de URLs do GitHub não reconhecidas ou com credencial, aspas em qualquer posição da URL, continuações de linha, `include`, `includeIf`, `insteadOf` ou `pushInsteadOf`. Elimine a ambiguidade e repita `prepare`. |
 | `RETRO_TARGET_MISMATCH` | Destino ou identidade diferente do vínculo da entrega Git, repositório arquivado ou issues desativadas. Confira o remoto, o vínculo do Ship e as configurações do repositório. |
-| `RETRO_REVIEW_REQUIRED` | Texto retido pela lista positiva. Indícios de link na ação ou no critério de sucesso, inclusive `www.exemplo.invalid` sem esquema, impedem a prévia. Revise a proposta em privado. |
-| `RETRO_ACCESS_DENIED`, `LABEL_SETUP_REQUIRED`, `RETRO_NETWORK_FAILED` | Acesso negado, label `factory:retrospective` ausente ou rede, prazo ou limite antes da reserva. Resolva e repita. |
+| `RETRO_REVIEW_REQUIRED` | Texto retido pela lista positiva. Indícios de link na ação ou no critério de sucesso, inclusive endereços sem esquema como `www.exemplo.invalid`, `exemplo.invalid` ou `192.0.2.1`, impedem a prévia. Revise a proposta em privado. |
+| `RETRO_ACCESS_DENIED`, `LABEL_SETUP_REQUIRED`, `RETRO_NETWORK_FAILED` | Acesso negado, label `factory:retrospective` ausente ou rede, prazo ou limite antes da reserva. Um login inseguro na resposta também bloqueia a aprovação com `RETRO_NETWORK_FAILED`. Resolva e repita. |
 | `RETRO_OPERATOR_CHANNEL_UNAVAILABLE`, `RETRO_READ_DECLINED`, `RETRO_APPROVAL_CANCELLED`, `RETRO_PREVIEW_CHANGED` | Sem canal protegido, leitura recusada, aprovação cancelada ou conteúdo, ator ou destino alterado depois da aprovação. Nada foi escrito. |
 | `RETRO_RESULT_UNKNOWN`, `LABEL_REPAIR_REQUIRED`, `RETRO_CONSENT_REFUSED`, `RETRO_PROPOSAL_UNKNOWN` | Resultado incerto, label omitida, recusa registrada ou proposta inexistente. Veja a [recuperação](recovery.md#recomendacoes-pendentes). |
 

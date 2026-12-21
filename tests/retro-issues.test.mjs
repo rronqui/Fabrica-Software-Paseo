@@ -1650,3 +1650,62 @@ test('rede · o adaptador cancela a próxima consulta com o saldo de 100 ms', as
     assert.equal(operator.names().includes('approve'), false);
   } finally { AbortSignal.timeout = timeout; }
 });
+
+test('destino · aspas internas não escondem outro remoto GitHub', async t => {
+  trapFetch(t);
+  const module = await loadRetroIssues();
+  for (const url of ['https://git"hub".com/beta-org/beta.git', 'git@gi""thub.com:beta-org/beta.git']) {
+    const s = scenario(t);
+    writeConfig(s.root, remoteSection('origin', ALFA) + remoteSection('beta', url));
+    const github = fakeGitHub();
+    const operator = fakeOperator();
+    assert.equal(itemOf(await prepare(module, s), 'P-1').code, 'RETRO_TARGET_AMBIGUOUS');
+    pendingAfterPublish(await publish(module, s, 'P-1', { github, operator }), 'P-1', 'RETRO_TARGET_AMBIGUOUS');
+    assert.deepEqual(operator.names(), ['channel']);
+    assert.equal(github.factoryCalls.length, 0);
+  }
+});
+
+test('aprovação · login remoto não pode alterar a apresentação no terminal', async t => {
+  trapFetch(t);
+  const module = await loadRetroIssues();
+  for (const login of ['pessoa\nDestino falso','usuario\u001b[2J', 'nome\u202eabc', 'abc\u009b2J']) {
+    const s = scenario(t);
+    await prepare(module, s);
+    const operator = fakeOperator();
+    const github = fakeGitHub({ actors: [login] });
+    const result = await publish(module, s, 'P-1', { github, operator });
+    assert.deepEqual(operator.names(), ['channel', 'authorizeRead']);
+    pendingAfterPublish(result, 'P-1', 'RETRO_NETWORK_FAILED');
+    assert.equal(github.writes().length, 0);
+    assert.ok(!JSON.stringify(result).includes(login));
+  }
+});
+
+for (const [reason, patch] of [
+  ['confirmação sem número', { state: 'CONFIRMED', code: null }],
+  ['cópia atual nula', null],
+  ['confirmação sem recibo', { state: 'CONFIRMED', code: null, ...CONFIRMED_ITEM.issue }],
+  ['parcial sem vínculo', { state: 'PARTIAL', code: 'LABEL_REPAIR_REQUIRED' }],
+  ['link de outro projeto', { number: 42, url: 'https://github.com/beta-org/beta/issues/42' }],
+  ['código divergente', { code: null }],
+]) {
+  test('registro inconsistente · ' + reason, async t => {
+    trapFetch(t);
+    const module = await loadRetroIssues();
+    const s = scenario(t);
+    await prepare(module, s);
+    const github = fakeGitHub({ create: 'lost' });
+    const pending = await publish(module, s, 'P-1', { github, operator: fakeOperator() });
+    assert.deepEqual(pending.items, [UNKNOWN_ITEM]);
+    const record = recordOf(s.home, s.root, 'P-1');
+    const file = path.join(storeDirectory(s.home), record.key + '.current');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), record);
+    fs.writeFileSync(file, JSON.stringify(patch === null ? null : { ...record, ...patch }));
+    const before = github.calls.length;
+    assert.deepEqual(await status(module, s), untrustedEnvelope('status'));
+    assert.deepEqual(await publish(module, s, 'P-1', { github, operator: fakeOperator() }), untrustedEnvelope('publish'));
+    assert.equal(github.calls.length, before);
+    assert.equal(github.writes().length, 1);
+  });
+}

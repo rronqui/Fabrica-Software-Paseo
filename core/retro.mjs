@@ -42,6 +42,25 @@ function currentDelivery(run, state, owner, reportPath, contextPath) {
   };
 }
 
+function pendingDecision(state, owner, opt_out) {
+  return {
+    schema_version: 1, run_id: state.runId, owner, delivery_status: 'UNKNOWN',
+    decision_status: 'INCOMPLETE', required: null, triggers: [],
+    opt_out: typeof opt_out === 'boolean' ? opt_out : null,
+  };
+}
+
+function completeDecision(state, pending, delivery, deliveryTarget, request) {
+  if (deliveryTarget !== undefined && pending.owner === 'ship') delivery.target = checkDeliveryTarget(deliveryTarget);
+  const triggers = checkTriageEvidence(state.root, state.alignment.route, request);
+  return {
+    ...pending, delivery_revision: delivery.revision, delivery_proof: delivery,
+    decision_status: 'COMPLETE', delivery_status: 'PASS',
+    required: !request.opt_out && triggers.length > 0,
+    triggers, reason: request.reason, evidence: request.evidence.map(proof => ({ ...proof })),
+  };
+}
+
 export function triage(run, input) {
   assertRetroJSON(input);
   const { caller, reportPath, contextPath, deliveryTarget, analysis, ...request } = input;
@@ -49,31 +68,19 @@ export function triage(run, input) {
   const { version, value: state } = run.read();
   if (!['git', 'local'].includes(state?.alignment?.delivery)) throw Error('No delivery route for retrospective');
   const owner = state.alignment.delivery === 'git' ? 'ship' : 'tdd';
-  const pending = {
-    schema_version: 1, run_id: state.runId, owner, delivery_status: 'UNKNOWN',
-    decision_status: 'INCOMPLETE', required: null, triggers: [],
-    opt_out: typeof request.opt_out === 'boolean' ? request.opt_out : null,
-  };
+  const pending = pendingDecision(state, owner, request.opt_out);
   if (caller !== owner) return { ...pending, decision_status: 'DEFERRED', reason: 'Delivery owner handles triage' };
   if (owner === 'tdd' && (reportPath !== undefined || contextPath !== undefined || deliveryTarget !== undefined))
     throw Error('Standalone TDD uses its own revalidated approval');
 
-  let delivery;
-  let triggers;
+  let decision;
   try {
-    delivery = currentDelivery(run, state, owner, reportPath, contextPath);
-    if (deliveryTarget !== undefined) delivery.target = checkDeliveryTarget(deliveryTarget);
-    triggers = checkTriageEvidence(state.root, state.alignment.route, request);
+    const delivery = currentDelivery(run, state, owner, reportPath, contextPath);
+    decision = completeDecision(state, pending, delivery, deliveryTarget, request);
   } catch (error) {
     return { ...pending, reason: error.message };
   }
 
-  const decision = {
-    ...pending, delivery_revision: delivery.revision, delivery_proof: delivery,
-    decision_status: 'COMPLETE', delivery_status: 'PASS',
-    required: !request.opt_out && triggers.length > 0,
-    triggers, reason: request.reason, evidence: request.evidence.map(proof => ({ ...proof })),
-  };
   const saved = state.retro;
   if (saved && !isDeepStrictEqual(saved.decision, decision))
     throw Error('Triage already recorded with different evidence or decision');
@@ -106,13 +113,15 @@ export function currentRetro(run) {
   const owner = route === 'git' ? 'ship' : 'tdd';
   if (decision.owner !== owner || decision.decision_status !== 'COMPLETE' || decision.delivery_status !== 'PASS')
     throw retroError('RETRO_ANALYSIS_UNAVAILABLE');
-  const { target, ...proof } = decision.delivery_proof ?? {};
-  let delivery;
+  const { reportPath, contextPath, target } = decision.delivery_proof ?? {};
+  let expected;
   try {
-    delivery = currentDelivery(run, state, owner, proof.reportPath, proof.contextPath);
+    const delivery = currentDelivery(run, state, owner, reportPath, contextPath);
     // The checkpoint stores active triggers instead of the original boolean flags.
     const { reason, evidence, opt_out, triggers } = decision;
-    checkTriageEvidence(state.root, state.alignment.route, {
+    if (!Array.isArray(triggers)) throw Error('Recorded triggers must be an array');
+    const pending = pendingDecision(state, owner, opt_out);
+    expected = completeDecision(state, pending, delivery, target, {
       reason, evidence, opt_out,
       requested: triggers.includes('requested'),
       first_pilot: triggers.includes('first_pilot'),
@@ -123,7 +132,7 @@ export function currentRetro(run) {
   } catch (error) {
     throw retroError('RETRO_DELIVERY_UNVERIFIED', error.message);
   }
-  if (!isDeepStrictEqual(delivery, proof) || decision.delivery_revision !== delivery.revision)
+  if (!isDeepStrictEqual(expected, decision))
     throw retroError('RETRO_DELIVERY_UNVERIFIED');
   const analysis = state.retro.analysis;
   if (decision.required === true && analysis === undefined) throw retroError('RETRO_ANALYSIS_UNAVAILABLE');

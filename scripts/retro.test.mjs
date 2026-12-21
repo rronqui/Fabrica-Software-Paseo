@@ -373,12 +373,61 @@ for(const [delivery,input] of [['local',tddInput],['git',shipInput]]){
   assert.equal(codeFrom(()=>current(run)),'RETRO_DELIVERY_UNVERIFIED');
   assert.deepEqual(tree(f.r),before,'checkpoint e arquivos inalterados');
  });
+ for(const [label,change] of [
+  ['missing triggers on a required decision',{triggers:[]}],
+  ['string triggers',{triggers:'requested,first_pilot'}],
+  ['reordered triggers',{triggers:['first_pilot','requested']}],
+  ['duplicate triggers',{triggers:['requested','requested','first_pilot']}],
+  ['unknown trigger',{triggers:['requested','first_pilot','other']}],
+  ['full trigger on a short route',{triggers:['full','requested','first_pilot']}],
+  ['opt-out on a required decision',{opt_out:true}],
+  ['unknown decision version',{schema_version:2}],
+ ])test(`AC14 currentRetro refuses ${label} for ${delivery}`,()=>{
+  const f=fixture(),run=routeRun(f,delivery);
+  const decision=recorded(run,{...input(f),first_pilot:true,analysis:productReport(f)});
+  assert.deepEqual(decision.triggers,['requested','first_pilot']);
+  assert.deepEqual(current(run).decision,decision);
+  const {version,value}=run.read();
+  Object.assign(value.retro.decision,change);
+  run.save(value,version);
+  const before=tree(f.r);
+  assert.equal(codeFrom(()=>current(run)),'RETRO_DELIVERY_UNVERIFIED');
+  assert.deepEqual(tree(f.r),before);
+ });
+ test(`AC14 currentRetro refuses an invalid delivery target for ${delivery}`,()=>{
+  const f=fixture(),run=routeRun(f,delivery);
+  recorded(run,{...input(f),analysis:productReport(f)});
+  const {version,value}=run.read();
+  value.retro.decision.delivery_proof.target=delivery==='git'?{...shipBinding,repositoryId:0}:shipBinding;
+  run.save(value,version);
+  assert.equal(codeFrom(()=>current(run)),'RETRO_DELIVERY_UNVERIFIED');
+ });
+ test(`AC14 currentRetro distinguishes missing analysis from tampered required for ${delivery}`,()=>{
+  const f=fixture(),run=routeRun(f,delivery);
+  assert.equal(triage(run,input(f)).required,true);
+  assert.equal(codeFrom(()=>current(run)),'RETRO_ANALYSIS_UNAVAILABLE');
+  const {version,value}=run.read();
+  value.retro.decision.required=false;
+  run.save(value,version);
+  const before=tree(f.r);
+  assert.equal(codeFrom(()=>current(run)),'RETRO_DELIVERY_UNVERIFIED');
+  assert.deepEqual(tree(f.r),before);
+ });
+ for(const opt_out of [false,true])test(`AC14 currentRetro preserves dispensation with opt_out=${opt_out} for ${delivery} and checks run identity`,()=>{
+  const f=fixture(),run=routeRun(f,delivery);
+  const decision=triage(run,{...input(f),requested:opt_out,opt_out});
+  assert.equal(decision.required,false);
+  assert.deepEqual(decision.triggers,opt_out?['requested']:[]);
+  const before=tree(f.r),result=current(run);
+  assert.deepEqual(result.decision,decision);
+  assert.equal(Object.hasOwn(result,'analysis'),false);
+  assert.deepEqual(tree(f.r),before);
+  const {version,value}=run.read();
+  value.retro.decision.run_id='other-run';
+  run.save(value,version);
+  assert.equal(codeFrom(()=>current(run)),'RETRO_DELIVERY_UNVERIFIED');
+ });
 }
-test('AC14 currentRetro reports missing required analysis with RETRO_ANALYSIS_UNAVAILABLE',()=>{
- const f=fixture(),run=routeRun(f,'git');
- triage(run,shipInput(f));
- assert.equal(codeFrom(()=>current(run)),'RETRO_ANALYSIS_UNAVAILABLE');
-});
 test('AC23 historical analysis with an old category stays intact and is RETRO_SCOPE_INVALID',()=>{
  const f=fixture(),run=routeRun(f,'git');
  triage(run,shipInput(f));

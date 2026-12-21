@@ -52,7 +52,7 @@ node bin/factory.mjs retro-issues status "ALVO" ID
 
 Para criar uma issue no GitHub do projeto, abra um terminal na sua conta de operador, separada da conta dos agentes. Na raiz da distribuição instalada no seu perfil, execute `node bin/factory.mjs retro-issues publish "ALVO" ID PROPOSTA`. A label `factory:retrospective` já deve existir no repositório. Autorize a leitura, digite a credencial quando solicitado, confira o destino e o texto e aprove digitando o ID da proposta. Após a confirmação, repetir a operação devolve o mesmo link.
 
-Na entrega Git, o destino deve ser o repositório que o Ship verificou. Se o remoto apontar para outro repositório, a proposta fica pendente. Mesmo com um único remoto GitHub válido, uma origem incerta no `.git/config` deixa a proposta pendente. Exemplos incluem uma URL do GitHub em formato não reconhecido, entre aspas ou com credencial, um `include` ou uma continuação de linha.
+Na entrega Git, o destino deve ser o repositório que o Ship verificou. Se o remoto apontar para outro repositório, a proposta fica pendente. Mesmo com um único remoto GitHub válido, uma origem incerta no `.git/config` deixa a proposta pendente. Exemplos incluem uma URL do GitHub em formato não reconhecido, com aspas mesmo no meio do endereço ou com credencial, um `include` ou uma continuação de linha.
 
 Mantenha o registro privado do seu perfil separado do projeto e da distribuição. Se um desses diretórios se sobrepuser ao registro, `prepare` e `status` param com `RETRO_STORE_UNTRUSTED`, sem gravar. A CLI verifica primeiro o canal de `publish` e pode retornar `RETRO_OPERATOR_CHANNEL_UNAVAILABLE` antes de informar a sobreposição. Isso também ocorre em sessão de agente, pipe ou automação, sem acesso à rede.
 
@@ -82,7 +82,7 @@ Abra a pasta do projeto que receberá a mudança. Se o agente reconhecer `$fabri
 
 > Use a Fábrica para corrigir `ativos(itens)`. Devolva uma lista nova com os itens cujo campo `ativo` seja exatamente `true`, na ordem original. Preserve a entrada, inclusive quando vazia. Altere apenas `ativos.mjs` e `ativos.test.mjs`. Rode `node --test ativos.test.mjs`. Antes de delegar, apresente os modelos disponíveis, as permissões e o limite de envios. Entrega local.
 
-Para executar a mudança e conferir as provas pela rota legada, siga o [tutorial com o Paseo](docs/paseo.md). Os envios reais usam a cota do provedor escolhido.
+Antes de delegar, confira a conexão e o workspace no [guia do primeiro envio](docs/cli.md#primeiro-envio). Os envios reais usam a cota do provedor escolhido.
 
 ## Ensaio roteado
 
@@ -166,7 +166,7 @@ A CLI coordena uma mudança de comportamento por demanda com testes Node `*.test
 
 | Objetivo | Guia |
 | --- | --- |
-| Experimentar uma demanda e escolher permissões | [Primeiros passos](docs/paseo.md) · [Referência da CLI](docs/cli.md) |
+| Experimentar uma demanda e escolher permissões | [Primeiro envio](docs/cli.md#primeiro-envio) · [Referência da CLI](docs/cli.md) |
 | Entender a coordenação | [Arquitetura](docs/arquitetura.md) · [Skills e agentes](docs/catalogo.md) · [Especificação](spec.md) |
 | Publicar, implantar ou recuperar | [Governança](docs/governance.md) · [Versões](docs/releases.md) · [Recuperação](docs/recovery.md) |
 | Avaliar uma entrega | [Métricas](docs/metrics.md) · [Retrospectiva](retro/SKILL.md) |

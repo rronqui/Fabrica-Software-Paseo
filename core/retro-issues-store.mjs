@@ -59,6 +59,30 @@ const discard = name => { try { retrying(() => fs.rmSync(name, { force: true }))
 
 export const retroIssueKey = ({ root, runId, proposal }) => sha256(JSON.stringify([root, runId, proposal]));
 
+// Nullable fields become mandatory as soon as the corresponding fact is recorded.
+function coherent(record) {
+  const { project, state, decision, code, number, url, actor, preview, decidedAt, intentAt, contentDigest } = record;
+  if (PRE_RESERVATION.includes(state)) {
+    return [decision, actor, decidedAt, intentAt, contentDigest, number, url].every(value => value === null) &&
+      (state === 'PENDING' ? text(code) && preview === null : code === null && project !== null && preview !== null);
+  }
+  if (!project || !text(actor) || !Number.isFinite(Date.parse(decidedAt))) return false;
+  if (state === 'SKIPPED') {
+    return decision === 'refused' && code === 'RETRO_CONSENT_REFUSED' &&
+      [intentAt, contentDigest, number, url, preview].every(value => value === null);
+  }
+  const name = project.owner + '/' + project.repo;
+  if (decision !== 'approved' || !positive(project.id) || !project.visibility ||
+      project.fullName?.toLowerCase() !== name.toLowerCase() || !Number.isFinite(Date.parse(intentAt)) || !preview) return false;
+  const { body, labels, title } = preview;
+  if (contentDigest !== sha256(JSON.stringify({ body, labels, title })) ||
+      !body.endsWith('<!-- factory-retro:' + record.marker + ' -->')) return false;
+  if (number === null) return state === 'UNKNOWN' && code === 'RETRO_RESULT_UNKNOWN' && url === null;
+  if (url?.toLowerCase() !== 'https://github.com/' + name.toLowerCase() + '/issues/' + number) return false;
+  return (state === 'UNKNOWN' && code === 'RETRO_RESULT_UNKNOWN') ||
+    (state === 'PARTIAL' && code === 'LABEL_REPAIR_REQUIRED') || (state === 'CONFIRMED' && code === null);
+}
+
 function validRecord(record, key) {
   if (!keys(record, FIELDS) || record.version !== 1 || record.key !== key || !HEX64.test(key)) return false;
   const { origin, project, preview } = record;
@@ -73,7 +97,7 @@ function validRecord(record, key) {
     nullable(record.proof, text) && nullable(record.actor, text) && nullable(record.decision, v => ['approved', 'refused'].includes(v)) &&
     nullable(record.decidedAt, text) && nullable(record.contentDigest, v => HEX64.test(v)) &&
     typeof record.marker === 'string' && /^[0-9a-f]{32}$/.test(record.marker) && nullable(record.intentAt, text) &&
-    nullable(record.number, positive) && nullable(record.url, text);
+    nullable(record.number, positive) && nullable(record.url, text) && coherent(record);
 }
 
 /**
@@ -145,15 +169,12 @@ export function openRetroIssueStore({ home }) {
       const receipt = readJson(decisionName(key));
       trust(keys(receipt, ['decision', 'version']) && receipt.version === 1 && decided(receipt.decision, key));
       const decision = receipt.decision;
+      trust(['SKIPPED', 'UNKNOWN'].includes(decision.state) && decision.number === null);
       const follows = record => decided(record, key) && AFTER[decision.state].includes(record.state) &&
         FROZEN.every(name => JSON.stringify(decision[name]) === JSON.stringify(record[name])) &&
         (decision.number === null || (decision.number === record.number && decision.url === record.url));
       const found = [decision];
-      if (exists(currentName(key))) {
-        const record = readJson(currentName(key));
-        trust(follows(record));
-        found.push(record);
-      }
+      const current = exists(currentName(key)) ? readJson(currentName(key)) : undefined;
       for (const level of ADVANCES) {
         if (!exists(advanceName(key, level))) continue;
         const receipt = readJson(advanceName(key, level));
@@ -161,7 +182,12 @@ export function openRetroIssueStore({ home }) {
           advanceOf(receipt.advance) === level);
         found.push(receipt.advance);
       }
-      // Every known number is the same; the current file wins a tie, being written after the receipts.
+      // The mutable copy may lag, but only a durable receipt can prove an advance.
+      if (current !== undefined) {
+        trust(follows(current) && found.some(record => record.state === current.state &&
+          record.number === current.number && record.url === current.url));
+      }
+      // Every known number is the same.
       const numbered = found.filter(record => record.number !== null);
       trust(numbered.every(record => record.number === numbered[0].number && record.url === numbered[0].url));
       return found.reduce((best, record) => rank(record) > rank(best) ? record : best);

@@ -74,10 +74,11 @@ export function resolveProject(root) {
   const scanned = scanConfig(text);
   let uncertain = scanned.uncertain;
   for (const url of scanned.urls) {
-    // Quoted values and any other mention of github.com, with port, user or credential, are never candidates.
-    const remote = url.startsWith('"') ? null : parseRemote(url);
+    // Git can concatenate quoted and unquoted parts anywhere in the hostname.
+    if (url.includes('"') || url.includes('\\')) { uncertain = true; continue; }
+    const remote = parseRemote(url);
     if (!remote) {
-      if (url.startsWith('"') || /github\.com/i.test(url)) uncertain = true;
+      if (/github\.com/i.test(url)) uncertain = true;
       continue;
     }
     const key = `${remote.owner}/${remote.repo}`.toLowerCase();

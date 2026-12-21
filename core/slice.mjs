@@ -5,7 +5,7 @@ import {prove} from './proof.mjs';
 import {documentation,planningSteps,preparedRevision} from './planning.mjs';
 import {adapterName} from '../adapters/registry.mjs';
 import {isRouted,routingForBegin,verifyProjectInventory} from './routing-config.mjs';
-import {validatePlan as validateRoutingPlan} from './routing-schema.mjs';
+import {rejectAssignmentPreferences,validatePlan as validateRoutingPlan} from './routing-schema.mjs';
 import {correctionFields,routedReentry} from './routing-reentry.mjs';
 import {liveStageRevision} from './routing-origin.mjs';
 import {executionKey,hasExecutionProof,nativeId,routedJob} from './execution-identity.mjs';
@@ -63,7 +63,7 @@ export function begin(run,root,plan) {
     if (routed) {
       validateRoutingPlan(plan,plan.runId);
       if (!isPortableRunId(plan.runId)) throw Error('ROUTING_PLAN_INVALID');
-    }
+    } else rejectAssignmentPreferences(plan);
     initial=slicePlan(root,plan);
     if (routed) {
       validateInitialization(initial);
