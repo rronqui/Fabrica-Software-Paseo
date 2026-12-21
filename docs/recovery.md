@@ -153,7 +153,7 @@ Editar ou remover só o mapa afeta os runs abertos depois. Recibos gravados cont
 As [recomendações da retrospectiva](cli.md#recomendacoes-da-retrospectiva) ficam registradas em `~/.config/fabrica/retro-issues/`, no perfil de quem executou a operação. Só o registro da conta do operador decide a publicação. Preserve esse diretório e a distribuição que o criou.
 
 1. Consulte `status` no alvo e no run originais. Ele lista as ocorrências reservadas mesmo quando a entrega atual não confere mais.
-2. Para `UNKNOWN`, repita `publish` com a mesma proposta na conta do operador. A reconciliação consente a leitura e procura a issue só no repositório, no ator, na label, no marcador e no conteúdo congelados na reserva, mesmo que a árvore ou o remoto local tenham mudado. Ela nunca envia outra criação. Zero ou várias correspondências, página incompleta, autor diferente ou falha de rede mantêm `UNKNOWN`.
+2. Para `UNKNOWN`, repita `publish` com a mesma proposta na conta do operador. Autorize a leitura no repositório registrado, mesmo que a árvore ou o remoto local tenham mudado. A reconciliação nunca repete a criação. Mesmo com número conhecido, ela confere autor, marcador, título e corpo e exige que a issue tenha sido criada a partir de cinco minutos antes da intenção registrada. Zero ou várias correspondências, página incompleta, autor diferente ou falha de rede mantêm `UNKNOWN`.
 3. Para `PARTIAL`, acrescente manualmente a label `factory:retrospective` à issue indicada e repita `publish`, que reconfere a mesma issue sem novo envio.
 4. Se a resposta se perdeu e a label foi omitida, localize manualmente a issue pelo marcador do corpo, corrija a label e repita a reconciliação.
 

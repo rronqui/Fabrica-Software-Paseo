@@ -169,6 +169,9 @@ Antes de implementar, leia a fonte única
 [política](../tdd-orchestrator/references/quality-policy.md). Capture baseline, classifique risco e planeje documentação/verificações no
 relatório de qualidade. Trivial, diagnóstico e TDD compartilham essa política;
 não execute um segundo ciclo TDD para um bug já diagnosticado.
+Para vincular as recomendações ao destino Git, inclua desde o planejamento
+`report.context.environment.deliveryTarget` no contexto coberto pelo digest
+independente. [Vínculo da entrega](references/integrated-delivery.md#pós-entrega)
 
 O gate mecânico de qualidade usa `tdd-orchestrator/lib/quality.mjs` e sua CLI
 `bin/quality.mjs`; `planning` verifica prontidão antes da implementação e

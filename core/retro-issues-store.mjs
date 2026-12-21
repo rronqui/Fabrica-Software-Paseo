@@ -6,6 +6,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { validProposalId } from '../retro/lib/control.mjs';
 import { isPortableRunId } from './store.mjs';
 
 export const RETRO_STATES = ['SKIPPED', 'PENDING', 'AWAITING_APPROVAL', 'UNKNOWN', 'PARTIAL', 'CONFIRMED'];
@@ -40,7 +41,8 @@ const keys = (value, expected) => plain(value) && Object.keys(value).sort().join
 const nullable = (value, check) => value === null || check(value);
 const text = value => typeof value === 'string' && value !== '';
 const positive = value => Number.isSafeInteger(value) && value > 0;
-const proposalId = value => text(value) && value === value.trim() && !/[\x00-\x1f\x7f]/.test(value);
+// Only existing records may use the original ID grammar. All writes use validProposalId.
+const historicalProposalId = value => text(value) && value === value.trim() && !/[\x00-\x1f\x7f]/.test(value);
 const samePath = (a, b) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 
 // Windows may briefly hold a just-written file (indexing or antivirus). Retry a few times, synchronously.
@@ -83,11 +85,11 @@ function coherent(record) {
     (state === 'PARTIAL' && code === 'LABEL_REPAIR_REQUIRED') || (state === 'CONFIRMED' && code === null);
 }
 
-function validRecord(record, key) {
+function validRecord(record, key, checkId = validProposalId) {
   if (!keys(record, FIELDS) || record.version !== 1 || record.key !== key || !HEX64.test(key)) return false;
   const { origin, project, preview } = record;
   if (!keys(origin, ['proposal', 'root', 'runId']) || !text(origin.root) || !path.isAbsolute(origin.root) ||
-    !isPortableRunId(origin.runId) || !proposalId(origin.proposal) || retroIssueKey(origin) !== key) return false;
+    !isPortableRunId(origin.runId) || !checkId(origin.proposal) || retroIssueKey(origin) !== key) return false;
   if (!nullable(project, value => keys(value, PROJECT) && value.host === 'github.com' && NAME.test(value.owner) &&
     NAME.test(value.repo) && nullable(value.id, positive) && nullable(value.fullName, text) &&
     nullable(value.visibility, v => ['public', 'private', 'internal'].includes(v)))) return false;
@@ -158,7 +160,7 @@ export function openRetroIssueStore({ home }) {
   const decisionName = key => `${key}.decision`;
   const currentName = key => `${key}.current`;
   const advanceName = (key, level) => `${key}.${level}`;
-  const decided = (record, key) => validRecord(record, key) && DECIDED.includes(record.state) &&
+  const decided = (record, key) => validRecord(record, key, historicalProposalId) && DECIDED.includes(record.state) &&
     record.decision === (record.state === 'SKIPPED' ? 'refused' : 'approved');
 
   // The decision of a key prevails over any earlier record; a late draft never hides it. The receipt
@@ -195,7 +197,7 @@ export function openRetroIssueStore({ home }) {
     trust(!exists(currentName(key)) && ADVANCES.every(level => !exists(advanceName(key, level))));
     if (!exists(draftName(key))) return null;
     const record = readJson(draftName(key));
-    trust(validRecord(record, key) && PRE_RESERVATION.includes(record.state));
+    trust(validRecord(record, key, historicalProposalId) && PRE_RESERVATION.includes(record.state));
     return record;
   }
 

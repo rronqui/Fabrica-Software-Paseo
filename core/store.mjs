@@ -354,5 +354,9 @@ export function openRun(root, runId, options = undefined) {
   }
 
   checkpointDirectory();
-  return { read, save, confirm };
+  // Bind readers to the caller's identity independently of legacy checkpoint contents.
+  return Object.defineProperties({ read, save, confirm }, {
+    projectRoot: { value: projectRoot },
+    runId: { value: runId },
+  });
 }

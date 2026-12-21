@@ -2,6 +2,7 @@
 const {test, afterEach} = process.env.VITEST ? await import('vitest') : await import('node:test');
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -10,6 +11,7 @@ import {triageRetro, validateRetro} from '../retro/lib/control.mjs';
 import * as control from '../retro/lib/control.mjs';
 import {triage} from '../core/retro.mjs';
 import * as coreRetro from '../core/retro.mjs';
+import {publishRetroIssue,retroIssuesStatus} from '../core/retro-issues.mjs';
 import {openRun} from '../core/store.mjs';
 import {gateNames} from '../core/validation.mjs';
 import {promote} from '../core/wave.mjs';
@@ -28,7 +30,7 @@ function put(r,p,b){fs.mkdirSync(path.dirname(path.join(r,p)),{recursive:true});
 function proof(r,p,b='Synthetic independent observation.'){put(r,p,b);return {path:p,sha256:hash(b)};}
 function inventory(r){const files={};function walk(d,rel=''){for(const e of fs.readdirSync(d,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:1)){if(['.omp','.git','node_modules'].includes(e.name.toLowerCase()))continue;const p=rel?`${rel}/${e.name}`:e.name;if(e.isDirectory())walk(path.join(d,e.name),p);else files[p]=hash(fs.readFileSync(path.join(d,e.name)));}}walk(r);return {files,digest:hash(JSON.stringify(Object.fromEntries(Object.entries(files).sort(([a],[b])=>a<b?-1:a>b?1:0))))};}
 function digest(q){const omit=v=>Object.fromEntries(Object.entries(v).filter(([k])=>!['evidence','context_digest'].includes(k)));return jsonHash({schema_version:q.schema_version,baseline:{digest:q.baseline.digest},revision:q.revision,context:q.context,changes:q.changes,documentation:q.documentation,security:{...q.security,checks:q.security.checks.map(omit),findings:q.security.findings.map(omit)},review:omit(q.review)});}
-function fixture(){
+function fixture(deliveryTarget){
  const r=root();put(r,'src/main.mjs','export const answer=1;\n');put(r,'tests/main.test.mjs','// synthetic acceptance source\n');
  put(r,'docs/guide.md','# Feature\nF-001 AC-009 returns one. Usage: answer. History: initial.\n');
  put(r,'README.md','[catalog](docs/guide.md)\n[specification](docs/guide.md)\n[guide](docs/guide.md)\n[history](docs/guide.md)\n');
@@ -40,6 +42,7 @@ function fixture(){
  documentation:Object.fromEntries(['catalog','specification','guide','history'].map(k=>[k,'docs/guide.md'])),
  security:{risk:'low',rationale:'Local fixture without network or private data',checks:['secrets','dependencies'].map(id=>({id,status:'PASS',method:'Synthetic independent inspection',revision})),findings:[]},
  review:{author:'synthetic-author',reviewer:'synthetic-independent-peer',independent:true,revision,documentation_current:true,security_reviewed:true}};
+ if(deliveryTarget!==undefined)q.context.environment.deliveryTarget={...deliveryTarget};
  const expected=digest(q);
  const source=proof(r,'.omp/state/review-source.txt');q.review.context_digest=expected;q.review.evidence=proof(r,'.omp/state/review.json',JSON.stringify({author:q.review.author,reviewer:q.review.reviewer,revision,context_digest:expected,source}));
  for(const c of q.security.checks){c.context_digest=expected;const source=proof(r,`.omp/state/${c.id}-source.txt`);c.evidence=proof(r,`.omp/state/${c.id}.json`,JSON.stringify({revision,context_digest:expected,source}));}
@@ -283,7 +286,7 @@ test('AC23 limit of three product proposals, dispensation and opt out are preser
 });
 
 test('AC15 Ship triage records the verified delivery binding in delivery_proof.target',()=>{
- const f=fixture(),run=routeRun(f,'git');
+ const f=fixture(shipBinding),run=routeRun(f,'git');
  const decision=triage(run,{...shipInput(f),deliveryTarget:{...shipBinding}});
  assert.equal(decision.decision_status,'COMPLETE',JSON.stringify(decision.reason));
  assert.deepEqual(decision.delivery_proof.target,shipBinding);
@@ -299,7 +302,7 @@ test('AC15 Ship triage without binding keeps the previous decision shape',()=>{
  assert.equal(decision.required,true);assert.deepEqual(decision.triggers,['requested']);
 });
 test('AC15 invalid delivery binding leaves Ship triage INCOMPLETE without saving',()=>{
- const f=fixture(),run=routeRun(f,'git'),version=run.read().version;
+ const f=fixture(shipBinding),run=routeRun(f,'git'),version=run.read().version;
  for(const [label,target] of [
   ['campo ausente',{host:'github.com',repositoryId:101}],['campo extra',{...shipBinding,url:'https://github.com/alfa-org/alfa'}],
   ['host diferente',{...shipBinding,host:'gitlab.com'}],['ID fracionário',{...shipBinding,repositoryId:101.5}],
@@ -323,7 +326,7 @@ const recorded=(run,input)=>{let d;assert.doesNotThrow(()=>{d=triage(run,input);
 function current(run){assert.equal(typeof coreRetro.currentRetro,'function','core/retro.mjs deve exportar currentRetro');return coreRetro.currentRetro(run);}
 const codeFrom=fn=>{try{fn();return 'NO_ERROR';}catch(error){return error?.code??error?.message;}};
 test('AC14 currentRetro reproduces the Ship decision with the recorded binding and the analysis, read only',()=>{
- const f=fixture(),run=routeRun(f,'git'),analysis=productReport(f);
+ const f=fixture(shipBinding),run=routeRun(f,'git'),analysis=productReport(f);
  const decision=recorded(run,{...shipInput(f),deliveryTarget:{...shipBinding},analysis});
  assert.equal(decision.decision_status,'COMPLETE',JSON.stringify(decision.reason));
  const version=run.read().version;
@@ -439,3 +442,121 @@ test('AC23 historical analysis with an old category stays intact and is RETRO_SC
  assert.equal(codeFrom(()=>current(run)),'RETRO_SCOPE_INVALID');
  assert.deepEqual(run.read(),saved,'análise histórica preservada sem regravação');
 });
+
+// Observe the real reader on local fixtures only. A diverted root must not even be stat'ed.
+function observeAccess(paths, read){
+ const accesses=[],methods=['lstatSync','statSync','realpathSync','readdirSync','openSync','readFileSync'];
+ const originals=methods.map(name=>[name,fs[name]]);
+ try{
+  for(const [name,fn] of originals)fs[name]=new Proxy(fn,{apply(target,self,args){
+   const file=args[0];
+   if(typeof file==='string'&&paths.some(p=>file===p||file.startsWith(p+path.sep)))accesses.push(name);
+   return Reflect.apply(target,self,args);
+  }});
+  const result=read();
+  assert.deepEqual(accesses,[],'nenhum acesso por origem ou identidade divergente');
+  return result;
+ }finally{for(const [name,fn] of originals)fs[name]=fn;}
+}
+for(const [delivery,input] of [['local',tddInput],['git',shipInput]]){
+ for(const field of ['root','runId'])for(const operation of ['triage','currentRetro']){
+  test('AC14 '+operation+' rejects a different '+field+' before delivery I/O for '+delivery,()=>{
+   const f=fixture(),run=routeRun(f,delivery),request=input(f);
+   if(operation==='currentRetro'){
+    recorded(run,{...request,analysis:productReport(f)});
+    assert.deepEqual(current(run).analysis,productReport(f));
+   }
+   const {version,value}=run.read();
+   value[field]=field==='root'?root():'different-run';
+   run.save(value,version);
+   const paths=field==='root'?[value.root]:['.omp','src','docs','tests'].map(p=>path.join(f.r,p));
+   const before=tree(f.r);
+   if(operation==='triage')assert.equal(observeAccess(paths,()=>triage(run,request)).decision_status,'INCOMPLETE');
+   else assert.equal(observeAccess(paths,()=>codeFrom(()=>current(run))),'RETRO_ANALYSIS_UNAVAILABLE');
+   assert.deepEqual(tree(f.r),before);
+  });
+ }
+}
+
+const betaBinding={host:'github.com',repositoryId:202,repository:'beta-org/beta'};
+for(const [label,attested] of [['absent',undefined],['different',betaBinding],['different ID',{...shipBinding,repositoryId:202}]]){
+ test('AC15 Ship refuses deliveryTarget when the independent context target is '+label,()=>{
+  const f=fixture(attested),run=routeRun(f,'git'),before=tree(f.r);
+  const result=triage(run,{...shipInput(f),deliveryTarget:shipBinding});
+  assert.equal(result.decision_status,'INCOMPLETE');
+  assert.deepEqual(tree(f.r),before);
+ });
+}
+function operatorHome(){
+ const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'retro-operator-'));
+ roots.push(temporary);
+ return fs.realpathSync.native(temporary);
+}
+const remote=(f,target)=>put(f.r,'.git/config','[remote "origin"]\n url = https://github.com/'+target.repository+'.git\n');
+test('AC15 changing both the checkpoint and remote to Beta is blocked before authorizeRead',async()=>{
+ const f=fixture(shipBinding),run=routeRun(f,'git'),calls=[];
+ const deps={home:operatorHome(),operator:{channel:()=>({interactive:true}),authorizeRead(){calls.push('authorizeRead');return null;}},
+  github(){calls.push('github');throw Error('unexpected GitHub call');}};
+ const request={root:f.r,runId:f.input.run_id,proposal:'P-1'};
+ remote(f,shipBinding);
+ recorded(run,{...shipInput(f),deliveryTarget:shipBinding,analysis:productReport(f)});
+ const initial=await retroIssuesStatus(request,deps);
+ assert.equal(initial.items[0]?.state,'AWAITING_APPROVAL',JSON.stringify(initial));
+ const {version,value}=run.read();
+ value.retro.decision.delivery_proof.target=betaBinding;
+ run.save(value,version);
+ remote(f,betaBinding);
+ const before=tree(f.r);
+ const result=await publishRetroIssue(request,deps);
+ assert.deepEqual(calls,[]);
+ assert.equal(result.error,'RETRO_DELIVERY_UNVERIFIED');
+ assert.equal(codeFrom(()=>current(run)),'RETRO_DELIVERY_UNVERIFIED');
+ assert.deepEqual(tree(f.r),before);
+});
+test('AC15 no Ship binding remains pending even if the quality report has a target',async()=>{
+ const f=fixture(shipBinding),run=routeRun(f,'git');
+ remote(f,shipBinding);
+ recorded(run,{...shipInput(f),analysis:productReport(f)});
+ assert.equal(Object.hasOwn(current(run).decision.delivery_proof,'target'),false);
+ const result=await retroIssuesStatus({root:f.r,runId:f.input.run_id},{home:operatorHome()});
+ assert.equal(result.items[0]?.code,'RETRO_TARGET_UNRESOLVED',JSON.stringify(result));
+});
+for(const [delivery,input] of [['local',tddInput],['git',shipInput]]){
+ test('AC23 '+delivery+' preserves a legacy proposal ID with a bidi control only on replay',()=>{
+  const f=fixture(),run=routeRun(f,delivery),request=input(f);
+  const decision=triage(run,request);
+  const {version,value}=run.read();
+  const historical=productReport(f);
+  historical.proposals[0].id='P-\u202E1';
+  assert.throws(()=>triage(run,{...request,analysis:historical}),/Invalid or duplicate proposal/);
+  delete historical.proposals[0].target;
+  value.retro.analysis=historical;
+  run.save(value,version);
+  const before=tree(f.r);
+  assert.deepEqual(triage(run,request),decision);
+  assert.throws(()=>triage(run,{...request,analysis:historical}),/product scope/);
+  assert.equal(codeFrom(()=>current(run)),'RETRO_SCOPE_INVALID');
+  assert.deepEqual(tree(f.r),before);
+ });
+ test('AC23 repeated '+delivery+' triage preserves legacy analysis but rechecks its evidence',()=>{
+  const f=fixture(),run=routeRun(f,delivery),request=input(f);
+  const decision=triage(run,request);
+  const {version,value}=run.read();
+  const historical=productReport(f);
+  historical.findings[0].category='execution';
+  delete historical.proposals[0].target;
+  const separate=proof(f.r,'.omp/state/legacy.txt','Historical proposal evidence');
+  historical.proposals[0].evidence=[separate];
+  value.retro.analysis=historical;
+  run.save(value,version);
+  const before=tree(f.r);
+  assert.deepEqual(triage(run,request),decision);
+  assert.throws(()=>triage(run,{...request,analysis:historical}),/product scope/);
+  assert.throws(()=>triage(run,{...request,reason:'Different decision'}),/different evidence or decision/);
+  assert.equal(codeFrom(()=>current(run)),'RETRO_SCOPE_INVALID');
+  assert.deepEqual(tree(f.r),before);
+  put(f.r,separate.path,'Altered');
+  assert.throws(()=>triage(run,request),/proof hash mismatch/);
+  assert.equal(run.read().version,version+1);
+ });
+}

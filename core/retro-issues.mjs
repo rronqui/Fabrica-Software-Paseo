@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGitHubIssues } from '../adapters/github-issues.mjs';
-import { checkAnalysis } from '../retro/lib/control.mjs';
+import { checkAnalysis, validProposalId } from '../retro/lib/control.mjs';
 import { issuePreview, RETRO_LABEL } from '../retro/lib/issues.mjs';
 import { currentRetro } from './retro.mjs';
 import { resolveProject } from './retro-issues-project.mjs';
@@ -28,7 +28,6 @@ const distributionRoot = fileURLToPath(new URL('../', import.meta.url));
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const coded = code => Object.assign(Error(code), { code });
 const text = value => typeof value === 'string' && value.trim() !== '';
-const proposalId = value => text(value) && value === value.trim() && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
 const safeLogin = value => text(value) && /^[a-z0-9][a-z0-9._-]*(?:\[bot\])?$/i.test(value);
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const iso = ms => new Date(ms).toISOString();
@@ -57,7 +56,7 @@ export function parseRetroIssuesArgs(argv) {
   if (!operation || argv.length !== OPERATIONS[operation]) return refused;
   const [, target, runId, proposal = null] = argv;
   if (!text(target) || !isPortableRunId(runId)) return refused;
-  if (operation === 'publish' && !proposalId(proposal)) return refused;
+  if (operation === 'publish' && !validProposalId(proposal)) return refused;
   return { ok: true, operation, target, runId, proposal };
 }
 
@@ -371,12 +370,19 @@ async function localItem(origin, runId, proposal, current, marker) {
   return { view, result: evaluate(origin, view, found, marker) };
 }
 
-// Read back the same issue on the frozen destination; a PR or a divergent identity is refused.
-async function confirmIssue(client, net, project, number, actor) {
-  const issue = await net(() => client.getIssue({ owner: project.owner, repo: project.repo, number }));
-  const expected = `https://github.com/${project.owner}/${project.repo}/issues/${number}`;
-  if (!plain(issue) || issue.number !== number || issue.isPullRequest !== false || !sameName(issue.url, expected) ||
-    (actor !== null && issue.author !== actor) || !Array.isArray(issue.labels)) throw coded('INVALID_RESPONSE');
+// A number locates an issue. Every confirmation must also match the approved content.
+function matchesIntent(issue, record) {
+  return plain(issue) && issue.isPullRequest === false && issue.author === record.actor &&
+    Date.parse(issue.createdAt) >= Date.parse(record.intentAt) - CLOCK_SKEW_MS &&
+    markerOf(issue.body) === record.marker &&
+    contentDigest({ title: issue.title, body: issue.body, labels: [RETRO_LABEL] }) === record.contentDigest;
+}
+
+async function confirmIssue(client, net, record) {
+  const { project: { owner, repo }, number, url } = record;
+  const issue = await net(() => client.getIssue({ owner, repo, number }));
+  if (!matchesIntent(issue, record) || issue.number !== number || !sameName(issue.url, url) ||
+    !Array.isArray(issue.labels)) throw coded('INVALID_RESPONSE');
   return issue.labels.includes(RETRO_LABEL);
 }
 
@@ -401,7 +407,7 @@ async function reconcile(record, { operator, github, clock, store }) {
     const repository = await net(() => client.getRepository({ owner, repo }));
     if (!plain(repository) || repository.id !== id || !sameName(repository.fullName, fullName)) return keep();
     if (record.number !== null) {
-      const labelled = await confirmIssue(client, net, record.project, record.number, record.actor);
+      const labelled = await confirmIssue(client, net, record);
       return settle(store, record, labelled, record.number, record.url);
     }
     if (!text(record.intentAt) || Number.isNaN(Date.parse(record.intentAt))) return keep();
@@ -414,10 +420,7 @@ async function reconcile(record, { operator, github, clock, store }) {
       found.push(...result.items);
       if (result.next !== true) break;
     }
-    const matches = found.filter(issue => plain(issue) && issue.isPullRequest === false &&
-      Date.parse(issue.createdAt) >= Date.parse(since) && issue.author === record.actor &&
-      markerOf(issue.body) === record.marker &&
-      contentDigest({ title: issue.title, body: issue.body, labels: [RETRO_LABEL] }) === record.contentDigest);
+    const matches = found.filter(issue => matchesIntent(issue, record));
     if (matches.length !== 1) return keep();
     const [issue] = matches;
     if (!Number.isSafeInteger(issue.number) || issue.number < 1 || !text(issue.url)) return keep();
@@ -446,7 +449,7 @@ export async function publishRetroIssue(request, deps = {}) {
   const operator = deps.operator ?? realOperator(root, runId);
   const channel = operator.channel();
   if (channel?.interactive !== true) return blocked('publish', 'RETRO_OPERATOR_CHANNEL_UNAVAILABLE');
-  if (!text(root) || !isPortableRunId(runId) || !proposalId(proposal)) return blocked('publish', 'RETRO_REQUEST_INVALID');
+  if (!text(root) || !isPortableRunId(runId) || !validProposalId(proposal)) return blocked('publish', 'RETRO_REQUEST_INVALID');
   const origin = realRoot(root);
   if (!origin) return blocked('publish', 'RETRO_ANALYSIS_UNAVAILABLE');
   const home = deps.home ?? os.homedir();
@@ -536,7 +539,7 @@ export async function publishRetroIssue(request, deps = {}) {
   const known = { ...intent, number: created.number, url: created.url };
   try {
     store.update(key, known);
-    const labelled = await confirmIssue(client, net, intent.project, created.number, intent.actor);
+    const labelled = await confirmIssue(client, net, known);
     return settle(store, known, labelled, created.number, created.url);
   } catch { return uncertain(); }
 }

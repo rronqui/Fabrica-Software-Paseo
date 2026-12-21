@@ -1651,10 +1651,10 @@ test('rede · o adaptador cancela a próxima consulta com o saldo de 100 ms', as
   } finally { AbortSignal.timeout = timeout; }
 });
 
-test('destino · aspas internas não escondem outro remoto GitHub', async t => {
+test('destino · aspas internas e barras invertidas deixam a origem incerta', async t => {
   trapFetch(t);
   const module = await loadRetroIssues();
-  for (const url of ['https://git"hub".com/beta-org/beta.git', 'git@gi""thub.com:beta-org/beta.git']) {
+  for (const url of ['https://git"hub".com/beta-org/beta.git', 'git@gi""thub.com:beta-org/beta.git', 'C:\\\\repos\\\\beta']) {
     const s = scenario(t);
     writeConfig(s.root, remoteSection('origin', ALFA) + remoteSection('beta', url));
     const github = fakeGitHub();
@@ -1664,6 +1664,47 @@ test('destino · aspas internas não escondem outro remoto GitHub', async t => {
     assert.deepEqual(operator.names(), ['channel']);
     assert.equal(github.factoryCalls.length, 0);
   }
+});
+
+test('propostas · controles Unicode são recusados antes da prévia e da leitura remota', async t => {
+  trapFetch(t);
+  const module = await loadRetroIssues();
+  for (const id of ['P\u202e1', 'P\u20281', 'P\u20291', 'P\u009b1']) {
+    const s = scenario(t, { proposals: root => [proposalOf(root, id)] });
+    const operator = fakeOperator();
+    const github = fakeGitHub();
+    assert.equal(module.parseRetroIssuesArgs(['publish', s.root, RUN, id]).ok, false);
+    assert.equal((await publish(module, s, id, { operator, github })).error, 'RETRO_REQUEST_INVALID');
+    assert.deepEqual(operator.names(), ['channel']);
+    assert.equal(github.factoryCalls.length, 0);
+    assert.equal((await prepare(module, s)).error, 'RETRO_DELIVERY_UNVERIFIED');
+  }
+});
+
+test('incerteza · número conhecido exige o conteúdo e a data da intenção original', async t => {
+  trapFetch(t);
+  const module = await loadRetroIssues();
+  const s = scenario(t);
+  await prepare(module, s);
+  const clock = fakeClock();
+  const github = fakeGitHub({ clock, fail: { getIssue: 'TIMEOUT' } });
+  const send = () => publish(module, s, 'P-1', { github, operator: fakeOperator(), clock });
+  assert.equal((await send()).error, 'RETRO_RESULT_UNKNOWN');
+  const original = structuredClone(github.state.issues[0]);
+  assert.equal(recordOf(s.home, s.root, 'P-1').number, original.number);
+  const before = tree(s.home);
+  delete github.state.fail.getIssue;
+  for (const patch of [
+    { title: 'Outra recomendação' }, { body: 'Sem marcador' },
+    { body: 'Outro texto ' + original.body }, { createdAt: '2026-12-21T11:00:00.000Z' },
+  ]) {
+    github.state.issues[0] = { ...original, ...patch };
+    assert.equal(itemOf(await send(), 'P-1').state, 'UNKNOWN', Object.keys(patch)[0]);
+    assert.deepEqual(tree(s.home), before);
+  }
+  github.state.issues[0] = original;
+  assert.equal(itemOf(await send(), 'P-1').state, 'CONFIRMED');
+  assert.equal(github.writes().length, 1);
 });
 
 test('aprovação · login remoto não pode alterar a apresentação no terminal', async t => {

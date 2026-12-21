@@ -156,7 +156,11 @@ e estado pós-entrega. Instalar skill não publica nem acessa host.
 Para o vínculo da entrega Git, use o alvo comprovado da entrega deste run, cujo
 `expected` e `proven` foram conferidos por `verifyTarget` a partir da leitura
 autenticada do PR. Copie somente `host`, `repositoryId` e `repository` para
-`deliveryTarget` da triagem nova do Ship. Nunca derive esses valores do
+`deliveryTarget` da triagem nova do Ship. Confira a igualdade exata com
+`report.context.environment.deliveryTarget`, definido desde o planejamento e
+validado pelo digest do contexto independente. Se o contexto omitir ou divergir
+desse alvo, a triagem que solicita o vínculo fica `INCOMPLETE`.
+Nunca derive esses valores do
 `.git/config`, do remoto local ou da conta autenticada. A triagem grava a cópia
 em `delivery_proof.target`, e o preparo e a publicação das recomendações exigem
 que o candidato local e o ID remoto coincidam com ela. Uma divergência deixa a

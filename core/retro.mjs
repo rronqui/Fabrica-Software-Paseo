@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { assertRetroJSON, checkAnalysis, checkTriageEvidence } from '../retro/lib/control.mjs';
+import { assertRetroJSON, checkAnalysis, checkStoredAnalysis, checkTriageEvidence } from '../retro/lib/control.mjs';
 import { validateShipQuality } from '../ship/bin/lib.mjs';
 import { verifyGitHandoff } from './handoff.mjs';
 import { status as waveStatus } from './wave.mjs';
@@ -21,9 +21,16 @@ function checkDeliveryTarget(value) {
 
 const retroError = (code, message = code) => Object.assign(Error(message), { code });
 
-function currentDelivery(run, state, owner, reportPath, contextPath) {
+// Never resolve a path from the checkpoint to decide whether it is trusted.
+function matchesRun(run, state) {
+  return pathProvided(run.projectRoot) && pathProvided(run.runId) &&
+    state?.root === run.projectRoot && state.runId === run.runId;
+}
+
+function currentDelivery(state, owner, reportPath, contextPath, deliveryTarget) {
   if (owner === 'tdd') {
-    const current = waveStatus(run);
+    // Use only the snapshot whose root and ID were just checked.
+    const current = waveStatus({ read: () => ({ value: state }) });
     if (current.status !== 'APPROVED' || !isDeepStrictEqual(state.delivery, current))
       throw Error(current.reason ?? 'Current local delivery is not approved');
     return { revision: current.revision, proof: current.sourceDigest, validator: current.validator };
@@ -32,6 +39,13 @@ function currentDelivery(run, state, owner, reportPath, contextPath) {
     throw Error('Ship delivery report and independent context are required');
   const result = validateShipQuality(state.root, { reportPath, contextPath, required: true });
   if (!result.ok) throw Error(result.errors.join('; '));
+  let target;
+  if (deliveryTarget !== undefined) {
+    // The independent quality context covers the report's entire environment.
+    target = checkDeliveryTarget(result.report.context.environment.deliveryTarget);
+    if (!isDeepStrictEqual(target, checkDeliveryTarget(deliveryTarget)))
+      throw Error('Delivery target differs from the verified quality context');
+  }
   const handoff = verifyGitHandoff(state.root, state.runId, result.report);
   return {
     revision: handoff.revision,
@@ -39,6 +53,7 @@ function currentDelivery(run, state, owner, reportPath, contextPath) {
     validator: handoff.validator,
     reportPath,
     contextPath,
+    ...(target !== undefined && { target }),
   };
 }
 
@@ -50,8 +65,7 @@ function pendingDecision(state, owner, opt_out) {
   };
 }
 
-function completeDecision(state, pending, delivery, deliveryTarget, request) {
-  if (deliveryTarget !== undefined && pending.owner === 'ship') delivery.target = checkDeliveryTarget(deliveryTarget);
+function completeDecision(state, pending, delivery, request) {
   const triggers = checkTriageEvidence(state.root, state.alignment.route, request);
   return {
     ...pending, delivery_revision: delivery.revision, delivery_proof: delivery,
@@ -69,14 +83,15 @@ export function triage(run, input) {
   if (!['git', 'local'].includes(state?.alignment?.delivery)) throw Error('No delivery route for retrospective');
   const owner = state.alignment.delivery === 'git' ? 'ship' : 'tdd';
   const pending = pendingDecision(state, owner, request.opt_out);
+  if (!matchesRun(run, state)) return { ...pending, reason: 'Checkpoint does not match the opened run' };
   if (caller !== owner) return { ...pending, decision_status: 'DEFERRED', reason: 'Delivery owner handles triage' };
   if (owner === 'tdd' && (reportPath !== undefined || contextPath !== undefined || deliveryTarget !== undefined))
     throw Error('Standalone TDD uses its own revalidated approval');
 
   let decision;
   try {
-    const delivery = currentDelivery(run, state, owner, reportPath, contextPath);
-    decision = completeDecision(state, pending, delivery, deliveryTarget, request);
+    const delivery = currentDelivery(state, owner, reportPath, contextPath, deliveryTarget);
+    decision = completeDecision(state, pending, delivery, request);
   } catch (error) {
     return { ...pending, reason: error.message };
   }
@@ -86,7 +101,8 @@ export function triage(run, input) {
     throw Error('Triage already recorded with different evidence or decision');
   const nextAnalysis = analysis ?? saved?.analysis;
   if (analysis !== undefined && analysis === null) throw Error('Analysis requires a report');
-  if (nextAnalysis !== undefined) checkAnalysis(state.root, decision, nextAnalysis);
+  if (analysis !== undefined) checkAnalysis(state.root, decision, analysis);
+  else if (saved?.analysis !== undefined) checkStoredAnalysis(state.root, decision, saved.analysis);
   if (saved?.analysis !== undefined && !isDeepStrictEqual(saved.analysis, nextAnalysis))
     throw Error('Analysis already recorded');
 
@@ -107,6 +123,7 @@ export function triage(run, input) {
  */
 export function currentRetro(run) {
   const { value: state } = run.read();
+  if (!matchesRun(run, state)) throw retroError('RETRO_ANALYSIS_UNAVAILABLE');
   const decision = state?.retro?.decision;
   const route = state?.alignment?.delivery;
   if (!decision || !['git', 'local'].includes(route)) throw retroError('RETRO_ANALYSIS_UNAVAILABLE');
@@ -116,12 +133,12 @@ export function currentRetro(run) {
   const { reportPath, contextPath, target } = decision.delivery_proof ?? {};
   let expected;
   try {
-    const delivery = currentDelivery(run, state, owner, reportPath, contextPath);
+    const delivery = currentDelivery(state, owner, reportPath, contextPath, target);
     // The checkpoint stores active triggers instead of the original boolean flags.
     const { reason, evidence, opt_out, triggers } = decision;
     if (!Array.isArray(triggers)) throw Error('Recorded triggers must be an array');
     const pending = pendingDecision(state, owner, opt_out);
-    expected = completeDecision(state, pending, delivery, target, {
+    expected = completeDecision(state, pending, delivery, {
       reason, evidence, opt_out,
       requested: triggers.includes('requested'),
       first_pilot: triggers.includes('first_pilot'),
