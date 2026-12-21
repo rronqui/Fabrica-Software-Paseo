@@ -8,7 +8,11 @@ Abra a CLI da distribuição compatível. Use a raiz original do projeto e o ID 
 
 Para coletar, passe a raiz e o ID originais, seguidos do `assignmentId` exato, a `collect`. Esse ID é o da atribuição registrada pela Fábrica. Guarde em privado os identificadores, os resultados e os detalhes de conexão. A coleta roteada também serve para uma atribuição terminal e verifica o vínculo da execução.
 
+### Identidade
+
 No roteado, restabeleça primeiro a conexão com a autoridade original e confira adaptador, host, workspace, raiz e classe de dados da intenção registrada. Use o ambiente confiável da operação, com `FABRICA_ROUTING_HOST_ID` e `FABRICA_ROUTING_DATA_CLASS` válidos, e a conexão Paseo original, vinculada ao `PASEO_HOME` autorizado. A CLI usa os vínculos e a prova oficiais. Uma sessão com nome parecido ou uma configuração fornecida pelo projeto é informação insuficiente para recuperar a autoridade. [Contrato de identidade](../contracts/interface-contract.md#v090-execution-identity)
+
+<a id="resposta-incerta"></a>
 
 ## Decidir pela evidência disponível
 
@@ -36,6 +40,52 @@ Leia o código de saída, o campo `error` do envelope roteado e stderr. Uma recu
 
 No legado, trate `BLOCKED` com o responsável, confira a revisão e renove provas afetadas em `STALE`, e confirme a revisão e o modo de entrega em `APPROVED` antes da promoção. Em `PENDING`, trate a atribuição existente pelo seu ID antes de qualquer novo envio. Histórico importado fica disponível para leitura e reconciliação. [Compatibilidade](../contracts/interface-contract.md#v090-compatibilidade)
 
+<a id="recoleta"></a>
+
+### Recoleta de uma atribuição
+
+Uma recoleta usa o `assignmentId` e a conexão autorizada da sessão original, mesmo para um job terminal. Timeout ou falha transitória de leitura pode retornar `ROUTING_COLLECTION_INCONCLUSIVE` sem retirar a prova anterior. Restabeleça a leitura ou a conexão e repita `collect` para o mesmo ID quando houver evidência suficiente. Para aceitar a prova, a coleta confere o vínculo, a resposta, a revisão, o inventário e o delta. Alterações legítimas após o resultado podem impedir sua reconfirmação. [Contrato de identidade](../contracts/interface-contract.md#v090-execution-identity)
+
+<a id="conflito"></a>
+
+### Conflito de evidências
+
+Uma listagem ambígua ou ilegível mantém a coleta inconclusiva. Uma contradição verificável ou uma duplicata completa confirmada pela autoridade original pode invalidar o vínculo. Se duas coletas confirmarem respostas terminais diferentes para a mesma intenção e ID, preserve a primeira resposta. O vínculo conflitante deixa de sustentar aceite ou validação. [Contrato de coleta](../contracts/interface-contract.md#v090-e-transicao)
+
+<a id="geracao"></a>
+
+### Confirmação da geração
+
+Mesmo quando a recoleta confirma a mesma resposta e dispensa gravação, a confirmação vale para a geração lida ao final. Se uma coleta concorrente invalidar a prova, a anterior pode ficar inconclusiva. Preserve o checkpoint e repita a leitura ou a coleta da mesma tentativa quando as condições de leitura e vínculo forem restabelecidas. [Contrato de confirmação](../contracts/interface-contract.md#v090-e-geracao-confirmacao)
+
+<a id="transicao"></a>
+
+### Estado após a reconciliação
+
+Uma refutação confirmada pode levar uma tentativa ativa a `unknown`, com reserva, ou invalidar a prova de uma tentativa terminal, preservando o resultado histórico. Se o checkpoint vencedor já registrar conflito definitivo para a mesma execução, a coleta mantém o job `invalid` e a primeira resposta. Use a visão confirmada antes de decidir se a etapa pode avançar. [Contrato da reconciliação](../contracts/interface-contract.md#v090-e-transicao)
+
+<a id="persistencia"></a>
+
+### Falha de persistência
+
+`ROUTING_RESERVATION_CONFLICT` também pode indicar falha de leitura ou gravação. Uma geração pode ficar visível antes de uma falha de sincronização. Preserve o estado visível e a reserva, restabeleça a leitura na distribuição compatível e, quando cabível, recolha pela conexão e pelo ID originais.
+
+<a id="colisao"></a>
+
+### Colisão de gravação
+
+Em disputa entre coletores, o núcleo reavalia a evidência original sobre a geração vencedora. Se a disputa continuar ou a confirmação falhar, a chamada devolve `ROUTING_RESERVATION_CONFLICT`. Preserve a geração vencedora, inclusive qualquer gravação já visível, e confira `status` antes de nova coleta. [Contrato da disputa](../contracts/interface-contract.md#v090-e-transicao)
+
+### Checkpoint
+
+Em `ROUTING_CHECKPOINT_INVALID`, preserve os arquivos e verifique a leitura na [distribuição compatível](#compatibilidade). Após uma falha de confirmação, apenas outra chamada pode aproveitar um marcador ou uma ausência que ficou visível. Na via de ausência, a retomada exige a última intenção, base vigente, prova vinculada e sequência válida. Preserve contadores e marcadores quando a guarda recusar. [Precedência e confirmação](../contracts/interface-contract.md#v090-ac14-7-contrato)
+
+<a id="historico"></a>
+
+### Histórico de tentativas
+
+Para ler a ausência de um ID anterior, use `collect` pelo próprio ID. A leitura verifica o trecho da cadeia que sustenta a prova e a exclusividade da atribuição, correlação e identidade da execução no checkpoint. Um vínculo conflitante invalida o uso da prova, mesmo que apareça em registro posterior. Em ambiguidade, preserve o histórico e a reserva. Retome somente pela última intenção com ausência comprovada. [Contrato de leitura histórica](../contracts/interface-contract.md#v090-t14-admissibilidade-contrato)
+
 <details>
 <summary><strong>Recuperar uma base ausente ou divergente</strong></summary>
 
@@ -45,24 +95,28 @@ Se faltar um original ou o hash divergir, preserve as evidências e reconcilie a
 
 </details>
 
+<a id="compatibilidade"></a>
+
 ## Implantação e recuperação
+
+Comece pela [escolha da distribuição compatível](#escolher-a-distribuição-para-retomar) com o estado preservado.
 
 Suspenda novos envios e a promoção antes da troca de distribuição. Preserve o pacote aprovado, o hash de referência, a instalação compatível, `.factory-install`, os backups, a configuração pessoal e o estado original dos projetos. Faça cópias verificáveis e guarde-as fora dos destinos de instalação. Para desfazer a instalação, siga o [procedimento de reversão](installation.md#desfazer).
 
 ### Ensaiar o retorno à 0.8.0
 
-A coordenação executa este ensaio em Windows e Ubuntu com os pacotes reais, em área isolada e com alvo sintético. Use uma cópia aprovada de 0.8.0 e a mesma candidata avaliada em G-F. Restrinja o ensaio à instalação e aos comandos locais de abertura e leitura. As verificações abaixo fazem parte do ensaio de distribuição após a prova local dos [exemplos T16](../contracts/interface-contract.md#v090-t16-contrato).
+Em Windows ou Ubuntu, use pacotes verificados em área isolada e com alvo sintético. Compare uma cópia aprovada da 0.8.0 e a distribuição a verificar. Restrinja o ensaio à instalação e aos comandos locais de abertura e leitura. Confira antes o [ensaio roteado local](cli.md#ensaio-local-t16).
 
-1. Confira o SHA-256 do pacote 0.8.0 contra o registro aprovado antes de extrair. Extraia a 0.8.0 e a candidata em raízes distintas. Prepare destinos vazios separados das origens, do perfil e dos alvos. Preserve a referência da candidata e leia sua versão na origem com `node bin/factory.mjs --version`.
+1. Confira o SHA-256 do pacote 0.8.0 contra o registro aprovado antes de extrair. Extraia a 0.8.0 e a distribuição a verificar em raízes distintas. Prepare destinos vazios separados das origens, do perfil e dos alvos. Preserve a referência da distribuição a verificar e leia sua versão na origem com `node bin/factory.mjs --version`.
 2. Instale a 0.8.0 em um destino de ensaio seguindo os [comandos de instalação](installation.md#manter-uma-cópia-separada). Confira `--check` pela origem 0.8.0 e exija `0.8.0` em `--version` no destino antes de abrir um run sintético legado com `begin` e o plano `options` do pacote. Registre a leitura privada de `status` e o `summary` para o ID desse plano. Guarde cópias do estado e da instalação. Mantenha a raiz do alvo sintético no mesmo lugar para as leituras seguintes.
-3. No destino de ensaio, faça uma edição sintética em um arquivo gerenciado presente nos dois pacotes, como `README.md`. Registre seu hash e confira que o `--check` da 0.8.0 sinaliza a edição. Atualize esse destino com o instalador da candidata. Confira o backup da edição pelo caminho em `backups` e compare seus bytes com a cópia preservada. Confira `--check` pela origem da candidata e compare a versão do destino com a lida nessa origem. Leia o mesmo run legado na candidata e confira o ID e o estado registrados. Se abrir o exemplo roteado, use outro alvo e o [perfil descartável](installation.md#proteger-o-perfil-e-a-configuração).
+3. No destino de ensaio, faça uma edição sintética em um arquivo gerenciado presente nos dois pacotes, como `README.md`. Registre seu hash e confira que o `--check` da 0.8.0 sinaliza a edição. Atualize esse destino com o instalador da distribuição a verificar. Confira o backup da edição pelo caminho em `backups` e compare seus bytes com a cópia preservada. Confira `--check` pela origem da distribuição a verificar e compare a versão do destino com a lida nessa origem. Leia o mesmo run legado na distribuição a verificar e confira o ID e o estado registrados. Se abrir o exemplo roteado, use outro alvo e o [perfil descartável](installation.md#proteger-o-perfil-e-a-configuração).
 4. Para retornar, execute a sequência abaixo a partir da raiz extraída da 0.8.0. Use uma pasta nova ao lado dessa raiz e confirme que o nome está livre antes de criá-la. Rode uma linha por vez e interrompa ao primeiro erro.
 
 ```sh
-mkdir ../fabrica-retorno-080
-node install.mjs --dest ../fabrica-retorno-080
-node install.mjs --dest ../fabrica-retorno-080 --check
-node ../fabrica-retorno-080/bin/factory.mjs --version
+mkdir "../fabrica-retorno-080"
+node install.mjs --dest "../fabrica-retorno-080"
+node install.mjs --dest "../fabrica-retorno-080" --check
+node "../fabrica-retorno-080/bin/factory.mjs" --version
 ```
 
 5. Exija `ok: true`, `drift: []`, saída 0 na verificação e `0.8.0` no destino de retorno. Com essa CLI, leia `status` e `summary` do run legado na raiz e no ID originais. Confira o estado com o registro anterior, verifique os backups e o histórico preservados e registre o caminho da CLI selecionada. Se conteúdo, versão ou leitura divergirem, suspenda a retomada e conserve as duas distribuições e as evidências.
@@ -71,17 +125,44 @@ node ../fabrica-retorno-080/bin/factory.mjs --version
 
 | Estado preservado | Distribuição |
 | --- | --- |
-| Run legado compatível e histórico legado | 0.8.0 aprovada e verificada. Retome pelo caminho explícito da CLI de retorno após a leitura bem-sucedida e a conferência das autorizações. |
+| Run legado compatível e histórico legado | Use a distribuição compatível verificada. Em caso de retorno à 0.8.0, use a cópia aprovada. Retome pelo caminho explícito da CLI de retorno após a leitura bem-sucedida e a conferência das autorizações. |
 | Run roteado com checkpoint v2 | A distribuição que lê e opera o checkpoint original. A 0.8.0 recusa o envelope v2. Reconcilie o trabalho ativo na distribuição compatível e preserve o estado e os backups. |
-| Cadastro ou checkpoint do formato experimental | Preserve os arquivos e a distribuição de origem. A candidata recusa `modeEvidenceRef` com `ROUTING_REGISTRY_INVALID` no cadastro ou `ROUTING_CHECKPOINT_INVALID` no checkpoint, que também pode sinalizar recibo obrigatório inválido ou ausente. Reconcilie qualquer intenção no ambiente e distribuição originais antes de abrir uma demanda equivalente com cadastro vigente. |
+| Cadastro ou checkpoint do formato experimental | Preserve os arquivos e a distribuição de origem. A distribuição vigente recusa `modeEvidenceRef` com `ROUTING_REGISTRY_INVALID` no cadastro ou `ROUTING_CHECKPOINT_INVALID` no checkpoint, que também pode sinalizar recibo obrigatório inválido ou ausente. Reconcilie qualquer intenção no ambiente e distribuição originais antes de abrir uma demanda equivalente com cadastro vigente. |
+| Run roteado aberto com `preferByAssignment` | A distribuição que abriu o run. Distribuições anteriores recusam a política `version: 2`. Siga o [retorno da preferência](#retorno-da-preferencia). |
 | Run cuja compatibilidade ainda é incerta | A distribuição original verificada para inspeção. Mantenha envios e promoção suspensos até confirmar a leitura e os vínculos. |
 
 Se o trabalho roteado precisar passar para a 0.8.0, reconcilie primeiro a origem e abra um novo run legado após revalidar a base, o escopo e a autorização. Preserve o run original e evite converter checkpoints ou reutilizar registros como autorização. [Contrato de retorno](../contracts/interface-contract.md#v090-compatibilidade)
+
+<a id="retorno-da-preferencia"></a>
+
+### Retorno da preferência por atribuição
+
+Um run aberto com `preferByAssignment` grava a política no formato `version: 2`. A distribuição que entrega o mapa lê e opera também os runs `version: 1` sem regravá-los. Uma distribuição anterior recusa o cadastro com o campo por `ROUTING_REGISTRY_INVALID` e o run `version: 2` por `ROUTING_CHECKPOINT_INVALID`. Não há conversão em nenhum sentido.
+
+1. Suspenda envios e promoção.
+2. Reconcilie os runs `version: 2` na distribuição que os abriu, até não restar intenção ativa.
+3. Restaure a cópia privada do cadastro sem o campo, guardada conforme a [instalação](installation.md#preferencia-por-atribuicao).
+4. Abra novos runs na distribuição anterior, preservando checkpoints, backups e histórico dos runs originais.
+
+Editar ou remover só o mapa afeta os runs abertos depois. Recibos gravados continuam valendo com o mapa congelado. Antes de adotar o campo em uso real, ensaie esse retorno em Windows e Ubuntu. [Compatibilidade e retorno](../contracts/interface-contract.md#preferencia-por-atribuicao-retorno)
+
+<a id="recomendacoes-pendentes"></a>
+
+### Recomendações pendentes
+
+As [recomendações da retrospectiva](cli.md#recomendacoes-da-retrospectiva) ficam registradas em `~/.config/fabrica/retro-issues/`, no perfil de quem executou a operação. Só o registro da conta do operador decide a publicação. Preserve esse diretório e a distribuição que o criou.
+
+1. Consulte `status` no alvo e no run originais. Ele lista as ocorrências reservadas mesmo quando a entrega atual não confere mais.
+2. Para `UNKNOWN`, repita `publish` com a mesma proposta na conta do operador. Autorize a leitura no repositório registrado, mesmo que a árvore ou o remoto local tenham mudado. A reconciliação nunca repete a criação. Mesmo com número conhecido, ela confere autor, marcador, título e corpo e exige que a issue tenha sido criada a partir de cinco minutos antes da intenção registrada. Zero ou várias correspondências, página incompleta, autor diferente ou falha de rede mantêm `UNKNOWN`.
+3. Para `PARTIAL`, acrescente manualmente a label `factory:retrospective` à issue indicada e repita `publish`, que reconfere a mesma issue sem novo envio.
+4. Se a resposta se perdeu e a label foi omitida, localize manualmente a issue pelo marcador do corpo, corrija a label e repita a reconciliação.
+
+Para suspender, deixe de usar `publish`, preserve o registro privado e reconcilie por leitura os itens `UNKNOWN` e `PARTIAL`. Não apague, feche, reabra ou edite issues como reversão. Para voltar à distribuição anterior, que não conhece `retro-issues`, basta não usar o comando: ela ignora o registro e continua operando os runs. Um alvo movido ou recriado em outro caminho é outra origem: as ocorrências anteriores não são transferidas, e a publicação fica bloqueada com `RETRO_ANALYSIS_UNAVAILABLE`. Conclua as pendências antes de mover o projeto. [Retorno no contrato](../contracts/interface-contract.md#recomendacoes-da-retrospectiva-retorno)
 
 ### Dados persistentes e serviço
 
 Antes de uma implantação incompatível, o responsável pelos dados deve registrar backup verificável, prova de restauração, limite de reversibilidade e decisão de prosseguir. Bloqueie a implantação se faltar evidência ou autorização aplicável. Um snapshot isolado é insuficiente. A restauração de dados exige procedimento próprio quando houver migração.
 
-Com autorização específica, siga o [guia do Ship](../ship/SKILL.md#como-ler-o-resultado). Confira o código de saída e o resumo final `DEPLOY `. Restrinja o acesso aos demais logs. Com saída 0, acompanhe a candidata `CONFIRMED`. Em `UNVERIFIED`, a saúde permanece desconhecida e requer conferência manual se houver serviço.
+Com autorização específica, siga o [guia do Ship](../ship/SKILL.md#como-ler-o-resultado). Confira o código de saída e o resumo final `DEPLOY `. Restrinja o acesso aos demais logs. Com saída 0, acompanhe a versão `CONFIRMED`. Em `UNVERIFIED`, a saúde permanece desconhecida e requer conferência manual se houver serviço.
 
 Com saída 1, interrompa a promoção. Corrija a pré-condição em `BLOCKED`. Em `FAILED`, verifique manualmente o estado se a parada ainda não tiver sido tentada. Mesmo uma parada parcial exige aguardar o único retorno. Se confirmado pela sondagem anterior, mantenha a versão anterior e investigue antes de repetir. Em `PENDING`, a versão ativa é incerta. Abra incidente e evite nova reversão automática.

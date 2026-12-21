@@ -12,6 +12,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const routed = 'examples/plano-roteado.json';
 const registry = 'examples/cadastro-ficticio.json';
 const query = 'examples/consulta.json';
+const assignmentRegistry = 'examples/cadastro-por-atribuicao.json';
 const legacy = 'examples/plano.json';
 const defaults = 'config/routing.defaults.json';
 const adapter = 'adapters/paseo.mjs';
@@ -169,13 +170,15 @@ test('AC16.1–4: o pacote distribui exemplos seguros e funciona localmente sem 
   const missingOnDisk = examples.filter(file => !existsSync(join(root, file)));
   assert.deepEqual({ missingFromManifest, missingOnDisk }, { missingFromManifest: [], missingOnDisk: [] },
     'AC16.1: os três exemplos devem existir e constar explicitamente no manifesto');
+  assert.deepEqual({ manifest: files.includes(assignmentRegistry), disk: existsSync(join(root, assignmentRegistry)) },
+    { manifest: true, disk: true }, `${assignmentRegistry} deve constar do manifesto e existir antes do uso (§17)`);
 
   const modules = readdirSync(join(root, 'core')).filter(name => /^routing-.*\.mjs$/.test(name));
   for (const file of [legacy, defaults, 'bin/factory.mjs', 'adapters/registry.mjs', adapter,
     'core/progress-projection.mjs', ...modules.map(name => `core/${name}`)]) {
     assert.ok(files.includes(file) && existsSync(join(root, file)), file);
   }
-  assert.deepEqual(files.filter(file => /^examples\/.*\.json$/.test(file)), [...examples, legacy].sort());
+  assert.deepEqual(files.filter(file => /^examples\/.*\.json$/.test(file)), [...examples, assignmentRegistry, legacy].sort());
 
   const scratch = realpathSync(mkdtempSync(join(root, '.t16-package-')));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -356,6 +359,64 @@ test('AC16.1–4: o pacote distribui exemplos seguros e funciona localmente sem 
       assert.deepEqual(readdirSync(checkpoints), generations);
       assert.deepEqual(readdirSync(target, { recursive: true }).sort(), targetFiles);
       assert.deepEqual(readFileSync(registryFile), readFileSync(join(distribution, registry)));
+    }
+  });
+
+  await t.test('AC07–08 · exemplo por atribuição abre run v2 e a simulação empacotada usa o envelope v2', () => {
+    const assignmentRun = 'demo-atribuicao';
+    const assignmentPlan = join(scratch, 'assignment-plan.json');
+    const assignmentQuery = join(scratch, 'assignment-query.json');
+    const example = read(assignmentRegistry);
+    assert.equal(example.version, 1);
+    assert.deepEqual(Object.keys(example.preferByAssignment), ['review-requirements']);
+    copyFileSync(join(distribution, assignmentRegistry), registryFile);
+    put(assignmentPlan, { ...plan, runId: assignmentRun });
+    put(assignmentQuery, { ...consultation, assignment: 'review-requirements' });
+    assert.equal(success('begin', target, assignmentRun, assignmentPlan).status, 'READY');
+    const assignmentState = openRun(target, assignmentRun);
+    const opened = assignmentState.read();
+    const { routing } = opened.value;
+    assert.equal(routing.version, 2, 'o exemplo distribuído deve abrir run com snapshot v2');
+    assert.deepEqual(routing.assignmentPreferences, { 'review-requirements': 'destino-ficticio-revisao' });
+
+    const provider = {
+      provider: destination.provider, status: 'available', enabled: 'Enabled',
+      defaultMode: destination.mode, modes: [destination.mode],
+    };
+    const models = example.targets.map(entry => ({ id: entry.model, thinkingOptionIds: [entry.effort] }));
+    writeFileSync(join(distribution, adapter), `export class Paseo {
+      listProviders() { return ${JSON.stringify([provider])}; }
+      listModels(provider) {
+        if (provider !== ${JSON.stringify(destination.provider)}) throw Error('Unexpected provider');
+        return ${JSON.stringify(models)};
+      }
+    }`);
+    const checkpoints = join(target, '.factory', 'runs', assignmentRun, 'checkpoints');
+    const generations = readdirSync(checkpoints);
+    const targetFiles = readdirSync(target, { recursive: true }).sort();
+    const position = outcome => ['demand', 'personalAssignment', 'personalProject', 'personalGlobal', 'defaults']
+      .map(origin => ({ origin, outcome: origin === 'personalAssignment' ? outcome : 'absent' }));
+    for (const [file, selected, outcome] of [
+      [assignmentQuery, 'destino-ficticio-revisao', 'applied'],
+      [join(distribution, query), destination.id, 'absent'],
+    ]) {
+      const child = cli('routing', 'simulate', target, assignmentRun, file);
+      assert.deepEqual([child.status, child.stderr], [0, '']);
+      const result = JSON.parse(child.stdout);
+      assert.deepEqual(Object.keys(result).sort(), ['action', 'decision', 'error', 'queries', 'status', 'version']);
+      assert.deepEqual([result.version, result.action, result.status, result.error], [2, 'simulate', 'ok', null],
+        'sob snapshot v2 válido o diagnóstico simulado usa o envelope version: 2');
+      assert.deepEqual(result.queries, { providers: 1, models: 1 });
+      assert.equal(result.decision.selected, selected);
+      assert.equal(result.decision.observed, null);
+      assert.deepEqual(result.decision.preferences, position(outcome));
+      for (const secret of ['revisor-ficticio', profile, JSON.stringify(profile).slice(1, -1)]) {
+        assert.equal(child.stdout.includes(secret), false, 'o diagnóstico não expõe alias nem caminho privado');
+      }
+      assert.deepEqual(assignmentState.read(), opened);
+      assert.deepEqual(readdirSync(checkpoints), generations);
+      assert.deepEqual(readdirSync(target, { recursive: true }).sort(), targetFiles);
+      assert.deepEqual(readFileSync(registryFile), readFileSync(join(distribution, assignmentRegistry)));
     }
   });
 });

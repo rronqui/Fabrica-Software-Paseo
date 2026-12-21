@@ -97,19 +97,19 @@ O coordenador fornece `allowedProviders` e `options` no plano. O núcleo compara
 
 ## Roteamento local
 
-Abra um novo run autorizado de entrega local com `"routing": {}` e omita `options`. A estratégia herdada é `balanced`. Sem `routing`, a CLI usa a seleção legada por `options`. O único adaptador aceito é `paseo`, também usado quando o plano omite `adapter`. Confira o opt-in em perfil descartável com o cadastro e a consulta fictícios do ensaio T16. A abertura local grava a política congelada e ainda deixa o run sem jobs. [Ensaio local](../README.md#v090-t16-uso) · [Contrato T16](../contracts/interface-contract.md#v090-t16-contrato)
+Abra um novo run autorizado de entrega local com `"routing": {}` e omita `options`. A estratégia herdada é `balanced`. Sem `routing`, a CLI usa a seleção legada por `options`. O único adaptador aceito é `paseo`, também usado quando o plano omite `adapter`. Confira a abertura com os exemplos fictícios em um perfil descartável. A abertura local grava a política congelada e ainda deixa o run sem jobs. [Ensaio local](../README.md#ensaio-roteado) · [Contrato do ensaio](../contracts/interface-contract.md#v090-t16-contrato)
 
 ### Política, seleção e executor
 
 | Responsabilidade | Fontes e limites |
 |---|---|
 | Política | Os padrões vêm da distribuição confiável. O cadastro pessoal em `~/.config/fabrica/routing.json` define os destinos aprovados. A abertura cruza as restrições por interseção, aplica os limites mais restritivos e congela política e preferências. O plano e o arquivo opcional `.factory/routing.json` do alvo podem restringir a autorização. Mudanças nas fontes vivas podem vetar envios. |
-| Seleção | O núcleo cruza o snapshot com a etapa, o escopo, o risco, a classe de dados e a oferta. `exact` é obrigatório quando declarado. As preferências seguem a ordem demanda, preferência pessoal para a raiz, preferência pessoal global e padrão. `balanced` usa custo comparável na rotina, classe adequada no desenvolvimento e qualidade em arquitetura, revisão crítica e alto risco. |
+| Seleção | O núcleo cruza o snapshot com a etapa, o escopo, o risco, a classe de dados e a oferta. `exact` é obrigatório quando declarado. As preferências seguem a ordem demanda, preferência pessoal por atribuição, quando o cadastro a declara, preferência pessoal para a raiz, preferência pessoal global e padrão. [Precedência por atribuição](#precedencia-por-atribuicao) `balanced` usa custo comparável na rotina, classe adequada no desenvolvimento e qualidade em arquitetura, revisão crítica e alto risco. |
 | Executor | O adaptador Paseo observa a oferta e o workspace. O núcleo confere a conexão e autoriza apenas a escolha feita, sujeita a veto nas guardas de envio. A reserva grava a decisão antes de iniciar. A coleta usa o vínculo original entre tentativa, sessão e revisão. |
 
 Mantenha o cadastro regular no perfil privado e confiável do operador, fora do alvo, sem links ou redirecionamentos, com dono e escrita restrita em POSIX ou ACL privada em Windows. O snapshot e seu digest registram a política e sua integridade. A autorização para efeitos depende das guardas e das fontes confiáveis vigentes. O alvo e as observações do executor são entradas não confiáveis. [Abertura e fontes](../contracts/interface-contract.md#v090-routing-schema) · [Despacho](../contracts/interface-contract.md#v090-routing-dispatch)
 
-O operador declara o ID do host em `FABRICA_ROUTING_HOST_ID` e a classe dos dados acessíveis ao executor em `FABRICA_ROUTING_DATA_CLASS`. Na descoberta inicial, a Fábrica lista workspaces existentes e compara raízes canônicas na autoridade autorizada. Com várias entradas para a mesma raiz, só o ID válido e único do contexto confiável do Paseo pode desempatar. A primeira intenção fixa autoridade, raiz e workspace. Cada nova intenção registra o recibo da etapa e os envios seguintes validam o mesmo vínculo, inclusive após ausência comprovada. A coleta confere o retorno observado, inclusive provedor, modelo, esforço e modo, antes de aceitar a execução. [Resolução e coleta](../contracts/interface-contract.md#v090-resolucao-workspace) · [Operação local T15](../contracts/interface-contract.md#v090-t15-contrato)
+O operador declara o ID do host em `FABRICA_ROUTING_HOST_ID` e a classe dos dados acessíveis ao executor em `FABRICA_ROUTING_DATA_CLASS`. Na descoberta inicial, a Fábrica lista workspaces existentes e compara raízes canônicas na autoridade autorizada. Com várias entradas para a mesma raiz, só o ID válido e único do contexto confiável do Paseo pode desempatar. A primeira intenção fixa autoridade, raiz e workspace. Cada nova intenção registra o recibo da etapa e os envios seguintes validam o mesmo vínculo, inclusive após ausência comprovada. A coleta confere o retorno observado, inclusive provedor, modelo, esforço e modo, antes de aceitar a execução. [Resolução e coleta](../contracts/interface-contract.md#v090-resolucao-workspace) · [Contrato de operação](../contracts/interface-contract.md#v090-t15-contrato)
 
 ### Oito atribuições roteadas
 
@@ -128,18 +128,53 @@ As instruções limitam o trabalho de cada atribuição ao escopo concedido. A e
 
 Risco alto eleva o piso conforme a política e prioriza qualidade entre as opções ainda elegíveis após as preferências. A classificação usa menor custo quando os preços do grupo comparado têm a mesma unidade e moeda. Empates restantes seguem a ordem do cadastro. Os papéis de cada etapa estão no [catálogo](catalogo.md#os-doze-papéis).
 
+<a id="precedencia-por-atribuicao"></a>
+
+### Precedência por atribuição
+
+Sem `preferByAssignment` no cadastro pessoal, a abertura congela o snapshot `version: 1` e a cadeia tem quatro origens. Com o mapa válido, a abertura resolve cada alias, confere todas as entradas e congela em `assignmentPreferences` o ID canônico de cada chave. Uma referência válida cujo destino não sobreviveu às restrições, ao `exact` ou ao custo da abertura fica marcada como indisponível, sem copiar dados do destino excluído. O snapshot passa a `version: 2`, e o digest cobre o mapa.
+
+| Posição | Origem | Entrada |
+| ---: | --- | --- |
+| 1 | `demand` | Preferência explícita da demanda |
+| 2 | `personalAssignment` | Destino do mapa congelado para a etapa solicitada |
+| 3 | `personalProject` | Preferência pessoal da raiz canônica |
+| 4 | `personalGlobal` | Preferência geral do operador |
+| 5 | `defaults` | Preferência distribuída |
+
+A decisão filtra primeiro escopo, dados, piso e teto, consulta a oferta uma única vez e remove os rejeitados. Sobre os elegíveis, cada origem restringe o conjunto quando a interseção não é vazia (`applied`). Caso contrário, mantém o conjunto anterior (`incompatible`). Origem sem preferência para a etapa fica `absent`. Nenhuma origem posterior reintroduz um destino descartado. O restante é classificado por `balanced`, como na [matriz das atribuições](#oito-atribuições-roteadas). Simulação, explicação, despacho e verificação de recibos usam a mesma função pura, e o histórico é julgado com o mapa congelado, sem o catálogo nem o cadastro atuais. O veto ao vivo continua comparando as restrições vigentes, independentemente da preferência. [Decisão por chave](../contracts/interface-contract.md#preferencia-por-atribuicao-decisao)
+
 ### Diagnóstico e recuperação
 
 - Na abertura, confira perfil, permissões e formato ao receber `ROUTING_REGISTRY_REQUIRED`, `ROUTING_REGISTRY_UNTRUSTED` ou `ROUTING_REGISTRY_INVALID`. Com `ROUTING_PLAN_INVALID`, confira a presença de `routing`, a ausência de `options` e o escopo declarado. Interseção vazia ou base de preço incompatível exige corrigir as fontes autorizadas. [Erros de abertura](../contracts/interface-contract.md#v090-routing-schema)
 - O diagnóstico `routing` avalia uma hipótese de um run local roteado em `READY` com a base preservada. Consulta apenas provedores e modelos quando necessário. O cadastro informa o ID nativo. Títulos do catálogo não confirmam o ID alternativo, indicado por `modeVerification: "unverified"` quando a avaliação fica inconclusiva. Se uma lista completa de IDs válidos excluir o modo, o destino recebe `MODE_INCOMPATIBLE`. [Uso do diagnóstico](cli.md#simular-e-configurar-o-envio) · [Contrato de diagnóstico](../contracts/interface-contract.md#v090-routing-decision)
 - Um envio exige alinhamento `READY`, inventário e revisão válidos, dependências, escopo, capacidade e limite de despachos. Cada intenção reservada conta no limite, inclusive se ausente. São até três intenções por etapa, sujeitas aos demais limites. O teto de custo filtra o preço declarado por opção em base comparável. Fatura e gasto total ficam fora dessa medida. Os limites de entradas v1 e de coleta estão no contrato. [Entradas](../contracts/interface-contract.md#v090-routing-schema) · [Coleta](../contracts/interface-contract.md#v090-routing-decision) · [Retomada](../contracts/interface-contract.md#v090-routing-recovery)
-- Em operação parcial, incerta ou desatualizada, confira `status` em privado e reconcilie com `collect` pelo ID interno original. `review both` consulta os dois eixos na mesma revisão e preserva intenções existentes. Uma lista vazia ou um timeout no Paseo mantém a reserva. Use `retry-absent` somente para a última intenção com ausência comprovada. O Paseo atual permite comprovar a desistência local antes de `start`. A prova definitiva após `start` inconclusivo exigiria suporte do adaptador. Correção terminal tem guardas próprias para RED, GREEN, revisão de um eixo e validação. Falha terminal de preparação exige novo run. [Operação T15](../contracts/interface-contract.md#v090-t15-contrato) · [Ausência e correção](../contracts/interface-contract.md#v090-routing-recovery)
-- Diante de `ROUTING_CHECKPOINT_INVALID`, preserve os arquivos e investigue a leitura na distribuição compatível. Para voltar de distribuição, suspenda os envios, preserve a instalação e os registros e reconcilie o trabalho no runtime compatível. A CLI coordenadora estável 0.8.0 recusa o checkpoint roteado v2. Mantenha o checkpoint na origem e instale a versão de retorno em pasta separada. Se precisar prosseguir na versão estável, faça a passagem revalidada para um novo run legado autorizado. [Instalação](installation.md) · [Compatibilidade e retorno](../contracts/interface-contract.md#v090-compatibilidade)
+- Em operação parcial, incerta ou desatualizada, confira `status` em privado e reconcilie com `collect` pelo ID interno original. `review both` consulta os dois eixos na mesma revisão e preserva intenções existentes. Uma lista vazia ou um timeout no Paseo mantém a reserva. Use `retry-absent` somente para a última intenção com ausência comprovada. O Paseo atual permite comprovar a desistência local antes de `start`. A prova definitiva após `start` inconclusivo exigiria suporte do adaptador. Correção terminal tem guardas próprias para RED, GREEN, revisão de um eixo e validação. Falha terminal de preparação exige novo run. [Operação roteada](cli.md#operacao-roteada) · [Ausência e correção](../contracts/interface-contract.md#v090-routing-recovery)
+- Diante de `ROUTING_CHECKPOINT_INVALID`, preserve os arquivos e investigue a leitura na distribuição compatível. Para trocar de distribuição, suspenda os envios e siga a [recuperação de checkpoints](recovery.md#checkpoint) e as [regras de compatibilidade](recovery.md#compatibilidade).
 
 ### Verificar uma nova combinação
 
 1. Confira a oferta com `paseo --json provider ls` e `paseo --json provider models -- PROVEDOR`. Confirme o ID nativo com o provedor antes de cadastrá-lo e simule a escolha para a atribuição e classe de dados autorizadas.
 2. Antes do envio, confirme a autorização e o workspace existente. Na coleta, confira diretório, identidade, revisão e destino observados pela tentativa registrada. Se o retorno ficar inconclusivo, preserve a reserva e [reconcilie a mesma tentativa](recovery.md#decidir-pela-evidência-disponível).
+
+<a id="escopo-da-retrospectiva"></a>
+
+## Escopo da retrospectiva
+
+A retrospectiva avalia somente o produto da demanda. O validador compartilhado [`checkProductScope`](../retro/lib/control.mjs) exige `category: "product"` em cada achado e `target: "product"` em cada proposta. `checkAnalysis` o aplica antes de gravar a análise, `validateRetro` o aplica na biblioteca portátil, e `prepare` e `publish` o reaplicam à análise lida. A declaração é necessária, não suficiente: o coordenador confere o sentido de cada item contra o objetivo, os critérios e a evidência do produto entregue. Gestão de agentes, roteamento da equipe, custos da execução, orquestração, ambiente e instruções da Fábrica ficam fora. Quando o produto é a própria Fábrica, uma funcionalidade entregue é elegível. Nenhuma lista de palavras decide a pertinência. Gatilhos, dono por rota e o limite de três propostas não mudam, e uma análise gravada com forma anterior fica preservada sem autorizar publicação.
+
+A publicação das recomendações separa três autoridades. O coordenador do dono atual, TDD na entrega local e Ship na entrega Git, grava a análise e chama o preparo local, que nunca usa rede. O operador humano, em conta própria e canal verificado, consente a leitura, digita a credencial e aprova cada item. O GitHub só recebe a criação depois da aprovação e da reserva durável no registro privado do operador.
+
+| Componente | Decisão ou controle | Implementação |
+|---|---|---|
+| Leitura atual | Revalida a entrega e reproduz a decisão gravada, inclusive o vínculo da entrega Git, sem gravar. | [`currentRetro`](../core/retro.mjs) |
+| Operações | Aridade, canal do operador, preparo, consulta, publicação e reconciliação. | [Recomendações](../core/retro-issues.mjs) |
+| Destino | Candidato lido do `.git/config` da raiz do run, sem executar Git. | [Projeto](../core/retro-issues-project.mjs) |
+| Registro privado | Prévias, recusas, reserva exclusiva e recibos fora do alvo e da distribuição. | [Registro](../core/retro-issues-store.mjs) |
+| GitHub | Host fixo, sem redirecionamento, prazos e seis métodos de leitura ou criação. | [Adaptador](../adapters/github-issues.mjs) |
+| Texto | Modelo fixo e lista positiva de retenção. | [Prévia](../retro/lib/issues.mjs) |
+
+[Escopo no contrato](../contracts/interface-contract.md#recomendacoes-da-retrospectiva-escopo) · [Ameaças](../plan.md#recomendacoes-da-retrospectiva-ameacas)
 
 ## Limites operacionais
 

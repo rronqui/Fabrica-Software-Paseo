@@ -83,6 +83,40 @@ export function parseRoutingJson(bytes) {
   return JSON.parse(source);
 }
 
+const assignmentPreferenceKey = 'preferByAssignment';
+
+// Capture already checked the JSON grammar. Inspect every member before JSON.parse
+// discards overwritten branches, without imposing the routed depth or collection limits.
+function rejectLegacyPreferenceKeys(source) {
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] !== '"') continue;
+    const start = i;
+    while (++i < source.length && source[i] !== '"') {
+      if (source[i] === '\\') i++;
+    }
+    const length = i - start - 1;
+    // Each letter can occupy one character or a six-character Unicode escape.
+    if (length < assignmentPreferenceKey.length || length > 6 * assignmentPreferenceKey.length) continue;
+    let next = i + 1;
+    while (/\s/.test(source[next])) next++;
+    if (source[next] === ':' && JSON.parse(source.slice(start, i + 1)) === assignmentPreferenceKey)
+      throw Error('ROUTING_PLAN_INVALID');
+  }
+}
+
+// Legacy extensions can be deeper than the routed schema and may share objects in memory.
+export function rejectAssignmentPreferences(plan) {
+  const pending = [plan];
+  const seen = new WeakSet();
+  while (pending.length) {
+    const value = pending.pop();
+    if (value === null || typeof value !== 'object' || seen.has(value)) continue;
+    if (Object.hasOwn(value, assignmentPreferenceKey)) throw Error('ROUTING_PLAN_INVALID');
+    seen.add(value);
+    for (const child of Object.values(value)) pending.push(child);
+  }
+}
+
 export function readBeginPlan(file, runId, target) {
   let input;
   try { input = readPlanBytes(file, target); }
@@ -91,6 +125,7 @@ export function readBeginPlan(file, runId, target) {
   if (input.oversizedRouting) throw Error('ROUTING_PLAN_INVALID');
   const source = input.bytes.toString('utf8');
   if (!input.routing) {
+    rejectLegacyPreferenceKeys(source);
     try { return JSON.parse(source); }
     catch { throw Error('Plano inválido.'); }
   }
@@ -142,9 +177,15 @@ export const validateDefaults = value => fields(value, { version, ...defaultsFie
 });
 export const validateProject = value => fields(value, { version, restrictions });
 
+// Only the operator's private registry accepts the closed per-assignment map.
+const assignmentKey = value => Object.hasOwn(assignments, value);
+export const assignmentMap = (value, entry = id) =>
+  map(value, assignmentKey, entry) && Object.keys(value).length <= Object.keys(assignments).length;
+
 export function validateRegistry(value, canonicalRoot) {
   fields(value, { version, targets: Array.isArray }, {
     aliases: value => map(value, id, id), prefer: selector, restrictions,
+    preferByAssignment: value => assignmentMap(value),
     projects: value => map(value, canonicalRoot, item => fields(item, { prefer: selector })),
   });
   validateTargets(value.targets);

@@ -24,6 +24,10 @@ Preserve as versões em `.factory/runs/<runId>/checkpoints/`. Grave com a versã
 4. **Revisão.** Aplique o [protocolo dos dois eixos](../deep-review/SKILL.md) à revisão produzida. Verifique inclusive a qualidade dos testes e a correspondência com os aceites. Recuse autoria própria, cobertura incompleta, parecer antigo ou duplicado. Apenas P0/P1 demonstráveis justificam `BLOCKED`; pareceres com apenas P2/P3 devem retornar `PASS` preservando `findings` para follow-up. Ao abrir fatia de correção pós-revisão, informe `reviewRound` e `parentRunId` no plano; respeite o teto mecânico de **2 rodadas** (`maxReviewRounds = 2`) antes de escalar para replanejamento.
 5. **Validação.** O [validador independente](../agents/validator.md) confere os controles da política na mesma revisão. Exija provas atuais de cada controle aplicável antes de avançar. Término técnico, validade do retorno e aprovação são decisões separadas.
 
+## Encerramento local
+
+Na entrega local, o TDD é o dono da [retrospectiva](../retro/SKILL.md). Depois de `retro` gravar uma análise válida, chame uma única vez `node bin/factory.mjs retro-issues prepare "ALVO" ID` e apresente o resumo dos itens, com estado e próxima ação. O preparo é local, sem rede, e retoma uma preparação interrompida do mesmo run. Não chame `publish`: a criação de issues é do operador humano no canal protegido. Na entrega Git, a triagem e o preparo pertencem ao Ship. [Operações](../docs/cli.md#recomendacoes-da-retrospectiva)
+
 ## Correções
 
 Preserve o diagnóstico e encaminhe a causa ao responsável. Para corrigir um teste, exija `RED_REVISION` com mapa anterior preservado, novo teste e falha própria vinculada ao aceite antes de `GREEN_FIX`. Em `TOOLING_FIX`, reproduza a falha da ferramenta, limite o delta à configuração ou ferramenta e repita o controle e a suíte. Divergência de contrato exige esclarecimento antes da mudança.

@@ -1227,6 +1227,8 @@ O diagnóstico distingue **proteção de PR**, **capacidade de publicar status**
 
 A emenda R2 aprovada pelo responsável e pelo comitê rege o corte A–G. Este é o contrato canônico da v0.9.0. Registros de rodadas experimentais preservam autoria e histórico; requisitos de prova de poder, versão e recibo opcional foram substituídos. Os consumidores, guardas de etapa e transições compatíveis continuam descritos nas seções correspondentes. [Critérios](../spec.md#v090) · [Gates](../plan.md#v090-gates)
 
+**Regra vigente do mapa por atribuição.** As quatro origens, o snapshot `routing.version: 1`, a decisão com quatro posições e o envelope de diagnóstico v1 desta seção continuam exatos para runs sem `preferByAssignment`. O cadastro com o mapa, a quinta origem, o snapshot `version: 2` e o envelope v2 seguem a [seção 17](#preferencia-por-atribuicao-contrato), que prevalece nesses pontos.
+
 ### Públicos, entradas e efeitos de B
 
 **Públicos e consumidores.** Operador e coordenador usam a CLI. `core/planning.mjs`, `core/slice.mjs` e `core/wave.mjs` pedem despacho e coleta pelo núcleo. `core/dispatch.mjs` consome o adaptador e mantém o estado. `status`, `summary`, `balance` e a passagem ao Ship consomem o protocolo existente. Revisores, validador e retomada legada usam checkpoints, revisões e resultados. Instalador e pacote consomem `package.json#files` (a propriedade `files`), que lista todos os novos módulos efetivamente carregados.
@@ -1494,7 +1496,7 @@ Normalizar a listagem global em mapa de provedores. Cada registro pertinente tra
 
 **Erros e invariantes.** Preservar a chave opaca integral e a caixa, sem aparar, retirar sufixo ou criar alias. Validar estrutura e esforços de cada linha, inclusive duplicatas, pelas regras acima. Linha inválida ou sufixo irregular torna inconclusiva a lista do provedor com `CATALOG_ERROR`. Repetição exata marca somente aquela chave ambígua, com `CATALOG_AMBIGUOUS` caso consultada. Chaves de caixa diferente são distintas. Se apenas `modelo-demo[1m]` for observado, o destino local `modelo-demo` tem `MODEL_ABSENT`. Com ambas as chaves, presença e esforço do modelo simples são julgados pela linha dele. Aplicar AC08 à opção do modelo simples.
 
-**Efeitos e compatibilidade.** A emenda só altera fatos normalizados de leitura, sem persistência, consultas adicionais ou mudança de orçamento. A gramática local, o catálogo legado, a CLI e as regras de escolha e despacho seguem vigentes. IDs de variante não entram no cadastro ou despacho. Migração de esquema é inaplicável porque a observação é transitória e não altera formatos persistidos. A coordenação ratificou esta emenda sobre `12976b2`. [Uso](../README.md#v090-ac07-g-uso)
+**Efeitos e compatibilidade.** A emenda só altera fatos normalizados de leitura, sem persistência, consultas adicionais ou mudança de orçamento. A gramática local, o catálogo legado, a CLI e as regras de escolha e despacho seguem vigentes. IDs de variante não entram no cadastro ou despacho. Migração de esquema é inaplicável porque a observação é transitória e não altera formatos persistidos. A coordenação ratificou esta emenda sobre `12976b2`. [Uso](../docs/cli.md#catalogo-e-modos)
 
 #### AC08 · Modo nativo e escopo da atribuição
 
@@ -1531,7 +1533,7 @@ A CLI escreve uma linha JSON UTF-8 em stdout com exatamente `{version,action,sta
 
 Se `defaultMode` for `modo-padrao` e `modes` só informar títulos, um destino autorizado com `modo-alternativo` pode ser escolhido e seu item em `considered` inclui `modeVerification: "unverified"`. Com `{"defaultMode":"modo-padrao","modeIds":["modo-padrao"]}` de uma fonte que fornece a lista exaustiva, o mesmo destino recebe `MODE_INCOMPATIBLE` sem marcador. Um pedido `exact` sem candidato retorna `ROUTING_EXACT_UNSATISFIED`.
 
-Exemplo da consulta acima em run de risco baixo, com A/B/C sintéticos de classes 1/2/3 e custos 1/3/8 na mesma base, elegíveis para `draft`, sem preferências: saída 0 com `decision.selected: "A"`, `decision.reason: "LOW_COST"` e `decision.observed: null`. Alterar o inventário durante a sonda dá saída 1, `error: "ROUTING_STALE"` e `decision: null`, preservando apenas os contadores. [Cenários](../spec.md#v090-d-criterios) · [Guia](../README.md#v090-d-uso)
+Exemplo da consulta acima em run de risco baixo, com A/B/C sintéticos de classes 1/2/3 e custos 1/3/8 na mesma base, elegíveis para `draft`, sem preferências: saída 0 com `decision.selected: "A"`, `decision.reason: "LOW_COST"` e `decision.observed: null`. Alterar o inventário durante a sonda dá saída 1, `error: "ROUTING_STALE"` e `decision: null`, preservando apenas os contadores. [Cenários](../spec.md#v090-d-criterios) · [Guia](../docs/cli.md#simular-e-configurar-o-envio)
 
 **Efeitos, invariantes e compatibilidade.** Diagnósticos só fazem leituras locais e consultas autorizadas de catálogo. Nenhuma gravação, reserva, sessão, workspace, despacho ou publicação. Checkpoint R2 válido é lido diretamente. Checkpoint experimental inválido é preservado na origem e recusado pela R2. E usa a mesma decisão sobre os mesmos fatos normalizados e revalida autorização, identidade, revisão e escopo antes dos efeitos.
 
@@ -1692,7 +1694,7 @@ Permitir até três repetições após a tentativa inicial. Falha de releitura o
 
 **Erros e orçamento.** CAS usa a versão que embasou a decisão. Somente `CHECKPOINT_STALE_VERSION` permite verificar a geração para repetir, dentro do orçamento. Exigir que a leitura de verificação bem-sucedida confirme versão diferente da usada no CAS e que a releitura para o retry seja bem-sucedida. Decidir a partir dessa releitura. Contar uma decisão por avaliação de um candidato, com até quatro no total, inclusive a primeira. Apurar guardas e confirmar geração idêntica integram a mesma decisão. Demais falhas de `save`, sinal explícito sem mudança confirmada, falha de leitura do checkpoint ou necessidade de uma quinta decisão retornam `ROUTING_RESERVATION_CONFLICT` sem nova tentativa. Ambos os erros roteados desta transição têm `code` e `message` iguais ao identificador, sem causa, caminho ou detalhe bruto. Conservar o vencedor e todo estado já publicado. A chamada perdedora cuja releitura falhar publica zero gerações (AC13.3f). A chamada que publicou e falhou na sincronização conserva a própria geração visível (AC13.4b). [Critérios de colisão](../spec.md#v090-e-colisao-criterios) · [Critérios de persistência](../spec.md#v090-e-persistencia-criterios) · [Ameaças de persistência](../plan.md#v090-e-persistencia-threat-model)
 
-**Consumidores e compatibilidade.** Planejamento, autoria, revisão, validação, promoção, uso e `summary(state).metrics.agents` consultam a prova utilizável do checkpoint que leem. A aprovação também exige resultado válido e as guardas próprias. O retorno da coleta vale no ponto confirmado e não autoriza uso posterior por si só. Ler checkpoints compatíveis diretamente, com a prova opcional existente e sem novo envelope. A CLI roteada segue em `ROUTING_DISPATCH_BLOCKED` até E2b. API externa, projeção, reentradas, prova de ausência remota e retry de execução são inaplicáveis à coleta local desta fatia. [Critérios](../spec.md#v090-e-transicao-criterios) · [Ameaças](../plan.md#v090-e-transicao-threat-model) · [Guia](../README.md#v090-e-transicao-uso)
+**Consumidores e compatibilidade.** Planejamento, autoria, revisão, validação, promoção, uso e `summary(state).metrics.agents` consultam a prova utilizável do checkpoint que leem. A aprovação também exige resultado válido e as guardas próprias. O retorno da coleta vale no ponto confirmado e não autoriza uso posterior por si só. Ler checkpoints compatíveis diretamente, com a prova opcional existente e sem novo envelope. A CLI roteada segue em `ROUTING_DISPATCH_BLOCKED` até E2b. API externa, projeção, reentradas, prova de ausência remota e retry de execução são inaplicáveis à coleta local desta fatia. [Critérios](../spec.md#v090-e-transicao-criterios) · [Ameaças](../plan.md#v090-e-transicao-threat-model) · [Guia](../docs/recovery.md#transicao)
 
 **Guarda de validação roteada.** `requestValidation` exige prova utilizável dos dois pareceres concluídos da revisão integrada, além dos vínculos de tentativa oficiais de E1. Prova ausente ou inválida segue a recusa de resultado ausente ou desatualizado do parecer (`Missing or stale result: Review-technical` quando falta a prova do parecer técnico). A recusa ocorre antes de consultar o adaptador, reservar ou iniciar `validate`, sem mudar o checkpoint. Uma conclusão já marcada como válida continua sujeita à guarda.
 
@@ -1700,7 +1702,7 @@ Permitir até três repetições após a tentativa inicial. Falha de releitura o
 
 **Independência.** A declaração RED do coordenador confiável fornece o ID cru do revisor na autoridade e no adaptador do autor RED. Comparar a chave derivada com a do autor. Exigir identidades distintas nas funções cobertas por guardas de independência e proibir reutilizar uma sessão entre intenções no mesmo run. IDs `Case` e `case` sob a mesma autoridade são distintos. `Case` em duas autoridades também é distinto. Uma mesma tupla permanece igual diante de mudanças de workspace, provedor, alias ou papel. Manter guardas de revisões, eixos, prova oficial e delta dos consumidores.
 
-**Compatibilidade e inaplicabilidades.** Checkpoints C e legado são lidos sem migração. Histórico roteado com vínculos completos permite derivar a chave. Na ausência de prova utilizável, somente nova coleta correlacionada da sessão original pode habilitar comprovação. `executionProof` é opcional no job roteado, sem mudança de C, migração ou campo novo no envelope. Protocolo e comportamento legados permanecem vigentes. O adaptador dublê segue a mesma interface e as mesmas guardas. CLI roteada fica em `ROUTING_DISPATCH_BLOCKED` até E2b. Reentradas, projeção externa e API de publicação são inaplicáveis nesta fatia interna local. [Critérios](../spec.md#v090-e-identidade) · [Guia](../README.md#v090-e-identidade-uso)
+**Compatibilidade e inaplicabilidades.** Checkpoints C e legado são lidos sem migração. Histórico roteado com vínculos completos permite derivar a chave. Na ausência de prova utilizável, somente nova coleta correlacionada da sessão original pode habilitar comprovação. `executionProof` é opcional no job roteado, sem mudança de C, migração ou campo novo no envelope. Protocolo e comportamento legados permanecem vigentes. O adaptador dublê segue a mesma interface e as mesmas guardas. CLI roteada fica em `ROUTING_DISPATCH_BLOCKED` até E2b. Reentradas, projeção externa e API de publicação são inaplicáveis nesta fatia interna local. [Critérios](../spec.md#v090-e-identidade) · [Guia](../docs/recovery.md#identidade)
 
 <a id="v090-routing-recovery"></a>
 
@@ -1758,7 +1760,7 @@ Usar `code` e `message` iguais ao código sanitizado, sem causa bruta. Uma colet
 
 **Consumidores e invariantes.** Preparação, aceite de RED/GREEN, revisão, validação, promoção, uso e resumo interno consultam a prova vigente na geração lida conforme AC13, preservando o vínculo ao ID, à última atribuição real cabível e os contadores da tarefa. A coleta positiva AC13, seus consumidores e a leitura e o resumo histórico operam independentemente de `executionAttempt`, inclusive se ausente ou inexato em E1. A guarda de sequência e `ROUTING_EXECUTION_ATTEMPT_INVALID` valem somente para a via negativa ou a reserva de sucessor, inclusive de correção. Registro ausente não conta como execução ou parecer e não libera dependência. Preservar autoria, independência, proibição de conflito definitivo e guarda de aprovação. Aplicar `readGates` e `checkGates` aos dez controles existentes (`tests`, `traceability`, `spec_kit`, `coverage`, `lint`, `type_check`, `build`, `security`, `contract`, `git_sanity`). Exigir PASS em `tests`, `traceability`, `spec_kit`, `security` e `contract`. Nos demais cabe PASS ou NA motivado. FAIL usa a origem do contrato de validação e impede promoção. Preservar os formatos vigentes de resultado.
 
-**Compatibilidade e inaplicabilidades.** Campos adicionais opcionais apenas em jobs roteados, sem conversão, sem mudança de schema C ou envelopes e com legado preservado. O checkpoint anterior pode comprovar ausência pela desistência E1 válida se a sequência gravada atender ao contrato. Para contador ausente ou inexato, manter a reserva, a leitura histórica e a coleta positiva AC13, sem preencher ou converter o checkpoint. Sem marcador local de encerramento, a reconciliação de início inconclusivo anterior fica limitada a AC13. Em retorno de versão, suspender envios. Um checkpoint com extensões T14 ou sucessoras exige runtime compatível. Preservar o estado, sem downgrade em lugar ou conversão. Retomar no compatível e reconciliar antes de novos envios. CLI roteada segue `ROUTING_DISPATCH_BLOCKED`. CLI, revisão dupla parcial e projeção externa de progresso pertencem a T15. API externa e publicação são inaplicáveis porque a fatia entrega apenas operações internas locais. [Critérios](../spec.md#v090-e2-t14) · [Ameaças](../plan.md#v090-e2-t14-threat-model) · [Guia](../README.md#v090-e2-t14-uso)
+**Compatibilidade e inaplicabilidades.** Campos adicionais opcionais apenas em jobs roteados, sem conversão, sem mudança de schema C ou envelopes e com legado preservado. O checkpoint anterior pode comprovar ausência pela desistência E1 válida se a sequência gravada atender ao contrato. Para contador ausente ou inexato, manter a reserva, a leitura histórica e a coleta positiva AC13, sem preencher ou converter o checkpoint. Sem marcador local de encerramento, a reconciliação de início inconclusivo anterior fica limitada a AC13. Em retorno de versão, suspender envios. Um checkpoint com extensões T14 ou sucessoras exige runtime compatível. Preservar o estado, sem downgrade em lugar ou conversão. Retomar no compatível e reconciliar antes de novos envios. CLI roteada segue `ROUTING_DISPATCH_BLOCKED`. CLI, revisão dupla parcial e projeção externa de progresso pertencem a T15. API externa e publicação são inaplicáveis porque a fatia entrega apenas operações internas locais. [Critérios](../spec.md#v090-e2-t14) · [Ameaças](../plan.md#v090-e2-t14-threat-model) · [Guia](../docs/recovery.md#resposta-incerta)
 
 <a id="v090-ac14-7-contrato"></a>
 
@@ -1776,7 +1778,7 @@ A coordenação ratificou este refinamento da mesma interface T14. Para autoriza
 
 **Leitura protegida POSIX.** Em `readSource`, verificar os diretórios por `dev` e `ino`, com tipo, caminho real e permissões aplicáveis revalidados antes e depois da leitura. A variação isolada de `nlink` do ancestral é admissível. Para o arquivo regular, exigir `nlink = 1`, identidade do arquivo aberto e estabilidade dos metadados de arquivo, inclusive tamanho, mtime e ctime. Troca de diretório e hardlink do arquivo continuam recusados, com os diagnósticos sanitizados vigentes do consumidor. Mantêm-se as regras de abertura, limite e isolamento da fonte.
 
-**Compatibilidade.** A regra usa os campos E1 existentes. A política de migração e retorno T14 continua vigente. API externa e publicação são inaplicáveis à interface local. A rodada 2/2 preserva a leitura E1 e define o recibo interno das novas reservas. [Critérios](../spec.md#v090-ac14-7) · [Ameaças](../plan.md#v090-ac14-7-threat-model) · [Guia](../README.md#v090-ac14-7-uso)
+**Compatibilidade.** A regra usa os campos E1 existentes. A política de migração e retorno T14 continua vigente. API externa e publicação são inaplicáveis à interface local. A rodada 2/2 preserva a leitura E1 e define o recibo interno das novas reservas. [Critérios](../spec.md#v090-ac14-7) · [Ameaças](../plan.md#v090-ac14-7-threat-model) · [Guia](../docs/recovery.md#checkpoint)
 
 **Prova de compatibilidade AC13.4.** Para a mesma entrada de `reconcile`, o controle positivo usa uma intenção E1 com origem oficial e ausência local já assentada. O retorno é o job ausente, com confirmação de geração e sem observação do adaptador. O controle negativo mantém a sequência válida e retira a origem oficial. O retorno é `ROUTING_COLLECTION_INCONCLUSIVE`. Ambos preservam o checkpoint e a reserva, sem iniciar sessão. [Provas da revisão](../tasks.md#v090-ac14-7-red-revision)
 
@@ -1796,7 +1798,7 @@ Após os filtros estáticos de D, recusar apenas contradições demonstráveis e
 
 Em `confirmRouting`, inclusive na coleta e em `confirmAbsence` chamada por `retryAbsent`, propagar `ROUTING_CHECKPOINT_INVALID` autenticado pelo mecanismo de erros da Fábrica. Falha genérica, inclusive com código ou mensagem imitativa, devolve `ROUTING_RESERVATION_CONFLICT`. A recusa preserva o histórico e a reserva, sem novo envio ou gravação decorrente da leitura recusada.
 
-[Critérios](../spec.md#v090-ac14-7) · [Ameaças e migração](../plan.md#v090-ac14-7-threat-model) · [Provas](../tasks.md#v090-ac14-7-r2-provas) · [Uso](../README.md#v090-ac14-7-uso)
+[Critérios](../spec.md#v090-ac14-7) · [Ameaças e migração](../plan.md#v090-ac14-7-threat-model) · [Provas](../tasks.md#v090-ac14-7-r2-provas) · [Uso](../docs/recovery.md#checkpoint)
 
 <a id="v090-t14-admissibilidade-contrato"></a>
 
@@ -1814,13 +1816,13 @@ Refinamento vigente da mesma interface interna de [T14](#v090-routing-recovery),
 
 As recusas de AC14.8.2–3 ocorrem com zero gravação, consulta ao adaptador ou envio. Assinaturas, saídas de sucesso e envelopes seguem vigentes.
 
-Os consumidores são as oito entradas de etapa e suas barreiras, a validação de pareceres e os consumidores de prova de execução, inclusive cadeia histórica e cobranças. Checkpoint compatível é lido diretamente. São inaplicáveis exigência retroativa de `routingKey`, migração de esquema e API pública, pois o ajuste é interno e usa campos existentes. A guarda da CLI segue `ROUTING_DISPATCH_BLOCKED` até T15. [Critérios](../spec.md#v090-t14-admissibilidade) · [Ameaças e migração](../plan.md#v090-t14-admissibilidade-threat-model) · [Provas](../tasks.md#v090-t14-admissibilidade-provas) · [Uso](../README.md#v090-t14-admissibilidade-uso)
+Os consumidores são as oito entradas de etapa e suas barreiras, a validação de pareceres e os consumidores de prova de execução, inclusive cadeia histórica e cobranças. Checkpoint compatível é lido diretamente. São inaplicáveis exigência retroativa de `routingKey`, migração de esquema e API pública, pois o ajuste é interno e usa campos existentes. A guarda da CLI segue `ROUTING_DISPATCH_BLOCKED` até T15. [Critérios](../spec.md#v090-t14-admissibilidade) · [Ameaças e migração](../plan.md#v090-t14-admissibilidade-threat-model) · [Provas](../tasks.md#v090-t14-admissibilidade-provas) · [Uso](../docs/recovery.md#historico)
 
 <a id="v090-t15-contrato"></a>
 
 ### Fase E2b · T15 · Operação local e projeção confirmada
 
-Esta é a interface vigente da CLI roteada e da publicação opcional do núcleo. Ela substitui a guarda temporária descrita no histórico de E1–T14. Aplicam-se os contratos de decisão, despacho, coleta e recuperação existentes. [Critérios](../spec.md#v090-t15) · [Fronteira](../plan.md#v090-t15-threat-model) · [Provas](../tasks.md#v090-t15-provas) · [Guia](../README.md#v090-t15-uso)
+Esta é a interface vigente da CLI roteada e da publicação opcional do núcleo. Ela substitui a guarda temporária descrita no histórico de E1–T14. Aplicam-se os contratos de decisão, despacho, coleta e recuperação existentes. [Critérios](../spec.md#v090-t15) · [Fronteira](../plan.md#v090-t15-threat-model) · [Provas](../tasks.md#v090-t15-provas) · [Guia](../docs/cli.md#operacao-roteada)
 
 #### Públicos e entradas
 
@@ -1890,7 +1892,7 @@ A CLI e os consumidores de `routingOperation` recebem a visão comum no retorno 
 
 **Erros e invariantes.** Cadastro ausente, inseguro ou inválido retorna respectivamente `ROUTING_REGISTRY_REQUIRED`, `ROUTING_REGISTRY_UNTRUSTED` ou `ROUTING_REGISTRY_INVALID`. `routing` junto de `options` retorna `ROUTING_PLAN_INVALID`. Interseção vazia ou base incompatível gera `ROUTING_POLICY_EMPTY` ou `ROUTING_COST_BASIS`. Recusas precedem a abertura. A prova offline valida a consulta `RED` sem coleta. `balance` inválido conserva `Não foi possível gerar o balanço.`. Aplicam-se os limites v1 da abertura.
 
-**Compatibilidade.** Os três arquivos são JSON UTF-8 estrito. A estratégia herdada é `balanced`. A rotina prioriza economia e arquitetura e revisões críticas priorizam qualidade, conforme a política vigente. O cadastro é copiado manualmente apenas em perfil descartável, sem efeitos de instalação automática. Os exemplos não mudam schema, versão ou migração. API remota e entrega externa são inaplicáveis porque a prova se encerra na CLI local. [Guia](../README.md#v090-t16-uso) · [Retorno](#v090-compatibilidade)
+**Compatibilidade.** Os três arquivos são JSON UTF-8 estrito. A estratégia herdada é `balanced`. A rotina prioriza economia e arquitetura e revisões críticas priorizam qualidade, conforme a política vigente. O cadastro é copiado manualmente apenas em perfil descartável, sem efeitos de instalação automática. Os exemplos não mudam schema, versão ou migração. API remota e entrega externa são inaplicáveis porque a prova se encerra na CLI local. [Guia](../README.md#ensaio-roteado) · [Retorno](#v090-compatibilidade)
 
 <a id="v090-t17-contrato"></a>
 
@@ -1914,3 +1916,528 @@ Estas interfaces prevalecem sobre as guardas provisórias registradas nas fases 
 ### Compatibilidade, migração e retorno
 
 A rota `options` e seus consumidores mantêm as regras da 0.8.x. A 0.8.x não retoma o envelope novo. A candidata experimental não é versão pública. Sob R2, presença do campo aposentado no cadastro retorna `ROUTING_REGISTRY_INVALID` e no checkpoint retorna `ROUTING_CHECKPOINT_INVALID`. Checkpoint roteado sem recibo obrigatório em um job ou com motivo impossível também falha fechado. Manter dados e distribuição experimental intactos, reconciliar na origem e abrir nova demanda com cadastro R2 válido antes de qualquer execução equivalente. Preservar registros e personalizações durante o retorno. API remota nova, segundo adaptador e publicação implícita são inaplicáveis ao fluxo local. [Plano de recuperação](../plan.md#v090-gates) · [Guia](../README.md#uso-vigente)
+
+<a id="guias-permanentes-contrato"></a>
+
+## 16. Guias de uso permanentes · Contrato da documentação
+
+**Públicos e consumidores.** Operadores leem os guias em português e em inglês. O instalador e os testes de pacote consomem o manifesto `package.json#files`. Os testes de documentação leem os arquivos reais. A coordenação consulta os guias e o manifesto para identificar a distribuição. Leitores externos guardam links para as 16 âncoras de atalho. [Critérios](../spec.md#guias-permanentes) · [Plano](../plan.md#guias-permanentes-plano) · [Provas](../tasks.md#guias-permanentes-provas)
+
+**Entradas.** `README.md`, `README.en.md`, `docs/cli.md`, `docs/installation.md`, `docs/arquitetura.md`, `docs/recovery.md` e `docs/execucao.md`. Os exemplos `examples/demo.mjs`, `plano.json`, `plano-roteado.json`, `cadastro-ficticio.json` e `consulta.json`. O manifesto. Nenhuma rede, credencial ou dado real participa.
+
+**Saídas observáveis.**
+
+1. **Primeira experiência.** Os dois READMEs contêm o comando relativo `node examples/demo.mjs`, válido na raiz da distribuição com o Node no `PATH`. A execução por caminhos absolutos para o Node e para o script é a forma verificável de qualquer diretório de trabalho e com `PATH` vazio. Nas duas formas, sem rede e sem provedor, a demonstração imprime seis linhas cujos valores são `demo-1`, `READY`, `short`, `PENDING`, `0` e `Preparar RED`. Não grava no diretório de trabalho nem cria `.factory`. A saída ilustrada em `docs/assets/demo.svg` contém os mesmos valores.
+2. **Atalhos de entrada.** O README expõe `#uso-vigente`, `#primeira-demanda` e `#ensaio-roteado`, o README em inglês expõe `#current-workflow` e `#first-run`, e `docs/cli.md` expõe `#ensaio-local-t16`. Os atalhos de instalação, entrega, operação e balanço fora da transição são mantidos. Cada atalho leva ao comando e à entrada que promete.
+3. **Versão.** A distribuição instalada é a que `node bin/factory.mjs --version` informa a partir do manifesto. Um guia cita número de versão só quando muda a ação do leitor: escolher a distribuição para retomar um trabalho, tratar um formato incompatível ou retornar. Uma nota de compatibilidade identifica a distribuição anterior e não é roteiro ativo.
+4. **Roteiro ativo.** Um trecho de uso atual é cada seção de entrada apontada pelos atalhos acima e cada seção de guia que um comando da primeira experiência referencia. Ele não contém marcadores de transição: as palavras `candidata` e `candidate`, o rótulo `R2` e rótulos de fase ou tarefa internas, como `Fase E1` ou `T15`. Ficam fora dessa regra as notas de compatibilidade, que têm título ou âncora `compatibilidade` ou `compatibility`, e links para tags e changelog.
+5. **Comandos e exemplos.** Todo comando `node bin/factory.mjs …` ou `node install.mjs …` mostrado usa subcomando e opção existentes, entradas distribuídas ou marcadores explícitos como `ALVO` e `PLANO`, e caminhos entre aspas. Todo JSON mostrado ou distribuído é válido como entrada da CLI.
+6. **Links.** Todo link local resolve a um arquivo e, quando há âncora, a um `id` explícito ou a um título, no repositório e no conteúdo listado em `package.json#files`. Um arquivo fora do pacote é citado por URL externa explícita. Links externos não são acessados pela prova.
+7. **Equivalência.** Português e inglês têm as mesmas ações, comandos, ordem e destinos. Imagens locais existem e têm texto alternativo. O atalho de idioma e a marca permanecem.
+
+<a id="guias-permanentes-destinos"></a>
+
+**Mapa de destinos.** Cada tipo de informação tem um único lugar. Os demais documentos apontam para ele, sem repetir o texto.
+
+| Tipo de informação | Destino | Regra |
+| --- | --- | --- |
+| Instalar, demonstração, primeira demanda e atalhos | `README.md` e `README.en.md` | Descrevem o uso atual e apontam para os guias. Sem histórico por fase. |
+| Comandos, entradas, saídas, ensaio e simulação | `docs/cli.md` | Sintaxe, exemplos distribuídos e como interpretar um bloqueio. |
+| Instalar, atualizar, copiar, proteger o perfil e desfazer | `docs/installation.md` | Procedimento verificável com `--check`. |
+| Migração, compatibilidade, identidade, retomada e retorno | `docs/recovery.md` | Como escolher a distribuição, reconciliar e voltar. |
+| Política de roteamento e compatibilidade de ambientes | `docs/arquitetura.md` | Termos que mudam a decisão e limites operacionais. |
+| Operação local, evidência de distribuição e histórico de execução | `docs/execucao.md` | Versão pelo manifesto. O histórico fica nas seções datadas. |
+| Regras normativas | Este contrato | Fonte única das regras. |
+| Histórico de versões anteriores | Tags do Git e `CHANGELOG.md` do repositório | URL externa explícita. O texto da época não é copiado para o uso atual. |
+
+<a id="atalhos-de-compatibilidade"></a>
+
+**Atalhos de compatibilidade.** Cada ID antigo permanece em `README.md` e resolve, próximo a um atalho visível com link para o destino canônico, sem repetir o texto histórico. Cada destino canônico existe como título ou âncora explícita no arquivo indicado, sem versão no ID. As âncoras canônicas novas, como `README.md#ensaio-roteado`, são entregues junto com os guias. Até lá os cinco documentos do SDD as citam como destinos planejados. Os links internos usam o destino canônico. Um registro histórico que dependa do texto antigo aponta à tag da época. Os 28 consumidores internos se distribuem como na última coluna.
+
+| ID antigo | Destino canônico | Referências | Consumidores |
+| --- | --- | ---: | --- |
+| `v090` | `docs/recovery.md#compatibilidade` | 1 | `README.en.md` |
+| `v090-d-uso` | `docs/cli.md#simular-e-configurar-o-envio` | 2 | contrato, plano |
+| `v090-ac07-g-uso` | `docs/cli.md#catalogo-e-modos` | 1 | contrato |
+| `v090-e1-uso` | `docs/cli.md#primeiro-envio` | 1 | plano |
+| `v090-e-identidade-uso` | `docs/recovery.md#identidade` | 2 | contrato, plano |
+| `v090-e-recoleta-uso` | `docs/recovery.md#recoleta` | 1 | plano |
+| `v090-e-conflito-uso` | `docs/recovery.md#conflito` | 1 | plano |
+| `v090-e-geracao-uso` | `docs/recovery.md#geracao` | 1 | plano |
+| `v090-e-transicao-uso` | `docs/recovery.md#transicao` | 2 | contrato, plano |
+| `v090-e-persistencia-uso` | `docs/recovery.md#persistencia` | 1 | plano |
+| `v090-e-colisao-uso` | `docs/recovery.md#colisao` | 1 | plano |
+| `v090-e2-t14-uso` | `docs/recovery.md#resposta-incerta` | 1 | contrato |
+| `v090-ac14-7-uso` | `docs/recovery.md#checkpoint` | 2 | contrato |
+| `v090-t14-admissibilidade-uso` | `docs/recovery.md#historico` | 1 | contrato |
+| `v090-t15-uso` | `docs/cli.md#operacao-roteada` | 4 | contrato, plano, especificação, tarefas |
+| `v090-t16-uso` | `README.md#ensaio-roteado` | 6 | contrato, especificação, tarefas, `docs/arquitetura.md`, `docs/cli.md`, `docs/execucao.md` |
+
+**Erros.** Esta interface não cria códigos de execução. Os códigos citados nos guias mantêm o significado do contrato de execução.
+
+| Condição | Resultado exigido |
+| --- | --- |
+| Link local sem arquivo ou sem âncora | A prova de documentação reprova e identifica arquivo, linha e link. |
+| Link que resolve no repositório e não no conteúdo distribuído | A prova de pacote reprova. |
+| ID antigo ausente em `README.md` | Reprova. A âncora é compatibilidade pública. |
+| Comando ou exemplo inexistente ou inválido | Reprova. |
+| Marcador de transição em trecho de uso atual | Reprova. |
+| Demonstração com resultado diferente dos seis valores, ou que dependa do diretório de trabalho ou do `PATH` quando invocada por caminhos absolutos | Reprova. |
+| Divergência semântica entre idiomas ou instrução de função não distribuída | Reprovação na revisão humana, que não é automatizada. |
+
+**Efeitos.** Só texto e âncoras. Nenhum efeito em estado, esquema, checkpoint, diagnóstico ou envio. O conteúdo distribuído muda e a versão não muda. A demonstração grava somente em área temporária e a remove.
+
+**Invariantes.** O manifesto lista todo arquivo que um guia distribuído referencia por link local. Os exemplos são fictícios e funcionam sem rede nem conta. Nenhum guia contém segredo, caminho pessoal ou política privada. Os arquivos são UTF-8 sem BOM. Os guias descrevem só o comportamento da distribuição que os contém. Os IDs `v090-routing-schema`, `v090-routing-decision` e `v090-t17-contrato` deste contrato continuam resolvendo.
+
+**Compatibilidade, migração e retorno.** O plano legado com `options` e seu guia continuam disponíveis e aparecem em nota de compatibilidade. Distribuições anteriores mantêm seus guias e suas tags. Não há dados, estado ou formato a migrar. O retorno restaura a revisão anterior dos guias, sem converter checkpoints. [Retorno de versão](#v090-compatibilidade) · [Recuperação](../docs/recovery.md#escolher-a-distribuição-para-retomar)
+
+**Inaplicável, com motivo.** API remota, persistência, esquema novo, segundo adaptador, credenciais e publicação: a mudança é documental, local e não executa efeito além da demonstração em área temporária.
+
+<a id="preferencia-por-atribuicao-contrato"></a>
+
+## 17. Preferência por atribuição · Contrato
+
+Versão única do contrato do mapa por atribuição. Sem o mapa, valem integralmente as regras de abertura, decisão e persistência da [seção 15](#v090). [Critérios](../spec.md#preferencia-por-atribuicao) · [Plano](../plan.md#preferencia-por-atribuicao-plano) · [Ameaças](../plan.md#preferencia-por-atribuicao-ameacas) · [Provas](../tasks.md#preferencia-por-atribuicao-provas)
+
+**Públicos e consumidores.** O operador mantém o cadastro pessoal. O coordenador e a CLI abrem runs com `begin`, simulam e explicam com `routing simulate` e `routing explain`, despacham e coletam. Consomem o snapshot: `core/routing-config.mjs` na abertura, na validação, no veto ao vivo e no histórico, `core/routing-policy.mjs` na cadeia, `core/routing-decision.mjs` na decisão e na verificação de recibos, `core/routing-diagnostics.mjs` e `core/routing-query.mjs` no diagnóstico, `core/store.mjs` na leitura e gravação do checkpoint, e `core/routing-dispatch.mjs`, `core/routing-reconcile.mjs`, `core/routing-operation.mjs`, `core/wave.mjs` e as projeções de `status`, `summary` e `balance`. Revisores, validador e retomada leem checkpoints e recibos. O instalador e os testes de pacote consomem `package.json#files`. A distribuição anterior é consumidora estrita que recusa os formatos novos.
+
+<a id="preferencia-por-atribuicao-cadastro"></a>
+
+### Entrada no cadastro pessoal
+
+Somente o cadastro privado do operador em `~/.config/fabrica/routing.json` admite o membro opcional `preferByAssignment` na raiz, ao lado dos campos v1. O cadastro conserva `version: 1`. O restante do arquivo não muda. O caso mínimo é o membro `"preferByAssignment": { "review-requirements": "opus" }` acrescentado à raiz de um cadastro já válido. O exemplo de oito chaves usado nos cenários é o seguinte.
+
+| Chave | Valor do exemplo |
+| --- | --- |
+| `draft` | `sol` |
+| `requirements` | `sol` |
+| `architecture` | `astra` |
+| `RED` | `sonnet` |
+| `GREEN` | `sonnet` |
+| `review-technical` | `astra` |
+| `review-requirements` | `opus` |
+| `validate` | `sonnet` |
+
+**Forma.** Objeto JSON não vazio com 1 a 8 membros únicos. Os nomes são exatamente, com a mesma caixa, as chaves de `assignments` em `core/routing-policy.mjs`: `draft`, `requirements`, `architecture`, `RED`, `GREEN`, `review-technical`, `review-requirements` e `validate`. A chave é lógica, independente do número da rodada e do ID da sessão. Cada valor é uma string do tipo `id` v1, com 1 a 101 caracteres e sem chaves reservadas, que nomeia um destino ou um alias de `aliases`. A mesma referência em chaves diferentes é válida. Não são aceitos IDs de provedor como atalho, tuplas, listas, curingas, números, strings vazias ou `null`. A ordem dos membros não tem significado.
+
+**Validação.** Reutilizar o parser JSON estrito, os limites de entrada, profundidade e coleções, a detecção de duplicatas inclusive escapadas, o máximo de 512 destinos e até 32 saltos de alias. Validar todas as entradas do mapa, mesmo as de chaves que o run não usará. Resolver o alias antes dos filtros da abertura. Referência a destino inexistente ou alias cíclico gera `ROUTING_REFERENCE_INVALID`. Qualquer outra forma inválida gera `ROUTING_REGISTRY_INVALID`. O plano, o arquivo `.factory/routing.json` do alvo, as entradas de `projects`, os padrões distribuídos e `options` não aceitam o campo e recusam com o código da própria origem: `ROUTING_PLAN_INVALID`, `ROUTING_PROJECT_INVALID`, `ROUTING_REGISTRY_INVALID` e `ROUTING_DEFAULTS_INVALID`. Tanto na CLI quanto em `begin` direto, a recusa com `ROUTING_PLAN_INVALID` abrange todo o plano, inclusive objetos aninhados do plano legado como `demand`, antes de gravar o checkpoint. Um adaptador inválido mantém a precedência de `INVALID_ADAPTER`. O campo nunca é gravado automaticamente em cadastros existentes.
+
+**Referência, não substituição.** O mapa aponta para uma combinação completa já autorizada de adaptador, autoridade, provedor, serviço, modelo, esforço e modo. Ele não cria, copia ou altera essa combinação. A preferência geral `routing.prefer` e o filtro obrigatório `routing.exact` da demanda continuam disponíveis.
+
+<a id="preferencia-por-atribuicao-decisao"></a>
+
+### Decisão por chave
+
+1. Em `begin`, validar o plano, depois padrões, cadastro e restrições do alvo. Aplicar as interseções atuais e `exact` como filtro obrigatório. Normalizar o mapa para IDs canônicos. Uma referência válida cujo destino não passou pelos filtros da abertura vira o marcador interno `null`, sem copiar dados do destino excluído. Congelar a política. Não consultar o catálogo nessa fase.
+2. Para a chave solicitada, verificar escopo, classe de dados e piso efetivo, o maior entre o piso da etapa, o mínimo da política e o piso nativo de risco, e preservar o teto de qualidade. Com zero candidatos estáticos, não consultar provedores. Nunca consultar um destino proibido.
+3. Obter a oferta dos candidatos permitidos, alternativas incluídas, pelo coletor existente, com no máximo uma consulta de provedores e uma de modelos por provedor relevante, concorrência até 4, prazo global de 90 s e de até 30 s por consulta. Não iniciar segunda coleta para a alternativa.
+4. Remover os rejeitados por provedor, modelo, esforço, modo ou custo, com os motivos atuais. `MODE_INCOMPATIBLE` e `modeVerification: "unverified"` seguem a seção 15. Preço desconhecido não vale zero.
+5. Aplicar a cadeia sobre os elegíveis. Para cada origem ausente registrar `absent`. Se a interseção com o conjunto restante for não vazia, conservá-la e registrar `applied`. Caso contrário, conservar o conjunto anterior e registrar `incompatible`. Nenhuma origem posterior reintroduz um descartado.
+6. Classificar o restante com `balanced`. Em risco normal, `draft` e `requirements` usam economia, `RED`, `GREEN` e `validate` usam proximidade à classe 2, e `architecture` e as revisões usam maior classe. Em risco alto, todas usam maior classe. Desempatar por menor custo quando comparável em todo o grupo, depois pela ordem congelada dos destinos. Os códigos de motivo atuais são preservados.
+7. Simulação, explicação, despacho e verificação histórica chamam a mesma função pura. O verificador histórico reconstrói os elegíveis a partir dos motivos arquivados e aplica a mesma cadeia com o mapa congelado. Não consulta o catálogo nem o cadastro atuais para julgar um recibo.
+
+| Posição | Origem | Entrada |
+| ---: | --- | --- |
+| 1 | `demand` | Preferência explícita da demanda |
+| 2 | `personalAssignment` | Mapa congelado na chave solicitada, como seletor `{ "target": ID }` |
+| 3 | `personalProject` | Preferência pessoal da raiz canônica exata |
+| 4 | `personalGlobal` | Preferência geral do operador |
+| 5 | `defaults` | Preferência distribuída, se houver |
+
+Na posição 2, chave ausente do mapa resulta em `absent` e o marcador `null` resulta em `incompatible`. Em snapshot v1 a cadeia mantém as quatro posições atuais, sem `personalAssignment`.
+
+<a id="preferencia-por-atribuicao-persistencia"></a>
+
+### Persistência e recibos
+
+| Situação | Resultado exigido |
+| --- | --- |
+| Cadastro sem mapa | `routing` com exatamente `version: 1`, `policy`, `origins`, `preferences` e `digest`, idêntico ao atual na serialização canônica e no digest. Decisões, recibos e diagnóstico v1 iguais. Registros antigos não são regravados. |
+| Cadastro com mapa válido | `routing` com exatamente `version: 2`, `policy`, `origins`, `preferences`, `assignmentPreferences` e `digest`. `origins` e `preferences` mantêm as quatro origens gerais no formato v1. `assignmentPreferences` é um objeto não vazio com as mesmas chaves do mapa, cada valor um ID de `policy.targets` ou `null`. O digest cobre o corpo inteiro, inclusive o mapa. O envelope do checkpoint e a geração do armazenamento não mudam. |
+| Marcador `null` | Exclusivamente interno, para preferência indisponível na abertura. Nunca aceito no cadastro. Ausência de chave significa ausência de preferência. |
+| Decisão em snapshot v2 | Quando a cadeia roda, `decision.preferences` contém as cinco posições, cada uma com exatamente `origin` e `outcome`. Bloqueio antes da cadeia mantém a lista vazia. O recibo grava essa decisão, sem recalcular com o mapa atual. |
+| Decisão em snapshot v1 | Quatro posições, como hoje. |
+
+**Validação na leitura.** A leitura confere a forma por versão. Rejeitar `assignmentPreferences` em v1, v2 sem mapa, chave fora das oito, valor que não seja ID de `policy.targets` nem `null`, campo extra, origem trocada ou fora de ordem, decisão v2 com quatro posições ou v1 com cinco, e escolha que a reconstrução não reproduza, mesmo com o digest recomputado. O resultado é `ROUTING_CHECKPOINT_INVALID` tipado, com a precedência e os canais da seção 15, inclusive em `review both`. O digest detecta incoerência, mas não autentica quem pode reescrever todo o histórico.
+
+<a id="preferencia-por-atribuicao-diagnostico"></a>
+
+### Diagnóstico
+
+A consulta continua v1, com `version`, `assignment` e `dataClass`. O envelope mantém os campos `version`, `action`, `status`, `decision`, `queries` e `error`. Ele usa `version: 2` somente depois de validar um snapshot v2, e então `decision.preferences` traz as cinco posições quando a cadeia roda. Antes de identificar um snapshot v2 válido, inclusive em erro, o envelope é v1. Sob snapshot v1 o envelope é v1 integral. A simulação mantém `observed: null`, não grava, não reserva e não abre sessão. `queries` conta só `providers` e `models`. As saídas não expõem arquivo privado, caminho, alias nem seletor bruto: a posição 2 mostra somente `origin` e `outcome`.
+
+<a id="preferencia-por-atribuicao-erros"></a>
+
+### Resultados e falhas
+
+Nenhum código novo é criado.
+
+| Condição | Resposta exigida |
+| --- | --- |
+| Forma inválida no plano, cadastro, arquivo do alvo ou padrões | `ROUTING_PLAN_INVALID`, `ROUTING_REGISTRY_INVALID`, `ROUTING_PROJECT_INVALID` ou `ROUTING_DEFAULTS_INVALID`, antes de qualquer efeito. |
+| Alias cíclico ou referência inexistente no mapa | `ROUTING_REFERENCE_INVALID`, antes de abrir. |
+| Restrições incompatíveis, custo sem base ou alvo obrigatório inviável | `ROUTING_POLICY_EMPTY`, `ROUTING_COST_BASIS` ou `ROUTING_EXACT_UNSATISFIED`, conforme a etapa. |
+| Um provedor ou modelo indisponível | Descartar só os candidatos atingidos e seguir a cadeia. Sem elegível, `ROUTING_NO_ELIGIBLE` ou o erro de `exact`. |
+| Falha global ao obter provedores | `ROUTING_CATALOG_FAILED`, sem inferir disponibilidade nem iniciar sessão. |
+| Escopo indefinido ou revogação material no envio | `ROUTING_SCOPE_UNRESOLVED` ou `ROUTING_LIVE_VETO`. Não contornar o veto com outro destino. |
+| Escolha divergente em reexecução vinculada | `ROUTING_STALE` se a nova decisão divergir da primeira intenção da chave, sem novo envio. Sem decisão possível, preservar a causa anterior aplicável. |
+| Início inconclusivo | `ROUTING_START_UNCONFIRMED`, com reserva e correlação preservadas e reconciliação na conexão de origem. |
+| Snapshot, decisão ou recibo incoerente | `ROUTING_CHECKPOINT_INVALID`. |
+
+**Efeitos.** `begin` grava um checkpoint como hoje, em v2 só sob mapa válido. Simulação e explicação não gravam, não reservam e não abrem sessão. O despacho reserva com a decisão antes do início. Nenhum registro existente é convertido e o cadastro nunca é escrito pela Fábrica. O pacote passa a distribuir o exemplo novo, sem mudança de versão.
+
+**Invariantes.** O mapa é fechado nas oito chaves. Nenhuma preferência amplia autorização, altera o inventário ou relaxa `exact`. Uma única função pura decide ao vivo, na simulação, na explicação e no histórico. Não há consulta extra ao catálogo. A alternativa só vale antes da primeira intenção da chave, e a primeira intenção vincula autoridade, raiz, workspace, host e dados. O veto ao vivo independe da preferência congelada. Sem mapa, v1 é idêntico ao atual. O cadastro de modelos não escolhe repositório nem autoriza publicação. As âncoras da [seção 16](#guias-permanentes-contrato) e os IDs `v090-routing-schema`, `v090-routing-decision` e `v090-t17-contrato` continuam resolvendo.
+
+<a id="preferencia-por-atribuicao-retorno"></a>
+
+### Compatibilidade, migração e retorno
+
+A nova distribuição lê e opera runs v1 sem regravar. A distribuição anterior recusa o cadastro com o campo por `ROUTING_REGISTRY_INVALID` e o snapshot v2 por `ROUTING_CHECKPOINT_INVALID`. Não há conversão em nenhum sentido. Antes de adotar o campo, o operador guarda uma cópia privada do cadastro sem ele. Para retornar: suspender envios e promoção, reconciliar os runs v2 na distribuição que os abriu, restaurar a cópia do cadastro e abrir novos runs na distribuição anterior, preservando checkpoints, backups e histórico. Editar só o mapa afeta runs abertos depois. A ativação em uso real exige o ensaio de retorno em Windows e Ubuntu. [Retorno de versão](#v090-compatibilidade)
+
+<a id="preferencia-por-atribuicao-destinos"></a>
+
+### Destinos das novidades
+
+Cada informação nova tem um único destino, conforme o [mapa de destinos](#guias-permanentes-destinos). Os nomes abaixo são os IDs explícitos a criar, sem versão.
+
+| Informação | Destino | Entrega |
+| --- | --- | --- |
+| Uso atual: acrescentar o campo, precedência, simulação e retorno | `README.md#preferencia-por-atribuicao` | Preparação |
+| O mesmo uso em inglês | `README.en.md#assignment-preference` | GREEN |
+| Sintaxe, simulação, explicação, envelope v2 e erros | `docs/cli.md#preferencia-por-atribuicao` | GREEN |
+| Acrescentar o campo ao cadastro privado com cópia sem ele | `docs/installation.md#preferencia-por-atribuicao` | GREEN |
+| Cadeia de cinco origens e classificação | `docs/arquitetura.md#precedencia-por-atribuicao` | GREEN |
+| Retorno e distribuição para runs v2 | `docs/recovery.md#retorno-da-preferencia` | GREEN |
+| Cadastro fictício completo com o mapa | `examples/cadastro-por-atribuicao.json`, listado em `package.json#files` | GREEN |
+| Regras normativas | Esta seção | Preparação |
+
+O exemplo completo é um cadastro v1 válido com pelo menos dois destinos fictícios, um alias e um mapa parcial com `review-requirements`, e abre com o [plano roteado](../examples/plano-roteado.json) em perfil descartável. Em `docs/installation.md`, a orientação de confirmar a conexão autorizada e o workspace antes de enviar aponta para `docs/cli.md#primeiro-envio`. As referências à simulação continuam em `docs/cli.md#simular-e-configurar-o-envio`. O README em português é atualizado na preparação com links apenas para destinos existentes. Os destinos entregues no GREEN são conferidos a partir dessa entrega.
+
+**Inaplicável, com motivo.** API remota nova, credenciais, publicação, segundo adaptador, nova versão de entrada e novos códigos de erro: a mudança é local, reutiliza a coleta, o parser e os códigos existentes.
+
+<a id="recomendacoes-da-retrospectiva-contrato"></a>
+
+## 18. Recomendações da retrospectiva · Contrato
+
+Versão única do contrato do escopo da análise e da publicação das recomendações. A triagem, os gatilhos e a autoridade de cada dono seguem o [protocolo da retrospectiva](../retro/references/protocol.md), salvo a restrição de escopo abaixo. [Critérios](../spec.md#recomendacoes-da-retrospectiva) · [Plano](../plan.md#recomendacoes-da-retrospectiva-plano) · [Ameaças](../plan.md#recomendacoes-da-retrospectiva-ameacas) · [Provas](../tasks.md#recomendacoes-da-retrospectiva-provas)
+
+**Públicos e consumidores.** O coordenador do dono atual, TDD na entrega local e Ship na entrega Git, grava a análise com `retro` e chama `prepare`. O operador consulta com `status` e publica com `publish`. Consomem este contrato: `retro/lib/control.mjs` (`checkAnalysis`, `validateRetro`, `triageRetro`), `core/retro.mjs` (`triage`, inclusive o vínculo da entrega Git, e `currentRetro`), `core/retro-issues.mjs`, `core/retro-issues-project.mjs`, `core/retro-issues-store.mjs`, `adapters/github-issues.mjs`, `retro/lib/issues.mjs`, `bin/factory.mjs`, as skills `retro`, `tdd-orchestrator` e `ship`, revisores, validador, instalador e testes de pacote por `package.json#files`. Consumidores externos da biblioteca portátil recebem a mesma regra de escopo.
+
+<a id="recomendacoes-da-retrospectiva-escopo"></a>
+
+### Escopo do produto na análise
+
+Vale para toda análise, com ou sem GitHub, antes de qualquer etapa de publicação.
+
+| Item | Forma exigida |
+| --- | --- |
+| Achado | Objeto fechado `category`, `evidence`, `consequence`, `cause` e `recurrence` opcional. `category` é exatamente `"product"`. |
+| Proposta | Objeto fechado `id`, `evidence`, `action`, `priority`, `success_criterion` e `target`. `target` é exatamente `"product"`. De 0 a 3 propostas com `id` únicos. Cada ID é texto não vazio, sem espaços nas pontas nem caracteres Unicode de controle, formatação, separação de linha ou de parágrafo. A análise, o registro e a CLI aplicam essa mesma regra. |
+| Vínculo | `run_id` e `delivery_revision` do relatório iguais aos da decisão. Cada achado e cada proposta têm evidência própria, não vazia, com caminho relativo seguro e SHA-256 atual na raiz do run. Nenhuma associação por posição entre achados e propostas. Uma proposta sem achado correspondente é avaliada pela própria evidência. |
+
+A verificação de escopo pertence ao validador compartilhado em `retro/lib/control.mjs`, exportada como `checkProductScope(report)`, chamada por `checkAnalysis` e, portanto, por `triage` antes de gravar e por `validateRetro` na biblioteca portátil. Uma violação lança ou devolve erro cuja mensagem contém `product scope`. `triage` não grava a análise recusada e não altera o checkpoint. `prepare` e `publish` reaplicam a mesma verificação à análise recebida.
+
+**Pertinência pelo responsável.** Antes de enviar a análise, o coordenador confronta cada item com o objetivo, os critérios e a evidência do produto entregue. Declara `product` somente quando o item descreve ou muda um comportamento verificável desse produto. Ficam fora a gestão de agentes, o roteamento usado pela equipe, os custos da execução, a orquestração, o ambiente e as instruções da Fábrica. Quando o produto da demanda é a própria Fábrica, uma funcionalidade entregue por ela é produto, e a condução da demanda continua fora. A etiqueta isolada não comprova pertinência, e nenhuma lista de palavras decide o assunto. Em dúvida, o item sai da análise e a limitação é registrada em `limitations` sem copiar o texto excluído.
+
+**Inalterado.** Gatilhos, ordem canônica, `opt_out`, `required`, dispensa da rota curta, dono por rota, limite de 3 propostas e zero propostas válidas. Uma análise gravada com forma anterior não é convertida, regravada ou apagada. Ela não autoriza publicação.
+
+<a id="recomendacoes-da-retrospectiva-interface"></a>
+
+### Operações e saídas
+
+Da raiz da distribuição confiável, substituindo `ALVO`, `ID` e `PROPOSTA`:
+
+```sh
+node bin/factory.mjs retro-issues prepare "ALVO" ID
+node bin/factory.mjs retro-issues status "ALVO" ID
+node bin/factory.mjs retro-issues publish "ALVO" ID PROPOSTA
+```
+
+<a id="recomendacoes-da-retrospectiva-aridade"></a>
+
+Aridade exata. Operação desconhecida, argumento ausente ou extra, ID do run não portátil ou ID de proposta inválido resultam em `RETRO_REQUEST_INVALID`. A validação pertence a `parseRetroIssuesArgs(argv)`, chamada pela CLI com os argumentos posteriores a `retro-issues`, antes de qualquer leitura de disco, registro ou rede. `prepare` e `status` exigem exatamente três elementos, `[operation, target, runId]`, e devolvem `proposal: null`. `publish` exige exatamente quatro, `[operation, target, runId, proposal]`. `target` é texto não vazio. `runId` atende `isPortableRunId` de `core/store.mjs`. `proposal` segue a [regra do ID de proposta da análise](#recomendacoes-da-retrospectiva-escopo). Na recusa, `operation` é a operação reconhecida ou `null`. A CLI converte a recusa no envelope com esse `operation`, `items: []`, `error: "RETRO_REQUEST_INVALID"` e saída 1. As funções compartilhadas reaplicam a mesma validação aos seus argumentos. A saída é uma única linha JSON em stdout com exatamente `version`, `operation`, `status`, `items` e `error`.
+
+| Campo | Valor |
+| --- | --- |
+| `version` | `1` |
+| `operation` | `prepare`, `status`, `publish` ou `null` quando a operação não foi reconhecida |
+| `status` | `ok`, `skipped` ou `blocked` |
+| `items` | Lista de itens. Vazia em `skipped` e nos bloqueios anteriores aos itens, salvo as ocorrências reservadas que `prepare` e `status` listam quando a entrega atual não confere. |
+| `error` | `null` ou um código da [tabela de resultados](#recomendacoes-da-retrospectiva-erros) |
+
+Cada item tem exatamente `proposal`, `state`, `code`, `preview` e `issue`. `state` é um dos seis estados. `code` é `null` ou código da tabela. `preview` é `{ title, body, labels }` somente em `AWAITING_APPROVAL`, e `null` nos demais. `issue` é `{ number, url }` somente quando confirmado ou conhecido em `PARTIAL`, e `null` nos demais.
+
+| Estado | Significado e próxima ação |
+| --- | --- |
+| `SKIPPED` | Recusa humana registrada. Sem tentativa futura automática. |
+| `PENDING` | Falta destino, acesso, label prévia, rede ou revisão privada. `code` indica o motivo. |
+| `AWAITING_APPROVAL` | Prévia local pronta. Aguarda `publish` no destino verificado. |
+| `UNKNOWN` | Intenção reservada com resultado incerto. Só reconciliação por leitura. |
+| `PARTIAL` | Issue confirmada sem a label. Aguarda reparo manual e nova conferência. |
+| `CONFIRMED` | Número e link verificados. Repetir não cria nem comenta. |
+
+**Saída e código de processo.** `prepare` e `status` saem 0 com `status: "ok"` mesmo com itens pendentes, e com `status: "skipped"` quando a decisão dispensa análise, há opção de não participar ou a análise tem zero propostas. Saem 1 com `status: "blocked"` quando falta run, análise ou prova, a entrega ou o escopo não confere ou o registro não é confiável. `publish` sai 0 somente quando o item termina `CONFIRMED` ou `SKIPPED` por recusa humana. Nos demais casos sai 1 com `status: "blocked"`, o item afetado em `items` quando já identificado e `error` igual ao código do item ou do bloqueio. Mensagens não trazem credencial, caminho pessoal, evidência bruta nem texto retido.
+
+<a id="recomendacoes-da-retrospectiva-entradas"></a>
+
+### Pontos de entrada estáveis e dublês
+
+As funções compartilhadas recebem dependências injetadas somente por esta API interna, usada pelos testes. A CLI usa as dependências reais. Nenhum argumento, variável de ambiente, configuração, arquivo ou opção da CLI seleciona dublê, fatos do canal ou `fetch`.
+
+| Módulo | Exportação | Assinatura e resultado |
+| --- | --- | --- |
+| `core/retro-issues.mjs` | `parseRetroIssuesArgs` | `(argv) → { ok: true, operation, target, runId, proposal }` ou `{ ok: false, operation, code: "RETRO_REQUEST_INVALID" }`, pura, conforme a [aridade](#recomendacoes-da-retrospectiva-aridade). |
+| `core/retro-issues.mjs` | `operatorChannel` | `(facts) → { interactive: true }` ou `{ interactive: false, reason }`, pura e síncrona, conforme os [fatos do canal](#recomendacoes-da-retrospectiva-fatos). |
+| `adapters/github-issues.mjs` | `createGitHubIssues` | `({ host, credential, fetch: fetchImpl = globalThis.fetch }) → cliente` com os seis métodos de `github`, conforme o [adaptador](#recomendacoes-da-retrospectiva-adaptador). |
+| `core/retro-issues.mjs` | `prepareRetroIssues` | `({ root, runId }, { home, current }) → Promise<envelope>`. Grava somente no registro privado. Nunca chama GitHub. |
+| `core/retro-issues.mjs` | `retroIssuesStatus` | `({ root, runId }, { home, current }) → Promise<envelope>`. Somente leitura. |
+| `core/retro-issues.mjs` | `publishRetroIssue` | `({ root, runId, proposal }, { home, current, github, operator, clock }) → Promise<envelope>` |
+| `core/retro.mjs` | `triage` | Entrada atual mais `deliveryTarget` opcional, aceito só no dono `ship`, conforme o [vínculo da entrega Git](#recomendacoes-da-retrospectiva-vinculo). Saída igual, com `delivery_proof.target` quando o vínculo é fixado. |
+| `core/retro.mjs` | `currentRetro` | `(run) → { owner, root, runId, decision, analysis }`, só leitura. `decision` reproduz a decisão gravada, inclusive `delivery_proof.target` igual à cópia gravada pela triagem, sem recalcular, completar nem remover. Decisão sem o campo é devolvida sem ele, mesmo se houver alvo no contexto. Lança `Error` com `code` `RETRO_ANALYSIS_UNAVAILABLE`, `RETRO_DELIVERY_UNVERIFIED` ou `RETRO_SCOPE_INVALID`. |
+| `retro/lib/control.mjs` | `checkProductScope` | `(report) → void`. Lança erro com `product scope`. |
+
+O `envelope` é a saída JSON da seção anterior. Sem dependência injetada, `home` é `os.homedir()`, `current` abre o run com `openRun` e chama `currentRetro`, `github` é `createGitHubIssues` de `adapters/github-issues.mjs` com o `fetch` nativo, `operator` é o canal real e `clock` usa `Date.now`. `openRun` expõe `projectRoot` e `runId` da abertura. Antes de acessar qualquer caminho indicado pelo checkpoint, `triage` e `currentRetro` verificam a raiz e o ID gravados contra esses dados confiáveis. Identidade ausente ou divergente resulta em `INCOMPLETE` na triagem e `RETRO_ANALYSIS_UNAVAILABLE` na leitura. O canal real é construído por `publishRetroIssue` para a raiz e o run da chamada. Seu `channel()` coleta os fatos e devolve `operatorChannel(facts)`. Os testes chamam `operatorChannel` e `createGitHubIssues` diretamente com fatos sintéticos e `fetch` dublê.
+
+| Dependência | Interface mínima exigida dos dublês |
+| --- | --- |
+| `home` | String com diretório-base do registro privado. Os testes usam um diretório temporário. |
+| `current` | `({ root, runId }) → { owner: "tdd"\|"ship", root, runId, decision, analysis }` ou lança `Error` com `code` da tabela. `decision` é a decisão gravada por `triage`, com `delivery_proof.target` igual a `{ host, repositoryId, repository }` quando o Ship fixou o vínculo. `analysis` pode faltar quando `required` é falso. Pode ser síncrona ou assíncrona. Os testes contam as chamadas para provar que ocorrências reservadas não dependem dela. |
+| `github` | Fábrica `({ host, credential }) → cliente`. Cliente com exatamente seis métodos assíncronos: `getRepository({ owner, repo })` → `{ id, fullName, visibility, archived, fork, hasIssues }`; `getActor()` → `{ login }`; `getLabel({ owner, repo, name })` → `{ name }` ou `null`; `createIssue({ owner, repo, title, body, labels })` → `{ number, url }`; `getIssue({ owner, repo, number })` → `issue`; `listIssues({ owner, repo, label, since, page })` → `{ items, next }`. `issue` é `{ number, url, title, body, labels, author, createdAt, isPullRequest }`, com `labels` lista de nomes e `createdAt` ISO 8601. Falhas rejeitam com `Error` cujo `code` é `NOT_FOUND`, `FORBIDDEN`, `RATE_LIMITED`, `TIMEOUT`, `NETWORK` ou `INVALID_RESPONSE`. |
+| `operator` | `channel()` → `{ interactive: true }` ou `{ interactive: false, reason }`; `authorizeRead(view)` → `Promise<{ credential } \| null>`, com `view` igual a `{ host, owner, repo, proposal }`; `approve(preview)` → `Promise<true \| false \| null>`, com `preview` igual a `{ destination: { host, fullName, id, visibility, actor }, operation: "create-issue", proposal, title, body, labels }`. `true` aprova, `false` recusa, `null` cancela sem registro. |
+| `clock` | `{ now() }` em milissegundos. Mede prazos de rede, `intentAt`, `decidedAt` e a janela da reconciliação. |
+
+`core/retro-issues-project.mjs` exporta `resolveProject(root)` e `core/retro-issues-store.mjs` exporta `openRetroIssueStore({ home })`. `retro/lib/issues.mjs` exporta `issuePreview(proposal, marker)`. As provas exercitam projeto e registro reais em diretórios temporários, sem dublê.
+
+<a id="recomendacoes-da-retrospectiva-preparo"></a>
+
+### Preparo e consulta locais
+
+1. Validar argumentos. `retro-issues` não aceita raiz UNC. `prepare` e `status` recusam esse caminho com `RETRO_ANALYSIS_UNAVAILABLE` antes de resolvê-lo. Essa verificação não garante a detecção de unidades de rede mapeadas. Calcular a raiz original real de `ALVO`, conferir o [isolamento do registro](#recomendacoes-da-retrospectiva-isolamento), abrir o registro privado e obter com `list({ root, runId })` as ocorrências do par original. Essa leitura antecede `current` e `resolveProject`. Isolamento violado resulta em `RETRO_STORE_UNTRUSTED`, saída 1, `status: "blocked"` e `items: []`, sem criar diretório e sem gravar.
+2. Obter `current`. Decisão ausente, incompleta, de dono divergente da rota, com `required: true` sem análise ou com raiz registrada cujo `realpath` difere da raiz original real resulta em `RETRO_ANALYSIS_UNAVAILABLE`. Nos dois donos, `currentRetro` compara `triggers` com a lista canônica reconstituída, inclusive tipo, ordem e ausência de duplicatas, e confere `required` contra `!opt_out && triggers.length > 0` antes de usar a análise. Entrega ou triagem revalidada diferente da decisão salva resulta em `RETRO_DELIVERY_UNVERIFIED`. Análise fora do escopo resulta em `RETRO_SCOPE_INVALID`. Em qualquer dessas falhas, a saída é 1 com `status: "blocked"`, `error` igual ao código e `items` com as ocorrências do passo 1 em `SKIPPED`, `UNKNOWN`, `PARTIAL` ou `CONFIRMED`, no estado registrado, sem gravar e sem nova análise.
+3. `required: false`, `opt_out: true` ou zero propostas resultam em `status: "skipped"`, sem itens e sem gravação.
+4. Para cada proposta, na ordem do relatório, calcular a chave. Registro em `SKIPPED`, `UNKNOWN`, `PARTIAL` ou `CONFIRMED` prevalece e é apresentado como está, sem resolver remoto nem gerar prévia. Nos demais casos, resolver o candidato com `resolveProject(root)` e, na rota Git, conferi-lo com o [vínculo da entrega](#recomendacoes-da-retrospectiva-vinculo). Sem candidato ou sem vínculo, `PENDING` com o código do destino. Candidato diferente do vínculo, `PENDING` com `RETRO_TARGET_MISMATCH`. Texto retido, `PENDING` com `RETRO_REVIEW_REQUIRED` e `preview: null`. Caso contrário, `AWAITING_APPROVAL` com a prévia.
+5. `prepare` grava apenas registros novos ou ainda anteriores à reserva, `AWAITING_APPROVAL` e `PENDING`. Nunca sobrescreve nem oculta `SKIPPED`, `UNKNOWN`, `PARTIAL` ou `CONFIRMED`, mesmo quando conclui depois da decisão. Repetir `prepare` é idempotente e retoma uma preparação interrompida.
+6. `status` executa os passos 1 a 4 sem gravar e apresenta o estado registrado quando ele existe.
+
+**Autoridade do registro.** Só o registro do perfil do operador, aberto por `prepare`, `status` ou `publish` executados na conta do operador, decide a publicação. O registro que o coordenador abre na conta dos agentes ao chamar `prepare` serve à prévia e à consulta locais, não precisa coincidir com o do operador e nunca autoriza escrita. O marcador e a prévia publicáveis são os do registro do operador.
+
+<a id="recomendacoes-da-retrospectiva-destino"></a>
+
+### Destino e política de origem
+
+`resolveProject(root)` recebe a raiz original real do run e devolve `{ host: "github.com", owner, repo }` ou `{ code }`.
+
+- `root/.git` precisa ser diretório real. Arquivo `.git`, link, ausência ou raiz que não seja o topo do projeto resultam em `RETRO_TARGET_UNRESOLVED`.
+- Ler `root/.git/config` como texto, sem executar Git. Considerar cada seção `[remote "NOME"]` com `url`. Aceitar somente `https://github.com/OWNER/REPO`, `git@github.com:OWNER/REPO` e `ssh://git@github.com/OWNER/REPO`, com `.git` opcional e `OWNER` e `REPO` em `[A-Za-z0-9._-]`. URL com usuário e senha ou token é recusada sem ecoar o valor.
+- **Origem incerta.** Nunca é candidato e conta como outra origem possível: `url` de remoto, inclusive na sintaxe `[remote.NOME]`, fora das formas aceitas que mencione `github.com` em qualquer caixa, porta ou usuário, como `ssh://git@github.com:22/OWNER/REPO`; valor de URL com aspas duplas ou barra invertida em qualquer posição, inclusive no meio do endereço; continuação de linha por barra invertida no fim da linha; URL com credencial; seção `[include]` ou `[includeIf ...]`; e `insteadOf` ou `pushInsteadOf` em seção `[url ...]`. Também há origem incerta quando `core.worktree` está declarado, `core.bare` está declarado sem valor comprovadamente falso ou `extensions.worktreeConfig` pode exigir configuração adicional. Nomes de seção e de chave valem sem distinção de caixa. Nenhum arquivo externo é lido e Git nunca é executado. `url` reconhecível de outro host, como `https://gitlab.com/OWNER/REPO`, continua ignorada.
+- Nenhum candidato aceito resulta em `RETRO_TARGET_UNRESOLVED`, com ou sem origem incerta. Mais de um repositório GitHub distinto, ou um candidato junto de qualquer origem incerta, resulta em `RETRO_TARGET_AMBIGUOUS`, sem `authorizeRead` e sem rede. O mesmo repositório sob dois nomes é um candidato.
+- A instalação da Fábrica, o diretório de trabalho do processo, a conta autenticada e o cadastro de modelos nunca participam da escolha.
+
+**Origem do run.** A chave de uma ocorrência é o SHA-256 em hexadecimal minúsculo do JSON `[raiz original real, runId, proposal]`. A raiz original real é o `realpath` nativo de `ALVO`, como `fs.realpathSync.native`, usado exatamente como o sistema o devolve, inclusive a caixa no Windows, sem conversão de caixa nem outra normalização. Grafias de `ALVO` que designam o mesmo diretório produzem a mesma raiz e a mesma chave. Fora das ocorrências já registradas, ela precisa coincidir com o `realpath` nativo da raiz registrada no run, e na rota Git essa raiz é a do handoff comprovado. A chave é localizada no registro do operador antes de `current` e de `resolveProject`. Uma ocorrência registrada vale pela origem e pelo destino gravados nela, e uma intenção reservada prevalece sobre qualquer prévia nova. Na rota local, o candidato precisa de confirmação humana separada em `authorizeRead` e na prévia. `prepare`, `status` e o ramo novo de `publish` revalidam a origem em cada chamada, e o ramo novo repete a revalidação imediatamente antes da reserva. Registro cuja `origin` não reproduz a chave resulta em `RETRO_STORE_UNTRUSTED`. Uma raiz movida, copiada ou recriada em outro caminho sem a coordenação original produz outra raiz original real. O run não a reproduz, as operações respondem `RETRO_ANALYSIS_UNAVAILABLE` sem gerar prévia, e as ocorrências da origem anterior não são transferidas. Esse caso fica fora da garantia contra repetição e não autoriza repetir a publicação de uma proposta.
+
+<a id="recomendacoes-da-retrospectiva-vinculo"></a>
+
+**Vínculo da entrega Git.** Na rota Git, além da raiz, do relatório de entrega e do contexto independente que a triagem já exige, a triagem nova do Ship recebe `deliveryTarget` igual a `{ host, repositoryId, repository }`. O coordenador do Ship copia esses três campos do alvo comprovado da entrega deste run, o mesmo conferido por `verifyTarget` no PR da entrega a partir de leitura autenticada do GitHub, nunca do `.git/config`. `triage` aceita o campo só no dono `ship` e o recusa no dono `tdd` da mesma forma que já recusa `reportPath`. Exige objeto fechado, `host` igual a `github.com`, `repositoryId` inteiro seguro positivo e `repository` no formato `OWNER/REPO` com os caracteres aceitos para o candidato. Grava a cópia em `decision.delivery_proof.target`, junto da prova do handoff. Para uma entrega vinculada, o Ship inclui esse objeto desde o planejamento em `report.context.environment.deliveryTarget`, coberto pelo digest do contexto independente. A triagem com `deliveryTarget` exige igualdade exata dos três campos com esse objeto. Forma inválida, objeto ausente no contexto ou divergência deixam a triagem `INCOMPLETE` com motivo. Ao reler uma decisão vinculada, `currentRetro` repete a conferência e recusa prova ausente ou divergente com `RETRO_DELIVERY_UNVERIFIED` antes de `authorizeRead`. Gatilhos, `required` e `opt_out` não mudam, e a triagem sem o campo produz a mesma decisão de antes. `currentRetro` revalida a entrega com o vínculo gravado e o reproduz sem alteração em `decision.delivery_proof.target`, fonte do vínculo para o preparo e para `publish`.
+
+No preparo e no ramo novo de `publish`, o candidato de `resolveProject` precisa ter o host e o `owner/repo` do vínculo, sem distinção de caixa, e `getRepository` precisa devolver `id` igual a `repositoryId`. Candidato divergente, inclusive por troca do remoto local antes do primeiro envio, resulta em `PENDING` com `RETRO_TARGET_MISMATCH` antes de `authorizeRead`, sem rede e sem consultar o outro repositório. `id` remoto divergente resulta no mesmo código antes de `approve`, sem escrita. Decisão do Ship sem vínculo resulta em `PENDING` com `RETRO_TARGET_UNRESOLVED`. Sem prova, nenhuma escrita.
+
+<a id="recomendacoes-da-retrospectiva-texto"></a>
+
+### Título, corpo, label e retenção
+
+`issuePreview(proposal, marker)` devolve `{ ok: true, title, body, labels }` ou `{ ok: false, code: "RETRO_REVIEW_REQUIRED" }`.
+
+- `title`: `action` com espaços consecutivos reduzidos a um. Acima de 80 caracteres, os 79 primeiros seguidos de `…`.
+- `body`: `action`, linha vazia, `Critério de sucesso — ` com `success_criterion`, `Prioridade — ` com `alta`, `média` ou `baixa`, linha vazia e `<!-- factory-retro:MARCADOR -->`, unidos por `\n`.
+- `labels`: exatamente `["factory:retrospective"]`.
+- `marker`: 32 caracteres hexadecimais minúsculos aleatórios, gerados na primeira prévia da chave e preservados no registro. Não contém identificador privado.
+
+**Lista positiva.** `action` e `success_criterion` têm até 1000 caracteres e usam somente letras, dígitos, espaço e `.,;:!?()'"%-–—`. Qualquer outro caractere, sequência de 24 ou mais letras, dígitos, `_` ou `-` sem espaço, ou menção a vulnerabilidade, segurança, security, CVE, exploit, senha, password, token, credencial, credential, segredo ou secret, sem distinção de caixa, retém o item. Também se retêm indícios de endereço sem esquema, inclusive `www.`, formas de domínio e IPv4. Até um nome de arquivo como `dados.csv` pode ter forma de domínio. A retenção é conservadora e não é classificador de pertinência. A evidência nunca integra o texto público.
+
+**Label.** Somente `factory:retrospective`, existente antes da criação. A Fábrica não cria, edita nem remove labels.
+
+<a id="recomendacoes-da-retrospectiva-operador"></a>
+
+### Canal do operador e separação de autoridade
+
+A autoridade de escrita é do operador humano. Agentes, modelos, o alvo e respostas remotas não concedem nem simulam aprovação. O canal real, `operator.channel()`, só é interativo quando todas as condições abaixo valem. Basta uma falha para `publish` encerrar de imediato com `RETRO_OPERATOR_CHANNEL_UNAVAILABLE`, sem perguntar, sem rede e sem gravar.
+
+| Condição | Verificação nos dois sistemas | `reason` na falha |
+| --- | --- | --- |
+| Terminal | `process.stdin.isTTY` e `process.stdout.isTTY` verdadeiros. Necessário, nunca suficiente. | `tty` |
+| Sem automação conhecida | Ausência de `CI`, `GITHUB_ACTIONS` e de qualquer variável iniciada por `PASEO_`. Essas variáveis só bloqueiam, nunca autorizam. | `automation` |
+| Distribuição confiável | `realpath` da distribuição dentro de `os.homedir()` da conta atual, fora da raiz do alvo e sem contê-la, com `bin/factory.mjs` arquivo regular. | `distribution` |
+| Conta separada | Raiz do alvo fora de `os.homedir()` da conta atual. No Ubuntu, também o dono do diretório de checkpoints do run diferente de `process.getuid()` e o diretório pessoal sem escrita de grupo ou outros. | `account` |
+| Registro do operador | Registro privado aprovado nas verificações do registro. | `store` |
+
+<a id="recomendacoes-da-retrospectiva-fatos"></a>
+
+**Fatos do canal.** `operatorChannel(facts)` decide somente pelos fatos recebidos. Não lê processo, ambiente, disco, relógio nem rede. O canal real verifica terminal, automação e raiz UNC antes de resolver caminhos. Sem terminal, sob automação ou com raiz UNC, `publish` encerra com `RETRO_OPERATOR_CHANNEL_UNAVAILABLE`. Nos demais casos, o canal coleta os fatos a cada `channel()`, sem criar arquivo ou diretório e sem rede, e os repassa. Um fato que não pode ser coletado recebe o valor que reprova a sua condição. Os testes chamam a função com fatos sintéticos das duas plataformas, sem depender do sistema em execução. `reason` é interno, usado pelos testes e nunca integra o envelope.
+
+| Fato | Forma | Coleta pelo canal real |
+| --- | --- | --- |
+| `platform` | Texto | `process.platform`. |
+| `stdinTTY`, `stdoutTTY` | Booleano | `process.stdin.isTTY === true` e `process.stdout.isTTY === true`. |
+| `envNames` | Lista de textos | `Object.keys(process.env)`. Só os nomes, nunca os valores. |
+| `home` | Caminho absoluto | `realpath` de `os.homedir()`. |
+| `distribution` | Caminho absoluto | `realpath` da raiz da distribuição em execução. |
+| `entryIsFile` | Booleano | `bin/factory.mjs` da distribuição é arquivo regular por `lstat`. |
+| `target` | Caminho absoluto | Raiz original real da chamada. |
+| `storeTrusted` | Booleano | Verificações do [registro privado](#recomendacoes-da-retrospectiva-registro) sem criar o diretório. Diretório ainda ausente, com todos os componentes existentes reais e sem link ou junção, conta como verdadeiro. Isolamento do registro violado conta como falso. |
+| `uid` | Inteiro ou `null` | `process.getuid()` no Linux, `null` nos demais. |
+| `checkpointOwner` | Inteiro ou `null` | Dono do diretório de checkpoints do run no Linux, `null` nos demais. |
+| `homeMode` | Inteiro ou `null` | Bits de permissão do diretório pessoal no Linux, `null` nos demais. |
+
+A avaliação segue esta ordem e devolve o `reason` da primeira falha:
+
+1. `facts`: objeto que não tem exatamente esses campos, com tipo diferente, ou caminho não absoluto segundo `path.win32` no `win32` e `path.posix` nos demais.
+2. `platform`: valor diferente de `win32` e `linux`.
+3. `tty`: `stdinTTY` ou `stdoutTTY` diferente de `true`.
+4. `automation`: algum nome igual a `CI` ou `GITHUB_ACTIONS` ou iniciado por `PASEO_`, sem distinção de caixa no `win32`.
+5. `distribution`: `distribution` igual a `home` ou fora dele, igual a `target`, dentro de `target` ou contendo `target`, ou `entryIsFile` diferente de `true`.
+6. `account`: `target` igual a `home` ou dentro dele. No `linux`, também `uid` ou `checkpointOwner` não inteiro, `checkpointOwner` igual a `uid` ou `homeMode & 0o022` diferente de zero.
+7. `store`: `storeTrusted` diferente de `true`.
+
+Sem falha, `{ interactive: true }`. As comparações de caminho usam `path.win32` quando `platform` é `win32`, sem distinção de caixa, e `path.posix` no `linux`. Contido significa igual ou descendente depois de normalizar. Em `win32`, `uid`, `checkpointOwner` e `homeMode` são ignorados.
+
+**Operação no Windows e no Ubuntu.** O operador usa uma conta do sistema distinta da conta que executa agentes, o daemon e o alvo. No Windows, uma conta local padrão própria, aberta por login próprio ou por `runas /user:CONTA` em console novo. No Ubuntu, um usuário próprio por login ou `sudo -iu CONTA`. A distribuição é instalada pelo instalador verificado no perfil dessa conta, que a conta dos agentes não acessa pelas permissões padrão do perfil. O alvo fica em local legível pela conta do operador. A credencial GitHub, com escopo mínimo para ler o repositório e criar issues, é digitada em `authorizeRead`, sem eco, mantida só em memória e descartada no fim do processo. Nunca vem de argumento, variável de ambiente, arquivo, pipe ou resposta de modelo. Aprovar exige digitar o ID exato da proposta exibida. Digitar `recusar` registra recusa. Qualquer outra entrada cancela sem registro. Uma confirmação genérica, a aprovação do PR ou do run não aprovam um item.
+
+**Limite declarado.** No Windows o Node não expõe o dono de um arquivo. A separação é verificada pelas condições de perfil e garantida pela posse da credencial e pela conta própria. Executar agentes na conta do operador anula a separação e é proibido. Onde as condições não se verificam, só `prepare` e `status` ficam disponíveis.
+
+<a id="recomendacoes-da-retrospectiva-publicacao"></a>
+
+### Publicação de um item
+
+Ordem obrigatória de `publishRetroIssue`:
+
+1. `operator.channel()`. Se não interativo, `RETRO_OPERATOR_CHANNEL_UNAVAILABLE`, sem nenhuma outra chamada.
+2. Validar argumentos, calcular a chave pela raiz original real, conferir o [isolamento do registro](#recomendacoes-da-retrospectiva-isolamento) e ler o registro do operador, antes de `current` e de `resolveProject`. Isolamento violado resulta em `RETRO_STORE_UNTRUSTED`, sem gravar. `CONFIRMED` devolve número e link sem rede. `SKIPPED` devolve a recusa sem perguntar. `UNKNOWN` ou `PARTIAL` seguem a [reconciliação](#recomendacoes-da-retrospectiva-reconciliacao) e terminam ali. Sem registro, ou com registro anterior à reserva, segue o ramo novo.
+
+**Ramo novo.** Exige toda a revalidação, inclusive ator, destino e escopo.
+
+3. Revalidação local como no preparo, passos 2 a 4. Proposta inexistente, `RETRO_PROPOSAL_UNKNOWN`. Item retido, sem destino ou com candidato diferente do vínculo da entrega Git, o mesmo `PENDING` do preparo, sem rede.
+4. `operator.authorizeRead({ host, owner, repo, proposal })`. `null` resulta em `RETRO_READ_DECLINED`, sem rede.
+5. Com o cliente de `github({ host, credential })`: `getRepository` e `getActor`. Exigir `id` inteiro seguro, `fullName` igual a `owner/repo` sem distinção de caixa, `archived: false`, `hasIssues: true` e `fork: false` e, na rota Git, `id` igual a `repositoryId` do vínculo. Fork resulta em `RETRO_TARGET_AMBIGUOUS`. Divergência ou arquivamento resultam em `RETRO_TARGET_MISMATCH`. `FORBIDDEN` ou `NOT_FOUND` resultam em `RETRO_ACCESS_DENIED`. Se o login do ator contiver controles, quebras de linha ou formatação de terminal, devolver `RETRO_NETWORK_FAILED` antes de exibir a prévia, sem aprovação nem criação.
+6. `getLabel` com `factory:retrospective`. `null` resulta em `PENDING` com `LABEL_SETUP_REQUIRED`.
+7. `operator.approve(preview)` com o destino confirmado e a prévia exata. `false` grava `SKIPPED` com `decision: "refused"` e `code: "RETRO_CONSENT_REFUSED"` como [decisão exclusiva](#recomendacoes-da-retrospectiva-registro) e sai 0. Se outro publicador já reservou ou confirmou a chave durante `approve`, a recusa não é gravada nem devolvida como `SKIPPED`: o item sai no estado e no código registrados, como no passo 9. `null` resulta em `RETRO_APPROVAL_CANCELLED`, sem registro.
+8. Reler `getRepository`, `getActor` e `getLabel` e repetir a revalidação local do passo 3, com entrega, análise, escopo, origem, candidato, vínculo da entrega Git e prévia. Identidade remota divergente resulta em `RETRO_TARGET_MISMATCH`. Ator, destino ou conteúdo diferente do aprovado resulta em `RETRO_PREVIEW_CHANGED`. Label ausente resulta em `LABEL_SETUP_REQUIRED`. Entrega, escopo ou origem divergentes resultam nos códigos do preparo. Nenhuma escrita.
+9. Reservar a chave de forma exclusiva e gravar o recibo de intenção com `state: "UNKNOWN"`, `intentAt` e, uma só vez, origem, revisão, prova, identidade do projeto e ator. Decisão já existente prevalece, sem criação e sem nova chamada remota: `UNKNOWN` ou `PARTIAL` saem com o código registrado, `RETRO_RESULT_UNKNOWN` ou `LABEL_REPAIR_REQUIRED`, e saída 1; `CONFIRMED` sai com número e link e saída 0; `SKIPPED` sai com a recusa registrada e saída 0. Processos concorrentes apresentam a mesma decisão vencedora, e nunca dois reportam sucesso por decisões incompatíveis.
+10. `createIssue` uma única vez com `title`, `body` e `labels` iguais aos aprovados. Com resposta, gravar `number` e `url`. Falha, prazo ou resposta inválida mantêm `UNKNOWN` com `RETRO_RESULT_UNKNOWN`. Nunca repetir. Interrupção do processo depois da reserva preserva a intenção completa: `status` a lista em `UNKNOWN` com `RETRO_RESULT_UNKNOWN` e a identidade congelada, e só a reconciliação por leitura a resolve.
+11. `getIssue` do número recebido. Exigir a mesma correspondência da [reconciliação](#recomendacoes-da-retrospectiva-reconciliacao), passo 3. Sem correspondência, manter `UNKNOWN` e nunca repetir a criação. Com correspondência e label, `CONFIRMED`. Sem a label, `PARTIAL` com `LABEL_REPAIR_REQUIRED`, preservando o número.
+
+<a id="recomendacoes-da-retrospectiva-reconciliacao"></a>
+
+**Reconciliação.** Usa somente o que o registro do operador congelou: origem, `project`, ator, marcador, `contentDigest`, `intentAt` e `number` quando conhecido. Não chama `current`, `resolveProject`, `approve` nem `createIssue`. Não exige que a entrega atual ainda seja aprovada, não pede nova aprovação e não aceita outra origem, mesmo depois de mudança da árvore ou do remoto local.
+
+1. `operator.authorizeRead({ host, owner, repo, proposal })` com o destino congelado. `null` resulta em `error: "RETRO_READ_DECLINED"`, sem rede, com o item no estado e no código registrados.
+2. `getRepository` precisa devolver o mesmo `id` e `fullName` congelados.
+3. Com número conhecido, apenas `getIssue` no repositório congelado. Sem número, `listIssues` com a label, `since` igual a `intentAt` menos 5 minutos e páginas em sequência até `next: false`, no máximo 10 páginas. Nos dois casos, excluir `isPullRequest` e exigir `createdAt` a partir de `intentAt` menos 5 minutos, `author` igual ao ator registrado, o marcador da intenção e título e corpo cujo digest com a label aprovada reproduz `contentDigest`.
+4. Exatamente uma correspondência grava o vínculo. Com a label, `CONFIRMED`, saída 0. Sem ela, `PARTIAL` com `LABEL_REPAIR_REQUIRED` e o número preservado.
+
+Zero ou mais de uma correspondência, página incompleta, limite de páginas, identidade divergente, autor diferente e falha de rede mantêm o estado e o código registrados, `RETRO_RESULT_UNKNOWN` ou `LABEL_REPAIR_REQUIRED`, sem gravar, com saída 1. A ausência na busca nunca libera outro pedido de criação.
+
+**Limites de rede.** Até 10 s por chamada e 20 s acumulados por execução de `publish`, medidos por `clock` sem o tempo das respostas humanas. Esgotamento, `TIMEOUT`, `NETWORK`, `RATE_LIMITED` ou `INVALID_RESPONSE` antes da reserva resultam em `PENDING` com `RETRO_NETWORK_FAILED`. Depois da reserva e na reconciliação, o estado e o código registrados permanecem. Não há nova tentativa automática, e `Retry-After` é respeitado pelo operador. O adaptador real usa `fetch` nativo em `https://api.github.com`, `redirect: "error"`, `AbortSignal.timeout(10000)`, cabeçalho de autorização só para esse host e forma estrita das respostas, com `INVALID_RESPONSE` para qualquer desvio, inclusive ID fora do intervalo seguro.
+
+<a id="recomendacoes-da-retrospectiva-adaptador"></a>
+
+**Adaptador GitHub.** `createGitHubIssues({ host, credential, fetch: fetchImpl = globalThis.fetch })` devolve o cliente dos seis métodos da interface `github`. `fetchImpl` só é substituído pela API interna dos testes, e a CLI usa o padrão. `host` diferente de `github.com`, ou `credential` que não seja texto não vazio, lança `Error` com `code: "INVALID_REQUEST"` sem chamar `fetchImpl`. Esse código não chega ao envelope, porque `publish` só passa o host do candidato ou do registro. Parâmetro fora da forma, como `owner` ou `repo` fora da classe do candidato, `number` ou `page` que não seja inteiro seguro positivo ou `page` acima de 10, rejeita com o mesmo código, também sem chamar `fetchImpl`.
+
+Cada chamada usa uma URL iniciada por `https://api.github.com/`, com segmentos codificados por `encodeURIComponent`. `init` tem `method`, `redirect: "error"`, `signal` igual a `AbortSignal.timeout(10000)` e cabeçalhos `accept: application/vnd.github+json`, `authorization: Bearer CREDENCIAL` e `user-agent: fabrica-retro-issues`, mais `content-type: application/json` no `POST`. A credencial só aparece nesse cabeçalho, nunca na URL, no corpo, em mensagem de erro ou no objeto devolvido.
+
+| Método | Pedido | Resposta exigida e conversão |
+| --- | --- | --- |
+| `getRepository` | `GET /repos/OWNER/REPO` | `id` inteiro seguro positivo, `full_name` `OWNER/REPO` na classe do candidato, `visibility` `public`, `private` ou `internal`, `archived`, `fork` e `has_issues` booleanos. Devolve `{ id, fullName, visibility, archived, fork, hasIssues }`. |
+| `getActor` | `GET /user` | `login` texto não vazio. Devolve `{ login }`. |
+| `getLabel` | `GET /repos/OWNER/REPO/labels/NOME` | `name` texto. Devolve `{ name }`. HTTP 404 devolve `null`. |
+| `createIssue` | `POST /repos/OWNER/REPO/issues` com JSON `{ title, body, labels }` | `number` inteiro seguro positivo e `html_url` igual a `https://github.com/OWNER/REPO/issues/NUMERO`, sem distinção de caixa em `OWNER/REPO`. Devolve `{ number, url }`. |
+| `getIssue` | `GET /repos/OWNER/REPO/issues/NUMERO` | Forma de `issue` abaixo. |
+| `listIssues` | `GET /repos/OWNER/REPO/issues?labels=LABEL&state=all&since=SINCE&per_page=100&page=PAGINA` | Lista JSON de `issue`. `next` é `true` somente quando o cabeçalho `link` contém `rel="next"`. Devolve `{ items, next }`. |
+
+Cada `issue` exige `number` inteiro seguro positivo, `html_url` em `https://github.com/OWNER/REPO/issues/NUMERO` ou, para PR, `/pull/NUMERO`, `title` texto, `body` texto ou `null`, convertido em `""`, `labels` lista de objetos com `name` texto, `user.login` texto não vazio e `created_at` ISO 8601 válido. Devolve `{ number, url, title, body, labels, author, createdAt, isPullRequest }`, com `isPullRequest` verdadeiro quando `pull_request` está presente.
+
+Falhas, em ordem: rejeição de `fetchImpl` com erro de nome `TimeoutError` ou `AbortError` resulta em `TIMEOUT`, e qualquer outra rejeição, inclusive o bloqueio de redirecionamento, em `NETWORK`. HTTP 429, ou 403 com `x-ratelimit-remaining: 0`, resulta em `RATE_LIMITED`. 401 e os demais 403 resultam em `FORBIDDEN`. 404, salvo em `getLabel`, resulta em `NOT_FOUND`. 5xx resulta em `NETWORK`. Outro estado fora de 2xx, corpo que não seja JSON ou forma divergente resulta em `INVALID_RESPONSE`. Mensagens de erro contêm só o código e o método.
+
+<a id="recomendacoes-da-retrospectiva-registro"></a>
+
+### Registro privado e reserva
+
+`openRetroIssueStore({ home })` usa `HOME/.config/fabrica/retro-issues/`, com `HOME` igual a `home`. Cria o diretório quando ausente com modo `0o700`. Exige diretório real, sem link ou junção em nenhum componente a partir de `home`. No Ubuntu, dono igual a `process.getuid()` e sem permissões de grupo ou outros. Falha resulta em `RETRO_STORE_UNTRUSTED` e suspende escritas. Nenhum dado do registro concede permissão, e o alvo nunca recebe arquivo deste fluxo.
+
+| Método | Comportamento |
+| --- | --- |
+| `keyOf({ root, runId, proposal })` | Chave da [política de origem](#recomendacoes-da-retrospectiva-destino). |
+| `read(key)` | Registro validado ou `null`. Forma inválida resulta em `RETRO_STORE_UNTRUSTED`. |
+| `list({ root, runId })` | Registros validados cuja `origin` tem a mesma raiz original real e o mesmo run, ordenados por `proposal`. Não lê o run nem o alvo. Forma inválida resulta em `RETRO_STORE_UNTRUSTED`. |
+| `put(key, record)` | Grava por arquivo temporário e renomeação somente estados anteriores à reserva, enquanto a chave não tem decisão. A recusa `SKIPPED` é publicada como decisão exclusiva. Com decisão existente, devolve `false`, sem efeito. |
+| `reserve(key, intent)` | Publicação exclusiva da intenção completa em `UNKNOWN` como decisão da chave. Devolve `true` para o único vencedor e `false` aos demais, inclusive quando a decisão existente é a recusa. |
+| `update(key, record)` | Transições posteriores à reserva, de `UNKNOWN` para `PARTIAL` ou `CONFIRMED` e de `PARTIAL` para `CONFIRMED`, preservando os campos vinculados e o número registrado. Nunca volta a estado anterior, nem sob concorrência. |
+
+<a id="recomendacoes-da-retrospectiva-isolamento"></a>
+
+**Isolamento do registro.** O diretório do registro, `realpath` nativo de `home` seguido de `.config/fabrica/retro-issues`, avaliado mesmo antes de existir, não pode ser igual à raiz original real do alvo nem à raiz da distribuição em execução, conter uma delas ou estar contido nela. A raiz da distribuição é o `realpath` nativo do pacote que executa a operação, o mesmo fato `distribution` do canal, e nunca é injetada. As comparações seguem a regra de contenção dos [fatos do canal](#recomendacoes-da-retrospectiva-fatos). `prepareRetroIssues`, `retroIssuesStatus` e `publishRetroIssue`, inclusive pela API interna, conferem o isolamento antes de abrir o registro, criar diretório, chamar `current` ou resolver remoto, e `publish` o faz logo depois do canal. A violação resulta em `RETRO_STORE_UNTRUSTED` sem nenhuma gravação no alvo, na distribuição ou no perfil.
+
+**Decisão exclusiva.** Cada chave tem no máximo uma decisão: a intenção de criação, gravada por `reserve`, ou a recusa, gravada por `put`. A decisão é publicada com o registro completo e sem substituição. O registro é escrito num temporário próprio do diretório do registro, sincronizado e fechado, e publicado sob o nome da decisão da chave por operação exclusiva que falha quando o nome existe, como o link físico do temporário, com o mesmo efeito no Windows e no Ubuntu. Renomeação sobre nome existente nunca publica decisão. O temporário é removido no sucesso e na falha, e nenhum link simbólico ou junção é criado. Não há momento em que a decisão exista sem o registro completo.
+
+**Prevalência e interrupção.** A decisão prevalece sobre qualquer registro anterior à reserva. Um `put` tardio, inclusive de um `prepare` que conclui depois da reserva ou de uma prévia restaurada sobre o registro, não substitui nem oculta a decisão e não apaga origem, revisão, prova, identidade do projeto, ator, marcador, `contentDigest`, `intentAt`, `number` ou `url`. `read`, `list`, `status` e `publish` apresentam a decisão no estado mais avançado registrado, inclusive depois de interrupção em qualquer ponto, e ignoram temporários remanescentes. `CONFIRMED` nunca retrocede. Cada estado exige o código correspondente, inclusive `null` em `CONFIRMED`. Cada avanço precisa do recibo imutável correspondente. `PARTIAL` e `CONFIRMED` exigem número inteiro seguro positivo e URL da issue desse número no destino congelado. Incoerência resulta em `RETRO_STORE_UNTRUSTED`. A disposição interna dos arquivos não integra o contrato.
+
+O registro tem exatamente `version: 1`, `key`, `origin` com `root`, `runId` e `proposal`, `revision` e `proof` originais, `project` com `host`, `owner`, `repo`, `id`, `fullName` e `visibility`, `actor`, `state`, `code`, `decision`, `decidedAt`, `preview`, `contentDigest`, `marker`, `intentAt`, `number` e `url`. Campos ainda desconhecidos são `null`. `contentDigest` é o SHA-256 do JSON canônico de título, corpo e labels aprovados. Antes da reserva, os campos vinculados podem ser recalculados. Na reserva, origem, revisão, prova, identidade do projeto e ator são vinculados uma só vez à chave e não mudam mais. Credenciais nunca são gravadas.
+
+<a id="recomendacoes-da-retrospectiva-erros"></a>
+
+### Resultados e falhas
+
+| Código | Condição | Estado ou status |
+| --- | --- | --- |
+| `RETRO_REQUEST_INVALID` | Operação ou argumentos inválidos | `blocked` |
+| `RETRO_ANALYSIS_UNAVAILABLE` | Run ou decisão ausente, raiz ou ID incompatível com o run aberto, triagem incompleta, dono divergente ou análise exigida ausente | `blocked` |
+| `RETRO_DELIVERY_UNVERIFIED` | Entrega ou triagem revalidada não confere com a decisão salva | `blocked` |
+| `RETRO_SCOPE_INVALID` | Análise fora do escopo do produto, inclusive histórica | `blocked` |
+| `RETRO_STORE_UNTRUSTED` | Registro privado inseguro, corrompido, com origem divergente ou sem [isolamento](#recomendacoes-da-retrospectiva-isolamento) do alvo e da distribuição | `blocked` |
+| `RETRO_PROPOSAL_UNKNOWN` | Proposta inexistente na análise válida | `blocked` |
+| `RETRO_OPERATOR_CHANNEL_UNAVAILABLE` | Condições do canal não atendidas | `blocked`, sem rede |
+| `RETRO_READ_DECLINED` | Consentimento de leitura recusado ou credencial não informada | `blocked`, sem rede |
+| `RETRO_APPROVAL_CANCELLED` | Aprovação cancelada | `blocked`, sem registro |
+| `RETRO_TARGET_UNRESOLVED` | Sem remoto GitHub, raiz sem projeto identificável ou decisão do Ship sem vínculo da entrega | `PENDING` |
+| `RETRO_TARGET_AMBIGUOUS` | Remotos distintos, candidato junto de origem incerta ou fork | `PENDING` |
+| `RETRO_TARGET_MISMATCH` | Candidato ou identidade remota diferente do vínculo da entrega Git, divergente ou arquivado | `PENDING` |
+| `RETRO_ACCESS_DENIED` | Acesso negado ou repositório não encontrado | `PENDING` |
+| `RETRO_REVIEW_REQUIRED` | Texto retido pela lista positiva | `PENDING` |
+| `LABEL_SETUP_REQUIRED` | Label ausente antes da criação | `PENDING` |
+| `RETRO_NETWORK_FAILED` | Prazo, rede ou limite antes da reserva | `PENDING` |
+| `RETRO_PREVIEW_CHANGED` | Conteúdo diferente do aprovado antes da reserva | `blocked`, sem escrita |
+| `RETRO_RESULT_UNKNOWN` | Reserva existente, resultado incerto ou reconciliação sem conclusão | `UNKNOWN` |
+| `LABEL_REPAIR_REQUIRED` | Issue criada sem a label | `PARTIAL` |
+| `RETRO_CONSENT_REFUSED` | Recusa humana registrada | `SKIPPED` |
+
+**Efeitos.** `prepare` grava só no registro privado. `status` não grava. `publish` grava no registro e, após aprovação e reserva, faz no máximo um pedido de criação por chave. Nenhuma operação altera o checkpoint do run, a decisão, a análise, a revisão, a promoção ou o digest. Nenhuma operação cria labels, comentários, branches ou PRs, nem executa a recomendação.
+
+**Invariantes.** Toda análise é de produto. A ocorrência é localizada no registro do operador antes de ler a retrospectiva atual ou resolver um remoto. Uma ocorrência reservada nunca é reavaliada contra a árvore ou o remoto atuais, e a reconciliação não pede aprovação nem cria. Na rota Git, nenhum destino diferente do vínculo da entrega é consultado ou escrito. Uma chave tem no máximo um pedido de criação e uma única decisão, de criação ou de recusa, e nenhum estado registrado retrocede. O registro nunca fica dentro do alvo ou da distribuição nem os contém. Sem canal verificado não há rede. Sem aprovação do item não há escrita. Recusa não é reapresentada automaticamente. `UNKNOWN` nunca libera criação. A credencial não sai da memória do processo de `publish`. A classe de dados e o cadastro de roteamento não autorizam publicação. As âncoras das [seções 16](#guias-permanentes-contrato) e [17](#preferencia-por-atribuicao-contrato) continuam resolvendo.
+
+<a id="recomendacoes-da-retrospectiva-retorno"></a>
+
+### Compatibilidade, migração e retorno
+
+Sem conversão de dados. A disposição experimental do registro anterior à distribuição não é lida nem convertida. A triagem mantém forma e gatilhos. Repetir a triagem com a mesma prova e sem análise nova reutiliza a decisão gravada. Análises históricas fora do escopo ou com IDs incompatíveis ficam preservadas e sem permissão de publicação. Decisões do Ship gravadas sem vínculo da entrega continuam válidas para a triagem e ficam `PENDING` com `RETRO_TARGET_UNRESOLVED` para publicação, sem regravação. Para suspender, o operador deixa de usar `publish`, preserva o registro privado e a distribuição que o criou e reconcilia por leitura os itens `UNKNOWN` e `PARTIAL`. Para voltar à distribuição anterior, que não conhece `retro-issues`, basta não usar o comando. Issues não são apagadas, fechadas, reabertas ou editadas. A garantia contra repetição cobre a mesma ocorrência sob a mesma coordenação. [Retorno de versão](#v090-compatibilidade)
+
+<a id="recomendacoes-da-retrospectiva-destinos"></a>
+
+### Destinos das novidades
+
+Cada informação nova tem um único destino, conforme o [mapa de destinos](#guias-permanentes-destinos). Os nomes abaixo são os IDs explícitos a criar, sem versão.
+
+| Informação | Destino | Entrega |
+| --- | --- | --- |
+| Uso atual: preparar, consultar, publicar e escopo do produto | `README.md#recomendacoes-da-retrospectiva` | Preparação |
+| O mesmo uso em inglês | `README.en.md#retrospective-recommendations` | GREEN |
+| Sintaxe, saídas, estados, códigos e saída de processo | `docs/cli.md#recomendacoes-da-retrospectiva` | GREEN |
+| Conta do operador, distribuição no perfil e credencial no Windows e no Ubuntu | `docs/installation.md#operador-da-publicacao` | GREEN |
+| Escopo do produto e fronteira de autoridade | `docs/arquitetura.md#escopo-da-retrospectiva` | GREEN |
+| Reconciliação de `UNKNOWN` e `PARTIAL`, suspensão e retorno | `docs/recovery.md#recomendacoes-pendentes` | GREEN |
+| Escopo, pertinência e chamada do preparo | `retro/SKILL.md` e `retro/references/protocol.md` | GREEN |
+| Ponto de encerramento dos dois donos e obtenção do vínculo da entrega Git | `tdd-orchestrator/SKILL.md`, `ship/SKILL.md` e `ship/references/integrated-delivery.md` | GREEN |
+| Módulos novos no pacote | `package.json#files` | GREEN |
+| Regras normativas | Esta seção | Preparação |
+
+As referências e âncoras das seções 16 e 17, inclusive as do exemplo `examples/cadastro-por-atribuicao.json`, permanecem. Nenhum exemplo novo é criado fora dos guias. O README em português é atualizado na preparação com links apenas para destinos existentes. Os destinos entregues no GREEN são conferidos a partir dessa entrega.
+
+**Inaplicável, com motivo.** Mudança no esquema de roteamento, novo agente, nova análise, criação de labels, comentários, automação sem aprovação e serviço permanente: fora do escopo aprovado. Prova com GitHub real: depende de autorização específica para um repositório de teste e não integra esta entrega.

@@ -10,6 +10,7 @@ const DECISION = ['schema_version','run_id','delivery_revision','delivery_report
 const REPORT = ['run_id','delivery_revision','status','sources','findings','proposals','limitations','next_action'];
 const text = v => typeof v === 'string' && v.trim().length > 0;
 const id = v => text(v) && v === v.trim() && !/[\x00-\x1f\x7f]/.test(v);
+export const validProposalId = value => text(value) && value === value.trim() && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
 const hash = v => typeof v === 'string' && HASH.test(v);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const message = e => e instanceof Error ? e.message : 'Invalid retrospective data';
@@ -122,23 +123,54 @@ export function validateRetro(root,decision,report,options) {
   } catch (error) { return {ok:false,errors:[message(error)]}; }
 }
 
+/**
+ * Every finding and proposal belongs to the delivered product: findings declare
+ * `category: "product"` and proposals declare `target: "product"`. The declaration
+ * is necessary, not sufficient; the coordinator checks the meaning against the
+ * product evidence. No word list decides relevance.
+ */
+export function checkProductScope(report) {
+  requireValue(report !== null && typeof report === 'object' && !Array.isArray(report), 'Analysis outside product scope: report object required');
+  for (const field of ['findings','proposals'])
+    requireValue(!Object.hasOwn(report,field) || Array.isArray(report[field]), `Analysis outside product scope: ${field} array required`);
+  for (const finding of report.findings ?? [])
+    requireValue(finding !== null && typeof finding === 'object' && finding.category === 'product', 'Finding outside product scope: category product required');
+  for (const proposal of report.proposals ?? [])
+    requireValue(proposal !== null && typeof proposal === 'object' && Object.hasOwn(proposal,'target') && proposal.target === 'product', 'Proposal outside product scope: target product required');
+}
+
 export function checkAnalysis(root, decision, report) {
+  verifyAnalysis(root, decision, report, false);
+}
+
+// Only for replaying an unchanged triage without a new report. The old decision
+// may be returned, but the stored report never becomes eligible for publication.
+export function checkStoredAnalysis(root, decision, report) {
+  verifyAnalysis(root, decision, report, true);
+}
+
+function verifyAnalysis(root, decision, report, stored) {
   assertRetroJSON(report);
   requireValue(decision.decision_status === 'COMPLETE' && decision.required === true, 'Complete required triage before analysis');
   closed(report,REPORT);
   requireValue(report.status === 'COMPLETE' && report.run_id === decision.run_id && report.delivery_revision === decision.delivery_revision, 'Complete analysis for current run and revision required');
   proofs(root,report.sources,'Report sources');
   requireValue(Array.isArray(report.findings), 'Findings array required');
+  const legacy = stored && Array.isArray(report.proposals) &&
+    report.proposals.every(proposal => proposal && !Object.hasOwn(proposal,'target'));
+  if (!legacy) checkProductScope(report);
+  const categories = legacy ? ['product','environment','instruction','execution'] : ['product'];
   for (const finding of report.findings) {
     closed(finding,['category','evidence','consequence','cause'],['recurrence']);
-    requireValue(['product','environment','instruction','execution'].includes(finding.category) && text(finding.consequence) && text(finding.cause) && (!Object.hasOwn(finding,'recurrence') || text(finding.recurrence)), 'Invalid finding category or description');
+    requireValue(categories.includes(finding.category) && text(finding.consequence) && text(finding.cause) && (!Object.hasOwn(finding,'recurrence') || text(finding.recurrence)), 'Invalid finding category or description');
     proofs(root,finding.evidence,'Finding evidence');
   }
   requireValue(Array.isArray(report.proposals) && report.proposals.length <= 3, 'At most three proposals allowed');
+  const proposalId = legacy ? id : validProposalId;
   const seen = new Set();
   for (const proposal of report.proposals) {
-    closed(proposal,['id','evidence','action','priority','success_criterion']);
-    requireValue(id(proposal.id) && !seen.has(proposal.id) && text(proposal.action) && text(proposal.success_criterion) && ['high','medium','low'].includes(proposal.priority), 'Invalid or duplicate proposal');
+    closed(proposal,['id','evidence','action','priority','success_criterion',...(legacy ? [] : ['target'])]);
+    requireValue(proposalId(proposal.id) && !seen.has(proposal.id) && text(proposal.action) && text(proposal.success_criterion) && ['high','medium','low'].includes(proposal.priority), 'Invalid or duplicate proposal');
     seen.add(proposal.id);
     proofs(root,proposal.evidence,'Proposal evidence');
   }

@@ -5,14 +5,13 @@ import { createHash } from 'node:crypto';
 import { realDirectory, routingError, routingErrorCode } from './routing-authority.mjs';
 import { validArchivedReceipt } from './routing-decision.mjs';
 import {
-  defaultsFields, fields, hash, id, maxBytes, parseRoutingJson, requireValid,
+  assignmentMap, defaultsFields, fields, hash, id, maxBytes, parseRoutingJson, requireValid,
   restrictions, selector, topFields, topOptional, validateDefaults, validateProject,
   validateRegistry, validateTargets,
 } from './routing-schema.mjs';
-import { matches, preferenceChain } from './routing-policy.mjs';
+import { generalOrigins as originsInOrder, matches, preferenceChain } from './routing-policy.mjs';
 
 const projectFile = '.factory/routing.json';
-const originsInOrder = ['demand', 'personalProject', 'personalGlobal', 'defaults'];
 const listFields = ['allowedTargets', 'allowedProviders', 'allowedData'];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const has = (value, key) => value != null && Object.hasOwn(value, key);
@@ -242,9 +241,19 @@ export function routingForBegin(root, plan) {
   if (projectRestrictions) origins.projectRestrictions = {
     ...projectRestrictions, restrictions: normalize.restrictions(projectRestrictions.restrictions),
   };
+  // Every map entry is resolved with the other references, before the filters, even keys this run will not use.
+  const assignment = registry.preferByAssignment && Object.entries(registry.preferByAssignment)
+    .map(([key, name]) => [key, normalize.selector({ target: name }).target]);
   const policy = { strategy, qualityClasses, floors, ...materialize(registry.targets, origins, exact), ...(exact && { exact }) };
   const { preferences } = preferenceChain(policy.targets, selectors);
   const body = { version: 1, policy, origins, preferences };
+  if (assignment) {
+    // Targets excluded by the filters become null only after materialize.
+    const allowed = new Set(policy.targets.map(target => target.id));
+    body.version = 2;
+    body.assignmentPreferences = Object.fromEntries(assignment.map(([key, canonical]) =>
+      [key, allowed.has(canonical) ? canonical : null]));
+  }
   return { ...body, digest: sha256(canonicalJson(body)) };
 }
 
@@ -260,6 +269,7 @@ export function verifyLiveRouting(root, snapshot) {
   const project = loadProject(root);
   const normalize = normalizer(registry);
   normalize.selector(registry.prefer);
+  for (const name of Object.values(registry.preferByAssignment ?? {})) normalize.selector({ target: name });
   for (const entry of Object.values(registry.projects ?? {})) normalize.selector(entry.prefer);
   const { policy, origins } = snapshot;
   requireValid(project?.hash === origins.projectRestrictions?.hash);
@@ -312,7 +322,12 @@ export function validateRoutingCheckpoint(state, root, runId) {
   try {
     requireValid(!has(state, 'options') && state.root === root && state.runId === runId);
     requireValid(!has(state, 'adapter') || state.adapter === 'paseo');
-    fields(state.routing, { version: versionOne, policy: Boolean, origins: Boolean, preferences: Array.isArray, digest: hash });
+    // v2 differs from v1 only by the frozen per-assignment map.
+    const v2 = has(state.routing, 'version') && state.routing.version === 2;
+    fields(state.routing, {
+      version: value => value === (v2 ? 2 : 1), policy: Boolean, origins: Boolean, preferences: Array.isArray, digest: hash,
+      ...(v2 && { assignmentPreferences: Boolean }),
+    });
     const { digest, ...body } = state.routing;
     const { policy, origins, preferences } = body;
     const originFields = { version: versionOne, hasPreference: value => typeof value === 'boolean' };
@@ -328,6 +343,8 @@ export function validateRoutingCheckpoint(state, root, runId) {
     requireValid(policy.targets.length <= 512 && policy.targets.every(target => target.adapter === (state.adapter ?? 'paseo')));
     const { targets, effective } = materialize(policy.targets, origins, policy.exact);
     requireValid(same(targets, policy.targets) && same(effective, policy.effective));
+    const known = new Set(targets.map(target => target.id));
+    requireValid(!v2 || assignmentMap(body.assignmentPreferences, value => value === null || known.has(value)));
     requireValid(state.capacity === effective.capacity && state.limit === effective.limit &&
       state.maxCost === (effective.maxCost ?? null) && same(state.allowedProviders, effective.allowedProviders));
     requireValid(preferences.length === originsInOrder.length);

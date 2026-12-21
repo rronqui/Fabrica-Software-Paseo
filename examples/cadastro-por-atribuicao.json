@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "targets": [
+    {
+      "id": "destino-ficticio",
+      "adapter": "paseo",
+      "authority": "autoridade-ficticia",
+      "provider": "provedor-ficticio",
+      "service": "servico-ficticio",
+      "model": "modelo-ficticio",
+      "effort": "normal",
+      "mode": "modo-ficticio",
+      "qualityClass": 2,
+      "allowedData": [
+        "synthetic"
+      ],
+      "cost": {
+        "amount": 1,
+        "unit": "execution",
+        "currency": "USD"
+      }
+    },
+    {
+      "id": "destino-ficticio-revisao",
+      "adapter": "paseo",
+      "authority": "autoridade-ficticia",
+      "provider": "provedor-ficticio",
+      "service": "servico-ficticio",
+      "model": "modelo-ficticio-revisao",
+      "effort": "normal",
+      "mode": "modo-ficticio",
+      "qualityClass": 3,
+      "allowedData": [
+        "synthetic"
+      ],
+      "cost": {
+        "amount": 3,
+        "unit": "execution",
+        "currency": "USD"
+      }
+    }
+  ],
+  "aliases": {
+    "revisor-ficticio": "destino-ficticio-revisao"
+  },
+  "preferByAssignment": {
+    "review-requirements": "revisor-ficticio"
+  }
+}

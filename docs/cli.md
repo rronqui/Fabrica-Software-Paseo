@@ -2,22 +2,24 @@
 
 [Roteiro vigente](../README.md#uso-vigente) · [Tutorial legado](paseo.md) · [Recuperação](recovery.md)
 
-Execute a CLI da raiz da distribuição. Nas sintaxes abaixo, `ALVO` é a pasta original do projeto e `ID` é o identificador da demanda, igual a `runId` no plano. Coloque caminhos com espaços entre aspas. Use `node bin/factory.mjs --version` para ler a versão do manifesto local. A CLI 0.8.0 exige planos legados com `options`. Os comandos de roteamento deste guia pertencem ao escopo da v0.9.0.
+Execute a CLI da raiz da distribuição. Nas sintaxes abaixo, `ALVO` é a pasta original do projeto e `ID` é o identificador da demanda, igual a `runId` no plano. Coloque caminhos com espaços entre aspas. Use `node bin/factory.mjs --version` para ler a versão do [manifesto](../package.json).
 
 ## Consultar sem delegar
 
 ```sh
 node bin/factory.mjs --version
-node bin/factory.mjs summary ALVO ID
-node bin/factory.mjs status ALVO ID
-node bin/factory.mjs balance entrada.json
+node bin/factory.mjs summary "ALVO" ID
+node bin/factory.mjs status "ALVO" ID
+node bin/factory.mjs balance "ARQUIVO_BALANCO"
 ```
 
 `--version` imprime apenas a versão. No legado, `summary` inclui a próxima ação em `handoff.nextAction`. No modo roteado, `summary` retorna `version`, `revision`, `stages` e `promotion`. A revisão numérica é a geração confirmada do checkpoint. `promotion: "recorded"` indica que existe um registro de promoção. Consulte `status` em privado para ler o estado completo. `balance` lê [observações locais anonimizadas](metrics.md). Essas consultas dispensam o Paseo.
 
-## Ensaio local T16
+<a id="ensaio-local-t16"></a>
 
-Para o ensaio sem rede, use um alvo temporário vazio e um perfil descartável fora do alvo. Trabalhe da raiz de uma cópia descartável da distribuição, separada dos dois. O [ensaio de abertura no README](../README.md#v090-t16-uso) explica como passar os caminhos entre aspas e conferir a abertura e as leituras locais.
+## Ensaio local de roteamento
+
+Para o ensaio sem rede, use um alvo temporário vazio e um perfil descartável fora do alvo. Trabalhe da raiz de uma cópia descartável da distribuição, separada dos dois. O [ensaio de abertura no README](../README.md#ensaio-roteado) explica como passar os caminhos entre aspas e conferir a abertura e as leituras locais.
 
 Aponte `HOME` em POSIX ou `USERPROFILE` no Windows para o perfil descartável desse processo. Use permissões privadas em POSIX e ACL privada no Windows. Copie [o cadastro fictício](../examples/cadastro-ficticio.json) para `.config/fabrica/routing.json` nesse perfil como arquivo regular, sem redirecionamento nem hardlink. Use [o plano roteado](../examples/plano-roteado.json) fornecido na distribuição.
 
@@ -42,7 +44,7 @@ Crie um arquivo temporário `balanco.json` fora do alvo com esta observação de
 Substitua `ALVO` e `ARQUIVO_BALANCO` pelos caminhos preparados.
 
 ```text
-node bin/factory.mjs begin "ALVO" demo-roteado examples/plano-roteado.json
+node bin/factory.mjs begin "ALVO" demo-roteado "examples/plano-roteado.json"
 node bin/factory.mjs status "ALVO" demo-roteado
 node bin/factory.mjs summary "ALVO" demo-roteado
 node bin/factory.mjs balance "ARQUIVO_BALANCO"
@@ -67,7 +69,9 @@ A [consulta fictícia](../examples/consulta.json) é uma entrada v1 para RED com
 | `ROUTING_PLAN_INVALID` | ID do run, escopo e ausência de `options` no plano com `routing`. |
 | `ROUTING_POLICY_EMPTY` ou `ROUTING_COST_BASIS` | Interseção de restrições e base de preço única compatível com o teto. |
 
-Essas recusas saem com código 1 antes da abertura. As entradas v1 têm limites de 1 MiB, 32 níveis, 512 itens por coleção e 32 saltos de alias quando aplicável. O legado continua aceitando [o plano com `options`](../examples/plano.json) e mantém seu formato de resumo. [Contrato da T16](../contracts/interface-contract.md#v090-t16-contrato)
+Essas recusas saem com código 1 antes da abertura. As entradas v1 têm limites de 1 MiB, 32 níveis, 512 itens por coleção e 32 saltos de alias quando aplicável. O legado continua aceitando [o plano com `options`](../examples/plano.json) e mantém seu formato de resumo. [Contrato do ensaio local](../contracts/interface-contract.md#v090-t16-contrato)
+
+<a id="operacao-roteada"></a>
 
 ## Conduzir uma demanda
 
@@ -104,13 +108,50 @@ Cada intenção roteada consome uma unidade de `limit`, inclusive quando termina
 
 No cadastro privado `~/.config/fabrica/routing.json`, informe o ID nativo de modo fornecido pelo provedor. `defaultMode` confirma o ID padrão. Para confirmar um ID alternativo, use o inspetor de provedores existente. O campo `modes` apresenta títulos, dos quais a Fábrica não infere IDs. [Cadastro](../contracts/interface-contract.md#v090-routing-schema)
 
-Em um run roteado local e `READY` com o inventário da abertura, prepare uma consulta JSON v1 com `version`, `assignment` e `dataClass`. Use a etapa e a classe autorizada que pretende avaliar. Rode `routing simulate ALVO ID CONSULTA.json` pela CLI. Consulte `decision`, `error` e `queries`. A saída 0 indica escolha hipotética com `observed: null`. A saída 1 indica bloqueio. Quando precisa do catálogo, a decisão consulta provedores uma vez e modelos até uma vez por provedor relevante. `queries` contém apenas `providers` e `models`, inclusive em erro. A simulação preserva o checkpoint e não reserva, cria workspace ou abre sessão. [Consulta e limites](../contracts/interface-contract.md#v090-routing-decision)
+Em um run roteado local e `READY` com o inventário da abertura, use a [consulta fictícia](../examples/consulta.json) como referência para o JSON v1 com `version`, `assignment` e `dataClass`. Informe a etapa e a classe autorizada que pretende avaliar.
+
+```sh
+node bin/factory.mjs routing simulate "ALVO" ID "CONSULTA.json"
+```
+
+Consulte `decision`, `error` e `queries`. A saída 0 indica escolha hipotética com `observed: null`. A saída 1 indica bloqueio. Quando precisa do catálogo, a decisão consulta provedores uma vez e modelos até uma vez por provedor relevante. `queries` contém apenas `providers` e `models`, inclusive em erro. A simulação preserva o checkpoint e não reserva, cria workspace ou abre sessão. [Consulta e limites](../contracts/interface-contract.md#v090-routing-decision)
 
 Em `decision.considered`, `modeVerification: "unverified"` indica que o destino chegou à avaliação de modo e o catálogo não confirmou seu ID, mesmo se o custo o excluir depois. Uma lista exaustiva válida de IDs que exclua o modo gera `MODE_INCOMPATIBLE`. Confira o ID cadastrado antes de prosseguir. A escolha hipotética não autoriza envio.
 
 Em `ROUTING_QUERY_INVALID`, confira o verbo, os argumentos e o JSON. Em `ROUTING_RUN_INELIGIBLE`, confira a pasta original, o ID e o estado do run. Se o catálogo falhar, confira a conexão autorizada.
 
+<a id="catalogo-e-modos"></a>
+
+#### Catálogo e modos
+
+O catálogo compara IDs de modelo literalmente. Se `modelo-demo` e `modelo-demo[1m]` forem oferecidos, a configuração do primeiro continua escolhendo o ID simples. Se a oferta tiver apenas a variante, a configuração do modelo simples recebe `MODEL_ABSENT`. Em `CATALOG_ERROR`, confira na origem a estrutura da resposta e os IDs de modelo e de esforço antes de repetir a consulta. Para interpretar a verificação do modo, confira `decision.considered` conforme a seção acima. [Contrato do catálogo](../contracts/interface-contract.md#v090-ac07-g-contrato)
+
+<a id="preferencia-por-atribuicao"></a>
+
+#### Preferência por atribuição
+
+O membro opcional `preferByAssignment` na raiz do cadastro privado indica um destino preferido por etapa. As chaves são exatamente `draft`, `requirements`, `architecture`, `RED`, `GREEN`, `review-technical`, `review-requirements` e `validate`, de 1 a 8 por cadastro. Cada valor é o ID ou alias de um destino cadastrado, e a mesma referência pode servir a várias chaves.
+
+Por exemplo, acrescente o membro `"preferByAssignment": { "review-requirements": "revisor-ficticio" }` à raiz de um cadastro que já contenha esse destino ou alias.
+
+O [cadastro por atribuição](../examples/cadastro-por-atribuicao.json) traz um exemplo completo, com dois destinos fictícios, um alias e o mapa parcial. Ele abre com o [plano roteado](../examples/plano-roteado.json) em um perfil descartável. A CLI recusa o campo em qualquer nível do plano, inclusive no legado. O arquivo `.factory/routing.json` do alvo, as entradas de `projects` e os padrões distribuídos também recusam o campo.
+
+A consulta de `routing simulate` e `routing explain` continua no formato v1. Em um run aberto com o mapa, o envelope traz `version: 2` e `decision.preferences` lista cinco posições na ordem `demand`, `personalAssignment`, `personalProject`, `personalGlobal` e `defaults`, cada uma com apenas `origin` e `outcome`. `applied` indica a origem que restringiu a escolha. `incompatible` indica que o destino preferido não estava entre os elegíveis, inclusive quando foi excluído na abertura, e a escolha seguiu as origens seguintes e a classificação `balanced`. `absent` indica origem sem preferência para a etapa. Um bloqueio anterior à cadeia mantém a lista vazia. Antes de ler um snapshot válido, inclusive em erro, e em runs abertos sem o mapa, o envelope continua `version: 1`, com quatro posições. A saída não mostra o alias nem o seletor bruto.
+
+| Código | Causa e ação |
+| --- | --- |
+| `ROUTING_REGISTRY_INVALID` | Mapa vazio, chave fora das oito ou com outra caixa, valor que não seja ID, ou membro repetido. Corrija o JSON do cadastro. |
+| `ROUTING_REFERENCE_INVALID` | Valor que não nomeia destino ou alias cadastrado, inclusive ID de provedor, ou alias cíclico. Corrija a referência. Todas as chaves são conferidas, mesmo as que o run não usa. |
+| `ROUTING_PLAN_INVALID`, `ROUTING_PROJECT_INVALID`, `ROUTING_DEFAULTS_INVALID` | O campo apareceu fora do cadastro pessoal. Remova-o dessa origem. |
+| `ROUTING_CHECKPOINT_INVALID` | Snapshot, decisão ou recibo incoerente com o mapa congelado. Preserve os arquivos e siga a [recuperação](recovery.md#checkpoint). |
+
+A preferência não amplia a autorização nem relaxa `exact`, piso, dados ou custo. Editar o mapa afeta apenas runs abertos depois. [Regras da preferência](../contracts/interface-contract.md#preferencia-por-atribuicao-contrato)
+
+### Primeiro envio
+
 Antes de operar sessões roteadas, defina `FABRICA_ROUTING_HOST_ID` e `FABRICA_ROUTING_DATA_CLASS` no ambiente confiável, com o ID do host real e a classe dos dados acessíveis. Confira o `PASEO_HOME` autorizado e o workspace existente na raiz canônica do alvo. A descoberta inicial só usa o `PASEO_WORKSPACE_ID` confiável para desempatar entradas da mesma raiz se o ID for válido e único na lista. Uma identidade inicial inconclusiva produz `ROUTING_IDENTITY_UNVERIFIED` antes da reserva. As próximas etapas usam o vínculo fixado pela primeira intenção. A admissão retorna `ROUTING_DISPATCH_BLOCKED` para host ou classe ausentes ou malformados e `ROUTING_CONTEXT_INVALID` se divergirem da intenção original. A autorização, a política, o orçamento e o veto vigente do cadastro continuam valendo. [Operação e contexto](../contracts/interface-contract.md#v090-t15-contrato) · [Resolução do workspace](../contracts/interface-contract.md#v090-resolucao-workspace)
+
+Identifique a próxima etapa em `status` e use o verbo correspondente da [matriz de comandos](#matriz-de-comandos). A primeira reserva vincula a intenção ao contexto e à escolha autorizados. Se o envio ficar inconclusivo, preserve a reserva e [reconcilie a tentativa original](recovery.md#resposta-incerta).
 
 ### Revisar e retomar
 
@@ -129,4 +170,44 @@ A releitura após falta de acesso usa `review` com um único eixo e `--retry`. E
 
 Lista vazia, timeout ou ambiguidade mantêm a reserva inconclusiva. O Paseo v1 carece de prova definitiva de ausência após invocar o início. A desistência local comprovada antes de invocar o início pode fundamentar a retomada.
 
-Em `ROUTING_STALE`, confira inventário e revisão antes de retomar. Em `ROUTING_RESERVATION_CONFLICT`, interrompa a ação e confira a geração vencedora. Para leitura inválida ou retorno de versão, suspenda novos envios, preserve o checkpoint e reconcilie na distribuição compatível. A 0.8.0 recusa o checkpoint roteado v2. Instale a versão de retorno em pasta separada e faça a passagem revalidada para um novo run autorizado quando necessário. [Compatibilidade e retorno](../contracts/interface-contract.md#v090-compatibilidade)
+Em `ROUTING_STALE`, confira inventário e revisão antes de retomar. Em `ROUTING_RESERVATION_CONFLICT`, interrompa a ação e confira a geração vencedora. Para leitura inválida ou retorno de versão, suspenda novos envios, preserve o checkpoint e reconcilie na distribuição compatível. [Compatibilidade e retorno](recovery.md#compatibilidade)
+
+<a id="recomendacoes-da-retrospectiva"></a>
+
+## Recomendações da retrospectiva
+
+Depois de uma análise válida gravada com `retro`, as recomendações de produto podem virar issues no GitHub do projeto atendido. Rode da raiz da distribuição confiável, substituindo `ALVO`, `ID` e `PROPOSTA`:
+
+```sh
+node bin/factory.mjs retro-issues prepare "ALVO" ID
+node bin/factory.mjs retro-issues status "ALVO" ID
+node bin/factory.mjs retro-issues publish "ALVO" ID PROPOSTA
+```
+
+`prepare` monta as prévias no registro privado `~/.config/fabrica/retro-issues/`, sem rede. `status` mostra a situação de cada proposta, sem rede e sem gravar. `publish` é interativo, por proposta, e só funciona no canal protegido do [operador da publicação](installation.md#operador-da-publicacao). A aridade é exata: `prepare` e `status` recebem três argumentos e `publish` quatro. Operação desconhecida, argumento ausente ou extra, ID do run não portátil ou ID de proposta inválido produzem `RETRO_REQUEST_INVALID`. O ID da proposta deve ser texto não vazio, sem espaços nas pontas, caracteres Unicode de controle ou formatação nem separadores de linha ou parágrafo. A mesma regra vale na análise e no registro.
+
+A saída é uma única linha JSON com `version`, `operation`, `status` (`ok`, `skipped` ou `blocked`), `items` e `error`. Cada item traz `proposal`, `state`, `code`, `preview` (só em `AWAITING_APPROVAL`) e `issue` (só em `CONFIRMED` e `PARTIAL` com número conhecido). `prepare` e `status` saem 0 mesmo com pendências e com `skipped` quando a decisão dispensa análise, há opção de não participar ou não há propostas. `publish` sai 0 somente com `CONFIRMED` ou com recusa registrada em `SKIPPED`. Bloqueios saem 1.
+
+| Estado | Próxima ação |
+| --- | --- |
+| `AWAITING_APPROVAL` | Prévia pronta. O operador executa `publish`. |
+| `PENDING` | Resolva o motivo em `code` e repita `prepare`. |
+| `SKIPPED` | Recusa registrada. Não é reapresentada. |
+| `UNKNOWN` | Resultado incerto. Repita `publish` só para reconciliar por leitura. |
+| `PARTIAL` | Issue criada sem a label. Acrescente a label manualmente e repita `publish`. |
+| `CONFIRMED` | Número e link verificados. Repetir não cria nem comenta. |
+
+| Código | Causa e ação |
+| --- | --- |
+| `RETRO_ANALYSIS_UNAVAILABLE`, `RETRO_DELIVERY_UNVERIFIED` | Falta run, triagem, análise ou prova atual, ou o alvo mudou de caminho. Confira a raiz e o ID originais do run. `retro-issues` não aceita raiz UNC. `prepare` e `status` retornam `RETRO_ANALYSIS_UNAVAILABLE` antes de resolver esse caminho. A revalidação também falha se os gatilhos ou `required` divergirem da triagem ou se o vínculo Git gravado não conferir com o [contexto da entrega](../contracts/interface-contract.md#recomendacoes-da-retrospectiva-vinculo). Conclua a retrospectiva no alvo original. |
+| `RETRO_SCOPE_INVALID` | A análise tem item fora do produto, inclusive análise histórica. Ela fica preservada e não autoriza publicação. |
+| `RETRO_STORE_UNTRUSTED` | Registro privado com link, junção, forma inválida, confirmação sem recibo ou vínculo válido, origem divergente ou sobreposição com o alvo ou a distribuição. Escritas suspensas. Verifique se o diretório do registro coincide com uma dessas raízes, contém uma delas ou está dentro dela. Mantenha o registro separado de ambas. Na CLI, `publish` verifica primeiro o canal e pode retornar `RETRO_OPERATOR_CHANNEL_UNAVAILABLE` antes de informar a sobreposição. |
+| `RETRO_TARGET_UNRESOLVED` | Raiz não identificada, nenhum remoto GitHub aceito ou entrega Git sem vínculo. Confira a raiz do projeto, o remoto e a triagem do Ship. |
+| `RETRO_TARGET_AMBIGUOUS` | Repositórios GitHub distintos, fork ou um único repositório GitHub reconhecido junto de uma origem incerta. Confira o destino e revise o `.git/config` em busca de URLs do GitHub não reconhecidas ou com credencial, aspas ou barras invertidas em qualquer posição da URL de um remoto (inclusive em caminhos locais do Windows), continuações de linha, `include`, `includeIf`, `insteadOf` ou `pushInsteadOf`. Também tornam a raiz incerta uma declaração de `core.worktree`, um valor de `core.bare` que não seja comprovadamente falso ou `extensions.worktreeConfig` que possa exigir configuração adicional. Elimine a ambiguidade e repita `prepare`. |
+| `RETRO_TARGET_MISMATCH` | Destino ou identidade diferente do vínculo da entrega Git, repositório arquivado ou issues desativadas. Confira o remoto, o vínculo do Ship e as configurações do repositório. |
+| `RETRO_REVIEW_REQUIRED` | Texto retido pela lista positiva. Menções a segurança, inclusive `security`, e indícios de link na ação ou no critério de sucesso, inclusive endereços sem esquema como `www.exemplo.invalid`, `exemplo.invalid` ou `192.0.2.1`, impedem a prévia. Revise a proposta em privado. |
+| `RETRO_ACCESS_DENIED`, `LABEL_SETUP_REQUIRED`, `RETRO_NETWORK_FAILED` | Acesso negado, label `factory:retrospective` ausente ou rede, prazo ou limite antes da reserva. Um login inseguro na resposta também bloqueia a aprovação com `RETRO_NETWORK_FAILED`. Resolva e repita. |
+| `RETRO_OPERATOR_CHANNEL_UNAVAILABLE`, `RETRO_READ_DECLINED`, `RETRO_APPROVAL_CANCELLED`, `RETRO_PREVIEW_CHANGED` | Sem canal protegido, leitura recusada, aprovação cancelada ou conteúdo, ator ou destino alterado depois da aprovação. Em pipe ou automação, `publish` retorna `RETRO_OPERATOR_CHANNEL_UNAVAILABLE` antes de resolver caminhos. Nada foi escrito. |
+| `RETRO_RESULT_UNKNOWN`, `LABEL_REPAIR_REQUIRED`, `RETRO_CONSENT_REFUSED`, `RETRO_PROPOSAL_UNKNOWN` | Resultado incerto, label omitida, recusa registrada ou proposta inexistente. Veja a [recuperação](recovery.md#recomendacoes-pendentes). |
+
+Mensagens não trazem credencial, caminho pessoal, evidência nem texto retido. [Regras e códigos](../contracts/interface-contract.md#recomendacoes-da-retrospectiva-contrato)
