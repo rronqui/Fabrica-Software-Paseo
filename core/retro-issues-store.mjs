@@ -178,9 +178,20 @@ export function openRetroIssueStore({ home }) {
     const temp = file(`.tmp-${key}-${randomBytes(8).toString('hex')}`);
     const fd = fs.openSync(temp, 'wx', 0o600);
     try {
-      fs.writeSync(fd, JSON.stringify(value));
-      fs.fsyncSync(fd);
-    } finally { fs.closeSync(fd); }
+      try {
+        const bytes = Buffer.from(JSON.stringify(value));
+        let offset = 0;
+        while (offset < bytes.length) {
+          const count = fs.writeSync(fd, bytes, offset, bytes.length - offset);
+          trust(count > 0);
+          offset += count;
+        }
+        fs.fsyncSync(fd);
+      } finally { fs.closeSync(fd); }
+    } catch (error) {
+      discard(temp);
+      throw error;
+    }
     return temp;
   }
 

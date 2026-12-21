@@ -94,7 +94,7 @@ export function triage(run, input) {
 
 /**
  * Read-only view of the recorded retrospective for the post-delivery issue flow.
- * Revalidates the delivery through the same path as triage, returns the recorded
+ * Revalidates the delivery and triage evidence, returns the recorded
  * decision unchanged (including delivery_proof.target) and reapplies the analysis
  * checks, product scope included. Never writes the checkpoint.
  */
@@ -110,6 +110,16 @@ export function currentRetro(run) {
   let delivery;
   try {
     delivery = currentDelivery(run, state, owner, proof.reportPath, proof.contextPath);
+    // The checkpoint stores active triggers instead of the original boolean flags.
+    const { reason, evidence, opt_out, triggers } = decision;
+    checkTriageEvidence(state.root, state.alignment.route, {
+      reason, evidence, opt_out,
+      requested: triggers.includes('requested'),
+      first_pilot: triggers.includes('first_pilot'),
+      significant_failure: triggers.includes('significant_failure'),
+      significant_rework: triggers.includes('significant_rework'),
+      user_unblock: triggers.includes('user_unblock'),
+    });
   } catch (error) {
     throw retroError('RETRO_DELIVERY_UNVERIFIED', error.message);
   }

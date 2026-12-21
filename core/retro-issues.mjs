@@ -330,6 +330,13 @@ function networkBudget(clock) {
     return value;
   };
   net.exhausted = () => total >= TOTAL_LIMIT_MS;
+  // The adapter already bounds each request. Cap it further near the shared deadline.
+  net.fetch = (url, init) => {
+    const remaining = TOTAL_LIMIT_MS - total;
+    if (remaining >= CALL_LIMIT_MS) return fetch(url, init);
+    const signal = AbortSignal.any([init.signal, AbortSignal.timeout(Math.max(0, Math.floor(remaining)))]);
+    return fetch(url, { ...init, signal });
+  };
   return net;
 }
 
@@ -388,7 +395,7 @@ async function reconcile(record, { operator, github, clock, store }) {
   if (!plain(grant) || !text(grant.credential)) return keep('RETRO_READ_DECLINED');
   const net = networkBudget(clock);
   try {
-    const client = github({ host, credential: grant.credential });
+    const client = github({ host, credential: grant.credential, fetch: net.fetch });
     const repository = await net(() => client.getRepository({ owner, repo }));
     if (!plain(repository) || repository.id !== id || !sameName(repository.fullName, fullName)) return keep();
     if (record.number !== null) {
@@ -470,7 +477,7 @@ export async function publishRetroIssue(request, deps = {}) {
   if (!plain(grant) || !text(grant.credential)) return blocked('publish', 'RETRO_READ_DECLINED');
   const net = networkBudget(clock);
   let client;
-  try { client = github({ host: project.host, credential: grant.credential }); } catch { return pendingPublish(proposal, 'RETRO_NETWORK_FAILED'); }
+  try { client = github({ host: project.host, credential: grant.credential, fetch: net.fetch }); } catch { return pendingPublish(proposal, 'RETRO_NETWORK_FAILED'); }
   const remote = await checkRemote(client, net, project, first.view);
   if (remote.code) return pendingPublish(proposal, remote.code);
   const destination = { host: project.host, fullName: remote.repository.fullName, id: remote.repository.id,

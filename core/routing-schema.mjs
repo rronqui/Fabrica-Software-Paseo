@@ -83,6 +83,8 @@ export function parseRoutingJson(bytes) {
   return JSON.parse(source);
 }
 
+const hasAssignmentPreference = value => record(value) && Object.hasOwn(value, 'preferByAssignment');
+
 export function readBeginPlan(file, runId, target) {
   let input;
   try { input = readPlanBytes(file, target); }
@@ -91,8 +93,14 @@ export function readBeginPlan(file, runId, target) {
   if (input.oversizedRouting) throw Error('ROUTING_PLAN_INVALID');
   const source = input.bytes.toString('utf8');
   if (!input.routing) {
-    try { return JSON.parse(source); }
+    let plan;
+    try { plan = JSON.parse(source); }
     catch { throw Error('Plano inválido.'); }
+    if (hasAssignmentPreference(plan) || hasAssignmentPreference(plan?.options) ||
+        (Array.isArray(plan?.options) && plan.options.some(hasAssignmentPreference))) {
+      throw Error('ROUTING_PLAN_INVALID');
+    }
+    return plan;
   }
   try {
     requireValid(!inspectJson(source));

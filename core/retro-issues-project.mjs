@@ -32,6 +32,8 @@ function scanConfig(text) {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith('#') || line.startsWith(';')) continue;
+    // A continued value can hide a second remote across physical lines.
+    if (line.endsWith('\\')) { uncertain = true; continue; }
     if (line.startsWith('[')) {
       const header = /^\[\s*([A-Za-z0-9.-]+)(?:\s+"([^"\\]*)")?\s*\]$/.exec(line);
       if (!header) { uncertain = true; section = null; continue; }

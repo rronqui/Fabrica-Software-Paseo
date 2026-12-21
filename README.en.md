@@ -50,7 +50,15 @@ node bin/factory.mjs retro-issues prepare "ALVO" ID
 node bin/factory.mjs retro-issues status "ALVO" ID
 ```
 
-To create the issue for one proposal in the GitHub repository of the served project, open a terminal in your operator account, separate from the agents' account, and run `node bin/factory.mjs retro-issues publish "ALVO" ID PROPOSTA` from the distribution installed in your profile. Consent to the read, type the credential when asked, check destination and text and approve by typing the proposal ID. The `factory:retrospective` label must already exist in the repository. Repeating the operation returns the same link. In an agent session, pipe or automation, `publish` stops with `RETRO_OPERATOR_CHANNEL_UNAVAILABLE`, without network. An `UNKNOWN` result is only resolved by reading the repository recorded in the first attempt, even if the project or remote changed later, never by a new creation. In Git delivery, the destination must be the repository the Ship verified in the delivery. A switched remote leaves the proposal pending. Finish pending items before moving the project: in another path, recorded proposals are not found and publication is blocked. [Commands and codes](docs/cli.md#recomendacoes-da-retrospectiva) · [Operator account](docs/installation.md#operador-da-publicacao) · [Pending recommendations](docs/recovery.md#recomendacoes-pendentes)
+To create an issue in the project's GitHub repository, open a terminal in your operator account, separate from the agents' account. From the root of the distribution installed in your profile, run `node bin/factory.mjs retro-issues publish "ALVO" ID PROPOSTA`. The `factory:retrospective` label must already exist in the repository. Authorize read access, enter the credential when prompted, check the destination and text, and type the proposal ID to approve. After confirmation, repeating the operation returns the same link.
+
+For a Git delivery, the destination must be the repository Ship verified. If the remote points to a different repository, the proposal stays pending. Even with a single valid GitHub remote, an uncertain origin in `.git/config` leaves the proposal pending. Examples include a GitHub URL in an unrecognized format, in quotes or with credentials, an `include` directive or a line continuation.
+
+Keep the private store in your profile separate from the project and the distribution. If either directory overlaps the store, `prepare` and `status` stop with `RETRO_STORE_UNTRUSTED` without writing. The CLI checks the `publish` channel first and may return `RETRO_OPERATOR_CHANNEL_UNAVAILABLE` before reporting the overlap. This also happens in an agent session, a pipe or automation, without network access.
+
+If the result is `UNKNOWN`, repeat `publish` only to check the repository recorded on the first attempt. Even if the project or remote has changed, the operation does not create another issue. Resolve pending items before moving the project. At a different path, the CLI cannot find the recorded proposals and blocks publication.
+
+[Commands and codes](docs/cli.md#recomendacoes-da-retrospectiva) · [Operator account](docs/installation.md#operador-da-publicacao) · [Pending recommendations](docs/recovery.md#recomendacoes-pendentes)
 
 ## First run
 

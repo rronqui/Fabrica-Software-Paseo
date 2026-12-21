@@ -9,6 +9,8 @@ import { routingForBegin, validateRoutingCheckpoint, verifyLiveRouting } from '.
 import { decideRouting, modeReceipt, routingCandidates } from '../core/routing-decision.mjs';
 import { assignments } from '../core/routing-policy.mjs';
 import { readBeginPlan, validateDefaults, validatePlan, validateProject, validateRegistry } from '../core/routing-schema.mjs';
+import { begin } from '../core/slice.mjs';
+import { openRun } from '../core/store.mjs';
 
 // Preferência por atribuição: contrato §17 (preferencia-por-atribuicao-contrato), AC01–AC08.
 // Fixtures sintéticas em memória e perfil temporário descartável, sem Git, rede, npm ou subprocessos.
@@ -433,6 +435,43 @@ test('AC08 · snapshot ou recibo adulterado é recusado mesmo com digest recompu
 // AC04 da preferência (contrato §17), fechado sob T13/T15/T18 das recomendações da retrospectiva.
 function thrownCode(action) {
   try { action(); return null; } catch (error) { return codeOf(error); }
+}
+
+const option = { provider: 'sol', model: 'm', effort: 'high', mode: 'local', capabilities: ['read', 'write', 'test'] };
+const legacy = {
+  runId, capacity: 1, limit: 5, allowedProviders: ['sol'], options: [option],
+  demand: { goal: 'Testar preferByAssignment.', criteria: ['Local.'], risk: 'low', delivery: 'local' },
+  tests: scope.tests, sources: scope.sources,
+};
+
+function beginLegacy(f, body) {
+  const file = join(f.directory, 'plano.json');
+  writeFileSync(file, JSON.stringify(body));
+  const plan = readBeginPlan(file, runId, f.target);
+  return begin(openRun(f.target, runId), f.target, plan);
+}
+
+test('AC04 · plano legado sem mapa preserva options e a precedência de INVALID_ADAPTER', t => {
+  const f = profile(t);
+  assert.equal(thrownCode(() => beginLegacy(f, { ...legacy, adapter: null, preferByAssignment: {} })), 'INVALID_ADAPTER');
+  f.noEffects();
+  beginLegacy(f, legacy);
+  assert.deepEqual(openRun(f.target, runId).read().value.options, legacy.options);
+});
+
+const forbiddenMap = { preferByAssignment: { RED: 'sol' } };
+for (const [location, extra] of [
+  ['na raiz', forbiddenMap],
+  ['em options', { options: { ...forbiddenMap, length: 1 } }],
+  ['na segunda opção', { options: [option, { ...option, model: 'm2', ...forbiddenMap }] }],
+  ['com valor nulo na opção', { options: [{ ...option, preferByAssignment: null }] }],
+]) {
+  test('AC04 · abertura legada recusa preferByAssignment ' + location + ' sem checkpoint', t => {
+    const f = profile(t);
+    const error = thrownCode(() => beginLegacy(f, { ...legacy, ...extra }));
+    assert.deepEqual({ error, checkpoint: existsSync(join(f.target, '.factory', 'runs')) },
+      { error: 'ROUTING_PLAN_INVALID', checkpoint: false });
+  });
 }
 
 test('AC04 · recusas do mapa fora do cadastro pessoal trazem o código tipado da origem, sem efeitos', t => {

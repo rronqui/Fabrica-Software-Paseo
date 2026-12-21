@@ -203,9 +203,11 @@ A saída é uma única linha JSON com `version`, `operation`, `status` (`ok`, `s
 | --- | --- |
 | `RETRO_ANALYSIS_UNAVAILABLE`, `RETRO_DELIVERY_UNVERIFIED` | Falta run, triagem, análise ou prova atual, ou o alvo mudou de caminho. Conclua a retrospectiva no alvo original. |
 | `RETRO_SCOPE_INVALID` | A análise tem item fora do produto, inclusive análise histórica. Ela fica preservada e não autoriza publicação. |
-| `RETRO_STORE_UNTRUSTED` | Registro privado com link, junção, forma inválida ou origem divergente. Escritas suspensas. |
-| `RETRO_TARGET_UNRESOLVED`, `RETRO_TARGET_AMBIGUOUS`, `RETRO_TARGET_MISMATCH` | Sem remoto GitHub, remotos distintos ou fork, ou destino diferente do vínculo da entrega Git. Corrija o remoto ou a triagem do Ship. |
-| `RETRO_REVIEW_REQUIRED` | Texto retido pela lista positiva. Revise a proposta em privado. |
+| `RETRO_STORE_UNTRUSTED` | Registro privado com link, junção, forma inválida, origem divergente ou sobreposição com o alvo ou a distribuição. Escritas suspensas. Verifique se o diretório do registro coincide com uma dessas raízes, contém uma delas ou está dentro dela. Mantenha o registro separado de ambas. Na CLI, `publish` verifica primeiro o canal e pode retornar `RETRO_OPERATOR_CHANNEL_UNAVAILABLE` antes de informar a sobreposição. |
+| `RETRO_TARGET_UNRESOLVED` | Raiz não identificada, nenhum remoto GitHub aceito ou entrega Git sem vínculo. Confira a raiz do projeto, o remoto e a triagem do Ship. |
+| `RETRO_TARGET_AMBIGUOUS` | Repositórios GitHub distintos, fork ou um único repositório GitHub reconhecido junto de uma origem incerta. Confira o destino e revise o `.git/config` em busca de URLs do GitHub não reconhecidas, entre aspas ou com credencial, continuações de linha, `include`, `includeIf`, `insteadOf` ou `pushInsteadOf`. Elimine a ambiguidade e repita `prepare`. |
+| `RETRO_TARGET_MISMATCH` | Destino ou identidade diferente do vínculo da entrega Git, repositório arquivado ou issues desativadas. Confira o remoto, o vínculo do Ship e as configurações do repositório. |
+| `RETRO_REVIEW_REQUIRED` | Texto retido pela lista positiva. Indícios de link na ação ou no critério de sucesso, inclusive `www.exemplo.invalid` sem esquema, impedem a prévia. Revise a proposta em privado. |
 | `RETRO_ACCESS_DENIED`, `LABEL_SETUP_REQUIRED`, `RETRO_NETWORK_FAILED` | Acesso negado, label `factory:retrospective` ausente ou rede, prazo ou limite antes da reserva. Resolva e repita. |
 | `RETRO_OPERATOR_CHANNEL_UNAVAILABLE`, `RETRO_READ_DECLINED`, `RETRO_APPROVAL_CANCELLED`, `RETRO_PREVIEW_CHANGED` | Sem canal protegido, leitura recusada, aprovação cancelada ou conteúdo, ator ou destino alterado depois da aprovação. Nada foi escrito. |
 | `RETRO_RESULT_UNKNOWN`, `LABEL_REPAIR_REQUIRED`, `RETRO_CONSENT_REFUSED`, `RETRO_PROPOSAL_UNKNOWN` | Resultado incerto, label omitida, recusa registrada ou proposta inexistente. Veja a [recuperação](recovery.md#recomendacoes-pendentes). |

@@ -360,6 +360,20 @@ test('AC14 currentRetro refuses a proof changed after the analysis with RETRO_DE
  assert.equal(codeFrom(()=>current(run)),'RETRO_DELIVERY_UNVERIFIED');
  assert.equal(run.read().version,version);
 });
+for(const [delivery,input] of [['local',tddInput],['git',shipInput]]){
+ test(`AC14 currentRetro refuses changed triage evidence alone for ${delivery} without writing`,()=>{
+  const f=fixture(),run=routeRun(f,delivery),analysis=productReport(f);
+  const evidence=proof(f.r,'.omp/state/triage.txt','Independent retrospective request');
+  const decision=recorded(run,{...input(f),evidence:[evidence],analysis});
+  assert.equal(decision.decision_status,'COMPLETE',JSON.stringify(decision.reason));
+  assert.deepEqual(current(run).analysis,analysis);
+  put(f.r,evidence.path,'Changed request after analysis');
+  const before=tree(f.r);
+  assert.equal(before[f.evidence.path],f.evidence.sha256,'fonte da análise intacta');
+  assert.equal(codeFrom(()=>current(run)),'RETRO_DELIVERY_UNVERIFIED');
+  assert.deepEqual(tree(f.r),before,'checkpoint e arquivos inalterados');
+ });
+}
 test('AC14 currentRetro reports missing required analysis with RETRO_ANALYSIS_UNAVAILABLE',()=>{
  const f=fixture(),run=routeRun(f,'git');
  triage(run,shipInput(f));

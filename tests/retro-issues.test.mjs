@@ -1557,3 +1557,96 @@ test('decisão exclusiva · escritor antigo que termina tarde não faz CONFIRMED
   assert.equal(github.writes().length, 1, 'um único pedido de criação');
   assert.deepEqual(github.unexpected, []);
 });
+
+test('destino · continuação de linha em URL de outro remoto impede autorização', async t => {
+  trapFetch(t);
+  const module = await loadRetroIssues();
+  for (const newline of ['\n', '\r\n']) {
+    const s = scenario(t);
+    writeConfig(s.root, remoteSection('origin', ALFA) +
+      remoteSection('beta', 'https://git\\' + newline + 'hub.com/beta-org/beta.git'));
+    const operator = fakeOperator();
+    const github = fakeGitHub();
+    const result = await prepare(module, s);
+    assert.equal(itemOf(result, 'P-1').code, 'RETRO_TARGET_AMBIGUOUS');
+    pendingAfterPublish(await publish(module, s, 'P-1', { github, operator, clock: fakeClock() }), 'P-1', 'RETRO_TARGET_AMBIGUOUS');
+    assert.deepEqual(operator.names(), ['channel']);
+    assert.equal(github.factoryCalls.length, 0);
+  }
+});
+
+test('texto público · endereços sem esquema não chegam à prévia', async t => {
+  trapFetch(t);
+  const module = await loadRetroIssues();
+  for (const [field, value] of [
+    ['action', 'Consultar www.exemplo.invalid antes de importar'],
+    ['success_criterion', 'Leia (WWW.exemplo.invalid).'],
+    ['action', 'Abrir exemplo.invalid para conferir o resultado'],
+  ]) {
+    const s = scenario(t, { proposals: root => [proposalOf(root, 'P-1', ACTION, { [field]: value })] });
+    const result = await prepare(module, s);
+    assert.deepEqual(itemOf(result, 'P-1'), { proposal: 'P-1', state: 'PENDING', code: 'RETRO_REVIEW_REQUIRED', preview: null, issue: null });
+    const operator = fakeOperator();
+    const github = fakeGitHub();
+    pendingAfterPublish(await publish(module, s, 'P-1', { operator, github, clock: fakeClock() }), 'P-1', 'RETRO_REVIEW_REQUIRED');
+    assert.deepEqual(operator.names(), ['channel']);
+    assert.equal(github.factoryCalls.length, 0);
+  }
+});
+
+for (const limit of [7, 0]) {
+  test('reserva · primeira gravação limitada a ' + limit + ' bytes não publica uma intenção truncada', async t => {
+    trapFetch(t);
+    const module = await loadRetroIssues();
+    const s = scenario(t);
+    await prepare(module, s);
+    const github = fakeGitHub();
+    const write = fs.writeSync;
+    let intercepted = false;
+    const operator = fakeOperator({ approve() {
+      fs.writeSync = (fd, data, ...args) => {
+        if (intercepted) return write(fd, data, ...args);
+        intercepted = true;
+        return write(fd, Buffer.from(data), 0, limit);
+      };
+      return true;
+    } });
+    let result;
+    try { result = await publish(module, s, 'P-1', { operator, github, clock: fakeClock() }); }
+    finally { fs.writeSync = write; }
+    assert.equal(intercepted, true);
+    assert.equal(github.writes().length, limit ? 1 : 0);
+    assert.equal(result.error, limit ? null : 'RETRO_STORE_UNTRUSTED');
+    const view = await status(module, s);
+    assert.equal(itemOf(view, 'P-1').state, limit ? 'CONFIRMED' : 'AWAITING_APPROVAL');
+    assert.equal(fs.readdirSync(storeDirectory(s.home)).some(name => name.startsWith('.tmp-')), false);
+  });
+}
+
+test('rede · o adaptador cancela a próxima consulta com o saldo de 100 ms', async t => {
+  trapFetch(t);
+  const module = await loadRetroIssues();
+  const s = scenario(t);
+  await prepare(module, s);
+  const clock = fakeClock();
+  const operator = fakeOperator();
+  const responses = fakeFetch([{ body: repoBody }, { body: { login: ACTOR } }]);
+  const timeout = AbortSignal.timeout;
+  let cancelled = false;
+  try {
+    AbortSignal.timeout = ms => ms === 100 ? AbortSignal.abort(new DOMException('fim', 'TimeoutError')) : new AbortController().signal;
+    globalThis.fetch = async (url, init) => {
+      if (responses.calls.length === 2) {
+        cancelled = init.signal.aborted;
+        throw new DOMException('fim', 'TimeoutError');
+      }
+      clock.advance(9950);
+      return responses(url, init);
+    };
+    const result = await publish(module, s, 'P-1', { operator, clock });
+    pendingAfterPublish(result, 'P-1', 'RETRO_NETWORK_FAILED');
+    assert.equal(responses.calls.length, 2);
+    assert.equal(cancelled, true);
+    assert.equal(operator.names().includes('approve'), false);
+  } finally { AbortSignal.timeout = timeout; }
+});
