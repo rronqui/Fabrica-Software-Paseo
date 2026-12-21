@@ -83,6 +83,27 @@ export function parseRoutingJson(bytes) {
   return JSON.parse(source);
 }
 
+const assignmentPreferenceKey = 'preferByAssignment';
+
+// Capture already checked the JSON grammar. Inspect every member before JSON.parse
+// discards overwritten branches, without imposing the routed depth or collection limits.
+function rejectLegacyPreferenceKeys(source) {
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] !== '"') continue;
+    const start = i;
+    while (++i < source.length && source[i] !== '"') {
+      if (source[i] === '\\') i++;
+    }
+    const length = i - start - 1;
+    // Each letter can occupy one character or a six-character Unicode escape.
+    if (length < assignmentPreferenceKey.length || length > 6 * assignmentPreferenceKey.length) continue;
+    let next = i + 1;
+    while (/\s/.test(source[next])) next++;
+    if (source[next] === ':' && JSON.parse(source.slice(start, i + 1)) === assignmentPreferenceKey)
+      throw Error('ROUTING_PLAN_INVALID');
+  }
+}
+
 // Legacy extensions can be deeper than the routed schema and may share objects in memory.
 export function rejectAssignmentPreferences(plan) {
   const pending = [plan];
@@ -90,7 +111,7 @@ export function rejectAssignmentPreferences(plan) {
   while (pending.length) {
     const value = pending.pop();
     if (value === null || typeof value !== 'object' || seen.has(value)) continue;
-    if (Object.hasOwn(value, 'preferByAssignment')) throw Error('ROUTING_PLAN_INVALID');
+    if (Object.hasOwn(value, assignmentPreferenceKey)) throw Error('ROUTING_PLAN_INVALID');
     seen.add(value);
     for (const child of Object.values(value)) pending.push(child);
   }
@@ -104,11 +125,9 @@ export function readBeginPlan(file, runId, target) {
   if (input.oversizedRouting) throw Error('ROUTING_PLAN_INVALID');
   const source = input.bytes.toString('utf8');
   if (!input.routing) {
-    let plan;
-    try { plan = JSON.parse(source); }
+    rejectLegacyPreferenceKeys(source);
+    try { return JSON.parse(source); }
     catch { throw Error('Plano inválido.'); }
-    rejectAssignmentPreferences(plan);
-    return plan;
   }
   try {
     requireValid(!inspectJson(source));

@@ -1837,3 +1837,23 @@ test('concorrência · reconciliação tardia apresenta a confirmação já regi
   assert.deepEqual(await late, winner);
   assert.equal(github.writes().length, 1);
 });
+
+test('concorrência · falha ou lista vazia tardia preserva a confirmação vencedora', async t => {
+  trapFetch(t);
+  for (const mode of ['timeout', 'empty']) {
+    const { module, s, github, clock } = await lostAlfa(t);
+    const delayed = held(github, 'listIssues');
+    const resume = service => publish(module, s, 'P-1', { github: service, operator: fakeOperator(), clock });
+    const late = resume(delayed);
+    let winner;
+    try {
+      assert.ok(await reaches(delayed.arrived));
+      winner = await resume(github);
+      assert.equal(itemOf(winner, 'P-1').state, 'CONFIRMED');
+      if (mode === 'timeout') github.state.fail.listIssues = 'TIMEOUT';
+      else github.state.pages = () => ({ items: [], next: false });
+    } finally { delayed.open(); }
+    assert.deepEqual(await late, winner, mode);
+    assert.equal(github.writes().length, 1);
+  }
+});

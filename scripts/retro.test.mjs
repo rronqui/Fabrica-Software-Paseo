@@ -11,7 +11,8 @@ import {triageRetro, validateRetro} from '../retro/lib/control.mjs';
 import * as control from '../retro/lib/control.mjs';
 import {triage} from '../core/retro.mjs';
 import * as coreRetro from '../core/retro.mjs';
-import {publishRetroIssue,retroIssuesStatus} from '../core/retro-issues.mjs';
+import {prepareRetroIssues,publishRetroIssue,retroIssuesStatus} from '../core/retro-issues.mjs';
+import {begin} from '../core/slice.mjs';
 import {openRun} from '../core/store.mjs';
 import {gateNames} from '../core/validation.mjs';
 import {promote} from '../core/wave.mjs';
@@ -493,6 +494,34 @@ function operatorHome(){
  return fs.realpathSync.native(temporary);
 }
 const remote=(f,target)=>put(f.r,'.git/config','[remote "origin"]\n url = https://github.com/'+target.repository+'.git\n');
+if(process.platform==='win32')test('AC14 Windows prepare reopens a local run begun with a different spelling of the native root',async()=>{
+ const f=fixture(),native=fs.realpathSync.native(f.r),runId=f.input.run_id;
+ const typed=path.join(path.dirname(native),path.basename(native).toUpperCase());
+ const opened=fs.realpathSync(typed); // Same resolver used by the begin CLI.
+ assert.notEqual(opened,native);
+ assert.equal(fs.realpathSync.native(opened),native);
+ const identity=p=>{const {dev,ino}=fs.statSync(p,{bigint:true});return {dev,ino};};
+ assert.deepEqual(identity(typed),identity(native));
+ const run=openRun(opened,runId);
+ const {value:initial}=begin(run,opened,{
+  runId,capacity:1,limit:5,allowedProviders:['synthetic'],options:[{provider:'synthetic',model:'fixture'}],
+  demand:{goal:'Expose the fixture value',criteria:['Returns two'],risk:'low',delivery:'local'},
+  tests:['tests/main.test.mjs'],sources:['src/main.mjs'],
+ });
+ assert.equal(run.read().value.root,opened);
+ const source='export const answer=1+1;\n';
+ put(opened,'src/main.mjs',source);
+ const revision=jsonHash({...initial.baseline.files,'src/main.mjs':hash(source)});
+ seedHandoff(run,{q:{revision,baseline:initial.baseline,changes:[{path:'src/main.mjs'}]}});
+ const analysis={...productReport(f),delivery_revision:revision};
+ recorded(run,{...tddInput(f),analysis});
+ assert.deepEqual(current(run).analysis,analysis);
+ remote(f,shipBinding);
+ const before=tree(native);
+ const result=await prepareRetroIssues({root:typed,runId},{home:operatorHome()});
+ assert.equal(result.items[0]?.state,'AWAITING_APPROVAL',JSON.stringify(result));
+ assert.deepEqual(tree(native),before);
+});
 test('AC15 changing both the checkpoint and remote to Beta is blocked before authorizeRead',async()=>{
  const f=fixture(shipBinding),run=routeRun(f,'git'),calls=[];
  const deps={home:operatorHome(),operator:{channel:()=>({interactive:true}),authorizeRead(){calls.push('authorizeRead');return null;}},

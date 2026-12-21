@@ -151,7 +151,9 @@ function readTerminal(prompt, { hidden }) {
         if (char === '\r' || char === '\n') return finish(value);
         if (char === '\u0003' || char === '\u0004') return finish(null);
         if (char === '\u007f' || char === '\b') { value = value.slice(0, -1); continue; }
-        if (char >= ' ') { value += char; if (!hidden) process.stderr.write(char); }
+        if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(char)) return finish(null);
+        value += char;
+        if (!hidden) process.stderr.write(char);
       }
     };
     if (input.isTTY) input.setRawMode(true);
@@ -197,7 +199,18 @@ function realOperator(target, runId) {
   };
 }
 
-const defaultCurrent = ({ root, runId }) => currentRetro(openRun(root, runId));
+// Older Windows runs retain the spelling used at begin. Only the caller can
+// supply that alternative, and it must still resolve to the same native root.
+const defaultCurrent = requested => ({ root, runId }) => {
+  try { return currentRetro(openRun(root, runId)); }
+  catch (error) {
+    if (process.platform !== 'win32' || !['RETRO_ANALYSIS_UNAVAILABLE', 'ROUTING_CHECKPOINT_INVALID'].includes(error.code))
+      throw error;
+    const alternate = path.resolve(requested);
+    if (alternate === root || pathKey(alternate) !== pathKey(root) || realRoot(alternate) !== root) throw error;
+    return currentRetro(openRun(alternate, runId));
+  }
+};
 
 // ---------------------------------------------------------------------------
 // Shared local revalidation (preparation steps 2 to 4).
@@ -292,7 +305,7 @@ async function localView(request, deps, operation, write) {
     recorded = store.list({ root: origin, runId });
   } catch { return blocked(operation, 'RETRO_STORE_UNTRUSTED'); }
   let view;
-  try { view = await revalidate(origin, runId, deps?.current ?? defaultCurrent); } catch (error) {
+  try { view = await revalidate(origin, runId, deps?.current ?? defaultCurrent(root)); } catch (error) {
     return blocked(operation, error.code, recorded.filter(record => FINAL.includes(record.state)).map(itemOfRecord));
   }
   if (view.skipped) return envelope(operation, 'skipped');
@@ -417,7 +430,14 @@ function settle(store, record, labelled, number, url) {
 
 // Read-only reconciliation on the frozen destination. Never calls current, approve or createIssue.
 async function reconcile(record, { operator, github, clock, store }) {
-  const keep = (error = record.code) => blocked('publish', error, [itemOfRecord(record)]);
+  const keep = (error = record.code) => {
+    // A concurrent operator can finish even if this lookup failed.
+    let current;
+    try { current = store.read(record.key); } catch { return blocked('publish', 'RETRO_STORE_UNTRUSTED'); }
+    if (current?.state === 'CONFIRMED' || current?.state === 'PARTIAL' && record.state === 'UNKNOWN')
+      return presentDecision(current);
+    return blocked('publish', error, [itemOfRecord(record)]);
+  };
   const { host, owner, repo, id, fullName } = record.project ?? {};
   if (!host || !owner || !repo) return keep();
   const grant = await operator.authorizeRead({ host, owner, repo, proposal: record.origin.proposal });
@@ -475,7 +495,7 @@ export async function publishRetroIssue(request, deps = {}) {
   if (!origin) return blocked('publish', 'RETRO_ANALYSIS_UNAVAILABLE');
   const home = deps.home ?? os.homedir();
   if (!isolated(home, origin)) return blocked('publish', 'RETRO_STORE_UNTRUSTED');
-  const current = deps.current ?? defaultCurrent;
+  const current = deps.current ?? defaultCurrent(root);
   const github = deps.github ?? createGitHubIssues;
   const clock = deps.clock ?? { now: Date.now };
   let store;

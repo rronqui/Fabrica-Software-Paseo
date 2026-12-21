@@ -536,19 +536,52 @@ test('AC04 · plano legado sem mapa preserva options e a precedência de INVALID
 const forbiddenMap = { preferByAssignment: { RED: 'sol' } };
 const demandWithMap = { ...legacy.demand, ...forbiddenMap };
 
-test('AC04 · CLI recusa demand.preferByAssignment antes de abrir o run legado', t => {
-  const f = profile(t);
+function assertLegacyCliRefusal(f, source) {
   const file = join(f.directory, 'plano.json');
-  writeFileSync(file, JSON.stringify({ ...legacy, demand: demandWithMap }));
+  writeFileSync(file, source);
   const cli = fileURLToPath(new URL('../bin/factory.mjs', import.meta.url));
   const child = spawnSync(process.execPath, [cli, 'begin', f.target, runId, file], {
     cwd: f.directory, encoding: 'utf8', timeout: 5000, env: { ...process.env, NODE_OPTIONS: '' },
   });
   if (child.error) throw child.error;
-  assert.equal(child.status, 1);
+  assert.deepEqual({ status: child.status, checkpoint: existsSync(join(f.target, '.factory', 'runs')) },
+    { status: 1, checkpoint: false });
   assert.equal(child.stdout, '');
   assert.equal(child.stderr.trim(), 'ROUTING_PLAN_INVALID');
   f.noEffects();
+}
+
+test('AC04 · CLI recusa demand.preferByAssignment antes de abrir o run legado', t => {
+  assertLegacyCliRefusal(profile(t), JSON.stringify({ ...legacy, demand: demandWithMap }));
+});
+
+test('AC04 · CLI recusa mapa em demand sobrescrito por outra ocorrência válida', t => {
+  const source = '{"demand":' + JSON.stringify(forbiddenMap) + ',' + JSON.stringify(legacy).slice(1);
+  assert.deepEqual(JSON.parse(source), legacy);
+  assertLegacyCliRefusal(profile(t), source);
+});
+
+test('AC04 · chave escapada no ramo descartado não altera a precedência de INVALID_ADAPTER', t => {
+  const f = profile(t);
+  const file = join(f.directory, 'plano.json');
+  const branch = '['.repeat(12000) + '{"preferBy\\u0041ssignment" \n :null}' + ']'.repeat(12000);
+  const source = '{"opt\\u0069ons":' + branch + ',' + JSON.stringify(legacy).slice(1);
+  writeFileSync(file, '{"adapter":null,' + source.slice(1));
+  assert.equal(thrownCode(() => readBeginPlan(file, runId, f.target)), 'INVALID_ADAPTER');
+  writeFileSync(file, source);
+  assert.equal(thrownCode(() => readBeginPlan(file, runId, f.target)), 'ROUTING_PLAN_INVALID');
+  f.noEffects();
+});
+
+test('AC04 · duplicatas alheias e texto semelhante a membro JSON preservam a abertura legada', t => {
+  const f = profile(t);
+  const file = join(f.directory, 'plano.json');
+  const extra = { text: 'Exemplo: "preferByAssignment": {}', tag: 'preferByAssignment', path: 'fim\\' };
+  writeFileSync(file, '{"demand":' + JSON.stringify(extra) + ',' + JSON.stringify({ ...legacy, extra }).slice(1));
+  const plan = readBeginPlan(file, runId, f.target);
+  assert.deepEqual(plan, { ...legacy, extra });
+  begin(openRun(f.target, runId), f.target, plan);
+  assert.deepEqual(openRun(f.target, runId).read().value.options, legacy.options);
 });
 
 test('AC04 · extensão profunda aceita texto e recusa a chave escapada antes da inicialização', t => {
