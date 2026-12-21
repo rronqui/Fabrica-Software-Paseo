@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { assignments, matches, preferenceChain } from './routing-policy.mjs';
+import { assignments, chainFor, matches, preferenceChain } from './routing-policy.mjs';
 import { id } from './routing-schema.mjs';
 
 export function routingInput(state, key, dataClass) {
@@ -149,7 +149,8 @@ export function archivedTarget(input, decision) {
   });
   if (!consistent || !consistentCatalog(candidates, decision.considered)) return;
   const eligible = snapshot.policy.targets.filter((_, index) => rankedReasons.has(decision.considered[index].reason));
-  const preferred = preferenceChain(eligible, snapshot.preferences.map(item => item.selector));
+  const { origins, selectors } = chainFor(snapshot, request.assignment);
+  const preferred = preferenceChain(eligible, selectors, origins);
   if (!Array.isArray(decision.preferences) || !decision.preferences.every(item => ownFields(item, ['origin', 'outcome'])) ||
       !isDeepStrictEqual(decision.preferences,
     preferred.preferences.map(({ origin, outcome }) => ({ origin, outcome })))) return;
@@ -238,7 +239,8 @@ export function decideRouting(input) {
   }
   result.considered = considered;
   if (!eligible.length) return { ...result, error: exact ? 'ROUTING_EXACT_UNSATISFIED' : 'ROUTING_NO_ELIGIBLE' };
-  const preferred = preferenceChain(eligible, snapshot.preferences.map(item => item.selector));
+  const { origins, selectors } = chainFor(snapshot, request.assignment);
+  const preferred = preferenceChain(eligible, selectors, origins);
   const { selected, reason } = rankCandidates(preferred.candidates, risk === 'high' ? 'quality' : rule.rank);
   const ranked = new Set(preferred.candidates.map(item => item.id));
   for (const { id } of eligible) {

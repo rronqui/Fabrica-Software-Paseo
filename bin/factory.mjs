@@ -91,8 +91,24 @@ async function localOrLegacy(run,value) {
     default: throw Error('Unknown action');
   }
 }
+// Retrospective recommendations: one JSON line, exit 1 when blocked (contract §18).
+async function retroIssues(argv) {
+  const {parseRetroIssuesArgs,prepareRetroIssues,retroIssuesStatus,publishRetroIssue}=await import('../core/retro-issues.mjs');
+  const parsed=parseRetroIssuesArgs(argv);
+  if (!parsed.ok) return {version:1,operation:parsed.operation,status:'blocked',items:[],error:parsed.code};
+  const {operation,target,runId,proposal}=parsed;
+  if (operation==='publish') return publishRetroIssue({root:target,runId,proposal});
+  return (operation==='prepare' ? prepareRetroIssues : retroIssuesStatus)({root:target,runId});
+}
+
 try {
-  if (command==='routing') {
+  if (command==='retro-issues') {
+    let result;
+    try { result=await retroIssues(process.argv.slice(3)); }
+    catch { result={version:1,operation:null,status:'blocked',items:[],error:'RETRO_REQUEST_INVALID'}; }
+    console.log(JSON.stringify(result));
+    process.exitCode=result.status==='blocked' ? 1 : 0;
+  } else if (command==='routing') {
     let result;
     try {
       const {routingDiagnostic}=await import('../core/routing-diagnostics.mjs');

@@ -4,7 +4,7 @@
 
 Use Node.js `^20.19.0`, `^22.12.0` ou `>=24.0.0`. Confira com `node --version`. A CLI usa módulos nativos, o pacote é privado no npm e o código é distribuído sob a [licença MIT](../LICENSE).
 
-A coordenação usa a CLI estável 0.8.0 para a operação legada. A v0.9.0 segue como candidata até a publicação autorizada. Para identificar a cópia de desenvolvimento ou de ensaio, leia a versão do próprio pacote com `node bin/factory.mjs --version`.
+Identifique a distribuição com `node bin/factory.mjs --version`. O comando lê o [manifesto](../package.json) da cópia em uso. Para retomar registros existentes, confira a [compatibilidade do formato](recovery.md#compatibilidade).
 
 ## Rodar a partir do código
 
@@ -23,10 +23,10 @@ Na raiz da distribuição de origem, crie um destino vazio, dedicado e sem redir
 
 ```sh
 node bin/factory.mjs --version
-mkdir ../fabrica-local
-node install.mjs --dest ../fabrica-local
-node install.mjs --dest ../fabrica-local --check
-node ../fabrica-local/bin/factory.mjs --version
+mkdir "../fabrica-local"
+node install.mjs --dest "../fabrica-local"
+node install.mjs --dest "../fabrica-local" --check
+node "../fabrica-local/bin/factory.mjs" --version
 ```
 
 Antes de instalar, registre a versão exibida pela origem e confira no [manifesto](../package.json) os arquivos esperados para a revisão. Depois da instalação, exija saída 0, `ok: true` e `drift: []` no `--check` executado pela mesma origem. A versão da CLI no destino deve coincidir com a versão lida antes da instalação. O `--check` compara conteúdo com a origem usada e pode apontar sobras gerenciadas. A proveniência vem da conferência do pacote ou da revisão. Arquivos locais fora da lista gerenciada exigem conferência própria.
@@ -37,22 +37,38 @@ Antes de atualizar um destino, use a origem da versão ainda instalada para medi
 
 Mantenha o cadastro pessoal em `.config/fabrica/routing.json` sob o diretório pessoal confiável do operador e fora do alvo. Use arquivos regulares sem links ou redirecionamentos no caminho. Em POSIX, mantenha o perfil e os componentes abaixo dele sob propriedade do operador, sem escrita de grupo ou de outros. No Windows, confira a ACL privada do perfil. Guarde cópia privada da configuração fora da distribuição e do alvo. A política padrão distribuída está em [config/routing.defaults.json](../config/routing.defaults.json). O plano e a configuração do projeto operam dentro dos limites do cadastro aprovado. [Contrato de configuração](../contracts/interface-contract.md#v090-routing-schema)
 
-Para o ensaio offline de abertura, aponte `HOME` em POSIX ou `USERPROFILE` no Windows para um perfil descartável fora do alvo. Copie manualmente o [cadastro fictício](../examples/cadastro-ficticio.json) para `.config/fabrica/routing.json` apenas nesse perfil e use o [plano roteado](../examples/plano-roteado.json). A instalação distribui os exemplos como arquivos. Confira a [consulta fictícia](../examples/consulta.json) sem consultar o catálogo nem acionar o adaptador. O [ensaio local T16 da CLI](cli.md#ensaio-local-t16) detalha `begin`, `status` e `summary` e fornece o JSON de entrada e o comando de `balance`. [Contrato T16](../contracts/interface-contract.md#v090-t16-contrato)
+Para o ensaio offline de abertura, aponte `HOME` em POSIX ou `USERPROFILE` no Windows para um perfil descartável fora do alvo. Copie manualmente o [cadastro fictício](../examples/cadastro-ficticio.json) para `.config/fabrica/routing.json` apenas nesse perfil e use o [plano roteado](../examples/plano-roteado.json). A instalação distribui os exemplos como arquivos. Confira a [consulta fictícia](../examples/consulta.json) sem consultar o catálogo nem acionar o adaptador. O [ensaio local da CLI](cli.md#ensaio-local-t16) detalha `begin`, `status` e `summary` e fornece o JSON de entrada e o comando de `balance`. [Contrato do ensaio](../contracts/interface-contract.md#v090-t16-contrato)
+
+<a id="preferencia-por-atribuicao"></a>
+
+### Acrescentar a preferência por atribuição
+
+Antes de acrescentar `preferByAssignment` ao cadastro privado, guarde fora da distribuição e do alvo uma cópia privada do cadastro sem o campo. Acrescente o membro à raiz e mantenha `version: 1` e o restante do arquivo. A Fábrica nunca grava o campo no cadastro. Para ensaiar, copie o [cadastro por atribuição](../examples/cadastro-por-atribuicao.json) para `.config/fabrica/routing.json` em um perfil descartável e abra o [plano roteado](../examples/plano-roteado.json). A sintaxe, a simulação e os códigos estão no [guia da CLI](cli.md#preferencia-por-atribuicao). Para voltar à distribuição anterior, siga o [retorno da preferência](recovery.md#retorno-da-preferencia).
 
 Para `ROUTING_REGISTRY_REQUIRED`, confira se o cadastro existe no perfil escolhido. Para `ROUTING_REGISTRY_UNTRUSTED`, confira o caminho, os links e a proteção do perfil. Para `ROUTING_REGISTRY_INVALID`, confira o JSON e o schema. Em `ROUTING_PLAN_INVALID`, confira o ID e se o plano roteado contém `options`. Cada recusa antecede a abertura do run.
 
-O formato experimental com `modeEvidenceRef` é recusado com `ROUTING_REGISTRY_INVALID` no cadastro ou `ROUTING_CHECKPOINT_INVALID` no checkpoint. Preserve os arquivos e a distribuição original e reconcilie ali qualquer intenção ou pendência antes de abrir execução equivalente. Para usar a candidata, prepare um novo cadastro no formato vigente e uma nova demanda. Os planos 0.8.x com `options` continuam disponíveis. [Compatibilidade e migração](../contracts/interface-contract.md#v090-compatibilidade) · [Recuperação](recovery.md#escolher-a-distribuição-para-retomar)
+Para rejeições de formatos antigos, siga a [orientação de recuperação](recovery.md#escolher-a-distribuição-para-retomar) antes de preparar um novo cadastro ou abrir outro run.
+
+<a id="operador-da-publicacao"></a>
+
+### Operador da publicação
+
+A criação de issues das [recomendações da retrospectiva](cli.md#recomendacoes-da-retrospectiva) é do operador humano. Use uma conta do sistema distinta da conta que executa agentes, o daemon e o alvo. No Windows, crie uma conta local padrão própria e abra-a por login próprio ou por `runas /user:CONTA` em um console novo. No Ubuntu, use um usuário próprio por login ou `sudo -iu CONTA`. Instale a distribuição com o instalador verificado dentro do perfil dessa conta, que a conta dos agentes não acessa pelas permissões padrão. Mantenha o alvo fora desse perfil, em local legível pela conta do operador. No Ubuntu, o diretório pessoal não pode ter escrita de grupo ou de outros, e os checkpoints do run pertencem a outra conta.
+
+A credencial GitHub, com escopo mínimo para ler o repositório e criar issues, é digitada sem eco quando `publish` pede a leitura. Ela fica só na memória do processo. Nunca a informe por argumento, variável de ambiente, arquivo, pipe ou resposta de modelo. Aprove cada proposta digitando o ID exibido. Digitar `recusar` registra a recusa, e qualquer outra entrada cancela sem registro. O mantenedor do repositório cria antes a label `factory:retrospective`. A Fábrica não cria, edita nem remove labels.
+
+`publish` bloqueia de imediato com `RETRO_OPERATOR_CHANNEL_UNAVAILABLE`, sem rede e sem gravar, quando falta terminal interativo, há automação conhecida (`CI`, `GITHUB_ACTIONS` ou variável `PASEO_*`), a distribuição não está no perfil da conta atual ou contém o alvo, o alvo está dentro do perfil ou o registro privado não é confiável. O terminal sozinho não autentica uma pessoa. No Windows, o Node não expõe o dono de um arquivo, por isso a separação depende da conta própria e da posse da credencial. Executar agentes na conta do operador anula essa separação. Onde as condições não se verificam, use somente `prepare` e `status`. [Canal do operador](../contracts/interface-contract.md#recomendacoes-da-retrospectiva-operador)
 
 ## Habilitar o uso com agentes
 
-Use apenas cadastro autorizado, mantido pelo operador responsável, com os destinos, IDs nativos de modo e classes de dados aprovados. Informe ao coordenador o caminho da instalação verificada. Antes de enviar pela rota nova, confirme a conexão autorizada e o workspace existente conforme o [guia da CLI](cli.md#simular-e-configurar-o-envio). O [tutorial](paseo.md) cobre a rota legada. Para publicar, configure também Git, GitHub CLI e os [controles do repositório](governance.md).
+Use apenas cadastro autorizado, mantido pelo operador responsável, com os destinos, IDs nativos de modo e classes de dados aprovados. Informe ao coordenador o caminho da instalação verificada. Antes de enviar pela rota roteada, [simule a escolha](cli.md#simular-e-configurar-o-envio) e confirme a conexão autorizada e o workspace existente conforme o [primeiro envio](cli.md#primeiro-envio). O [tutorial](paseo.md) cobre a rota legada. Para publicar, configure também Git, GitHub CLI e os [controles do repositório](governance.md).
 
 ## Desfazer
 
 Use a mesma distribuição de origem. O comando abaixo corresponde ao destino descartável criado neste guia.
 
 ```sh
-node install.mjs --dest ../fabrica-local --rollback
+node install.mjs --dest "../fabrica-local" --rollback
 ```
 
 O comando desfaz os efeitos registrados em `.factory-install/manifest.json`. Para arquivos que ainda correspondem ao conteúdo instalado, ele restaura o original registrado ou remove o arquivo criado pela instalação. Uma atualização mantém a referência ao original dos arquivos que continuam gerenciados. A versão imediatamente anterior pode já ter sido substituída e a CLI pode desaparecer se o destino começou vazio.

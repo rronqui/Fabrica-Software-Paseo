@@ -5,6 +5,21 @@ import { verifyGitHandoff } from './handoff.mjs';
 import { status as waveStatus } from './wave.mjs';
 
 const pathProvided = value => typeof value === 'string' && value.trim() !== '';
+const TARGET_FIELDS = ['host', 'repository', 'repositoryId'];
+const REPOSITORY = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+
+// The Ship copies the delivery binding from the target it verified on the delivery PR,
+// never from .git/config. Only a closed, exact shape is recorded.
+function checkDeliveryTarget(value) {
+  const plain = value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+  if (!plain || Object.keys(value).sort().join() !== TARGET_FIELDS.join() || value.host !== 'github.com' ||
+    !Number.isSafeInteger(value.repositoryId) || value.repositoryId < 1 ||
+    typeof value.repository !== 'string' || !REPOSITORY.test(value.repository))
+    throw Error('Delivery target requires host github.com, a positive safe repositoryId and OWNER/REPO');
+  return { host: value.host, repositoryId: value.repositoryId, repository: value.repository };
+}
+
+const retroError = (code, message = code) => Object.assign(Error(message), { code });
 
 function currentDelivery(run, state, owner, reportPath, contextPath) {
   if (owner === 'tdd') {
@@ -29,7 +44,7 @@ function currentDelivery(run, state, owner, reportPath, contextPath) {
 
 export function triage(run, input) {
   assertRetroJSON(input);
-  const { caller, reportPath, contextPath, analysis, ...request } = input;
+  const { caller, reportPath, contextPath, deliveryTarget, analysis, ...request } = input;
   if (!['tdd', 'ship'].includes(caller)) throw Error('Unknown retrospective caller');
   const { version, value: state } = run.read();
   if (!['git', 'local'].includes(state?.alignment?.delivery)) throw Error('No delivery route for retrospective');
@@ -40,13 +55,14 @@ export function triage(run, input) {
     opt_out: typeof request.opt_out === 'boolean' ? request.opt_out : null,
   };
   if (caller !== owner) return { ...pending, decision_status: 'DEFERRED', reason: 'Delivery owner handles triage' };
-  if (owner === 'tdd' && (reportPath !== undefined || contextPath !== undefined))
+  if (owner === 'tdd' && (reportPath !== undefined || contextPath !== undefined || deliveryTarget !== undefined))
     throw Error('Standalone TDD uses its own revalidated approval');
 
   let delivery;
   let triggers;
   try {
     delivery = currentDelivery(run, state, owner, reportPath, contextPath);
+    if (deliveryTarget !== undefined) delivery.target = checkDeliveryTarget(deliveryTarget);
     triggers = checkTriageEvidence(state.root, state.alignment.route, request);
   } catch (error) {
     return { ...pending, reason: error.message };
@@ -74,4 +90,42 @@ export function triage(run, input) {
     throw Error('Retrospective checkpoint changed during revalidation');
   }
   return decision;
+}
+
+/**
+ * Read-only view of the recorded retrospective for the post-delivery issue flow.
+ * Revalidates the delivery through the same path as triage, returns the recorded
+ * decision unchanged (including delivery_proof.target) and reapplies the analysis
+ * checks, product scope included. Never writes the checkpoint.
+ */
+export function currentRetro(run) {
+  const { value: state } = run.read();
+  const decision = state?.retro?.decision;
+  const route = state?.alignment?.delivery;
+  if (!decision || !['git', 'local'].includes(route)) throw retroError('RETRO_ANALYSIS_UNAVAILABLE');
+  const owner = route === 'git' ? 'ship' : 'tdd';
+  if (decision.owner !== owner || decision.decision_status !== 'COMPLETE' || decision.delivery_status !== 'PASS')
+    throw retroError('RETRO_ANALYSIS_UNAVAILABLE');
+  const { target, ...proof } = decision.delivery_proof ?? {};
+  let delivery;
+  try {
+    delivery = currentDelivery(run, state, owner, proof.reportPath, proof.contextPath);
+  } catch (error) {
+    throw retroError('RETRO_DELIVERY_UNVERIFIED', error.message);
+  }
+  if (!isDeepStrictEqual(delivery, proof) || decision.delivery_revision !== delivery.revision)
+    throw retroError('RETRO_DELIVERY_UNVERIFIED');
+  const analysis = state.retro.analysis;
+  if (decision.required === true && analysis === undefined) throw retroError('RETRO_ANALYSIS_UNAVAILABLE');
+  if (analysis !== undefined) {
+    try {
+      checkAnalysis(state.root, decision, analysis);
+    } catch (error) {
+      throw retroError(/product scope/.test(error.message) ? 'RETRO_SCOPE_INVALID' : 'RETRO_DELIVERY_UNVERIFIED', error.message);
+    }
+  }
+  return {
+    owner, root: state.root, runId: state.runId, decision: structuredClone(decision),
+    ...(analysis !== undefined && { analysis: structuredClone(analysis) }),
+  };
 }

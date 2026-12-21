@@ -834,6 +834,8 @@ O GitHub avalia o status por repositório, SHA e contexto. Um mesmo commit pode 
 
 **Decisão e sequência R2.** O responsável e o comitê aprovaram a emenda de risco alto. A autoria é do papel de SDD. Alignment preserva o objetivo, Architecture decide fronteiras e a coordenação libera RED após as duas leituras independentes da mesma revisão. A–G seguem em ordem. B–E compõem uma única mudança integrada e cada revisão intermediária avalia somente o incremento autorizado. Os marcos anteriores da candidata experimental registram o histórico. [Critérios](spec.md#v090) · [Provas](tasks.md#v090) · [Contrato](contracts/interface-contract.md#v090)
 
+**Regra vigente do mapa por atribuição.** A arquitetura de quatro origens e do snapshot `version: 1` continua exata para runs sem `preferByAssignment`. A quinta origem e o snapshot `version: 2` seguem o [plano da preferência por atribuição](#preferencia-por-atribuicao-plano).
+
 | Fase | Arquitetura e dependências | Alternativa e consequência |
 | --- | --- | --- |
 | A | Consolidar a matriz, contrato, tarefas e guia com a fronteira de ameaças ratificada, antes do RED. | Decidir por leitura do código experimental faria os requisitos herdarem regras aposentadas. |
@@ -937,7 +939,7 @@ A R2 atualiza a decisão ratificada em D. A correção histórica permanece regi
 
 **Histórico · Correção 2/2 de v090-d-catalogo (`e755976`).** A coordenação ratificou os controles acima para esta rodada. Preservar a separação entre o leitor de checkpoint C, o coletor com prazo global e a decisão pura. Aceitar a matriz no snapshot foi descartado porque daria ao estado persistido uma entrada reservada à distribuição. O parecer técnico localizou essa aceitação na validação de `routing.policy`. Os dois pareceres também pediram provas mais específicas sobre prazo, ambiguidade, modo, precedência das preferências e sintaxe da consulta. Executar apenas a documentação nesta atribuição. A confirmação da fronteira pela coordenação e as leituras independentes na mesma revisão precedem a liberação de RED. [Provas e responsáveis](tasks.md#v090-d-correcao-2)
 
-**Migração e recuperação.** Ler snapshots C e preservar v1 legado e v2 roteado, sem regravação. Se o checkpoint v2 contiver o campo extra, preservar a origem e usar um checkpoint válido na distribuição compatível, ou abrir novo run autorizado se a recuperação exigir nova abertura. Usar o guia para corrigir a consulta, conferir o ID de modo no cadastro ou restaurar o inventário autorizado. Se a revisão mudou legitimamente, preservar o run anterior e abrir outro autorizado para a nova base. Repetir o diagnóstico atualiza as observações. Em retorno, usar distribuição compatível com o checkpoint e guardar origem e registros. Os quatro comandos só estão disponíveis na candidata D após implementação. [Guia](README.md#v090-d-uso)
+**Migração e recuperação.** Ler snapshots C e preservar v1 legado e v2 roteado, sem regravação. Se o checkpoint v2 contiver o campo extra, preservar a origem e usar um checkpoint válido na distribuição compatível, ou abrir novo run autorizado se a recuperação exigir nova abertura. Usar o guia para corrigir a consulta, conferir o ID de modo no cadastro ou restaurar o inventário autorizado. Se a revisão mudou legitimamente, preservar o run anterior e abrir outro autorizado para a nova base. Repetir o diagnóstico atualiza as observações. Em retorno, usar distribuição compatível com o checkpoint e guardar origem e registros. Os quatro comandos só estão disponíveis na candidata D após implementação. [Guia](docs/cli.md#simular-e-configurar-o-envio)
 
 <a id="v090-ac07-g-threat-model"></a>
 
@@ -977,7 +979,7 @@ A coordenação ratificou a decisão e a fronteira de risco alto sobre `12976b2`
 
 **Exclusões e riscos aceitos.** Comprometimento do host, distribuição, operador, adaptador confiável ou área privada está fora da garantia. Aceitam-se alteração externa indetectável entre amostras, a natureza pontual do catálogo, retenção de reserva inconclusiva e ausência de revogação instantânea após envio. Piloto e publicação dependem dos gates posteriores. Os leitores independentes conferem a cobertura documental e o modelo na mesma revisão, com até 10 linhas de achados por faixa, antes da liberação expressa de RED pela coordenação. [Tarefas](tasks.md#v090-e1-provas)
 
-**Migração e recuperação.** Ler checkpoints C válidos diretamente e preservar schema C e registros legados. A primeira intenção fixa as identidades de ambiente nos registros de job e materializa a prova oficial da tarefa na mesma geração. Preservar histórico E1 já gravado. Se um parecer anterior carecer dessa prova, a validação permanece bloqueada e o operador conserva o checkpoint para recuperação na distribuição compatível. Se a recusa anteceder a reserva, corrigir o insumo ou abrir novo run autorizado quando a base ou a política congelada exigir. Se houve intenção, preservar o estado, inclusive a geração vencedora do CAS e após retorno para distribuição anterior. Manter a etapa bloqueada até a reconciliação interna de AC13 comprovar o vínculo da sessão. G-E mantém o gate integral abaixo. [Guia](README.md#v090-e1-uso)
+**Migração e recuperação.** Ler checkpoints C válidos diretamente e preservar schema C e registros legados. A primeira intenção fixa as identidades de ambiente nos registros de job e materializa a prova oficial da tarefa na mesma geração. Preservar histórico E1 já gravado. Se um parecer anterior carecer dessa prova, a validação permanece bloqueada e o operador conserva o checkpoint para recuperação na distribuição compatível. Se a recusa anteceder a reserva, corrigir o insumo ou abrir novo run autorizado quando a base ou a política congelada exigir. Se houve intenção, preservar o estado, inclusive a geração vencedora do CAS e após retorno para distribuição anterior. Manter a etapa bloqueada até a reconciliação interna de AC13 comprovar o vínculo da sessão. G-E mantém o gate integral abaixo. [Guia](docs/cli.md#primeiro-envio)
 
 <a id="v090-e-identidade-threat-model"></a>
 
@@ -1002,7 +1004,7 @@ A coordenação ratificou a decisão e a fronteira de risco alto sobre `12976b2`
 
 **Exclusões e riscos aceitos.** Comprometimento do host, da distribuição, do operador, do adaptador confiável ou da conexão estável está fora da garantia. Aceitam-se retenção da reserva sob incerteza, ausência de revogação instantânea após início e o custo de `find` e `inspect` em toda coleta, inclusive com ID conhecido. Se o adaptador ou daemon violar a vinculação estável, a observação pode atribuir a sessão à intenção errada. Provedor incapaz de garantir sessão nova e labels estáveis ou uso com edição de labels pelo operador fica fora do suporte. A entrega roteada é local. Ship conserva a fronteira, critérios e contrato F6. A CLI segue bloqueada até E2b. Reentradas e projeção externa ficam fora desta fatia. A coordenação confirma esta fronteira e libera RED expressamente após as leituras independentes na mesma revisão.
 
-**Migração e recuperação.** Ler C e o legado sem conversão e preservar E1. Derivar a chave dos vínculos completos já gravados. O novo registro opcional distingue prova correlacionada de um handle preliminar. Estado antigo sem esse registro exige nova observação da sessão original para comprovação e conserva a reserva enquanto inconclusivo. Para recuperar início inconclusivo, manter a distribuição compatível e restabelecer a conexão original autorizada. Preservar a geração vencedora em conflito e consultar a mesma sessão, sem repetir `start`. Se não for possível restabelecer o vínculo, preservar a origem para recuperação pelos gates vigentes. [Guia](README.md#v090-e-identidade-uso) · [Tarefas](tasks.md#v090-e-identidade-provas)
+**Migração e recuperação.** Ler C e o legado sem conversão e preservar E1. Derivar a chave dos vínculos completos já gravados. O novo registro opcional distingue prova correlacionada de um handle preliminar. Estado antigo sem esse registro exige nova observação da sessão original para comprovação e conserva a reserva enquanto inconclusivo. Para recuperar início inconclusivo, manter a distribuição compatível e restabelecer a conexão original autorizada. Preservar a geração vencedora em conflito e consultar a mesma sessão, sem repetir `start`. Se não for possível restabelecer o vínculo, preservar a origem para recuperação pelos gates vigentes. [Guia](docs/recovery.md#identidade) · [Tarefas](tasks.md#v090-e-identidade-provas)
 
 <a id="v090-e-recoleta-threat-model"></a>
 
@@ -1021,7 +1023,7 @@ A coordenação ratificou na demanda `draft` as decisões de AC13.2–3 sobre `v
 
 **Componentes, dependências e alternativas.** Reusar o checkpoint versionado e o CAS, o registro de adaptadores, a observação Paseo e os validadores de prova, resultado e independência. A projeção do workspace fornece a distinção semântica ao núcleo, e a fronteira de despacho mantém o diagnóstico E1. Preservar a geração inicial ao repetir o CAS. Comparar somente a intenção ou a presença atual de `invalidated` deixa passar uma invalidação seguida de restauração entre leituras. A coordenação ratificou, em `v090-e-recoleta`, o descarte conservador da observação positiva sem conflito quando a geração divergir antes da publicação ou no CAS, sem marcador adicional. Em toda releitura da mesma intenção e ID, inclusive no retry após invalidação concorrente, aplicar primeiro a detecção de conflito entre digests terminais e usar a transição durável e a saída comuns do contrato. A nova coleta sequencial plenamente confirmada e estável conserva a idempotência. O desenho usa o estado privado do run e dispensa dependência nova ou coordenação global.
 
-**Exclusões, migração e recuperação.** Mantêm-se as exclusões de comprometimento do ambiente confiável, as garantias de sessão e labels e o risco aceito de manter reserva sob incerteza. CLI roteada, reentradas, projeção e Ship/F6 ficam fora da mudança. Ler checkpoints existentes sem conversão ou preenchimento. Histórico com prova ausente ou invalidada requer coleta completa da sessão original para tornar a prova utilizável, conforme o contrato. Em regressão, suspender a coleta afetada, preservar as gerações e reconciliar na distribuição compatível depois de restabelecer o vínculo. Conservar conflitos definitivos e reservas. As leituras independentes devem confirmar esta fronteira na mesma revisão antes da liberação expressa de RED pela coordenação. [Guia](README.md#v090-e-recoleta-uso) · [Predecessores](tasks.md#v090-e-recoleta-provas)
+**Exclusões, migração e recuperação.** Mantêm-se as exclusões de comprometimento do ambiente confiável, as garantias de sessão e labels e o risco aceito de manter reserva sob incerteza. CLI roteada, reentradas, projeção e Ship/F6 ficam fora da mudança. Ler checkpoints existentes sem conversão ou preenchimento. Histórico com prova ausente ou invalidada requer coleta completa da sessão original para tornar a prova utilizável, conforme o contrato. Em regressão, suspender a coleta afetada, preservar as gerações e reconciliar na distribuição compatível depois de restabelecer o vínculo. Conservar conflitos definitivos e reservas. As leituras independentes devem confirmar esta fronteira na mesma revisão antes da liberação expressa de RED pela coordenação. [Guia](docs/recovery.md#recoleta) · [Predecessores](tasks.md#v090-e-recoleta-provas)
 
 <a id="v090-e-conflito-threat-model"></a>
 
@@ -1044,7 +1046,7 @@ A coordenação ratificou a decisão estrutural e esta fronteira sobre `42724e3`
 
 **Alternativas e riscos aceitos.** Decidir pelo tamanho da lista confundiria formato insuficiente com refutação. Recuperar o ID somente do terminal descartaria evidência válida de `find`. Reusar a saída histórica pelo digest dispensaria guardas sobre o produto atual. A decisão adotada dispensa armazenamento global, dependência nova ou alteração de esquema. Aceita-se manter reserva sob incerteza e recusar recoleta do mesmo terminal quando fases posteriores tiverem mudado legitimamente o produto. Comprometimento do host, da distribuição ou do ambiente do operador e integrações que violem as garantias de sessão e labels ficam fora da fronteira. A guarda da CLI permanece até E2b. Reentradas, projeção externa, mudanças no legado e publicação Ship/F6 ficam fora da fatia.
 
-**Migração e recuperação.** Ler checkpoints compatíveis diretamente. Preservar o primeiro resultado, a reserva e a prova ou invalidação gravada. Para falha transitória, restabelecer a conexão autorizada e a leitura e coletar em nova chamada da mesma sessão. Inventário alterado por etapa posterior preserva o histórico e impede novo aceite naquela coleta. Em regressão, suspender a coleta afetada e preservar as gerações para uso na distribuição compatível. Leitores independentes conferem cobertura e esta fronteira na mesma revisão antes de a coordenação liberar RED expressamente. [Tarefas](tasks.md#v090-e-conflito-provas) · [Guia](README.md#v090-e-conflito-uso)
+**Migração e recuperação.** Ler checkpoints compatíveis diretamente. Preservar o primeiro resultado, a reserva e a prova ou invalidação gravada. Para falha transitória, restabelecer a conexão autorizada e a leitura e coletar em nova chamada da mesma sessão. Inventário alterado por etapa posterior preserva o histórico e impede novo aceite naquela coleta. Em regressão, suspender a coleta afetada e preservar as gerações para uso na distribuição compatível. Leitores independentes conferem cobertura e esta fronteira na mesma revisão antes de a coordenação liberar RED expressamente. [Tarefas](tasks.md#v090-e-conflito-provas) · [Guia](docs/recovery.md#conflito)
 
 <a id="v090-e-geracao-threat-model"></a>
 
@@ -1062,7 +1064,7 @@ A coordenação ratificou a decisão e esta fronteira sobre `12ff48d`. Reusar a 
 
 **Alternativa e riscos aceitos.** Usar apenas a leitura anterior às guardas deixa aberta a corrida desta rodada. Escrever em toda recoleta idempotente introduziria um efeito durável desnecessário. A barreira escolhida confirma a geração no ponto observado. Mudanças depois da última releitura ou do CAS são risco residual aceito. Comprometimento do host, da distribuição ou do ambiente do operador e integrações que violem a garantia de sessão e labels ficam fora da fronteira.
 
-**Migração e recuperação.** Sem dependência nova nem alteração de schema. Ler checkpoints compatíveis diretamente e manter a CLI roteada guardada até E2b. Preservar a geração vencedora, a reserva e o histórico. Em falha transitória, restabelecer a leitura e a conexão autorizada e iniciar nova coleta da sessão original. Em regressão, suspender a coleta afetada e preservar o estado para recuperação em distribuição compatível. Revisores independentes conferem a fronteira antes da liberação expressa de RED pela coordenação. [Provas e predecessores](tasks.md#v090-e-geracao-provas) · [Guia](README.md#v090-e-geracao-uso)
+**Migração e recuperação.** Sem dependência nova nem alteração de schema. Ler checkpoints compatíveis diretamente e manter a CLI roteada guardada até E2b. Preservar a geração vencedora, a reserva e o histórico. Em falha transitória, restabelecer a leitura e a conexão autorizada e iniciar nova coleta da sessão original. Em regressão, suspender a coleta afetada e preservar o estado para recuperação em distribuição compatível. Revisores independentes conferem a fronteira antes da liberação expressa de RED pela coordenação. [Provas e predecessores](tasks.md#v090-e-geracao-provas) · [Guia](docs/recovery.md#geracao)
 
 <a id="v090-e-transicao-threat-model"></a>
 
@@ -1080,7 +1082,7 @@ A coordenação ratificou esta decisão e a fronteira na demanda `draft`, após 
 
 **Alternativas e riscos aceitos.** Rejeitar toda troca de geração descartaria refutação aplicável. Manter regras distintas no retorno e no retry de CAS reproduziria a divergência. A garantia vale no ponto do CAS ou da leitura de confirmação. Alterações posteriores e indisponibilidade sob disputa persistente são riscos aceitos. Comprometimento do host, distribuição, ambiente do operador ou da integração confiável, e prova de ausência remota e retry de execução de T14 ficam fora da fatia.
 
-**Migração e recuperação.** Checkpoints compatíveis são lidos diretamente. Preservar histórico, prova opcional e esquema C, sem dependência nova. Sob falha transitória, conservar o vencedor, restabelecer a leitura ou conexão autorizada e, quando cabível, iniciar nova coleta interna da sessão original. Em regressão, suspender a coleta afetada e preservar o checkpoint para uma distribuição compatível. Leitores independentes conferem esta fronteira antes da liberação expressa de RED pela coordenação. [Provas](tasks.md#v090-e-transicao-provas) · [Guia](README.md#v090-e-transicao-uso)
+**Migração e recuperação.** Checkpoints compatíveis são lidos diretamente. Preservar histórico, prova opcional e esquema C, sem dependência nova. Sob falha transitória, conservar o vencedor, restabelecer a leitura ou conexão autorizada e, quando cabível, iniciar nova coleta interna da sessão original. Em regressão, suspender a coleta afetada e preservar o checkpoint para uma distribuição compatível. Leitores independentes conferem esta fronteira antes da liberação expressa de RED pela coordenação. [Provas](tasks.md#v090-e-transicao-provas) · [Guia](docs/recovery.md#transicao)
 
 <a id="v090-e-persistencia-threat-model"></a>
 
@@ -1097,7 +1099,7 @@ A coordenação ratificou as decisões e esta fronteira na demanda `draft` após
 | Leitura inicial impossível e vazamento de detalhes | Falhar com diagnóstico fixo na entrada interna, antes de consultar adaptador ou classificar a rota. |
 | Exclusões e riscos aceitos | Comprometimento da fronteira confiável, CLI roteada até E2b, prova de ausência remota e retry de execução de T14 ficam fora da fatia. Aceitar indisponibilidade sob I/O ou disputa persistente e durabilidade incerta após falha de sincronização. Uma geração visível pode não sobreviver a interrupção do host. |
 
-**Migração e recuperação.** Ler checkpoints compatíveis diretamente, sem mudar schema, envelope ou dependências. Na falha, preservar histórico, reservas e gerações visíveis. Restabelecer o armazenamento e a leitura na distribuição compatível, conferir a geração legível e, quando cabível, iniciar nova coleta interna da sessão original com a conexão autorizada. Evitar reverter a geração ou repetir o início. Em regressão, suspender a coleta afetada e preservar o checkpoint. O gate exige leituras independentes da mesma revisão, incluindo esta fronteira, antes da liberação expressa de RED pela coordenação. [Critérios](spec.md#v090-e-persistencia-criterios) · [Contrato](contracts/interface-contract.md#v090-e-transicao) · [Provas](tasks.md#v090-e-persistencia-provas) · [Guia](README.md#v090-e-persistencia-uso)
+**Migração e recuperação.** Ler checkpoints compatíveis diretamente, sem mudar schema, envelope ou dependências. Na falha, preservar histórico, reservas e gerações visíveis. Restabelecer o armazenamento e a leitura na distribuição compatível, conferir a geração legível e, quando cabível, iniciar nova coleta interna da sessão original com a conexão autorizada. Evitar reverter a geração ou repetir o início. Em regressão, suspender a coleta afetada e preservar o checkpoint. O gate exige leituras independentes da mesma revisão, incluindo esta fronteira, antes da liberação expressa de RED pela coordenação. [Critérios](spec.md#v090-e-persistencia-criterios) · [Contrato](contracts/interface-contract.md#v090-e-transicao) · [Provas](tasks.md#v090-e-persistencia-provas) · [Guia](docs/recovery.md#persistencia)
 
 <a id="v090-e-colisao-threat-model"></a>
 
@@ -1112,7 +1114,7 @@ A coordenação ratificou em `draft` o reconhecimento no store versionado. Os ch
 | Vetores no escopo | Disputa de publicação, leitura ausente ou inválida, códigos de acesso ou I/O junto de concorrência e falha de sincronização. Exigir código elegível e avanço confirmado pelo store, preservar gerações e sanitizar a falha na coleta. Reavaliar com a evidência original dentro do orçamento vigente. |
 | Exclusões e riscos aceitos | Comprometimento do host, distribuição ou ambiente confiável e T14 seguem fora da fatia. A coordenação aceita indisponibilidade sob I/O ou disputa persistente e durabilidade incerta após falha de sincronização. |
 
-**Migração e recuperação.** Sem novo schema, dependência ou conversão de checkpoint compatível. Em falha definitiva, preservar o vencedor e toda publicação própria já visível. Restabelecer a leitura em distribuição compatível e, quando cabível, recoletar a sessão original pelo vínculo autorizado. Em regressão, suspender a coleta afetada e conservar o checkpoint. A coordenação libera RED expressamente após a nova leitura independente das cinco fontes e desta fronteira. [Critérios](spec.md#v090-e-colisao-criterios) · [Provas](tasks.md#v090-e-colisao-provas) · [Guia](README.md#v090-e-colisao-uso)
+**Migração e recuperação.** Sem novo schema, dependência ou conversão de checkpoint compatível. Em falha definitiva, preservar o vencedor e toda publicação própria já visível. Restabelecer a leitura em distribuição compatível e, quando cabível, recoletar a sessão original pelo vínculo autorizado. Em regressão, suspender a coleta afetada e conservar o checkpoint. A coordenação libera RED expressamente após a nova leitura independente das cinco fontes e desta fronteira. [Critérios](spec.md#v090-e-colisao-criterios) · [Provas](tasks.md#v090-e-colisao-provas) · [Guia](docs/recovery.md#colisao)
 
 <a id="v090-e2-t14-threat-model"></a>
 
@@ -1241,7 +1243,7 @@ A coordenação ratificou as decisões e aceitou esta fronteira no replanejament
 
 **Alternativas e riscos operacionais.** Chamadas simultâneas de reserva dificultam distinguir corrida, pendência e fallback. A ordem de reserva é sequencial, com execução dos leitores independente. Confirmar cada eixo isoladamente produziria uma visão que pode combinar gerações incompatíveis. A conferência final comum elimina essa composição. Inicializar D via outro entrypoint só mascararia a dependência cíclica para consumidores diretos. Expor o objeto atual de `summary` espalha conteúdo privado. A CLI usa projeção explícita. Uma fila durável imporia nova autoridade de estado e recuperação. Usar o checkpoint confirmado com upsert externo torna aceitável a perda de notificações sem interferência na entrega local.
 
-**Migração e recuperação.** Ler checkpoints compatíveis C, E1, T13, T14 e legados diretamente. Não converter, preencher contadores ou alterar provas privadas. Aplicar a guarda de contexto inclusive ao histórico anterior. Se houver perda de resposta, preservar o run e recolher o ID original na conexão autorizada. R2 e o replanejamento de AC11.3 mantêm formatos e dispensam migração. Em divergência, conservar efeitos e reconciliar os IDs originais. Se o inventário válido mudou, seguir a passagem explícita a outro run autorizado. Para voltar de versão, suspender envios, manter os checkpoints e reconciliar no runtime que os lê antes de retomar. Quando necessário, usar passagem explícita a novo run autorizado. Para continuidade da projeção após reinício, usar o mesmo segredo de escopo e o mesmo destino. Destino novo ou segredo trocado inicia outra projeção. [Guia](README.md#v090-t15-uso)
+**Migração e recuperação.** Ler checkpoints compatíveis C, E1, T13, T14 e legados diretamente. Não converter, preencher contadores ou alterar provas privadas. Aplicar a guarda de contexto inclusive ao histórico anterior. Se houver perda de resposta, preservar o run e recolher o ID original na conexão autorizada. R2 e o replanejamento de AC11.3 mantêm formatos e dispensam migração. Em divergência, conservar efeitos e reconciliar os IDs originais. Se o inventário válido mudou, seguir a passagem explícita a outro run autorizado. Para voltar de versão, suspender envios, manter os checkpoints e reconciliar no runtime que os lê antes de retomar. Quando necessário, usar passagem explícita a novo run autorizado. Para continuidade da projeção após reinício, usar o mesmo segredo de escopo e o mesmo destino. Destino novo ou segredo trocado inicia outra projeção. [Guia](docs/cli.md#operacao-roteada)
 
 **Liberação.** Antes de RED, dois leitores independentes conferem a mesma revisão do SDD, incluindo ativos, fronteiras, vetores, riscos aceitos, exemplos e compatibilidade. Para AC11.3, a classificação coerente dos dois eixos, a edição persistente durante a confirmação e a condição de confirmação falha fazem parte dessa conferência. A coordenação resolve impedimentos materiais e autoriza RED expressamente. Após GREEN, G-E requer revisão técnica e de requisitos, validação independente consolidada sobre a base de E, aberta sobre D integrado em `7931f76`, e provas da coordenação. [Predecessores](tasks.md#v090-t15-provas)
 
@@ -1311,3 +1313,209 @@ A coordenação confirmou G-E e o reaproveitamento dos módulos, manifesto, exem
 **Migração e recuperação.** Preserve a distribuição de origem e os registros experimentais e 0.8.x. Cadastro experimental com o campo aposentado exige cadastro novo e demanda nova. Reconcile intenções e pendências antigas no ambiente e distribuição de origem antes de abrir ação equivalente. Em interrupção, preserve reserva, conexão autorizada e ID da atribuição original. Recupere pela correlação e pelo workspace persistido. Se a interface pública não comprovar a conclusão, mantenha pendente. F ensaia retorno em destino separado, verificando versão, manifesto, registros e personalizações. Cópia ou conversão de checkpoint para retomar envio fica fora do retorno. [Contrato de migração](contracts/interface-contract.md#v090-compatibilidade) · [Guia](README.md#uso-vigente)
 
 **Evidência de segurança.** A coordenação identifica antes do RED a via autorizada possível para `npm audit --audit-level=high` sobre o lockfile da candidata final. O job `security` existente pode fornecer essa prova se autorizado e com equivalência da revisão verificada. Sem via ou prova suficiente, registrar a pendência e manter a publicação bloqueada. Auditoria anterior e ausência de dependências de execução não substituem essa prova. Verificar também contenção do cadastro, sanitização, autorização de dados, veto vivo e identidade de workspace.
+
+<a id="guias-permanentes-plano"></a>
+
+## Guias de uso permanentes · Plano
+
+**Decisão.** Manter dois READMEs orientados ao uso atual e levar cada explicação operacional ao guia que já a abriga. Não criar guia de migração, glossário de versões nem regra editorial automática. Entrega documental de risco baixo, sem mudar produção. A destinação de cada tipo de informação é única e vive no [mapa de destinos](contracts/interface-contract.md#guias-permanentes-destinos). [Critérios](spec.md#guias-permanentes) · [Contrato](contracts/interface-contract.md#guias-permanentes-contrato) · [Provas](tasks.md#guias-permanentes-provas)
+
+| Alternativa | Decisão | Motivo e limite |
+| --- | --- | --- |
+| Guia de migração novo | Recusada. Usar CLI, instalação e recuperação. | Evita uma segunda fonte de orientação. |
+| Regras editoriais por padrão de texto | Recusada. Testar comando, exemplo, link, âncora e marcador. | Texto livre não prova comportamento. Um título muda sem afetar o leitor. |
+| IDs de âncora com versão em destinos novos | Recusada. Os IDs antigos permanecem como compatibilidade. | Um ID com versão envelhece com o uso. |
+| Reescrever o histórico | Recusada. Preservar o texto da época nas tags e o changelog no repositório. | O registro continua verificável e os links guardados continuam válidos. |
+| Número de versão fixo nos guias | Recusada. Ler o manifesto. | Um número copiado diverge da distribuição instalada. |
+
+**Arquitetura da documentação.** Cada tipo de informação tem um destino. O README e o README em inglês levam do início à primeira demanda e apontam para os guias. A CLI registra entradas e resultados. A arquitetura registra a política. Instalação e recuperação cobrem migração, backup, compatibilidade e retorno. O contrato concentra as regras normativas. O guia de operação identifica a distribuição pelo manifesto e guarda o histórico de execução. Explicações operacionais que vivem em notas de transição vão para o guia de destino, sem duplicar o texto. Versão é pertinente quando altera uma ação do leitor.
+
+<a id="guias-permanentes-links"></a>
+
+**Migração dos links.** A [tabela de atalhos](contracts/interface-contract.md#atalhos-de-compatibilidade) é a fonte única. A ordem é: criar as seções canônicas nos guias existentes, manter cada ID antigo como âncora de compatibilidade próxima a um atalho visível, apontar os links internos ao destino canônico e conferir. Os cinco documentos do SDD já usam o destino canônico, em 25 das 28 referências. Os guias ajustam as três restantes, em `README.en.md`, `docs/arquitetura.md` e `docs/cli.md`. As âncoras canônicas novas que o SDD cita, como `README.md#ensaio-roteado`, passam a existir na entrega dos guias (GREEN). Até lá o SDD as cita como destinos planejados, conferidos pela tabela. A prova de resolução vale a partir do GREEN. Um registro histórico que dependa do texto antigo aponta à tag da época. A conferência cobre links relativos, âncoras geradas por títulos, âncoras explícitas e referências externas conhecidas.
+
+**Dependências e ordem.** Preparação, RED, GREEN, revisão e validação são sequenciais, conforme as [tarefas](tasks.md#guias-permanentes-provas). O manifesto `package.json#files` já lista os guias, os exemplos e os cinco documentos do SDD. Nenhum guia novo é criado e `docs/execucao.md` já consta do manifesto, que por isso não muda nesta entrega. A versão muda apenas pelo processo de release. T02 amplia `tests/documentation.test.mjs` com casos novos, sem alterar os casos existentes. Os demais testes, incluindo pacote, roteamento do pacote e instalação, são apenas regressão e permanecem sem edição. No GREEN, todos os testes e os cinco documentos ficam congelados.
+
+| Risco | Controle |
+| --- | --- |
+| Guia obsoleto ou pacote incompleto | Instalar em diretório limpo, rodar o tutorial sem rede e comparar manifesto, arquivos e destinos. |
+| Link ou âncora quebrados | Inventário de 16 âncoras e 28 referências, prova de links no repositório e no conteúdo distribuído, IDs antigos mantidos. |
+| Divergência entre português e inglês | Leitura semântica pareada: mesmas ações, comandos, ordem e destinos. |
+| Instrução de comportamento não distribuído | Revisão por distribuição. O guia descreve só o que a distribuição faz. |
+| Demonstração que depende do diretório ou do `PATH` | O comando relativo `node examples/demo.mjs` vale na raiz com o Node no `PATH`. A prova usa caminhos absolutos para o Node e para o script, em outro diretório e com `PATH` vazio. |
+| Teste que mede grafia | RED por comportamento observável da documentação instalada. Sem regra de título. |
+| Perda de histórico | Realocar sem apagar. Tag da época e changelog como destino do registro antigo. |
+
+<a id="guias-permanentes-ameacas"></a>
+
+**Ameaças e limites.** Risco baixo. A mudança não toca autorização, dados, credenciais, persistência nem efeito remoto, por isso não exige fronteira de ameaças própria. Exemplos e comandos copiáveis usam dados fictícios, não acessam a rede e gravam só em área temporária. Nenhum guia ou exemplo contém caminho pessoal, segredo ou política privada. A prova não acessa links externos.
+
+**Migração e recuperação.** Só texto e âncoras. Não há dados, estado ou formato a converter. O retorno restaura a revisão anterior dos guias. Distribuições anteriores mantêm seus próprios guias e as tags preservam o texto da época. Links guardados continuam resolvendo pelos IDs antigos.
+
+<a id="preferencia-por-atribuicao-plano"></a>
+
+## Preferência por atribuição · Plano
+
+**Decisão.** Acrescentar uma origem pessoal, o mapa `preferByAssignment` do cadastro privado, à cadeia de preferências, entre a demanda e a preferência pessoal da raiz. A seleção continua sendo uma única função pura sobre os elegíveis, chamada na decisão ao vivo, na simulação, na explicação e na verificação histórica. O formato v1 fica intacto sem mapa. O formato v2 existe só sob mapa válido e congelado. Risco alto por persistência, compatibilidade de histórico e recuperação. [Critérios](spec.md#preferencia-por-atribuicao) · [Contrato](contracts/interface-contract.md#preferencia-por-atribuicao-contrato) · [Provas](tasks.md#preferencia-por-atribuicao-provas) · [Ameaças](#preferencia-por-atribuicao-ameacas)
+
+| Alternativa | Decisão | Motivo e limite |
+| --- | --- | --- |
+| Reordenar destinos no cadastro | Recusada | Arquitetura e as duas revisões compartilham a classificação por qualidade e mudariam juntas. |
+| Mapa no plano por demanda | Adiada | Uma origem atende ao pedido. A preferência geral da demanda já antecede o mapa. Exceção exclusiva de um run fica fora. |
+| Lista de substitutos por chave | Recusada | A alternativa vem do restante da cadeia e de `balanced`, sem segunda lista configurável. |
+| Seis origens ou mapa por projeto em `projects` | Recusada | Cinco origens bastam e `projects` não ganha o campo. |
+| Gravar v2 em todo run | Recusada | Consumidores validam quatro posições fixas. Reinterpretar uma saída v1 em silêncio invalidaria recibos. |
+| Converter cadastros ou snapshots | Recusada | A leitura de v1 não grava conversão e o retorno não rebaixa v2. |
+| Segunda coleta para a alternativa | Recusada | A coleta existente já cobre todos os candidatos permitidos. |
+
+**Arquitetura e fronteiras.** O mapa referencia somente destinos já cadastrados, por ID ou alias. Não copia credenciais nem parâmetros de provedor, por isso não cria autoridade concorrente.
+
+| Fronteira | Alteração prevista | Prova |
+| --- | --- | --- |
+| Entrada | `core/routing-schema.mjs` aceita `preferByAssignment` apenas em `validateRegistry`. `core/routing-config.mjs` resolve aliases antes de filtrar, valida todas as entradas e normaliza para IDs canônicos. `config/routing.defaults.json` não ganha o campo e serve de controle. | Recusas de AC04 sem efeito. |
+| Decisão | `core/routing-policy.mjs` monta a cadeia de cinco origens a partir do mapa congelado e da chave lógica. `core/routing-decision.mjs` usa a mesma cadeia e a mesma classificação em `decideRouting` e `archivedTarget`. | Matriz de AC03 e paridade de AC07. |
+| Persistência | `routingForBegin` grava `version: 2` com `assignmentPreferences` somente sob mapa válido. `validateRoutingCheckpoint` aceita v1 e v2 por forma fechada. `core/store.mjs`, `core/routing-dispatch.mjs`, `core/routing-reconcile.mjs`, `core/routing-operation.mjs`, `core/wave.mjs` e projeções leem os dois sem alterar a identidade de execução. | Vetores v1 e v2 de AC08. |
+| Diagnóstico | `core/routing-diagnostics.mjs`, `core/routing-query.mjs` e `bin/factory.mjs` mantêm a consulta v1 e emitem envelope v2 só para snapshot v2 validado. `core/routing-catalog.mjs` mantém o número de chamadas. | Contagem de consultas e ausência de efeitos. |
+| Distribuição | `package.json#files` passa a incluir o exemplo novo. O adaptador Paseo e a lista de modelos não mudam. | `package` e `install`. |
+
+**Sequência e dependências.** Preparação (T06), RED (T07), GREEN em duas partes na mesma atribuição (T08 leitores e verificação histórica, T09 escritor, decisão compartilhada, diagnóstico, guias e exemplo), revisões (T10) e validação (T11), em ordem, conforme as [tarefas](tasks.md#preferencia-por-atribuicao-provas). Os leitores v1 e v2 são implementados e provados antes do escritor. O escritor grava v2 apenas na presença do mapa válido, sem chave de ativação nova. Nenhum cadastro instalado é alterado. O uso real depende de o operador acrescentar o campo depois de T11. A base de T06 é a aprovação dos guias permanentes, conferida pelo digest.
+
+**Consumidores e migração.**
+
+| Consumidor ou dado | Comportamento |
+| --- | --- |
+| Run v1 existente | A nova distribuição lê, valida e opera sem regravar nem converter. |
+| Cadastro sem o campo | Abre v1 idêntico ao atual. |
+| Cadastro com o campo na distribuição anterior | Recusado por `ROUTING_REGISTRY_INVALID` pelo leitor estrito. |
+| Run v2 na distribuição anterior | Recusado por `ROUTING_CHECKPOINT_INVALID`. Reconciliar na distribuição que o abriu. |
+| Diagnóstico | Consulta v1 em todos os casos. Envelope v2 só sob snapshot v2 validado. Consumidores externos que esperam quatro posições continuam recebendo v1 enquanto o operador não adotar o mapa. A compatibilidade de consumidores externos estritos é hipótese a validar em T10. |
+| `status`, `summary`, `balance` e operações roteadas | Conservam seus envelopes e leem v1 e v2. |
+
+**Destinos das novidades.** Os nomes e a distribuição de cada informação nova estão no [mapa de destinos](contracts/interface-contract.md#preferencia-por-atribuicao-destinos). `README.md` é atualizado na preparação, com links apenas para destinos já existentes. Os demais guias, o README em inglês e o exemplo completo são entregues no GREEN. As âncoras dos guias permanentes, inclusive `README.md#uso-vigente`, são preservadas.
+
+**Reconciliação com o histórico.** A matriz da v0.9.0 continua exata para runs sem mapa e recebe nota que aponta a regra vigente. Os guias permanentes previam que a escolha por atribuição não aparecesse como instrução enquanto não distribuída. Esta entrega a distribui e descreve na mesma distribuição. Os textos e as decisões anteriores não são reescritos.
+
+| Risco | Controle |
+| --- | --- |
+| Mudança silenciosa de v1 | Vetores v1 congelados da base comparados byte a byte na serialização e no digest. |
+| Divergência entre decisão ao vivo e verificação histórica | Função pura única e vetores congelados de decisão. |
+| Leitor que recusa o próprio histórico | Leitores v1 e v2 provados antes do escritor. |
+| Retorno impossível | Cópia do cadastro sem o campo, ensaio de retorno em Windows e Ubuntu e nenhuma conversão. |
+| Guia que antecipa comportamento | README só com links para destinos existentes. Demais guias no GREEN, depois dos leitores. |
+| Custo de prova | Suíte focal em memória, sem Git, rede, npm ou instalação, muito abaixo de 25 s por arquivo. |
+
+<a id="preferencia-por-atribuicao-ameacas"></a>
+
+### Preferência por atribuição · Modelo de ameaças (threat-model)
+
+Registrado na preparação, antes do RED. A coordenação o ratifica junto das leituras independentes antes de liberar o RED.
+
+**Ativos.** Cadastro pessoal e mapa. Snapshot congelado e digest. Decisões e recibos arquivados. Reserva e vínculo da primeira intenção, com autoridade, raiz, workspace, host e classe de dados. Classes de dados e orçamento autorizados. Saídas de diagnóstico.
+
+**Fronteiras de confiança.** Confiáveis: a distribuição instalada, o perfil do operador e o cadastro privado regular e protegido em `~/.config/fabrica/routing.json`. Não confiáveis: o plano, o arquivo `.factory/routing.json` do alvo, o diretório do alvo, o catálogo e as respostas do executor e do provedor, e o checkpoint em disco, aceito só após validação de forma, digest e reconstrução.
+
+| Vetor no escopo | Controle | Critério |
+| --- | --- | --- |
+| Plano, alvo, `projects` ou padrões injetam o mapa | Só `validateRegistry` aceita o campo. Os demais leitores recusam com o código da origem antes de efeitos. | AC04 |
+| Alias cíclico, referência inexistente, chave com outra caixa ou duplicata escapada | Parser JSON estrito, limites v1 de entrada, até 512 destinos e 32 saltos de alias. `ROUTING_REFERENCE_INVALID` ou `ROUTING_REGISTRY_INVALID` antes de checkpoint ou consulta. | AC04 |
+| Preferência usada para ampliar dados, orçamento, provedor ou classe | Interseções e `exact` antes da cadeia. Nenhuma origem reintroduz um descartado. Destino excluído vira marcador interno, sem copiar seus dados. | AC06 |
+| Sondagem de destino proibido no catálogo | Coleta só dos candidatos permitidos, sem consulta extra para a alternativa. | AC05, AC07 |
+| Adulteração do checkpoint: mapa em v1, v2 sem mapa, origem trocada, decisão com origens incoerentes, digest recomputado | Leitura estrita por versão e reconstrução da escolha a partir dos motivos arquivados e do mapa congelado. | AC08 |
+| Troca de escolha ou duplicação depois da reserva | A primeira intenção vincula. `ROUTING_STALE` e `ROUTING_START_UNCONFIRMED` preservam reserva e correlação. | AC08 |
+| Vazamento no diagnóstico | Somente IDs canônicos. Sem arquivo privado, caminho, alias ou seletor bruto novo. | AC07 |
+| Distribuição anterior consumindo v2 | Recusa estrita e procedimento de retorno sem conversão. | AC12 |
+
+**Exclusões e riscos aceitos.** O digest não autentica quem consegue reescrever todo o histórico local. Perfil ou host comprometido fica fora do escopo. Não há confinamento do sistema operacional, e a checagem de delta cobre estados finais. Disponibilidade de modelos é observação de ensaio, não garantia. Concorrência entre máquinas independentes não é coberta, e a coordenação única protege a concorrência local. Preço desconhecido não vale zero e não há inferência de economia. O ensaio usa dados fictícios.
+
+**Migração e recuperação.** Sem conversão de dados. Antes de adotar o campo, o operador guarda uma cópia do cadastro sem ele. Para retornar, suspende envios, reconcilia runs v2 na distribuição que os abriu, restaura a cópia e abre novos runs na distribuição anterior. Runs v1 continuam legíveis nas duas distribuições. Uma falha de leitura v2 preserva os arquivos e a reserva, sem novo envio. [Procedimento de retorno no contrato](contracts/interface-contract.md#preferencia-por-atribuicao-retorno)
+
+<a id="recomendacoes-da-retrospectiva-plano"></a>
+
+## Recomendações da retrospectiva · Plano
+
+**Decisão.** Restringir toda análise da retrospectiva ao produto da demanda no validador compartilhado e acrescentar um pós-entrega com três operações, `prepare`, `status` e `publish`, sobre a decisão e a análise já gravadas pelo dono atual. O preparo e a consulta são locais. A publicação é interativa, por item, feita pelo operador em canal protegido, com reserva durável antes do efeito e confirmação por leitura. Risco alto por efeito remoto, autoridade humana, credencial e recuperação. [Critérios](spec.md#recomendacoes-da-retrospectiva) · [Contrato](contracts/interface-contract.md#recomendacoes-da-retrospectiva-contrato) · [Provas](tasks.md#recomendacoes-da-retrospectiva-provas) · [Ameaças](#recomendacoes-da-retrospectiva-ameacas)
+
+| Alternativa | Decisão | Motivo e limite |
+| --- | --- | --- |
+| Classificador de pertinência por palavras ou modelo | Recusada | O mesmo recurso pode ser produto ou condução da demanda. O validador confere declaração e vínculo. O coordenador confere o sentido. Em dúvida, o item sai da análise. |
+| Segundo eixo de análise ou novo agente redator | Recusada | O coordenador usa um modelo fixo de texto. Gatilhos e dono continuam os mesmos. |
+| Publicação automática após a análise | Recusada | Cada item exige aprovação humana da prévia exata. |
+| Alterar o fluxo do Ship ou usar sua abertura de demanda | Recusada | Abriria branch e usaria credenciais de governança. O adaptador só lê e cria issues. O Ship só chama o preparo e passa à triagem o alvo que já comprovou na entrega. |
+| Criar a label quando faltar | Recusada | A label é responsabilidade do mantenedor. A Fábrica não cria, edita nem remove labels. |
+| Registro no alvo ou no checkpoint do run | Recusada | O alvo não é confiável e a entrega não pode mudar. O registro privado fica no perfil do operador. |
+| Aprovação por arquivo, argumento, variável de ambiente ou TTY isolado | Recusada | Nenhum desses meios separa o operador de quem controla o agente. |
+| Deduplicação por tema entre demandas | Adiada | Demandas distintas podem gerar issues distintas. O operador decide sobre sobreposição. |
+
+**Arquitetura e fronteiras.** Novidades só nos cinco destinos autorizados. Os demais arquivos recebem integração mínima.
+
+| Fronteira | Alteração prevista | Prova |
+| --- | --- | --- |
+| Escopo do produto | `retro/lib/control.mjs` passa a aceitar só `category: "product"` em achados e exige `target: "product"` em propostas, por uma verificação de escopo usada por `checkAnalysis`, `triage` e `validateRetro`. `retro/SKILL.md` e `retro/references/protocol.md` descrevem a verificação de sentido pelo coordenador. | AC23 em `scripts/retro.test.mjs` e no preparo. |
+| Leitura da retrospectiva atual e vínculo Git | `core/retro.mjs` exporta `currentRetro(run)`, só leitura, que revalida a entrega pelo mesmo caminho de `triage`, confere a decisão salva e reaplica `checkAnalysis`. `triage` mantém entradas, saída e gatilhos e aceita, só no dono `ship`, o campo opcional `deliveryTarget`, gravado em `delivery_proof.target`. | AC14, AC15 e AC21. |
+| Operações | `core/retro-issues.mjs` implementa `prepareRetroIssues`, `retroIssuesStatus`, `publishRetroIssue` e o canal real do operador. A aridade fica em `parseRetroIssuesArgs` e a decisão do canal em `operatorChannel(facts)`, funções puras: o canal real só coleta fatos verificados e as provas usam fatos sintéticos das duas plataformas. `bin/factory.mjs` despacha `retro-issues`. | AC14–AC21 por dublês, tabela de fatos do canal e CLI real sem canal. |
+| Destino | `core/retro-issues-project.mjs` lê o `.git/config` da raiz canônica, sem subprocesso Git, e devolve candidato ou pendência. | AC15. |
+| Registro privado | `core/retro-issues-store.mjs` guarda prévias, decisões, reserva exclusiva e recibos em `~/.config/fabrica/retro-issues/` e lista as ocorrências pelo par original de raiz e run. O registro do perfil do operador é o único que decide a publicação. | AC19–AC21. |
+| GitHub | `adapters/github-issues.mjs` exporta `createGitHubIssues({ host, credential, fetch })`, que usa `fetch` nativo por padrão, host fixo, sem redirecionamento, com prazos, forma estrita das respostas e somente os seis métodos de leitura ou criação do contrato. As provas injetam `fetch` dublê pela API interna, sem rede real. | AC16–AC20. |
+| Texto | `retro/lib/issues.mjs` gera título, corpo e labels pelo modelo fixo e aplica a lista positiva de retenção. | AC17. |
+| Donos | `tdd-orchestrator/SKILL.md` e `ship/SKILL.md` chamam `prepare` uma vez depois de `retro` gravar análise válida e apresentam o resumo. `ship/SKILL.md` e `ship/references/integrated-delivery.md` explicam como passar à triagem nova o alvo comprovado da entrega. | AC15 e AC22. |
+| Distribuição | `package.json#files` inclui os módulos novos. Guias nos destinos do [mapa do contrato](contracts/interface-contract.md#recomendacoes-da-retrospectiva-destinos). | `package` e `install`. |
+
+**Fluxo.** `retro` grava a decisão e a análise. O dono chama `prepare`, que localiza as ocorrências do par original no registro, revalida, aplica o escopo, resolve o candidato, gera prévias e grava só no registro privado. `status` lê o registro e recalcula localmente. Quando a entrega atual não confere, `prepare` e `status` bloqueiam, mas ainda listam as ocorrências reservadas, sem nova análise. `publish` verifica o canal e localiza a ocorrência no registro do operador antes de qualquer outra leitura. `CONFIRMED` e `SKIPPED` prevalecem. `UNKNOWN` e `PARTIAL` seguem só a reconciliação por leitura no destino congelado, sem exigir que a entrega atual ainda seja aprovada, sem nova aprovação e sem criação. Um item novo segue toda a revalidação: pede consentimento e credencial, confere identidade e label, mostra a prévia exata, recebe a decisão, relê destino, ator e label, revalida entrega, escopo e origem, reserva, cria e confirma por leitura. A ordem normativa está no [contrato](contracts/interface-contract.md#recomendacoes-da-retrospectiva-publicacao).
+
+**Política de origem.** A origem do run é a raiz original real, `realpath` do alvo informado, e o ID do run. O registro do operador é consultado por essa origem antes de qualquer leitura da árvore atual, e uma intenção reservada prevalece sobre a prévia. O candidato Git vem somente dessa raiz, nas duas rotas. Na rota Git, essa raiz é a mesma cujo handoff foi comprovado, e a triagem nova do Ship fixa o vínculo da entrega com host, nome completo e ID numérico do repositório, copiados do alvo que o próprio Ship comprovou por leitura autenticada no PR da entrega. O candidato e a identidade remota precisam coincidir com esse vínculo, e uma troca do remoto local, mesmo antes do primeiro envio, deixa o item pendente sem consulta ao outro repositório. Sem vínculo, pendência. Na rota local, o candidato exige confirmação humana separada e não converte a demanda para Git. `prepare`, `status` e o ramo novo de `publish` revalidam a origem a cada chamada, e o ramo novo repete a revalidação imediatamente antes da reserva. `currentRetro` reproduz o vínculo gravado em `delivery_proof.target`, sem recalculá-lo. Uma raiz movida ou recriada sem a coordenação original é outra origem: fica bloqueada, fora da garantia contra repetição, e não autoriza repetir a publicação. [Vínculo no contrato](contracts/interface-contract.md#recomendacoes-da-retrospectiva-vinculo)
+
+**Sequência e dependências.** Preparação (T12), RED (T13), GREEN em duas partes na mesma atribuição (T14 escopo, leitura atual, preparo e consulta; T15 publicação, recuperação, guias, manifesto e correção do AC04), revisões (T16), validação (T17) e integração da versão (T18), conforme as [tarefas](tasks.md#recomendacoes-da-retrospectiva-provas). A base de T12 é a aprovação da preferência por atribuição, conferida pelo digest. Os cinco documentos e os testes ficam congelados no GREEN.
+
+**Correção do AC04 da preferência por atribuição.** A coordenação reproduziu que, com referência inexistente no mapa e restrições que esvaziam a política ou pedem custo sem preços, `begin` responde `ROUTING_POLICY_EMPTY` ou `ROUTING_COST_BASIS` em vez de `ROUTING_REFERENCE_INVALID`. O [contrato §17](contracts/interface-contract.md#preferencia-por-atribuicao-cadastro) já exige validar todas as referências do mapa antes de abrir. A correção resolve as referências do mapa junto com as demais seleções antes de `materialize` e aplica o marcador `null` aos destinos excluídos só depois dos filtros. O escopo é exatamente `core/routing-config.mjs` e `tests/routing-assignment.test.mjs`, registrado sob T13, T15 e T18, com as três provas focais conjuntas. Nenhum outro comportamento da preferência muda.
+
+**Consumidores e migração.**
+
+| Consumidor ou dado | Comportamento |
+| --- | --- |
+| Análise nova | Só achados `product` e propostas `target: "product"`. As demais formas falham antes de gravar. |
+| Análise já gravada com categoria antiga ou proposta sem `target` | Permanece intacta. Nova chamada de `triage` que precise revalidá-la falha sem gravar. `prepare` responde `RETRO_SCOPE_INVALID`. Nenhuma conversão. |
+| Consumidor do contrato original pela biblioteca portátil | `validateRetro` aplica a mesma regra. Relatórios com as categorias antigas passam a ser inválidos. |
+| Decisão de triagem, gatilhos e opção de não participar | Sem mudança de forma ou de resultado. |
+| Decisão do Ship gravada sem vínculo da entrega | Continua válida para a triagem, sem regravação. Os itens ficam `PENDING` com `RETRO_TARGET_UNRESOLVED`. |
+| Comando `retro` | Compatível e local. Não chama `prepare` por conta própria. |
+| Distribuição anterior | Ignora o registro privado e não conhece `retro-issues`. Issues criadas permanecem no GitHub. |
+
+**Destinos das novidades.** O [mapa do contrato](contracts/interface-contract.md#recomendacoes-da-retrospectiva-destinos) define um destino por informação. `README.md` é atualizado na preparação, com links apenas para destinos existentes. Os demais guias, o README em inglês, as skills e o manifesto entram no GREEN. Sem exemplo novo fora dos guias.
+
+**Reconciliação com o histórico.** Os guias permanentes previam que a publicação das recomendações não aparecesse como instrução enquanto não distribuída, e a ação de aprovar uma issue de AC11 passa a ser conferida nesta distribuição. A preferência por atribuição mantém critérios, fontes e resultados. Os textos e as decisões anteriores não são reescritos.
+
+| Risco | Controle |
+| --- | --- |
+| Publicação no repositório errado | Candidato só da raiz do run, vínculo da entrega Git fixado na triagem do Ship, identidade remota conferida, reserva vinculada ao ID estável e revalidação antes do efeito. |
+| Mudança da árvore ou do remoto depois da reserva | Ocorrência localizada no registro antes da árvore atual, reconciliação só por leitura no destino congelado, sem nova aprovação nem nova origem. |
+| Aprovação forjada pelo agente | Canal verificado, credencial digitada pelo operador e aprovação por item. Sem condições, bloqueio imediato. |
+| Duplicação após falha | Reserva exclusiva antes da criação, `UNKNOWN` sem novo pedido e reconciliação só por leitura. |
+| Vazamento no texto público | Modelo fixo, lista positiva e retenção privada. |
+| Entrega alterada pelo pós-entrega | Operações só leem o run. Comparação de revisão, promoção, digest e decisão antes e depois. |
+| Custo de prova | Fixtures em memória, perfil temporário, GitHub, `fetch` e operador dublês, fatos sintéticos do canal, exatamente três subprocessos da CLI no total. |
+
+<a id="recomendacoes-da-retrospectiva-ameacas"></a>
+
+### Recomendações da retrospectiva · Modelo de ameaças (threat-model)
+
+Registrado na preparação, antes do RED. A coordenação o ratifica junto das leituras independentes antes de liberar o RED. Sem separação de autoridade demonstrável no ambiente, só o preparo e a consulta locais ficam habilitados.
+
+**Ativos.** Credencial GitHub do operador, só em memória durante `publish`. Registro privado de prévias, decisões, reservas e recibos. Identidade do repositório reservado. Decisão de entrega, triagem, análise, revisão e digest do run. Conteúdo retido. Issues criadas e a label do mantenedor.
+
+**Fronteiras de confiança.** Confiáveis: a distribuição instalada no perfil do operador, a conta do operador separada da conta dos agentes e o registro privado validado. Não confiáveis: o alvo e seus arquivos, inclusive `.git/config` e `.factory/`, o texto da análise, modelos e agentes, o terminal sem as condições do contrato, a rede, as respostas do GitHub, variáveis de ambiente como fonte de autorização e o checkpoint antes da validação.
+
+| Vetor no escopo | Controle | Critério |
+| --- | --- | --- |
+| Agente aprova ou injeta a aprovação por arquivo, argumento, ambiente, pipe ou TTY controlado | Condições cumulativas do canal, decididas por `operatorChannel` com fatos coletados pelo canal real, credencial só digitada e aprovação por item. Variáveis de ambiente só bloqueiam. Dublês, fatos e `fetch` só entram pela API interna, nunca por argumento, ambiente, configuração ou CLI. | AC16 |
+| Remoto forjado, fork, redirecionamento ou troca de repositório | Leitura estrita do `.git/config` da raiz, host fixo, `redirect: "error"`, ID numérico seguro, nome, visibilidade e arquivamento conferidos e vinculados à reserva. Na rota Git, candidato e ID iguais ao vínculo da entrega, inclusive antes do primeiro envio. | AC15 |
+| Árvore ou remoto alterados depois da reserva para desviar a reconciliação | Registro do operador consultado antes da árvore atual, destino e ator congelados, leitura autorizada e nenhuma criação. | AC19–AC21 |
+| Credencial encaminhada ou gravada | Cabeçalho só para o host fixo, sem redirecionamento, nunca em registro, saída, argumento ou arquivo. | AC16, AC22 |
+| Texto com segredo, caminho, menção, link, instrução para bot ou caso de segurança | Lista positiva e retenção privada com `RETRO_REVIEW_REQUIRED`. Única marcação HTML é o marcador gerado. | AC17 |
+| Resposta perdida, concorrência ou marcador copiado | Reserva exclusiva, `UNKNOWN`, busca limitada a repositório, label, período, autor, marcador e conteúdo. | AC19, AC20 |
+| Análise com processo da Fábrica ou item fora do produto | Validador compartilhado e reaplicação no preparo, mais conferência de sentido pelo coordenador. | AC23 |
+| Registro privado adulterado, link simbólico ou dono incorreto | Diretório real no perfil da conta, permissões restritas no Ubuntu, forma estrita, `RETRO_STORE_UNTRUSTED` e suspensão das escritas. O registro da conta dos agentes nunca autoriza publicação. | AC19 |
+| Resposta remota malformada, lenta ou limitada | Forma estrita, prazos, sem nova tentativa automática, pendência antes da reserva e `UNKNOWN` depois. | AC20 |
+
+**Exclusões e riscos aceitos.** O produto não prova que uma pessoa está diante do terminal. No Windows, o Node não expõe o dono de um arquivo, por isso a separação de contas é verificada pelas condições de perfil do contrato e pela posse da credencial. Executar agentes na mesma conta do operador anula a separação e é proibido pelo guia. Perfil, host ou distribuição comprometidos ficam fora do escopo. Não há confinamento do sistema operacional nem exclusão entre máquinas independentes. A retenção é conservadora e não garante detectar todo dado sensível. A pertinência ao produto depende da leitura do coordenador. O vínculo da entrega Git confia no alvo que o Ship comprovou na entrega, e a conferência do ID em `publish` é feita de forma independente pelo operador. Disponibilidade e limites do GitHub são observações.
+
+**Migração e recuperação.** Sem conversão. Para suspender, o operador deixa de usar `publish`, preserva o registro privado e reconcilia itens `UNKNOWN` ou `PARTIAL` por leitura. Issues não são apagadas, fechadas, reabertas ou editadas. A distribuição anterior não lê o registro e continua operando os runs. [Retorno no contrato](contracts/interface-contract.md#recomendacoes-da-retrospectiva-retorno)

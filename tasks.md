@@ -1261,6 +1261,8 @@ Conservar o último marco comprovado. Indicar no Progress e na issue a revisão,
 
 **Backlog vigente R2.** A atribuição documental A só autoriza os cinco documentos, por um escritor. O responsável e o comitê ratificaram requisitos e ameaças. As linhas abaixo vinculam o trabalho restante à revisão e à liberação da coordenação. Os detalhamentos de rodadas anteriores preservam o histórico e as provas reaproveitáveis. Critérios experimentais de prova de modo, versão e recibo opcional foram substituídos. [Matriz AC01–19](spec.md#v090) · [Ameaças e gates](plan.md#v090-threat-model) · [Contrato](contracts/interface-contract.md#v090)
 
+**Regra vigente do mapa por atribuição.** As provas de quatro origens e do snapshot `version: 1` desta seção continuam válidas para runs sem `preferByAssignment`. O trabalho e as provas do mapa seguem a [preferência por atribuição](#preferencia-por-atribuicao-provas).
+
 | Trabalho | Critérios | Dono | Predecessores | Prova e aceite |
 | --- | --- | --- | --- | --- |
 | A · Consolidar | AC01 | Autor SDD | Emenda ratificada | Cinco documentos na ordem definida, leitura UTF-8 explícita, links, exemplos e delta documental conferidos. |
@@ -1870,7 +1872,7 @@ A coordenação ratificou o ponto de observação, a validação otimista e a [f
 | T15-Barreira-GREEN | AC11.3 | Implementador | RED reconhecido e GREEN autorizado | Ajuste mínimo em `core/routing-operation.mjs`. Rodar o novo focal, `tests/routing-final-view.test.mjs`, `tests/routing-operation.test.mjs`, `tests/package.test.mjs` e outras regressões afetadas. Preservar os demais arquivos de teste. |
 | T15-Barreira-V | AC11.3 e efeitos R2 | Revisores e validador independentes, coordenação | GREEN focal e candidata integrada | Rever o ponto protegido, ausência de confirmação recursiva, efeitos e erros de R2, incluindo diagnóstico com os dois campos ocupados, e as provas cumulativas. Em seguida, a coordenação consolida E e decide G-E. |
 
-[Critérios](spec.md#v090-t15) · [Contrato](contracts/interface-contract.md#v090-t15-contrato) · [Guia](README.md#v090-t15-uso)
+[Critérios](spec.md#v090-t15) · [Contrato](contracts/interface-contract.md#v090-t15-contrato) · [Guia](docs/cli.md#operacao-roteada)
 
 <a id="v090-e-integracao-final-provas"></a>
 
@@ -1911,7 +1913,7 @@ A coordenação aprovou E em `8a2dfa4` e fechou escopo, contrato e [ameaças](pl
 | T16-V | AC16.1–4 | Revisores e validador independentes | GREEN e candidata integrada | Conferir delta, exemplos, legado e prova local na mesma candidata. |
 | G-F | AC16–17 | Coordenação | T16-V e T17 concluído | Ensaiar distribuição, instalação, atualização e retorno isolados em Windows e Ubuntu, preservando estado e alterações locais. |
 
-Usar `packageFiles(root)` para inventariar a distribuição e conferir inclusão explícita da política, da CLI e dos módulos existentes, dos três exemplos e do legado. Depois de afirmar a presença dos arquivos, validar cadastro, política e plano pelo `begin` real, validar a consulta pelo leitor existente e verificar a coerência entre RED, a classe de dados e o destino fictício. Executar os quatro comandos em subprocessos, sem mocks de `begin`. Reusar o padrão de cópia sem módulo Paseo de `tests/adapter-contract.test.mjs`, com isolamento sem rede e ambiente sintético. Conferir saídas e efeitos do [contrato](contracts/interface-contract.md#v090-t16-contrato), recusas de entrada e compatibilidade do plano legado. Meta de menos de 20 s no focal isolado. Em GREEN, rodar também `tests/package.test.mjs`, `tests/install.test.mjs` e a regressão de carregamento disponível, hoje em `tests/adapter-contract.test.mjs`. [Critérios](spec.md#v090-t16) · [Uso](README.md#v090-t16-uso)
+Usar `packageFiles(root)` para inventariar a distribuição e conferir inclusão explícita da política, da CLI e dos módulos existentes, dos três exemplos e do legado. Depois de afirmar a presença dos arquivos, validar cadastro, política e plano pelo `begin` real, validar a consulta pelo leitor existente e verificar a coerência entre RED, a classe de dados e o destino fictício. Executar os quatro comandos em subprocessos, sem mocks de `begin`. Reusar o padrão de cópia sem módulo Paseo de `tests/adapter-contract.test.mjs`, com isolamento sem rede e ambiente sintético. Conferir saídas e efeitos do [contrato](contracts/interface-contract.md#v090-t16-contrato), recusas de entrada e compatibilidade do plano legado. Meta de menos de 20 s no focal isolado. Em GREEN, rodar também `tests/package.test.mjs`, `tests/install.test.mjs` e a regressão de carregamento disponível, hoje em `tests/adapter-contract.test.mjs`. [Critérios](spec.md#v090-t16) · [Uso](README.md#ensaio-roteado)
 
 <a id="v090-t17-provas"></a>
 
@@ -1962,3 +1964,222 @@ A emenda R2 e o escopo da correção estão ratificados. A autoria SDD cobre som
 | Segurança e publicação | Coordenação confirma via autorizada para avaliação do lockfile e atesta, com validador independente, os aceites na mesma candidata. | Prova insuficiente impede G-G e publicação. |
 
 Saída esperada de A na rota legada: `sources` contém exclusivamente `spec.md`, `plan.md`, `tasks.md`, `contracts/interface-contract.md` e `README.md`, nessa ordem. `assignment` e `revision` são os da atribuição, `status` indica sua cobertura e `evidence` é uma string objetiva. A autora ou o autor do draft não aprova G-A. [Preparação estrutural vigente](contracts/interface-contract.md#8-preparação-estrutural-e-passagem-para-entrega)
+
+<a id="guias-permanentes-provas"></a>
+
+## Guias permanentes · Trabalho, donos e provas
+
+**Backlog.** Entrega documental sequencial, com uma única sequência RED/GREEN. A preparação escreve somente nos cinco documentos do SDD, por um autor único. Leitores independentes de requisitos e arquitetura conferem a mesma revisão sem editar. [Critérios](spec.md#guias-permanentes) · [Plano](plan.md#guias-permanentes-plano) · [Contrato](contracts/interface-contract.md#guias-permanentes-contrato)
+
+| Tarefa | Critérios | Dono | Predecessores | Prova e aceite |
+| --- | --- | --- | --- | --- |
+| T01 · Preparar | AC09–AC11 | Autor SDD, único escritor. Leitores de requisitos e arquitetura independentes. A coordenação decide. | — | Capturar a base uma vez. Conferir inventário de links (16 âncoras, 28 referências), demonstração, riscos, instalações, cobertura e vetores v1 do roteamento. Cinco documentos em UTF-8 sem BOM e matriz de ações PT/EN aprovadas. As âncoras canônicas novas citadas pelo SDD constam como destinos planejados da tabela. Tarefa normativa: evidência semântica, sem teste unitário. |
+| T02 · RED | AC09–AC11 | Autor RED e revisor RED independente | T01 e liberação expressa da coordenação | Ampliar `tests/documentation.test.mjs` com casos novos em `node:test` e `node:assert/strict`, sem alterar os casos existentes, para demonstrar uma falha real no percurso instalado, como a ausência de um destino comum de recuperação. A falha é `ERR_ASSERTION` sobre comportamento observável da documentação instalada ausente nos READMEs reais, nunca grafia de título ou erro de importação. Preservar a demonstração offline. Os demais testes não são editados. |
+| T03 · GREEN | AC09–AC11 | Implementador GREEN | T02 reconhecido | Atualizar os READMEs, `docs/cli.md`, `docs/installation.md`, `docs/arquitetura.md` e `docs/recovery.md` no escopo aprovado. Criar as seções canônicas e as âncoras novas que o SDD cita, manter as 16 âncoras antigas, resolver as três referências dos guias e manter as demais. Não alterar o manifesto nem a versão. Todos os testes e os cinco documentos do SDD ficam congelados. Todos os casos focais aprovados, sem omissões. |
+| T04 · Revisar | AC09–AC11 | Revisores independentes de requisitos e técnico | T03 | Conferir comandos, destinos, equivalência semântica PT/EN e usos históricos legítimos, inclusive as 16 âncoras, as 28 referências e a resolução de cada âncora nova citada pelo SDD. |
+| T05 · Validar | AC09–AC11 | Validador independente e coordenação | T04 | Verificar pacote, instalação e regressão na mesma revisão. Registrar a aprovação e a base da demanda seguinte. Os guias explicam só o comportamento disponível. |
+
+**Matriz de provas.** As suítes sem caminho são `tests/<nome>.test.mjs` existentes. Somente `documentation` é a prova focal: T02 a amplia sem alterar os casos existentes. As demais (`package`, `package-routing`, `install` e outras) são apenas regressão, sem edição. No GREEN, todas ficam congeladas.
+
+| Aceite | Tarefas | Suítes e evidência |
+| --- | --- | --- |
+| AC09 | T02–T05 | `documentation`: demonstração instalada offline e leitura semântica PT/EN. Rejeitar instrução de transição em trecho de uso atual. |
+| AC10 | T01–T05 | `package`, `package-routing` e `install`: inventário 16/28, links no repositório e no conteúdo distribuído, entradas e comandos resolvidos. Os IDs `v090-routing-schema`, `v090-routing-decision` e `v090-t17-contrato` do contrato permanecem. |
+| AC11 | T02–T05 | `package-routing` e revisão humana das ações de iniciar, simular, interpretar bloqueio, retomar e aprovar uma issue, nos dois idiomas, para as ações que a distribuição oferece. |
+
+**Decisão pendente e execução autorizada.**
+
+| Item | Estado | Dono |
+| --- | --- | --- |
+| Escrita dos cinco documentos do SDD pelo autor único | Execução autorizada, só nesses caminhos | Autor SDD |
+| Leituras independentes, sem edição | Execução autorizada | Leitores de requisitos e arquitetura |
+| Liberação de RED | Decisão pendente, após as duas leituras da mesma revisão | Coordenação |
+| RED, GREEN, revisão e validação | Dependem da liberação de RED e de cada predecessor | Papéis da tabela |
+| Git, PR, publicação, instalação em produção, rede e mudança de versão | Fora desta autorização | Coordenação e responsável pelo produto |
+
+**Fechamento.** Registrar testes e omissões por sistema, rastreabilidade, coerência SDD e os dez controles aplicáveis da política comum, com justificativa para os inaplicáveis. Zero P0/P1 abertos. O validador é distinto da autoria. Cancelamento, tempo esgotado, caminho quebrado e erro de ambiente não demonstram a falha funcional do RED. Não editar as provas para acomodar a candidata.
+
+<a id="preferencia-por-atribuicao-provas"></a>
+
+## Preferência por atribuição · Trabalho, donos e provas
+
+**Backlog.** Entrega local de risco alto, com rota completa e uma única sequência RED/GREEN. A base é a aprovação dos guias permanentes, conferida pelo digest antes de começar. A preparação escreve somente nos cinco documentos do SDD, por um autor único. Leitores independentes de requisitos e arquitetura conferem a mesma revisão sem editar. O [modelo de ameaças](plan.md#preferencia-por-atribuicao-ameacas) é ratificado antes do RED. [Critérios](spec.md#preferencia-por-atribuicao) · [Plano](plan.md#preferencia-por-atribuicao-plano) · [Contrato](contracts/interface-contract.md#preferencia-por-atribuicao-contrato)
+
+| Tarefa | Critérios | Dono | Predecessores | Prova e aceite |
+| --- | --- | --- | --- | --- |
+| T06 · Preparar | AC01–AC08, AC12, AC13 | Autor SDD, único escritor. Leitores de requisitos e arquitetura independentes. A coordenação decide. | Aprovação dos guias permanentes | Conferir a base, os consumidores estritos, a precedência, os formatos, os vetores v1 e o procedimento de retorno. Registrar o modelo de ameaças, os destinos das novidades e o README em português com links só para destinos existentes. Cinco documentos em UTF-8 sem BOM. Tarefa normativa: evidência semântica e verificação estática, sem suíte. |
+| T07 · RED | AC01–AC08 | Autor RED e revisor RED independente | T06, leituras independentes e liberação expressa da coordenação | Criar `tests/routing-assignment.test.mjs` com `node:test` e `node:assert/strict`, conforme o desenho abaixo. A falha é `ERR_ASSERTION` sobre comportamento observável. Além dele, só `tests/package-routing.test.mjs` é editado, no limite fixado na matriz de provas. |
+| T08 · GREEN, leitores | AC01, AC04, AC08 | Implementador GREEN | T07 reconhecido | Validar o campo no cadastro e os aliases. Implementar a leitura e a validação de v1 e v2 e a verificação histórica com o mapa congelado. Provar a leitura dos vetores v1 e v2 antes de habilitar o escritor. |
+| T09 · GREEN, conclusão | AC02, AC03, AC05–AC08 | Mesmo implementador, na mesma atribuição | T08 | Habilitar o escritor v2 sob mapa válido, integrar a cadeia compartilhada, o diagnóstico, o despacho e o recibo. Entregar os destinos do [mapa de novidades](contracts/interface-contract.md#preferencia-por-atribuicao-destinos), alinhar o README em inglês e os exemplos ao README em português e incluir o exemplo em `package.json#files`. Os cinco documentos do SDD e todos os testes ficam congelados. Todos os casos focais aprovados, sem omissões. |
+| T10 · Revisar | AC01–AC08 | Revisores independentes de requisitos e técnico | T09 | Confrontar decisão ao vivo e histórico, filtros, explicação, veto, integridade da reserva, legados, exemplo de oito chaves, consumidores e links novos. Avaliar a compatibilidade dos consumidores externos estritos do diagnóstico. |
+| T11 · Validar | AC01–AC08, AC12, AC13 | Validador independente e coordenação | T10 | Conferir as provas da coordenação, coexistência, retorno e regressão na mesma revisão. Não ativar v2 para operadores antes das provas em Windows e Ubuntu. Registrar a aprovação e a base da demanda seguinte. |
+
+<a id="preferencia-por-atribuicao-red"></a>
+
+**Desenho do RED.** Arquivo principal `tests/routing-assignment.test.mjs`, sem dependências além de `node:test` e `node:assert/strict`. `tests/package-routing.test.mjs` recebe somente os ajustes descritos na matriz de provas.
+
+- Usar APIs públicas já exportadas por módulos reais, como `validateRegistry` de `core/routing-schema.mjs`, `preferenceChain` de `core/routing-policy.mjs`, `decideRouting` e `validArchivedReceipt` de `core/routing-decision.mjs` e `validateRoutingCheckpoint` de `core/routing-config.mjs`. Não importar estaticamente uma exportação inexistente. Um erro de importação, de sintaxe ou de ambiente não é evidência de RED.
+- Fixtures sintéticas pequenas em memória, com destinos fictícios, catálogo dublê e relógio controlado. Sem Git, rede, npm, instalação, cadastro real ou subprocessos numerosos. Quando um caso precisar do cadastro em disco, usar perfil temporário descartável com um único subprocesso ou chamada direta.
+- Pelo menos uma incompatibilidade com a base atual falha por `ERR_ASSERTION`, como o cadastro com `preferByAssignment` válido recusado pela validação atual ou a cadeia sem a origem `personalAssignment`.
+- Meta muito abaixo de 25 s por arquivo no Windows. Se a suíte se aproximar do limite, reduzir as fixtures antes da aprovação, sem enfraquecer casos nem estender prazos.
+
+**Casos e cobertura.** Preservar a cobertura dos módulos alterados, inclusive o histórico adulterado e todos os ramos novos relevantes.
+
+| Grupo | Casos mínimos |
+| --- | --- |
+| Compatibilidade v1 | Cadastro sem mapa gera snapshot, digest, decisão e diagnóstico idênticos aos vetores congelados da base. Plano com `options` abre sem cadastro. |
+| Forma | Mapa parcial válido, oito chaves, mesma referência em duas chaves e alias resolvido. Recusas: nove membros, mapa vazio, chave com outra caixa, duplicata escapada, valor vazio, número, lista, `null`, alias cíclico, referência inexistente e campo no plano, no alvo, em `projects` e nos padrões. Zero checkpoint e zero consulta em cada recusa. |
+| Cadeia e escolha | Mudança isolada em `review-requirements`. `RED` e `GREEN` divergentes nos dois sentidos. As oito escolhas normais e as oito de alto risco dos cenários. Conflitos com a demanda e a raiz. Preferido inelegível por modo, esforço, modelo ausente, custo e piso. Falha isolada, falha global, empate e `exact` sem solução. |
+| Paridade | Mesma escolha e motivo em simulação, explicação e decisão de despacho sob a mesma oferta. Contagem de consultas igual à de v1. Simulação sem escrita. |
+| Persistência | Snapshot v2 com mapa e marcador `null`. Recusas: mapa em v1, v2 sem mapa, chave estranha, valor fora de `policy.targets`, campo extra, origem trocada, decisão v2 com quatro posições, v1 com cinco e escolha não reproduzida com digest recomputado. Recibo v2 aceito na releitura e após edição do cadastro. |
+| Autorização | Veto ao vivo por redução material com o mapa apontando outro destino. Preferência que não reintroduz destino descartado. Primeira intenção preservada após falha de início ou reaparecimento do preferido. |
+
+**Matriz de provas.** As provas focais, no RED e no GREEN, são `routing-assignment` e `package-routing`. Em `tests/package-routing.test.mjs`, a T07 altera somente o necessário para: incluir `examples/cadastro-por-atribuicao.json` na lista exata de exemplos JSON distribuídos, afirmando sua presença no manifesto e em disco antes de lê-lo; e, na cópia empacotada, abrir com esse exemplo um novo run no perfil sintético descartável e verificar que o diagnóstico simulado usa o envelope `version: 2` do [contrato](contracts/interface-contract.md#preferencia-por-atribuicao-diagnostico). Reaproveitar as fixtures existentes e manter inalteradas as demais asserções e a margem de tempo. As demais suítes de `tests/` são regressão, executadas pela coordenação, sem edição. No GREEN, as duas provas focais ficam congeladas.
+
+| Aceite | Tarefas | Suítes e evidência |
+| --- | --- | --- |
+| AC01 | T06–T11 | `routing-assignment` e regressão `routing-snapshot`, `routing-entry`, `routing-consumption`. v1 igual à base para a mesma entrada estabilizada. |
+| AC02 | T07, T09 | `routing-assignment` e regressão `routing-decision`, `routing-cli`. Uma única escolha alterada em oito. |
+| AC03 | T06–T10 | `routing-assignment` e regressão `routing-config`, `routing-decision`. Matriz completa, raiz pessoal, conflitos, alto risco e ausência de preço. |
+| AC04 | T07, T08 | `routing-assignment` e regressão `routing-entry`, `routing-config`, `routing-boundaries`. Recusas sem efeito. |
+| AC05 | T07–T10 | `routing-assignment` e regressão `routing-catalog-variants`, `routing-decision`. |
+| AC06 | T07–T11 | `routing-assignment` e regressão `routing-revocation`, `routing-context`, `routing-identity-race`, `scheduler`. |
+| AC07 | T07, T09–T11 | `routing-assignment`, `package-routing` para o diagnóstico simulado v2 na cópia empacotada, e regressão `routing-diagnostics`, `routing-cli`, `routing-flow`. |
+| AC08 | T07–T11 | `routing-assignment`, `package-routing` para o exemplo distribuído que abre run com snapshot v2, e regressão `routing-chain`, `routing-recovery-flow`, `routing-barrier`, `routing-snapshot`. |
+| AC12 | T11 | Provas da coordenação em Windows e Ubuntu: `install`, `package`, `routing-snapshot`, coexistência e retorno com versões e hashes. |
+| AC13 | T06, T10, T11 | Pareceres, contexto independente, hashes, controles de qualidade e decisão do responsável. |
+
+**Orientações para o GREEN.** Implementar e provar os leitores v1 e v2 antes de habilitar o escritor. Não alterar cadastros instalados, caminhos ignorados nem a versão. Em `docs/installation.md`, a orientação de confirmar a conexão autorizada e o workspace antes de enviar passa a apontar para `docs/cli.md#primeiro-envio`. As referências à simulação continuam em `docs/cli.md#simular-e-configurar-o-envio`. Preservar as âncoras dos guias permanentes, inclusive `README.md#uso-vigente`, e os 16 atalhos de compatibilidade.
+
+**Decisão pendente e execução autorizada.**
+
+| Item | Estado | Dono |
+| --- | --- | --- |
+| Escrita dos cinco documentos do SDD pelo autor único | Execução autorizada, só nesses caminhos | Autor SDD |
+| Leituras independentes, sem edição | Execução autorizada | Leitores de requisitos e arquitetura |
+| Ratificação do modelo de ameaças e liberação de RED | Decisão pendente, após as duas leituras da mesma revisão | Coordenação |
+| RED, GREEN, revisão e validação | Dependem da liberação de RED e de cada predecessor | Papéis da tabela |
+| Ativação do mapa no cadastro real do operador | Decisão pendente, após T11 e as provas de retorno nos dois sistemas | Operador |
+| Git, PR, publicação, instalação em produção, rede, regressão integral e mudança de versão | Fora desta autorização | Coordenação e responsável pelo produto |
+
+**Fechamento.** Registrar testes e omissões por sistema, rastreabilidade, coerência SDD e os dez controles aplicáveis da política comum, com justificativa para os inaplicáveis. Zero P0/P1 e zero vulnerabilidade alta ou crítica abertos. O validador é distinto da autoria. Cancelamento, tempo esgotado, caminho quebrado e erro de ambiente não demonstram a falha funcional do RED. Não editar as provas para acomodar a implementação.
+
+<a id="recomendacoes-da-retrospectiva-provas"></a>
+
+## Recomendações da retrospectiva · Trabalho, donos e provas
+
+**Backlog.** Entrega local de risco alto, com rota completa e uma única sequência RED/GREEN. A base é a aprovação da preferência por atribuição, conferida pelo digest antes de começar. A preparação escreve somente nos cinco documentos do SDD, por um autor único. Leitores independentes de requisitos e arquitetura conferem a mesma revisão sem editar. O [modelo de ameaças](plan.md#recomendacoes-da-retrospectiva-ameacas) é ratificado antes do RED. [Critérios](spec.md#recomendacoes-da-retrospectiva) · [Plano](plan.md#recomendacoes-da-retrospectiva-plano) · [Contrato](contracts/interface-contract.md#recomendacoes-da-retrospectiva-contrato)
+
+| Tarefa | Critérios | Dono | Predecessores | Prova e aceite |
+| --- | --- | --- | --- | --- |
+| T12 · Preparar | AC14–AC23 | Autor SDD, único escritor. Leitores de requisitos e arquitetura independentes. A coordenação decide. | Aprovação da preferência por atribuição | Fixar AC23 no contrato do validador compartilhado e da biblioteca portátil, as interfaces dos dublês, os pontos de entrada puros `parseRetroIssuesArgs` e `operatorChannel` e o adaptador `createGitHubIssues` com `fetch` injetável só pela API interna, a política de origem, o canal do operador, o registro privado e o modelo de ameaças. README em português com links só para destinos existentes. Cinco documentos em UTF-8 sem BOM. Tarefa normativa: evidência semântica e verificação estática, sem suíte. |
+| T13 · RED | AC14–AC23 e AC04 da preferência | Autor RED e revisor RED independente | T12, leituras independentes e liberação expressa da coordenação | Editar `scripts/retro.test.mjs` e `tests/routing-assignment.test.mjs` e criar `tests/retro-issues.test.mjs`, conforme o desenho abaixo. Nenhum outro teste é editado. As três provas focais rodam juntas e falham só por `ERR_ASSERTION` sobre resultado observável. |
+| T14 · GREEN, escopo e preparo | AC14, AC15, AC17, AC19, AC21, AC23 | Implementador GREEN | T13 reconhecido | Verificação de escopo no validador compartilhado, `parseRetroIssuesArgs`, `currentRetro` com a reprodução de `delivery_proof.target`, `deliveryTarget` na triagem do Ship, `resolveProject`, registro privado com `list`, `issuePreview`, `prepare` e `status`, com o registro consultado antes da retrospectiva atual. Alinhar `retro/SKILL.md` e `retro/references/protocol.md`. |
+| T15 · GREEN, publicação e integração | AC16, AC18–AC22 e AC04 da preferência | Mesmo implementador, na mesma atribuição | T14 | `publish` com o registro do operador consultado primeiro, canal real por `operatorChannel` com fatos coletados, adaptador `createGitHubIssues`, reserva, confirmação e reconciliação no destino congelado, CLI `retro-issues`, pontos de encerramento dos dois donos, obtenção do vínculo da entrega em `ship/SKILL.md` e `ship/references/integrated-delivery.md`, guias do [mapa de destinos](contracts/interface-contract.md#recomendacoes-da-retrospectiva-destinos) e `package.json#files`. Corrigir o AC04 da preferência em `core/routing-config.mjs`. SDD e testes congelados. Todos os casos focais aprovados, sem omissões. |
+| T16 · Revisar | AC14–AC23 | Revisores independentes de requisitos e técnico | T15 | Pertinência por evidência de produto, inclusive com a Fábrica como produto. Entrega inalterada, segurança, destino, credencial, label, resposta perdida, caso pós-mudança, separação entre Alfa e Beta inclusive pelo Ship, diferenças entre rota local e Git e a correção do AC04. |
+| T17 · Validar | AC14–AC23 | Validador independente e coordenação | T16 | Conferir as provas da coordenação na mesma revisão: regressão integral Node e Vitest, pacote, cobertura e retorno em Windows e Ubuntu. Inclui a [prova complementar](#recomendacoes-da-retrospectiva-isolamento-provas) T17a–T17d. |
+| T18 · Integrar a versão | AC22, AC13 da preferência e os critérios das três demandas | Coordenação, revisores e validador da versão | T17 | Conferir o delta total com os dois eixos e validação independente, inclusive o fechamento do AC04 da preferência na mesma rodada de provas. Reutilizar provas equivalentes de T17. Git, CI, PR e merge de versão dependem de autorização própria. |
+
+<a id="recomendacoes-da-retrospectiva-red"></a>
+
+**Desenho do RED.** Três provas focais conjuntas, somente com `node:test`, `node:assert/strict` e módulos nativos, em `scripts/retro.test.mjs`, `tests/retro-issues.test.mjs` e `tests/routing-assignment.test.mjs`. O comando da etapa é `node --test --test-timeout=25000 scripts/retro.test.mjs tests/retro-issues.test.mjs tests/routing-assignment.test.mjs`.
+
+- **Sem erro de importação como evidência.** Módulos ou exportações ainda inexistentes são obtidos por importação dinâmica protegida ou por importação de namespace de módulo existente, como `import * as coreRetro from '../core/retro.mjs'`. A ausência resulta em asserção falha sobre o resultado esperado, nunca em erro de carga, sintaxe ou ambiente. Saída não zero isolada não comprova a causa.
+- **Caixa-preta.** Asserções sobre envelopes, estados, códigos, chamadas aos dublês, conteúdo enviado, registro privado e checkpoint do run. Nenhum teste lê código-fonte por expressão regular.
+- **Dois executores em `scripts/retro.test.mjs`.** O arquivo seleciona `test` e `afterEach` por importação dinâmica de `vitest` quando `process.env.VITEST` está definido e de `node:test` nos demais casos. Preserva todas as provas anteriores, atualiza as fixtures para achados `product` e propostas `target: "product"` e inverte o caso que aceitava as quatro categorias. O caso real de link simbólico, que exige privilégio ausente no Windows, só é registrado sob Vitest, onde mantém o caso real e o `skip` justificado por `EPERM`. Junção e link físico continuam nos dois executores. Na seleção focal Node, o TAP fica completo e sem omissões, sem simular sucesso.
+- **CLI real sem canal interativo.** Exatamente três subprocessos de `bin/factory.mjs` em toda a seleção focal, com `HOME` e `USERPROFILE` apontando para perfil temporário: `prepare` sobre run sem retrospectiva devolve o envelope com `RETRO_ANALYSIS_UNAVAILABLE` e saída 1, `publish` com stdin não interativo devolve `RETRO_OPERATOR_CHANNEL_UNAVAILABLE`, saída 1, sem registro criado, e uma operação desconhecida devolve `RETRO_REQUEST_INVALID` com `operation: null` e saída 1. Aridade, operação e IDs inválidos são provados por `parseRetroIssuesArgs`, e `status` pela função compartilhada, sem subprocesso. Nenhum outro subprocesso é criado.
+- **Função compartilhada com dublês.** `tests/retro-issues.test.mjs` usa exatamente os auxiliares `loadRetroIssues`, que importa `core/retro-issues.mjs` de forma protegida, `loadGitHubIssues`, que importa `adapters/github-issues.mjs` da mesma forma, `fakeCurrent`, `fakeGitHub`, `fakeOperator`, `fakeClock`, `fakeFetch` e `aptFacts`, nas interfaces do [contrato](contracts/interface-contract.md#recomendacoes-da-retrospectiva-entradas). `fakeFetch(answers)` devolve uma função `fetch` que registra cada chamada em `calls` como `{ url, init }` e responde na ordem da lista com `new Response(corpo, { status, headers })` ou rejeita com o erro indicado em `{ reject }`. Chamada além da lista falha a asserção. `aptFacts(platform)` devolve fatos sintéticos aptos para `win32` ou `linux`, com caminhos fictícios, a partir dos quais cada caso altera um único fato. `fakeGitHub` registra cada chamada e falha a asserção diante de qualquer método fora dos seis. `fakeCurrent` conta as chamadas e pode lançar o código pedido, para provar que ocorrências registradas não dependem dela. Projeto e registro são reais, com `.git/config` escrito como texto em diretórios temporários, sem executar Git. Nada de rede, credencial real, instalação ou terminal humano.
+- **Custo.** Fixtures pequenas e diretas, relógio controlado e sem espera real. As três provas juntas ficam muito abaixo de 25 s no Windows. Se se aproximarem do limite, reduzir fixtures antes da aprovação, sem enfraquecer casos nem estender prazos.
+
+**Casos e cobertura.** Preservar a cobertura dos módulos alterados e todos os ramos novos relevantes.
+
+| Grupo | Casos mínimos | Prova |
+| --- | --- | --- |
+| Escopo nos dois validadores | Achados `environment`, `instruction` e `execution` recusados por `validateRetro` e por `triage`, com mensagem `product scope` e checkpoint inalterado. Proposta sem `target`, com `target` `factory` ou `process` e proposta de processo sem achado recusadas. Achado `product` com proposta `product` aceito, inclusive com a Fábrica como produto. Mera operação do time recusada. Gatilhos idênticos nos casos aceitos e recusados. Limite de 3, dispensa e opção de não participar preservados. | `scripts/retro.test.mjs` |
+| Vínculo da entrega Git | `triage` do Ship com `deliveryTarget` válido grava a cópia em `delivery_proof.target`. Forma inválida, host diferente de `github.com` e ID não inteiro deixam a triagem `INCOMPLETE`. O campo no dono `tdd` é recusado. Gatilhos e `required` idênticos com e sem o campo. Triagem sem o campo igual à anterior. | `scripts/retro.test.mjs` |
+| Leitura atual | `currentRetro` devolve a análise válida dos dois donos, com o dono local na fixture de handoff ajustada para `delivery: "local"` e conferência explícita de preparação da fixture. Com vínculo do Ship, `decision.delivery_proof.target` devolvido igual à cópia gravada, e sem vínculo, ausente. Prova alterada depois da análise resulta em `RETRO_DELIVERY_UNVERIFIED`. Análise histórica fora do escopo resulta em `RETRO_SCOPE_INVALID`. Nenhuma gravação. | `scripts/retro.test.mjs` |
+| Preparo e consulta | 0, 1 e 3 propostas. Dispensa em `skipped`. Alfa e Beta com o mesmo título e chaves distintas. Sem GitHub, remotos distintos e `.git` em arquivo. Texto retido sem prévia. Análise com categoria antiga em `RETRO_SCOPE_INVALID`. Zero chamadas à fábrica `github`. `status` sem gravação. `prepare` repetido idempotente. Raiz original real diferente da raiz devolvida por `fakeCurrent`, como numa raiz movida, em `RETRO_ANALYSIS_UNAVAILABLE`, sem prévia e sem gravação. Com `fakeCurrent` lançando `RETRO_DELIVERY_UNVERIFIED`, `status` sai `blocked` e ainda lista as ocorrências reservadas do par original, sem gravar. Ship de Alfa com vínculo de Alfa e remoto trocado para Beta em `RETRO_TARGET_MISMATCH`. Decisão do Ship sem vínculo em `RETRO_TARGET_UNRESOLVED`. | `tests/retro-issues.test.mjs` |
+| Publicação | Caminho completo até `CONFIRMED` com #42, conteúdo enviado igual à prévia aprovada e labels exatas. Repetição sem rede. Recusa em `SKIPPED` sem nova pergunta. Leitura recusada e aprovação cancelada sem rede ou sem registro. Fork, arquivado, identidade divergente e acesso negado sem escrita. `CONFIRMED` e `SKIPPED` devolvidos sem chamar `fakeCurrent` nem a fábrica `github`. Ship de Alfa com remoto trocado para Beta antes do primeiro envio em `RETRO_TARGET_MISMATCH` sem `authorizeRead` nem chamada à fábrica `github`. Ship com `id` remoto diferente de `repositoryId` em `RETRO_TARGET_MISMATCH` sem `approve` nem escrita. Ator trocado entre aprovação e reserva em `RETRO_PREVIEW_CHANGED`. | `tests/retro-issues.test.mjs` |
+| Label | Ausente antes em `LABEL_SETUP_REQUIRED`, zero criação de issue ou label. Omitida depois em `PARTIAL` com o número preservado e `CONFIRMED` após reparo, sem nova criação. | `tests/retro-issues.test.mjs` |
+| Incerteza e concorrência | Resposta perdida em `UNKNOWN` e reconciliação com uma correspondência. Zero, várias, PR, marcador copiado, autor diferente e página incompleta mantêm `UNKNOWN`. Duas publicações concorrentes com um único `createIssue`. Caso pós-mudança: com `UNKNOWN` ou `PARTIAL` de Alfa, `fakeCurrent` lançando `RETRO_DELIVERY_UNVERIFIED` e `.git/config` apontando para Beta, `publish` não chama `fakeCurrent` nem `approve`, pede `authorizeRead` só para Alfa, lê só Alfa e reconcilia. Sem conclusão, mantém estado e código, sem gravar. Nenhum segundo pedido de criação. | `tests/retro-issues.test.mjs` |
+| Alteração e limites | Prévia alterada entre aprovação e reserva em `RETRO_PREVIEW_CHANGED`. Rede acumulada acima de 20 s, `TIMEOUT` e `RATE_LIMITED` antes da reserva em `RETRO_NETWORK_FAILED`. Registro com link ou forma inválida em `RETRO_STORE_UNTRUSTED`. | `tests/retro-issues.test.mjs` |
+| Aridade | `parseRetroIssuesArgs` com `prepare` e `status` de três elementos e `publish` de quatro aceitos. Operação desconhecida com `operation: null`, elemento ausente ou extra, `runId` não portátil, inclusive `CON`, e proposta vazia, com espaços nas pontas ou caractere de controle recusados com `RETRO_REQUEST_INVALID` e a operação reconhecida. As funções compartilhadas recusam os mesmos IDs sem chamar `fakeCurrent`. | `tests/retro-issues.test.mjs` |
+| Canal do operador | `operatorChannel` com a tabela de fatos abaixo, sem depender do sistema em execução. O canal real nunca é exercitado com terminal humano. | `tests/retro-issues.test.mjs` |
+| Adaptador GitHub | `createGitHubIssues` com `fakeFetch`. Host diferente de `github.com` e credencial vazia lançam `INVALID_REQUEST` sem chamada. Toda URL iniciada por `https://api.github.com/`, `redirect: "error"` e `signal` `AbortSignal` não abortado em cada `init`. Credencial fictícia só no cabeçalho `authorization`, nunca na URL, no corpo, no erro ou no resultado. Rejeição com `TimeoutError` e com `AbortError` em `TIMEOUT`, `TypeError` em `NETWORK`. 401 e 403 em `FORBIDDEN`, 404 em `NOT_FOUND` e `null` em `getLabel`, 429 e 403 com `x-ratelimit-remaining: 0` em `RATE_LIMITED`, 5xx em `NETWORK`. Corpo não JSON, campo ausente, `id` igual a `2 ** 53`, negativo ou texto, `number` zero e `html_url` de outro host ou repositório em `INVALID_RESPONSE`. Conversão dos campos, `body: null` em `""`, PR em `isPullRequest: true` e `next` pelo cabeçalho `link`. Durante o grupo, `globalThis.fetch` é trocado por função que falha a asserção e restaurado ao final, provando que nenhuma chamada real ocorre. | `tests/retro-issues.test.mjs` |
+| Entrega intacta | Revisão, decisão, análise e checkpoint do run idênticos antes e depois de cada operação. | `tests/retro-issues.test.mjs` |
+| AC04 da preferência | Manter os controles existentes. Asserções dos códigos tipados da origem nas recusas do mapa no plano, no arquivo do alvo, em `projects` e nos padrões, por `begin` no perfil descartável ou pelas funções públicas de validação, conforme a origem. Acrescentar `preferByAssignment` com `{ "RED": "ghost" }` e restrição de classe que esvazia a política, e `maxCost` sem preços. Cada problema isolado com seu código, e as duas combinações com `ROUTING_REFERENCE_INVALID` antes de `ROUTING_POLICY_EMPTY` ou `ROUTING_COST_BASIS`, com zero efeitos. | `tests/routing-assignment.test.mjs` |
+
+<a id="recomendacoes-da-retrospectiva-canal-provas"></a>
+
+**Fatos do canal.** Cada linha parte de `aptFacts` da plataforma indicada e altera só o fato descrito. O resultado é comparado com `deepStrictEqual`, conforme os [fatos do canal](contracts/interface-contract.md#recomendacoes-da-retrospectiva-fatos).
+
+| Caso | Plataforma e fato alterado | Resultado |
+| --- | --- | --- |
+| Apto | `win32` e `linux`, sem alteração | `{ interactive: true }` |
+| TTY ausente | `stdinTTY: false` e, em caso separado, `stdoutTTY: false` | `reason: "tty"` |
+| TTY com automação | `envNames` com `CI`, com `GITHUB_ACTIONS`, com `PASEO_AGENT` e, no `win32`, com `ci` | `reason: "automation"` |
+| Distribuição fora do perfil | `distribution` fora de `home` e igual a `home` | `reason: "distribution"` |
+| Distribuição e alvo | `distribution` igual a `target`, dentro de `target` e contendo `target`, e `entryIsFile: false` | `reason: "distribution"` |
+| Alvo no perfil | `target` dentro de `home`, inclusive com caixa diferente no `win32` | `reason: "account"` |
+| Registro | `storeTrusted: false` | `reason: "store"` |
+| uid no Ubuntu | `linux` com `checkpointOwner` igual a `uid` e com `uid: null` | `reason: "account"` |
+| Modo no Ubuntu | `linux` com `homeMode` `0o775` e `0o757` | `reason: "account"` |
+| Plataforma | `platform: "darwin"` | `reason: "platform"` |
+| Forma | Fato ausente, fato extra e caminho relativo | `reason: "facts"` |
+| Ordem | `stdinTTY: false` com `CI` e `storeTrusted: false` | `reason: "tty"` |
+
+**Matriz de provas.** As provas focais, no RED e no GREEN, são `scripts/retro.test.mjs`, `tests/retro-issues.test.mjs` e `tests/routing-assignment.test.mjs`, executadas juntas pelo comando da etapa. A execução integral de Vitest, inclusive o caso de link simbólico, e as demais suítes são regressão da coordenação, sem edição. No GREEN, as três provas ficam congeladas.
+
+| Aceite | Tarefas | Suítes e evidência |
+| --- | --- | --- |
+| AC14 | T12–T14 | `retro` e `retro-issues`. Um dono, entrega revalidada, 0–3 propostas, análise salva com prova inválida sem emissão. |
+| AC15 | T13–T16 | `retro` e `retro-issues`. Alfa e Beta, inclusive pelo Ship, vínculo da entrega Git, remoto trocado antes do primeiro envio, decisão do Ship sem vínculo, sem GitHub, remotos distintos, fork e identidade divergente sem escrita. |
+| AC16 | T12–T16 | `retro-issues` e CLI real sem canal. Tabela de fatos do canal, recusa, cancelamento, prévia alterada, zero rede sem canal e adaptador com `fetch` dublê. |
+| AC17 | T13–T16 | `retro-issues`. Conteúdo final enviado, retenção de caminho, segredo fictício, link, menção e caso de segurança. |
+| AC18 | T13, T15–T17 | `retro-issues`. Label ausente antes e omitida depois, sem criar label. |
+| AC19 | T13–T16 | `retro-issues`. Registro consultado antes da retrospectiva atual, mesma chave após mudança da árvore, `CONFIRMED` e `SKIPPED` sem rede e repetição sem nova criação. |
+| AC20 | T13–T17 | `retro-issues`. Concorrência, resposta perdida, reconciliação no destino congelado depois de mudança da árvore e do remoto, sem nova aprovação, e ausência de segundo pedido. |
+| AC21 | T14–T17 | `retro-issues`. Run, decisão e análise idênticos antes e depois. `status` lista as ocorrências reservadas quando a entrega atual não confere. |
+| AC22 | T15–T18 | Integração dos dois donos, pacote, instalação e retorno em Windows e Ubuntu pela coordenação. |
+| AC23 | T12–T18 | `retro` e `retro-issues`. Três categorias antigas, destino ausente ou diferente, processo em Alfa, Fábrica como produto e gatilhos preservados. |
+| AC04 da preferência | T13, T15, T18 | `routing-assignment`. Códigos tipados da origem e precedência de `ROUTING_REFERENCE_INVALID`, zero efeitos. |
+
+**Orientações para o GREEN.** Arquivos novos somente entre `core/retro-issues.mjs`, `core/retro-issues-store.mjs`, `core/retro-issues-project.mjs`, `adapters/github-issues.mjs` e `retro/lib/issues.mjs`, conforme a necessidade. Integração mínima em `retro/lib/control.mjs`, `core/retro.mjs`, `bin/factory.mjs`, `retro/SKILL.md`, `retro/references/protocol.md`, `tdd-orchestrator/SKILL.md`, `ship/SKILL.md`, `ship/references/integrated-delivery.md`, `package.json`, `README.en.md` e nos guias do mapa de destinos. A correção do AC04 da preferência se limita a `core/routing-config.mjs`: resolver as referências do mapa junto com as demais seleções antes de `materialize` e aplicar o marcador `null` aos destinos excluídos depois dos filtros. Sem outro arquivo, comando, perfil, plano de administração ou exemplo. Preservar as âncoras das seções 16 e 17, as referências do exemplo da preferência e os títulos usados como âncoras públicas. Somente APIs nativas do Node. Não alterar os cinco documentos do SDD nem os testes.
+
+<a id="recomendacoes-da-retrospectiva-isolamento-provas"></a>
+
+**Prova complementar de T17 · Isolamento, destino incerto e decisão exclusiva.** Recorte único de AC15, AC16, AC19, AC20 e AC21 sobre as aprovações anteriores, que permanecem válidas. AC23, o perfil, os gatilhos e a exclusividade do produto não mudam. A prova focal é somente `tests/retro-issues.test.mjs`, pelo comando `node --test tests/retro-issues.test.mjs` em T17b, T17c e T17d. As regras estão no [destino](contracts/interface-contract.md#recomendacoes-da-retrospectiva-destino), no [isolamento](contracts/interface-contract.md#recomendacoes-da-retrospectiva-isolamento) e na [publicação](contracts/interface-contract.md#recomendacoes-da-retrospectiva-publicacao). Os vetores de alvo não confiável, registro adulterado, remoto forjado, concorrência e resposta perdida já constam do [modelo de ameaças](plan.md#recomendacoes-da-retrospectiva-ameacas) ratificado. Sem API pública, serviço, migração ou dependência nova.
+
+| Tarefa | Critérios | Dono | Predecessores | Prova e aceite |
+| --- | --- | --- | --- | --- |
+| T17a · SDD | AC15, AC16, AC19–AC21 | Autor SDD, único escritor. Leitores independentes de requisitos e arquitetura, sem editar | T16 e aprovações anteriores preservadas | Casos limítrofes do contrato e esta matriz nos cinco documentos em UTF-8 sem BOM. Verificação estática, sem suíte. |
+| T17b · RED | AC15, AC16, AC19–AC21 | Autor RED e revisor RED independente | T17a lido e liberação da coordenação | Somente acrescentar casos a `tests/retro-issues.test.mjs`, conservando integralmente os existentes e reusando dublês e diretórios sintéticos. Falha só por `ERR_ASSERTION` sobre resultado observável. |
+| T17c · GREEN | AC15, AC16, AC19–AC21 | Implementador GREEN | T17b reconhecido | Somente `core/retro-issues.mjs`, `core/retro-issues-store.mjs` e `core/retro-issues-project.mjs`. Assinaturas e objetos aprovados mantidos. SDD e testes congelados. Todos os casos focais aprovados. |
+| T17d · Revisar e validar | AC15, AC16, AC19–AC21 e compatibilidade cumulativa | Revisores independentes de requisitos e técnico e validador independente | T17c | Reexecutar a prova focal. Conferir por revisão e hash as provas da coordenação: suítes das demais provas, `npm test`, cobertura e Windows e Ubuntu. A cobertura ampliada inclui `scripts/retro.test.mjs` nas duas árvores, os controles de recuperação e os dublês puros do operador. O segredo fictício da URL de Alfa é dado de teste, com a triagem conferida contra o log bruto. |
+
+| Grupo | Casos mínimos | Critério |
+| --- | --- | --- |
+| Isolamento do registro | `prepare`, `status` e `publish` com o registro dentro do alvo, como `home` igual à raiz do alvo, com o registro contendo o alvo e com o registro dentro da distribuição em execução, num diretório temporário removido ao final: `RETRO_STORE_UNTRUSTED`, `blocked`, `items: []`, zero chamadas a `current` e à fábrica `github`, nenhum diretório criado e a árvore do alvo igual byte a byte. | AC19, AC21 |
+| Destino incerto | Alfa aceito junto de Beta em forma não reconhecida, `ssh://git@github.com:22/beta-org/beta.git`, de URL entre aspas, de URL credenciada e de `[include]` ou `[includeIf]`: `PENDING` com `RETRO_TARGET_AMBIGUOUS`, sem `authorizeRead`, sem fábrica `github` e sem executar Git. Cada origem incerta sozinha segue `RETRO_TARGET_UNRESOLVED`. Recusas e formas aceitas anteriores preservadas. O segredo fictício não aparece no envelope. | AC15, AC16 |
+| Raiz nativa | No Windows, `ALVO` com outra caixa produz a mesma raiz, a mesma chave e as mesmas ocorrências, e `origin.root` guarda a raiz como o sistema a resolve. Nos demais sistemas, `origin.root` igual à resolução nativa. | AC19 |
+| Decisão exclusiva | Duas publicações concorrentes, uma aprovando e outra recusando, terminam com uma única decisão registrada, e os dois envelopes apresentam a mesma decisão. No máximo um `createIssue`. | AC20 |
+| Recusa tardia | Outro publicador reserva ou confirma durante `approve`, e a recusa não é gravada nem devolvida como `SKIPPED`: o item sai em `UNKNOWN` com `RETRO_RESULT_UNKNOWN` e saída 1, ou em `CONFIRMED` com o número e saída 0. | AC20 |
+| Prévia tardia | Depois da reserva, um `prepare` tardio, ou o conteúdo do registro anterior à reserva restaurado sobre ele, não substitui nem oculta a decisão. `read`, `list`, `status` e `publish` mantêm estado, origem, identidade e prova, e `CONFIRMED` não retrocede. | AC19, AC20 |
+| Atualização concorrente | Com o registro real num diretório temporário, uma resposta interrompida reconciliada sem a label grava `PARTIAL` com `LABEL_REPAIR_REQUIRED`. Depois do reparo manual, a leitura confirma em `CONFIRMED`, e um escritor antigo que termina tarde restaura os bytes anteriores de `PARTIAL` sobre o que gravou, sem apagar o acrescentado na confirmação. `read`, `status` e `publish` mantêm `CONFIRMED` com o número e o link, sem novo `createIssue`. | AC19, AC20 |
+| Interrupção depois da reserva | Com `publish` suspenso na entrada de `createIssue`, `status` em outra chamada lista `UNKNOWN` com `RETRO_RESULT_UNKNOWN` e a identidade congelada. Uma falha controlada mantém o estado, e o `publish` seguinte só reconcilia por leitura, sem segundo `createIssue`. Run, decisão e análise idênticos antes e depois. | AC20, AC21 |
+
+Os casos são ensaios funcionais com `node:test` e `node:assert/strict`, sem exigir disposição interna dos arquivos, sem leitura de código-fonte, sem relógio real, sem rede, credencial real ou terminal humano e sem alterar os controles anteriores.
+
+**Decisão pendente e execução autorizada.**
+
+| Item | Estado | Dono |
+| --- | --- | --- |
+| Escrita dos cinco documentos do SDD pelo autor único | Execução autorizada, só nesses caminhos | Autor SDD |
+| Leituras independentes, sem edição | Execução autorizada | Leitores de requisitos e arquitetura |
+| Ratificação do modelo de ameaças e liberação de RED | Decisão pendente, após as duas leituras da mesma revisão | Coordenação |
+| RED, GREEN, revisão e validação | Dependem da liberação de RED e de cada predecessor | Papéis da tabela |
+| Prova complementar T17a–T17d | Execução autorizada pela coordenação, cada etapa só nos seus caminhos | Papéis da [prova complementar](#recomendacoes-da-retrospectiva-isolamento-provas) |
+| Uso real de `publish` em um repositório | Decisão pendente, após T17 e com autorização específica do operador para o repositório | Operador |
+| Git, PR, publicação, instalação em produção, rede, regressão integral, cobertura e mudança de versão | Fora desta autorização | Coordenação e responsável pelo produto |
+
+**Fechamento.** Registrar testes e omissões por sistema, rastreabilidade, coerência SDD e os dez controles aplicáveis da política comum, com justificativa para os inaplicáveis. Zero P0/P1 e zero vulnerabilidade alta ou crítica abertos. O validador é distinto da autoria. Cancelamento, tempo esgotado, caminho quebrado e erro de ambiente não demonstram a falha funcional do RED. Não editar as provas para acomodar a implementação.

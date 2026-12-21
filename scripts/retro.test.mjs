@@ -1,4 +1,5 @@
-import {test, afterEach} from 'vitest';
+// Dois executores: Vitest quando VITEST está definido, node:test nos demais casos.
+const {test, afterEach} = process.env.VITEST ? await import('vitest') : await import('node:test');
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,9 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {validateQuality} from '../tdd-orchestrator/lib/quality.mjs';
 import {triageRetro, validateRetro} from '../retro/lib/control.mjs';
+import * as control from '../retro/lib/control.mjs';
 import {triage} from '../core/retro.mjs';
+import * as coreRetro from '../core/retro.mjs';
 import {openRun} from '../core/store.mjs';
 import {gateNames} from '../core/validation.mjs';
 import {promote} from '../core/wave.mjs';
@@ -116,12 +119,12 @@ test('AC-020 Git hands retrospective ownership to Ship and records once after qu
   assert.equal(run.read().version, version + 1);
 
   const proposal = {id: 'P-1', evidence: [f.evidence], action: 'Propose a local guard',
-    priority: 'medium', success_criterion: 'Measure recurrence on the next delivery'};
+    priority: 'medium', success_criterion: 'Measure recurrence on the next delivery', target: 'product'};
   const excessive = Array.from({length: 4}, (_, index) => ({...proposal, id: 'P-' + index}));
   assert.throws(() => triage(run, {...input, analysis: {...f.report, proposals: excessive}}), /three proposals/);
   assert.equal(run.read().version, version + 1);
   const analysis = {...f.report, proposals: [proposal]};
-  triage(run, {...input, analysis});
+  assert.doesNotThrow(() => triage(run, {...input, analysis}), 'análise de produto com target product deve ser aceita');
   assert.deepEqual(run.read().value.retro.analysis, analysis);
   assert.equal(run.read().version, version + 2);
   put(f.r, '.omp/state/review-source.txt', 'Original review changed');
@@ -144,18 +147,21 @@ test('AC-009 missing delivery with opt out remains unknown and preserves opt out
 for(const [field,value]of [['run_id',' '],['run_id',null],['delivery_report','../escape'],['delivery_report','C:/escape'],['delivery_report','.git/config']])test(`AC-009 unsafe diagnostic ${field} ${JSON.stringify(value)} is null`,()=>{const f=fixture();f.input[field]=value;const d=tri(f);incomplete(d);assert.equal(d[field],null);});
 for(const p of ['../escape','.git/config','.GIT/config','nested/.git/config','C:/outside','/outside','a\\b','a//b','./a','a/../b','a:b','a\nfile'])test(`AC-009 rejects unsafe proof path ${JSON.stringify(p)}`,()=>{const f=fixture();f.input.evidence=[{path:p,sha256:f.evidence.sha256}];incomplete(tri(f));});
 for(const field of ['evidence','sources'])test(`AC-009 ${field} hash must be lowercase exact SHA256`,()=>{const f=fixture();if(field==='evidence'){f.input.evidence=[{...f.evidence,sha256:f.evidence.sha256.toUpperCase()}];incomplete(tri(f));}else{f.report.sources=[{...f.evidence,sha256:'0'.repeat(64)}];fail(val(f));}});
-for(const kind of ['hardlink','junction','symlink'])test(`AC-009 safe reads refuse real ${kind} evidence`,context=>{const f=fixture(),outside=root();put(outside,'proof.txt','external fixture');let p='.omp/state/alias.txt';if(kind==='hardlink')fs.linkSync(path.join(outside,'proof.txt'),path.join(f.r,p));else if(kind==='junction'){p='.omp/alias/proof.txt';fs.symlinkSync(outside,path.join(f.r,'.omp/alias'),'junction');}else{try{fs.symlinkSync(path.join(outside,'proof.txt'),path.join(f.r,p),'file');}catch(e){if(e.code==='EPERM'){context.skip('Symbolic-link privilege unavailable; junction/hardlink still run');return;}throw e;}}f.input.evidence=[{path:p,sha256:hash('external fixture')}];incomplete(tri(f));});
+// O link simbólico real exige privilégio ausente no Windows: registrado só sob Vitest, com skip justificado por EPERM.
+for(const kind of process.env.VITEST?['hardlink','junction','symlink']:['hardlink','junction'])test(`AC-009 safe reads refuse real ${kind} evidence`,context=>{const f=fixture(),outside=root();put(outside,'proof.txt','external fixture');let p='.omp/state/alias.txt';if(kind==='hardlink')fs.linkSync(path.join(outside,'proof.txt'),path.join(f.r,p));else if(kind==='junction'){p='.omp/alias/proof.txt';fs.symlinkSync(outside,path.join(f.r,'.omp/alias'),'junction');}else{try{fs.symlinkSync(path.join(outside,'proof.txt'),path.join(f.r,p),'file');}catch(e){if(e.code==='EPERM'){context.skip('Symbolic-link privilege unavailable; junction/hardlink still run');return;}throw e;}}f.input.evidence=[{path:p,sha256:hash('external fixture')}];incomplete(tri(f));});
 test('AC-009 delivery report alias is refused despite valid target bytes',()=>{const f=fixture();fs.linkSync(path.join(f.r,f.input.delivery_report),path.join(f.r,'.omp/state/alias.json'));f.input.delivery_report='.omp/state/alias.json';incomplete(tri(f));});
 test('AC-009 root junction is refused',()=>{const f=fixture(),holder=root();fs.symlinkSync(f.r,path.join(holder,'alias'),'junction');incomplete(triageRetro(path.join(holder,'alias'),f.input));});
 
-test('AC-009 all categories and three proposal priorities validate',()=>{const f=fixture();f.report.findings=['product','environment','instruction','execution'].map(category=>({category,evidence:[f.evidence],consequence:'Synthetic delay',cause:'Hypothesis: missing guard',recurrence:'Observed twice in fixture'}));f.report.proposals=['high','medium','low'].map((priority,i)=>({id:`P-${i}`,evidence:[f.evidence],action:'Propose a regression guard',priority,success_criterion:'Repeated fixture is rejected before delivery'}));pass(val(f));});
+test('AC23 product category and three product proposal priorities validate',()=>{const f=fixture();f.report.findings=[{category:'product',evidence:[f.evidence],consequence:'Synthetic delay',cause:'Hypothesis: missing guard',recurrence:'Observed twice in fixture'}];f.report.proposals=['high','medium','low'].map((priority,i)=>({id:`P-${i}`,evidence:[f.evidence],action:'Propose a regression guard',priority,success_criterion:'Repeated fixture is rejected before delivery',target:'product'}));pass(val(f));});
+// Caso invertido: as três categorias antigas deixam de ser aceitas.
+for(const category of ['environment','instruction','execution'])test(`AC23 validateRetro refuses ${category} finding with product scope`,()=>{const f=fixture();f.report.findings=[{category,evidence:[f.evidence],consequence:'Synthetic delay',cause:'Hypothesis: missing guard'}];const v=val(f);assert.equal(v.ok,false,`${category} must be refused`);assert.match(v.errors.join(' '),/product scope/);});
 for(const [label,mutate]of [
  ['report incomplete',r=>r.status='INCOMPLETE'],['wrong run',r=>r.run_id='other'],['stale revision',r=>r.delivery_revision='0'.repeat(64)],['missing sources',r=>r.sources=[]],['extra report field',r=>r.command='echo malicious'],['blank next action',r=>r.next_action=' '],['invalid limitations',r=>r.limitations=[42]],['blank limitation',r=>r.limitations=[' ']],['missing findings',r=>delete r.findings],['unknown status',r=>r.status='PASS'],
 ])test(`AC-009 analysis rejects ${label}`,()=>{const f=fixture();mutate(f.report);fail(val(f));});
-const finding=e=>({category:'execution',evidence:[e],consequence:'Synthetic rework',cause:'Hypothesis requiring further observation'});
+const finding=e=>({category:'product',evidence:[e],consequence:'Synthetic rework',cause:'Hypothesis requiring further observation'});
 for(const [label,mutate]of [['category',v=>v.category='security'],['evidence',v=>v.evidence=[]],['consequence',v=>v.consequence=' '],['cause',v=>v.cause=''],['recurrence',v=>v.recurrence=null],['extra key',v=>v.severity='high']])test(`AC-009 finding rejects invalid ${label}`,()=>{const f=fixture(),v=finding(f.evidence);mutate(v);f.report.findings=[v];fail(val(f));});
 test('AC-009 finding recurrence is optional',()=>{const f=fixture();f.report.findings=[finding(f.evidence)];pass(val(f));});
-const proposal=e=>({id:'P-1',evidence:[e],action:'Propose a local guard',priority:'medium',success_criterion:'Observed recurrence decreases'});
+const proposal=e=>({id:'P-1',evidence:[e],action:'Propose a local guard',priority:'medium',success_criterion:'Observed recurrence decreases',target:'product'});
 for(const [label,mutate]of [['priority',v=>v.priority='urgent'],['evidence',v=>v.evidence=[]],['id',v=>v.id=' '],['action',v=>v.action=''],['success criterion',v=>v.success_criterion=' '],['extra key',v=>v.execute=true]])test(`AC-009 proposal rejects invalid ${label}`,()=>{const f=fixture(),v=proposal(f.evidence);mutate(v);f.report.proposals=[v];fail(val(f));});
 test('AC-009 four proposals and duplicate IDs fail',()=>{const f=fixture();f.report.proposals=Array.from({length:4},(_,i)=>({...proposal(f.evidence),id:`P-${i}`}));fail(val(f));f.report.proposals=[proposal(f.evidence),proposal(f.evidence)];fail(val(f));});
 for(const kind of ['source','finding','proposal'])test(`AC-009 current ${kind} proof revalidated after decision`,()=>{const f=fixture(),d=tri(f);const e=proof(f.r,`.omp/state/${kind}-late.txt`);if(kind==='source')f.report.sources=[e];if(kind==='finding')f.report.findings=[{...finding(e)}];if(kind==='proposal')f.report.proposals=[proposal(e)];put(f.r,e.path,'stale now');fail(val(f,d));});
@@ -211,3 +217,162 @@ for (const [label, locate] of passiveArrayCases) {
   });
  }
 }
+
+// AC23 · Somente o produto, vínculo da entrega Git e leitura atual (contrato §18).
+const shipInput=f=>({caller:'ship',reason:'Synthetic requested retrospective',evidence:[f.evidence],requested:true,opt_out:false,first_pilot:false,significant_failure:false,significant_rework:false,user_unblock:false,reportPath:f.input.delivery_report,contextPath:'.omp/state/context.json'});
+const tddInput=f=>({caller:'tdd',reason:'Synthetic requested retrospective',evidence:[f.evidence],requested:true,opt_out:false,first_pilot:false,significant_failure:false,significant_rework:false,user_unblock:false});
+function routeRun(f,delivery){
+ const run=openRun(f.r,f.input.run_id);
+ run.save({root:f.r,runId:f.input.run_id,alignment:{delivery,route:'short'}},0);
+ if(delivery==='git')put(f.r,'.omp/state/context.json',JSON.stringify({schema_version:1,context_digest:f.expected}));
+ seedHandoff(run,f);
+ return run;
+}
+const shipBinding={host:'github.com',repositoryId:101,repository:'alfa-org/alfa'};
+const productFinding=e=>({category:'product',evidence:[e],consequence:'A importação recusa colunas vazias',cause:'Hipótese: validação estrita demais'});
+const productProposal=(e,id='P-1')=>({id,evidence:[e],action:'Aceitar colunas vazias na importação',priority:'high',success_criterion:'Uma planilha com colunas vazias é importada sem erro',target:'product'});
+const productReport=f=>({...f.report,findings:[productFinding(f.evidence)],proposals:[productProposal(f.evidence)]});
+const decisionShape=d=>({status:d.decision_status,delivery:d.delivery_status,required:d.required,triggers:d.triggers,opt_out:d.opt_out});
+function thrown(fn){try{fn();}catch(error){return error;}return null;}
+const outOfScope=[
+ ['achado environment',(r,e)=>{r.findings=[{...productFinding(e),category:'environment'}];}],
+ ['achado instruction',(r,e)=>{r.findings=[{...productFinding(e),category:'instruction'}];}],
+ ['achado execution sobre retrabalho dos agentes',(r,e)=>{r.findings=[{...productFinding(e),category:'execution',consequence:'Retrabalho dos agentes na revisão'}];}],
+ ['proposta sem target',(r,e)=>{const p=productProposal(e);delete p.target;r.proposals=[p];}],
+ ['proposta com target factory',(r,e)=>{r.proposals=[{...productProposal(e),target:'factory'}];}],
+ ['proposta com target process',(r,e)=>{r.proposals=[{...productProposal(e),target:'process'}];}],
+ ['proposta de reorganizar a equipe sem achado',(r,e)=>{r.findings=[];r.proposals=[{...productProposal(e),action:'Reorganizar a equipe de agentes',target:'process'}];}],
+ ['mera operação do time',(r,e)=>{r.findings=[{...productFinding(e),category:'execution',consequence:'Troca do agente que implementou a demanda'}];r.proposals=[{...productProposal(e),action:'Trocar o agente implementador',target:'team'}];}],
+];
+
+test('AC23 checkProductScope is exported by the shared validator and refuses out-of-scope reports',()=>{
+ assert.equal(typeof control.checkProductScope,'function','retro/lib/control.mjs deve exportar checkProductScope');
+ const f=fixture();
+ assert.doesNotThrow(()=>control.checkProductScope(productReport(f)));
+ for(const [label,mutate] of outOfScope){const r=productReport(f);mutate(r,f.evidence);assert.throws(()=>control.checkProductScope(r),/product scope/,label);}
+});
+for(const [label,mutate] of outOfScope)test(`AC23 validateRetro refuses ${label} with product scope`,()=>{
+ const f=fixture(),d=tri(f);const before=decisionShape(d);const r=productReport(f);mutate(r,f.evidence);
+ const v=val(f,d,r);assert.equal(v.ok,false,`${label} deve ser recusado`);assert.match(v.errors.join(' '),/product scope/);
+ assert.deepEqual(decisionShape(tri(f)),before,'gatilhos idênticos');
+});
+test('AC23 triage refuses every out-of-scope analysis before saving, keeps triggers and accepts the Factory as product',()=>{
+ const f=fixture(),run=routeRun(f,'git'),input=shipInput(f);
+ const decision=triage(run,input);assert.equal(decision.decision_status,'COMPLETE','FIXTURE_SETUP: triagem do Ship completa');
+ const version=run.read().version;
+ for(const [label,mutate] of outOfScope){
+  const r=productReport(f);mutate(r,f.evidence);
+  const error=thrown(()=>triage(run,{...input,analysis:r}));
+  assert.match(error?.message??'',/product scope/,label);
+  assert.equal(run.read().version,version,`${label}: checkpoint inalterado`);
+  assert.equal(run.read().value.retro.analysis,undefined,`${label}: análise não gravada`);
+  assert.deepEqual(decisionShape(triage(run,input)),decisionShape(decision),`${label}: gatilhos idênticos`);
+ }
+ const factory={...f.report,findings:[{...productFinding(f.evidence),consequence:'O diagnóstico exibido ao operador omite o código'}],
+  proposals:[{...productProposal(f.evidence),action:'Corrigir o diagnóstico exibido ao operador',success_criterion:'O diagnóstico mostra o código da recusa'}]};
+ assert.deepEqual(decisionShape(triage(run,{...input,analysis:factory})),decisionShape(decision),'Fábrica como produto aceita com gatilhos idênticos');
+ assert.deepEqual(run.read().value.retro.analysis,factory);
+ assert.equal(run.read().version,version+1);
+});
+test('AC23 limit of three product proposals, dispensation and opt out are preserved',()=>{
+ const f=fixture();const four=Array.from({length:4},(_,i)=>productProposal(f.evidence,`P-${i}`));
+ assert.match(val(f,tri(f),{...f.report,proposals:four}).errors.join(' '),/three proposals/);
+ pass(val(f,tri(f),{...f.report,proposals:four.slice(0,3)}));
+ f.input.route='short';const d=tri(f);assert.equal(d.required,false);fail(val(f,d,productReport(f)));
+ f.input.route='full';f.input.opt_out=true;const o=tri(f);assert.equal(o.required,false);assert.deepEqual(o.triggers,['full']);fail(val(f,o,productReport(f)));
+});
+
+test('AC15 Ship triage records the verified delivery binding in delivery_proof.target',()=>{
+ const f=fixture(),run=routeRun(f,'git');
+ const decision=triage(run,{...shipInput(f),deliveryTarget:{...shipBinding}});
+ assert.equal(decision.decision_status,'COMPLETE',JSON.stringify(decision.reason));
+ assert.deepEqual(decision.delivery_proof.target,shipBinding);
+ assert.deepEqual(run.read().value.retro.decision.delivery_proof.target,shipBinding);
+ assert.equal(decision.required,true);assert.deepEqual(decision.triggers,['requested']);
+});
+test('AC15 Ship triage without binding keeps the previous decision shape',()=>{
+ const f=fixture(),run=routeRun(f,'git');
+ const decision=triage(run,shipInput(f));
+ assert.equal(decision.decision_status,'COMPLETE','FIXTURE_SETUP: triagem do Ship completa');
+ assert.equal(Object.hasOwn(decision.delivery_proof,'target'),false);
+ assert.deepEqual(Object.keys(decision.delivery_proof).sort(),['contextPath','proof','reportPath','revision','validator']);
+ assert.equal(decision.required,true);assert.deepEqual(decision.triggers,['requested']);
+});
+test('AC15 invalid delivery binding leaves Ship triage INCOMPLETE without saving',()=>{
+ const f=fixture(),run=routeRun(f,'git'),version=run.read().version;
+ for(const [label,target] of [
+  ['campo ausente',{host:'github.com',repositoryId:101}],['campo extra',{...shipBinding,url:'https://github.com/alfa-org/alfa'}],
+  ['host diferente',{...shipBinding,host:'gitlab.com'}],['ID fracionário',{...shipBinding,repositoryId:101.5}],
+  ['ID texto',{...shipBinding,repositoryId:'101'}],['ID negativo',{...shipBinding,repositoryId:-1}],
+  ['repositório sem dono',{...shipBinding,repository:'alfa'}],['repositório com espaço',{...shipBinding,repository:'alfa org/alfa'}],['lista',[shipBinding]],
+ ]){
+  const d=triage(run,{...shipInput(f),deliveryTarget:target});
+  assert.equal(d.decision_status,'INCOMPLETE',label);assert.equal(d.required,null,label);
+  assert.equal(run.read().version,version,`${label}: nada gravado`);
+ }
+});
+test('AC15 TDD owner refuses deliveryTarget like reportPath',()=>{
+ const f=fixture(),run=routeRun(f,'local');
+ assert.equal(triage(run,tddInput(f)).decision_status,'COMPLETE','FIXTURE_SETUP: triagem local completa');
+ const version=run.read().version;
+ assert.throws(()=>triage(run,{...tddInput(f),deliveryTarget:{...shipBinding}}));
+ assert.equal(run.read().version,version);
+});
+
+const recorded=(run,input)=>{let d;assert.doesNotThrow(()=>{d=triage(run,input);},'triagem com análise de produto deve ser aceita');return d;};
+function current(run){assert.equal(typeof coreRetro.currentRetro,'function','core/retro.mjs deve exportar currentRetro');return coreRetro.currentRetro(run);}
+const codeFrom=fn=>{try{fn();return 'NO_ERROR';}catch(error){return error?.code??error?.message;}};
+test('AC14 currentRetro reproduces the Ship decision with the recorded binding and the analysis, read only',()=>{
+ const f=fixture(),run=routeRun(f,'git'),analysis=productReport(f);
+ const decision=recorded(run,{...shipInput(f),deliveryTarget:{...shipBinding},analysis});
+ assert.equal(decision.decision_status,'COMPLETE',JSON.stringify(decision.reason));
+ const version=run.read().version;
+ const result=current(run);
+ assert.deepEqual(Object.keys(result).sort(),['analysis','decision','owner','root','runId']);
+ assert.equal(result.owner,'ship');assert.equal(result.root,f.r);assert.equal(result.runId,f.input.run_id);
+ assert.deepEqual(result.decision,run.read().value.retro.decision);
+ assert.deepEqual(result.decision.delivery_proof.target,shipBinding);
+ assert.deepEqual(result.analysis,analysis);
+ assert.equal(run.read().version,version,'nenhuma gravação');
+});
+test('AC14 currentRetro returns the Ship decision without binding unchanged',()=>{
+ const f=fixture(),run=routeRun(f,'git'),analysis=productReport(f);
+ recorded(run,{...shipInput(f),analysis});
+ const result=current(run);
+ assert.equal(Object.hasOwn(result.decision.delivery_proof,'target'),false);
+ assert.deepEqual(result.decision,run.read().value.retro.decision);
+});
+test('AC14 currentRetro returns the local TDD analysis for a delivery: local handoff',()=>{
+ const f=fixture(),run=routeRun(f,'local'),analysis=productReport(f);
+ assert.equal(run.read().value.alignment.delivery,'local','FIXTURE_SETUP: handoff ajustado para entrega local');
+ const decision=recorded(run,{...tddInput(f),analysis});
+ assert.equal(decision.decision_status,'COMPLETE','FIXTURE_SETUP: triagem local completa');
+ const version=run.read().version;
+ const result=current(run);
+ assert.equal(result.owner,'tdd');assert.deepEqual(result.analysis,analysis);assert.deepEqual(result.decision,decision);
+ assert.equal(run.read().version,version);
+});
+test('AC14 currentRetro refuses a proof changed after the analysis with RETRO_DELIVERY_UNVERIFIED',()=>{
+ const f=fixture(),run=routeRun(f,'git');
+ recorded(run,{...shipInput(f),analysis:productReport(f)});
+ const version=run.read().version;
+ put(f.r,'.omp/state/review-source.txt','Original review changed');
+ assert.equal(codeFrom(()=>current(run)),'RETRO_DELIVERY_UNVERIFIED');
+ assert.equal(run.read().version,version);
+});
+test('AC14 currentRetro reports missing required analysis with RETRO_ANALYSIS_UNAVAILABLE',()=>{
+ const f=fixture(),run=routeRun(f,'git');
+ triage(run,shipInput(f));
+ assert.equal(codeFrom(()=>current(run)),'RETRO_ANALYSIS_UNAVAILABLE');
+});
+test('AC23 historical analysis with an old category stays intact and is RETRO_SCOPE_INVALID',()=>{
+ const f=fixture(),run=routeRun(f,'git');
+ triage(run,shipInput(f));
+ const {version,value}=run.read();
+ const historical={...f.report,findings:[{...productFinding(f.evidence),category:'execution'}],proposals:[{...productProposal(f.evidence)}]};
+ delete historical.proposals[0].target;
+ run.save({...value,retro:{...value.retro,analysis:historical}},version);
+ const saved=run.read();
+ assert.equal(codeFrom(()=>current(run)),'RETRO_SCOPE_INVALID');
+ assert.deepEqual(run.read(),saved,'análise histórica preservada sem regravação');
+});

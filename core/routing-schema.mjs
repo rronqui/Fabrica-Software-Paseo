@@ -142,9 +142,15 @@ export const validateDefaults = value => fields(value, { version, ...defaultsFie
 });
 export const validateProject = value => fields(value, { version, restrictions });
 
+// Only the operator's private registry accepts the closed per-assignment map.
+const assignmentKey = value => Object.hasOwn(assignments, value);
+export const assignmentMap = (value, entry = id) =>
+  map(value, assignmentKey, entry) && Object.keys(value).length <= Object.keys(assignments).length;
+
 export function validateRegistry(value, canonicalRoot) {
   fields(value, { version, targets: Array.isArray }, {
     aliases: value => map(value, id, id), prefer: selector, restrictions,
+    preferByAssignment: value => assignmentMap(value),
     projects: value => map(value, canonicalRoot, item => fields(item, { prefer: selector })),
   });
   validateTargets(value.targets);

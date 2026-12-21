@@ -15,8 +15,10 @@ export async function routingDiagnostic(args) {
   const [verb, target, runId] = args;
   const action = routingActions.includes(verb) ? verb : null;
   const queries = { providers: 0, models: 0 };
+  // v1 until the store has validated a v2 snapshot, including on error.
+  let version = 1;
   const envelope = (error, decision = null) => ({
-    version: 1, action, status: error ? 'blocked' : 'ok', decision, queries, error,
+    version, action, status: error ? 'blocked' : 'ok', decision, queries, error,
   });
   let request;
   try { request = readRoutingQuery(args); }
@@ -46,6 +48,7 @@ export async function routingDiagnostic(args) {
     return envelope('ROUTING_CHECKPOINT_INVALID');
   }
   const { value: state } = initial;
+  if (isRouted(state) && state.routing.version === 2) version = 2;
   if (!isRouted(state) || state.kind === 'legacy-handoff' || state.alignment?.status !== 'READY' ||
       state.alignment.delivery !== 'local' || !['low', 'high'].includes(state.alignment.risk)) {
     return envelope('ROUTING_RUN_INELIGIBLE');

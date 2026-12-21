@@ -122,6 +122,22 @@ export function validateRetro(root,decision,report,options) {
   } catch (error) { return {ok:false,errors:[message(error)]}; }
 }
 
+/**
+ * Every finding and proposal belongs to the delivered product: findings declare
+ * `category: "product"` and proposals declare `target: "product"`. The declaration
+ * is necessary, not sufficient; the coordinator checks the meaning against the
+ * product evidence. No word list decides relevance.
+ */
+export function checkProductScope(report) {
+  requireValue(report !== null && typeof report === 'object' && !Array.isArray(report), 'Analysis outside product scope: report object required');
+  for (const field of ['findings','proposals'])
+    requireValue(!Object.hasOwn(report,field) || Array.isArray(report[field]), `Analysis outside product scope: ${field} array required`);
+  for (const finding of report.findings ?? [])
+    requireValue(finding !== null && typeof finding === 'object' && finding.category === 'product', 'Finding outside product scope: category product required');
+  for (const proposal of report.proposals ?? [])
+    requireValue(proposal !== null && typeof proposal === 'object' && Object.hasOwn(proposal,'target') && proposal.target === 'product', 'Proposal outside product scope: target product required');
+}
+
 export function checkAnalysis(root, decision, report) {
   assertRetroJSON(report);
   requireValue(decision.decision_status === 'COMPLETE' && decision.required === true, 'Complete required triage before analysis');
@@ -129,15 +145,16 @@ export function checkAnalysis(root, decision, report) {
   requireValue(report.status === 'COMPLETE' && report.run_id === decision.run_id && report.delivery_revision === decision.delivery_revision, 'Complete analysis for current run and revision required');
   proofs(root,report.sources,'Report sources');
   requireValue(Array.isArray(report.findings), 'Findings array required');
+  checkProductScope(report);
   for (const finding of report.findings) {
     closed(finding,['category','evidence','consequence','cause'],['recurrence']);
-    requireValue(['product','environment','instruction','execution'].includes(finding.category) && text(finding.consequence) && text(finding.cause) && (!Object.hasOwn(finding,'recurrence') || text(finding.recurrence)), 'Invalid finding category or description');
+    requireValue(finding.category === 'product' && text(finding.consequence) && text(finding.cause) && (!Object.hasOwn(finding,'recurrence') || text(finding.recurrence)), 'Invalid finding category or description');
     proofs(root,finding.evidence,'Finding evidence');
   }
   requireValue(Array.isArray(report.proposals) && report.proposals.length <= 3, 'At most three proposals allowed');
   const seen = new Set();
   for (const proposal of report.proposals) {
-    closed(proposal,['id','evidence','action','priority','success_criterion']);
+    closed(proposal,['id','evidence','action','priority','success_criterion','target']);
     requireValue(id(proposal.id) && !seen.has(proposal.id) && text(proposal.action) && text(proposal.success_criterion) && ['high','medium','low'].includes(proposal.priority), 'Invalid or duplicate proposal');
     seen.add(proposal.id);
     proofs(root,proposal.evidence,'Proposal evidence');

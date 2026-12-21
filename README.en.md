@@ -20,32 +20,51 @@ Paseo manages agent sessions. Fábrica coordinates their work, defines and check
 
 ## Current workflow
 
-Open a new authorized run using the [routing example](examples/plano-roteado.json) with `"routing": {}` and omit `options`. The default **`balanced`** strategy favors lower comparable cost for routine work, a suitable quality class for development, and higher quality for architecture, critical reviews and high-risk work. Preferences apply in this order: request, personal project, global, and default. An unavailable exact request blocks the choice. Authorization and budget limits still apply.
+Use a [verified installation](docs/installation.md#manter-uma-cópia-separada) or run the CLI from the distribution root. Run `node bin/factory.mjs --version` to check the version in the [manifest](package.json).
 
-Run `node bin/factory.mjs --version` to check your distribution. The [legacy example](examples/plano.json) uses `options` and remains compatible with 0.8.x.
+1. Run the [offline demo](#first-run) and prepare your first request in the target project.
+2. Open a test run with the [local routing drill](#local-routing-drill). For authorized work, adapt the [distributed plan](examples/plano-roteado.json) with `routing: {}` and prepare the [protected registry](docs/installation.md#proteger-o-perfil-e-a-configuração) at `~/.config/fabrica/routing.json`.
+3. To check selection for an authorized run, prepare an input like the [sample query](examples/consulta.json) and run `node bin/factory.mjs routing simulate "ALVO" ID "CONSULTA.json"` with the run root, ID and query. The simulation shows the hypothetical choice and may query the catalog without reserving or starting work. On exit 1, read `error` in the JSON and follow the [CLI diagnostics](docs/cli.md#simular-e-configurar-o-envio). `modeVerification: "unverified"` means the catalog could not confirm the mode ID. Check the ID before dispatch. [Decision contract](contracts/interface-contract.md#v090-routing-decision)
+4. Before the [first dispatch](docs/cli.md#primeiro-envio), confirm authorization and the workspace. See [how to monitor and resume work](#resume-work).
 
-1. [Try the CLI offline](docs/cli.md#ensaio-local-t16) in a disposable environment without dispatching work.
-2. Keep the authorized registry at `~/.config/fabrica/routing.json` in the trusted operator profile outside the target. Copy the native mode ID reported by the provider. Confirm the default ID with `defaultMode` or confirm an alternate ID in the existing provider inspector. See the [registry contract](contracts/interface-contract.md#v090-routing-schema).
-3. Check the [command matrix](docs/cli.md#matriz-de-comandos) and [simulate the choice](docs/cli.md#simular-e-configurar-o-envio). The simulation reports only `providers` and `models` in `queries` and leaves the run unchanged. Titles in `modes` cannot establish an ID. An evaluated mode whose ID remains unconfirmed has `modeVerification: "unverified"`. A valid exhaustive ID list that excludes the mode yields `MODE_INCOMPATIBLE` for that destination. See the [current contract](contracts/interface-contract.md#v090-t17-contrato).
-4. Dispatch only with authorization and an existing workspace for the target root. The first intent pins the authority and workspace. After a lost or inconclusive response, preserve the reservation and [collect the same attempt](docs/cli.md#revisar-e-retomar) through the original connection.
+<a id="assignment-preference"></a>
 
-For rejected experimental records, preserve the original files and distribution. Reconcile pending work there before opening an equivalent run with a current registry and a new request. See [installation](docs/installation.md#proteger-o-perfil-e-a-configuração) and [recovery](docs/recovery.md#escolher-a-distribuição-para-retomar).
+### Assignment preference
 
-This workflow and the CLI reference take precedence over the [historical transition notes](README.md#v090). The CLI reference is in Portuguese.
+To prefer a target for one stage without changing the others, add the `preferByAssignment` member to the root of the private registry `~/.config/fabrica/routing.json`. Each key is one of the eight assignments, such as `review-requirements`, and each value is the ID or alias of a target that is already registered. With the [sample registry](examples/cadastro-ficticio.json), for example, `"preferByAssignment": { "review-requirements": "destino-ficticio" }` affects only the requirements review. Only the personal registry accepts the field, and a change applies to runs opened after it.
+
+The demand preference takes precedence over the map, which takes precedence over the personal preference for the root, the global preference and the distributed default. If the preferred target is not eligible, the choice falls back to the other preferences and to `balanced` ranking, always within the authorized restrictions, floor, data and cost. The [simulation](docs/cli.md#simular-e-configurar-o-envio) shows the result of each origin in `decision.preferences`. Without the field, opening, simulation and receipts stay the same.
+
+A run opened with the map records the policy as `version: 2`, which an earlier distribution cannot read. Before adding the field, keep a private copy of the registry without it and check [how to choose the distribution to resume](docs/recovery.md#escolher-a-distribuição-para-retomar). [Preference rules](contracts/interface-contract.md#preferencia-por-atribuicao-contrato)
+
+<a id="retrospective-recommendations"></a>
+
+### Retrospective recommendations
+
+The [retrospective](retro/SKILL.md) evaluates only the product of the demand. Each finding uses `category: "product"` and each proposal uses `target: "product"`. Suggestions about agents, team routing, execution costs or orchestration stay out. When the product is the Factory itself, a verifiable improvement to a delivered feature is eligible.
+
+After a valid analysis, the delivery owner prepares the previews. Check the situation of each proposal at any time, including those already sent when the delivery changed afterwards. Both operations are local and use no network. For publication, the situation recorded in your operator account is the one that counts.
+
+```sh
+node bin/factory.mjs retro-issues prepare "ALVO" ID
+node bin/factory.mjs retro-issues status "ALVO" ID
+```
+
+To create the issue for one proposal in the GitHub repository of the served project, open a terminal in your operator account, separate from the agents' account, and run `node bin/factory.mjs retro-issues publish "ALVO" ID PROPOSTA` from the distribution installed in your profile. Consent to the read, type the credential when asked, check destination and text and approve by typing the proposal ID. The `factory:retrospective` label must already exist in the repository. Repeating the operation returns the same link. In an agent session, pipe or automation, `publish` stops with `RETRO_OPERATOR_CHANNEL_UNAVAILABLE`, without network. An `UNKNOWN` result is only resolved by reading the repository recorded in the first attempt, even if the project or remote changed later, never by a new creation. In Git delivery, the destination must be the repository the Ship verified in the delivery. A switched remote leaves the proposal pending. Finish pending items before moving the project: in another path, recorded proposals are not found and publication is blocked. [Commands and codes](docs/cli.md#recomendacoes-da-retrospectiva) · [Operator account](docs/installation.md#operador-da-publicacao) · [Pending recommendations](docs/recovery.md#recomendacoes-pendentes)
 
 ## First run
 
-With Git and Node.js 22.12 or later in the 22.x series, run the demo below. It uses synthetic data and requires no Paseo account or model credits.
+From the distribution root, with a [supported Node.js version](#installation) on `PATH`, run the demo. It uses synthetic data and runs offline without an account or provider.
 
 ```sh
-git clone https://github.com/rronqui/Fabrica-Software-Paseo.git
-cd Fabrica-Software-Paseo
 node examples/demo.mjs
 ```
 
+For automation, use absolute paths for Node and `examples/demo.mjs` to run from any directory, even with an empty `PATH`.
+
 <img src="docs/assets/demo.svg" width="760" alt="Demo output. Plan demo-1 is ready, execution is pending and no agents have been dispatched.">
 
-The [demo](examples/demo.mjs) creates an unfinished filter function in a temporary folder, registers the [plan](examples/plano.json), reads the summary and removes the folder. `READY` means the acceptance criteria are defined. `PENDING` and zero assignments mean implementation has yet to start. The next action, *Preparar RED*, is to prepare the failing test.
+The [demo](examples/demo.mjs) prepares an unfinished filter function in a temporary directory, registers the [plan](examples/plano.json), reads the summary and removes the directory. The output shows `demo-1`, `READY`, `short`, `PENDING`, zero assignments and `Preparar RED`. The next step is to prepare the test that reproduces the failure.
 
 ### Try it in Paseo
 
@@ -54,6 +73,17 @@ Open the project that will receive the change. Use `$fabrica` if your agent reco
 > Use Fábrica to fix `ativos(itens)`. Return a new list of items whose `ativo` field is exactly `true`, in the original order. Preserve the input, including empty lists. Only change `ativos.mjs` and `ativos.test.mjs`. Run `node --test ativos.test.mjs`. Show me the available models, permissions and dispatch limit before delegating. Deliver locally.
 
 Follow the [legacy Paseo walkthrough](docs/paseo.md) to run the change and inspect the evidence. Live sessions can consume provider credits. Detailed guides and agent instructions are in Portuguese.
+
+## Local routing drill
+
+Use a local distribution, a disposable target and a separate test profile. Follow the [profile setup](docs/installation.md#proteger-o-perfil-e-a-configuração) to copy the [sample registry](examples/cadastro-ficticio.json) into the disposable profile. From the distribution root, replace `ALVO` with the path to the test directory.
+
+```sh
+node bin/factory.mjs begin "ALVO" demo-roteado "examples/plano-roteado.json"
+node bin/factory.mjs summary "ALVO" demo-roteado
+```
+
+The [routed plan](examples/plano-roteado.json) opens the filter request. `begin` returns the private alignment with `READY` and route `short`. `summary` shows eight `pending` stages and `pending` promotion. Opening the run and reading its state require no Paseo connection. To inspect `status`, try `balance` or interpret a refusal to open the run, follow the [CLI drill](docs/cli.md#ensaio-local-t16).
 
 ## How it works
 
@@ -132,11 +162,15 @@ The CLI coordinates one behavioral change per request using Node `*.test.mjs` te
 Replace `TARGET` with the original project folder and `ID` with the run identifier. For legacy runs, inspect `handoff.nextAction` and `current.status`. For routed runs, follow the [CLI recovery steps](docs/cli.md#revisar-e-retomar).
 
 ```sh
-node bin/factory.mjs summary TARGET ID
-node bin/factory.mjs status TARGET ID
+node bin/factory.mjs summary "TARGET" ID
+node bin/factory.mjs status "TARGET" ID
 ```
 
 Keep `.factory/runs/` out of Git. It can contain source copies and private records. See the [recovery guide](docs/recovery.md).
+
+## Compatibility
+
+For plans using `options`, follow the [legacy walkthrough](docs/paseo.md) and use the [distributed plan](examples/plano.json). For older records, see [how to choose a compatible distribution](docs/recovery.md#compatibilidade). Previous versions are documented in the [tags](https://github.com/rronqui/Fabrica-Software-Paseo/tags) and [changelog](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/CHANGELOG.md).
 
 ## Contributing
 

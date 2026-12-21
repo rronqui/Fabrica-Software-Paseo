@@ -1,16 +1,18 @@
 # Execução do plano
 
-[Referência da CLI](cli.md) · [Matriz de compatibilidade](arquitetura.md#compatibilidade) · [Contrato vigente da operação roteada](../contracts/interface-contract.md#v090-t15-contrato)
+[Referência da CLI](cli.md) · [Matriz de compatibilidade](arquitetura.md#compatibilidade) · [Contrato da operação roteada](../contracts/interface-contract.md#v090-t15-contrato) · [Destinos dos guias](../contracts/interface-contract.md#guias-permanentes-destinos)
 
 ## Operação local e evidência de distribuição
 
-A CLI coordenadora estável é a 0.8.0 e usa o plano legado com `options`. A v0.9.0 é o marco candidato de T15 a T17. Este registro antecede sua publicação. Para identificar a versão de desenvolvimento instalada, execute `node bin/factory.mjs --version` na raiz da distribuição. O comando lê o [manifesto do pacote](../package.json).
+Para identificar a distribuição instalada, execute `node bin/factory.mjs --version` na raiz. O comando lê o [manifesto do pacote](../package.json), a referência estável. Este guia só cita um número de versão quando ele orienta uma ação, como escolher a distribuição compatível para [retomar um trabalho](recovery.md#escolher-a-distribuição-para-retomar).
 
-A referência da CLI descreve os comandos gerais e a visão legada de `summary`. No opt-in, use o contrato T15 para a sintaxe exata dos comandos, a revisão dupla, a retomada e os códigos de saída. O `summary` roteado mostra a geração confirmada, os estados das oito etapas e o registro de promoção. `status` e o alinhamento retornado por `begin` são privados. A CLI padrão opera sem publicar eventos de progresso. [Referência da CLI](cli.md) · [Projeção T15](../contracts/interface-contract.md#resumo-e-publicação-do-núcleo)
+Para a demonstração offline, execute `node examples/demo.mjs` na raiz com o Node no `PATH`. Em automação, use caminhos absolutos para o Node e para o script: a demonstração roda de qualquer diretório, inclusive com o `PATH` vazio, e grava só em área temporária.
 
-T16 cobre abertura e leituras locais com arquivos fictícios distribuídos. O ensaio verifica alinhamento `READY`, rota `short`, ausência de jobs, resumo mínimo e balanço com observação em `drills`. A consulta fictícia é validada como entrada e o ensaio termina antes da coleta de catálogo ou do envio de sessões. O plano legado continua disponível para o percurso com `options`. [Ensaio local](../README.md#v090-t16-uso) · [Contrato de distribuição T16](../contracts/interface-contract.md#v090-t16-contrato) · [Guia legado](paseo.md)
+A CLI coordenadora aceita dois formatos de plano. O plano roteado usa `"routing": {}` e o cadastro pessoal do operador. O plano legado usa `options` e continua disponível. A referência da CLI descreve os comandos gerais e a visão legada de `summary`. Na operação roteada, use o contrato da CLI para a sintaxe exata dos comandos, a revisão dupla, a retomada e os códigos de saída. O `summary` roteado mostra a geração confirmada, os estados das oito etapas e o registro de promoção. `status` e o alinhamento retornado por `begin` são privados. A CLI padrão opera sem publicar eventos de progresso. [Referência da CLI](cli.md) · [Projeção do resumo](../contracts/interface-contract.md#resumo-e-publicação-do-núcleo)
 
-T17 documenta o uso e a recuperação para AC17. G-F depende também do ensaio isolado de distribuição, instalação, atualização e retorno em Windows e Ubuntu pela coordenação. Os registros abaixo descrevem os ambientes e as versões de cada prova histórica. [Critério de G-F](../plan.md#v090-gates) · [Retorno de versão](../contracts/interface-contract.md#v090-compatibilidade)
+O [ensaio local](../README.md#ensaio-roteado) abre e lê com arquivos fictícios distribuídos. Ele verifica alinhamento `READY`, rota `short`, ausência de jobs, resumo mínimo e balanço com observação em `drills`. A consulta fictícia é validada como entrada e o ensaio termina antes da coleta de catálogo ou do envio de sessões. O plano legado continua disponível para o percurso com `options`. [Contrato dos exemplos](../contracts/interface-contract.md#v090-t16-contrato) · [Guia legado](paseo.md)
+
+[Instalação](installation.md) e [recuperação](recovery.md) cobrem atualização, backup, migração e retorno. A coordenação comprova instalação, atualização e retorno isolados em Windows e Ubuntu antes de homologar uma distribuição. Os registros abaixo descrevem os ambientes e as versões de cada prova histórica. [Retorno de versão](../contracts/interface-contract.md#v090-compatibilidade) · [Entrega e releases](releases.md)
 
 ## Histórico de execução
 

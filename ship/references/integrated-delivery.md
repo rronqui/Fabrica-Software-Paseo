@@ -152,3 +152,14 @@ Depois da entrega concluída, ship é único dono da
 duplica triagem. Retro não reabre delivery nem implementa propostas. Relatório
 final distingue produto entregue, ações externas realmente realizadas, limites
 e estado pós-entrega. Instalar skill não publica nem acessa host.
+
+Para o vínculo da entrega Git, use o alvo comprovado da entrega deste run, cujo
+`expected` e `proven` foram conferidos por `verifyTarget` a partir da leitura
+autenticada do PR. Copie somente `host`, `repositoryId` e `repository` para
+`deliveryTarget` da triagem nova do Ship. Nunca derive esses valores do
+`.git/config`, do remoto local ou da conta autenticada. A triagem grava a cópia
+em `delivery_proof.target`, e o preparo e a publicação das recomendações exigem
+que o candidato local e o ID remoto coincidam com ela. Uma divergência deixa a
+proposta `PENDING` com `RETRO_TARGET_MISMATCH`, sem consultar outro repositório.
+Depois da análise válida, o Ship chama `retro-issues prepare` uma única vez e
+apresenta o resumo, sem novo fluxo, sem branch e sem a abertura de demanda.
