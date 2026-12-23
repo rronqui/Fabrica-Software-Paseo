@@ -1570,3 +1570,17 @@ Na política 3, estes cenários refinam os 24 aceites existentes conforme as [op
 | V11-AC11/15/20/21/22 | **6 · Drenagem.** Após refutação, duas observações incertas de A não impedem registrar o término comprovado de B na mesma retomada em que estiver disponível. De duas vagas ocupadas passar a uma, independentemente da ordem de consulta. Ao terminar A, sem outras pendências, chegar a zero e encerrar sem sucesso uma única vez. |
 
 Exigir resultados estáveis sob reinício, disputa e repetição em Windows e Linux com permissões comuns. Manter diagnósticos sanitizados, compatibilidade e limites de autorização. [Plano e ameaças](plan.md#v011-q137-plan) · [Provas e decisões pendentes](tasks.md#v011-q137) · [Guia](docs/propostas/guia-0.11.0.md#v011-q137-guide)
+
+## Correções compatíveis da 0.11.1
+
+A partir da 0.11.0, o operador deve poder sair do rascunho sem ambiguidade no CI, preparar recomendações sem expor dados pessoais e distinguir o resultado do pedido de integração. O instalador e os guias ganham provas na distribuição existente. Aplicam-se os oito casos do contrato de interface para a 0.11.1.
+
+| Issue | Critério de aceite |
+|---|---|
+| #45 | 45A–C. Um único quality válido por SHA continua a identificar o CI ao marcar pronto. Um commit novo exige prova nova. Manter a recusa de ambiguidade. |
+| #49 | 49A–B. Retenção local de telefone com DDD e CPF formatados em qualquer dos dois campos completos, inclusive além do título. Versão, data, percentual e número de issue legítimos passam para aprovação. |
+| #47 | 47A. Distinguir agendamento confirmado, prontidão prévia, integração imediata e recusa explícita no Ship legado. Expor a incerteza sem repetir o pedido. |
+| #46 | 46A. Reinstalar A após B de mesma versão restaura os arquivos gerenciados e o funcionamento da CLI, preservando arquivos alheios. |
+| #48 | 48A. Comandos compartilhados equivalentes nos READMEs e links e âncoras válidos em todos os guias instalados, inclusive subpastas. |
+
+O aceite da onda funcional é local. O aceite de entrega inclui o ensaio 45B, a diferença consolidada das cinco issues, revisão e validação independentes e os controles do PR. A troca de instalação sucede a publicação verificada.

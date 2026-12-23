@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { packageFiles } from '../core/package.mjs';
 
 const installer = fileURLToPath(new URL('../install.mjs', import.meta.url));
 const source = path.dirname(installer);
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function fixture(t) {
   const temp = fs.realpathSync(tmpdir());
@@ -23,7 +26,11 @@ function fixture(t) {
 }
 
 function run(...args) {
-  const result = spawnSync(process.execPath, [installer, ...args], { encoding: 'utf8', timeout: 90_000, windowsHide: true });
+  return runNode(installer, ...args);
+}
+
+function runNode(...args) {
+  const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 90_000, windowsHide: true });
   assert.ifError(result.error);
   return result;
 }
@@ -103,10 +110,6 @@ test('refuses an implicit target, a redirected path, and a case alias without mo
 test('handles retired managed files safely on check and reinstall while still rejecting unsafe manifest paths', (t) => {
   const { dest } = fixture(t);
   const live = name => path.join(dest, name);
-  const sha = bytes => {
-    const { createHash } = process.getBuiltinModule('node:crypto');
-    return createHash('sha256').update(bytes).digest('hex');
-  };
   assert.equal(run('--dest', dest).status, 0);
 
   const manifestFile = live('.factory-install/manifest.json');
@@ -172,4 +175,52 @@ test('handles retired managed files safely on check and reinstall while still re
     assert.match(bad.stderr, /invalid managed path/i);
     fs.writeFileSync(manifestFile, `${JSON.stringify(after, null, 2)}\n`);
   }
+});
+
+test('reinstalling A after a same-version update to B restores all managed bytes and a working CLI', (t) => {
+  const { box, dest } = fixture(t);
+  const candidate = path.join(box, 'B');
+  const files = packageFiles(source);
+  const sentinel = 'README.md';
+  for (const file of files) {
+    const copy = path.join(candidate, file);
+    fs.mkdirSync(path.dirname(copy), { recursive: true });
+    fs.copyFileSync(path.join(source, file), copy);
+  }
+  fs.appendFileSync(path.join(candidate, sentinel), '\n<!-- same-version B -->\n');
+  const foreign = path.join(dest, 'extra.txt');
+  fs.writeFileSync(foreign, 'foreign extra');
+
+  const version = root => JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+  const hashes = root => new Map(files.map(file => [file, sha(fs.readFileSync(path.join(root, file)))]));
+  const approvedVersion = version(source);
+  const a = hashes(source);
+  const b = hashes(candidate);
+  assert.equal(version(candidate), approvedVersion);
+  assert.deepEqual(files.filter(file => a.get(file) !== b.get(file)), [sentinel]);
+
+  function installAndVerify(label, root, expected) {
+    const result = runNode(path.join(root, 'install.mjs'), '--dest', dest);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(version(dest), approvedVersion);
+    const installed = hashes(dest);
+    assert.deepEqual(installed, expected);
+    assert.equal(fs.readFileSync(foreign, 'utf8'), 'foreign extra');
+    t.diagnostic(`${label} ${approvedVersion}, ${files.length} files, ${sentinel} SHA-256 ${installed.get(sentinel)}`);
+    return installed;
+  }
+
+  installAndVerify('A', source, a);
+  const updated = installAndVerify('B', candidate, b);
+  assert.notEqual(updated.get(sentinel), a.get(sentinel));
+  installAndVerify('A', source, a);
+
+  const checked = run('--dest', dest, '--check');
+  assert.equal(checked.status, 0, checked.stderr);
+  const { ok, drift } = JSON.parse(checked.stdout);
+  assert.equal(ok, true);
+  assert.deepEqual(drift, []);
+  const cli = runNode(path.join(dest, 'bin/factory.mjs'), '--version');
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.equal(cli.stdout.trim(), approvedVersion);
 });

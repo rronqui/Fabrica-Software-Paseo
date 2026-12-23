@@ -1707,3 +1707,16 @@ Antes de RED, confrontar a [decisão do responsável](spec.md#v011-q137-spec), o
 | 6 · provas, vagas e encerramento entre adaptador, coleta e agendador | Em `factory-wave.resume` e no ramo sem mudança de `factory-dispatch.collect`, distinguir a observação repetida de uma autorização para consumir o prefixo refutado. Manter `decideCollection`, reconferência da geração e prioridade de contradições. Conferir `view`, `closeIfTerminal`, `recordTerminal` e bloqueio de aceite e promoção. Ignorar exceções no laço esconderia falhas reais. |
 
 **Migração e recuperação.** Sem conversão, novo diário, dependência, comando ou mudança de esquema. Preservar versões legadas e a instalação 0.10.0. Sob permissões comuns e sem isolamento, suspender o efeito duvidoso, preservar arquivos e geração, reconciliar na origem conforme §19.7 e seguir o [guia](docs/propostas/guia-0.11.0.md#v011-q137-guide). Se a evidência continuar insuficiente, manter a pendência. Permanecem os [limites comuns](#v011-threat-model), inclusive perda física, reescrita coerente de toda a evidência pelo mesmo usuário e ausência de atomicidade entre disco e adaptador. A rodada exclui incorporar ou publicar a candidata por iniciativa dos autores.
+
+## Arquitetura das correções da 0.11.1
+
+Manter os consumidores e corrigir os pontos de origem. A mudança de evento evita trabalho duplicado sem relaxar a verificação de autenticidade de Ship e Bootstrap. O filtro local da retrospectiva examina a proposta antes de gerar conteúdo público. O Ship legado consulta o estado estruturado do mesmo PR e informa o resultado sem interferir na F6. Para instalação e guias, basta exercitar a distribuição existente. Reutilizar os dublês e a instalação da suíte limita o custo e evita dependências novas.
+
+### Fronteiras e ameaças da 0.11.1
+
+- Proteger a prova de CI. Evento, rótulo, SHA, check e emissor são entradas externas. Conferir origem, vínculo e unicidade. Duplicidade, cancelamento ou prova em revisão anterior impedem aceitar o PR.
+- Proteger a proposta privada e as credenciais. Ação e critério são entradas não confiáveis. Reter os padrões especificados antes de truncar ou consultar o GitHub. O filtro cobre formatos conhecidos e a aprovação humana continua obrigatória. Usar só exemplos sintéticos.
+- Proteger a decisão de integração. A saída do processo e o erro remoto podem ser incompletos ou conter segredos. Confirmar identidade e estado por campos estruturados. Em dúvida conservar o vínculo e conferir antes de outra ação.
+- Proteger os arquivos do usuário e o retorno à versão anterior. Comparar conteúdo com a origem aprovada e testar em destino descartável com conta comum. Preservar a versão instalada até verificar o pacote publicado. Repor os apontamentos anteriores se a troca local falhar.
+
+Sem mudança de esquema, permissões especiais, isolamento obrigatório, migração automática ou serviço novo. Os projetos adotantes com CI já copiado atualizam os eventos manualmente. Na retomada conferir a revisão, os efeitos remotos e as evidências antes de repetir qualquer operação.
