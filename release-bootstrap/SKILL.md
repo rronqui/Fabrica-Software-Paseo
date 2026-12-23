@@ -73,8 +73,12 @@ e preserve configurações existentes compatíveis.
   `.github/workflows/ci.yml`. Leve também `scripts/check-linked-issue.mjs` da skill
   ao caminho `scripts/check-linked-issue.mjs` do alvo se usar esse check. Ajuste a
   instalação e a matriz aos ambientes suportados. Reutilize lint, tipos, testes,
-  build e auditorias que o projeto já executa. Preserve PRs e pushes da branch
-  padrão e agregue os controles exigidos no contexto `quality`. Trate falhas e
+  build e auditorias que o projeto já executa. Em `push.branches`, substitua
+  `main` pelo nome da branch padrão do destino se for diferente. Preserve os
+  eventos de PR do modelo. Se já copiou o workflow, remova `ready_for_review`
+  e aplique o mesmo filtro de push. Assim, marcar o rascunho como pronto
+  mantém a execução atual e cada novo commit dispara outra por `synchronize`.
+  Agregue os controles exigidos no contexto `quality`. Trate falhas e
   jobs obrigatórios ignorados como falha do gate. Use dados de teste sem credenciais
   reais. Em outro provedor, preserve essas condições e confirme o nome de contexto
   realmente publicado. Use os modelos de issue e PR do GitHub quando aplicáveis.

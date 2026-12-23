@@ -2779,3 +2779,27 @@ Em todos os casos respeitar a geração vencedora e seu débito, sem repetir CAS
 **6 · Drenar após refutação.** Quando uma nova consulta à mesma tentativa A mantiver `unknown` sem mudança durante a drenagem, conservar motivo, correlação, prova aplicável, reserva e vaga, sem nova gravação por essa repetição. Nessa situação, `wave resume` continua a consulta das demais sessões sem exigir que o prefixo refutado autorize progresso. Assentar o terminal comprovado de B com as guardas da operação 6 e liberar só sua vaga, em qualquer ordem. Manter a refutação e impedir novos efeitos de execução, integração ou aprovação. Sem sessões nem pendências, registrar o encerramento adverso uma vez. Repetir a retomada não altera esse resultado.
 
 O agendador e as métricas consomem apenas fatos confirmados. Uma retomada bem-sucedida pode mostrar `nextAction` igual a `blocked`. Permanecem a prioridade de contradições da operação 5, as barreiras de identidade, posse, geração e confirmação, os recibos de coleta direta e a verificação integral do prefixo fora dessa situação. Não converter uma falha dessas barreiras em observação sem mudança.
+
+## 20. Contrato das correções da 0.11.1
+
+As interfaces e as condições de aprovação anteriores permanecem em vigor. Os casos seguintes especificam ajustes compatíveis.
+
+### 20.1 Gatilhos e evidência de CI
+
+- 45A. No CI e no modelo do Bootstrap, o PR dispara por `opened` inclusive em rascunho, `synchronize`, `reopened`, `edited`, `labeled` e `unlabeled`. Retirar `ready_for_review`. Preservar a matriz, as permissões e a exigência de sucesso de segurança e testes em `quality`. Evitar check dispensado por push da branch de trabalho conforme CAP-038. Usar a branch padrão real para push e orientar a adaptação de `main` no modelo.
+- 45B. Na entrega, comparar o rascunho verde e a transição real a pronto no mesmo PR de ensaio, com base, ponta, metadados e workflow estáveis. Conferir evento, tentativa, job, emissor, páginas completas de checks e merge temporário aplicável. Conservar o ID válido, sem nova execução por prontidão. Fechar sem integrar.
+- 45C. A prontidão durante um CI em curso não inicia nem cancela a execução. Novo commit dispara sincronização e requer prova própria. Ship e Bootstrap continuam a rejeitar origens ambíguas, incluindo duplicata exata entre páginas, emissor incorreto, divergência de caixa e status homônimo. Não escolher o último sucesso.
+
+### 20.2 Privacidade da retrospectiva
+
+- 49A. Examinar `action` e `success_criterion` completos antes de compor a prévia. Telefone brasileiro formatado com DDD e CPF formatado, mesmo com dígitos verificadores inválidos ou depois do corte do título, mantêm `preview: null` e `RETRO_REVIEW_REQUIRED`. Provar no preparo e na tentativa de publicação, sem GitHub nem pedido de credencial, preservando o canal local e as retenções existentes.
+- 49B. Uma proposta válida com versão, data, percentual e número de issue pode gerar prévia e continua a exigir aprovação. Preservar identidade e reconciliação prévias.
+
+### 20.3 Resultado legado do Ship
+
+47A. No fluxo legado de `ship/bin/ship.mjs`, aproveitar a observação estruturada disponível e consultar pontualmente o próprio PR quando necessário. Conferir repositório, PR e ponta. Distinguir pedido armado, PR já pronto antes do pedido, integração imediata confirmada e recusa explícita. Prevalece a integração efetiva, sem pedir espera. Recusa deve indicar causa permitida e orientação segura. Erro de transporte, divergência de identidade ou ausência de evidência deixa o resultado sem confirmação. Nunca inferir integração apenas do código zero ou expor corpo bruto, credencial ou URL sensível. No máximo uma tentativa de merge. Preservar o contrato de saída e o caminho F6.
+
+### 20.4 Provas da distribuição
+
+- 46A. Congelar hashes das origens A e B de mesma versão, com uma diferença sentinela em arquivo gerenciado. Instalar A, B e A no mesmo destino. Conferir versão, bytes gerenciados e arquivo alheio em cada etapa. No retorno exigir `--check` sem divergência e CLI funcional. Excluir cópias de segurança e metadados mutáveis da igualdade.
+- 48A. Na instalação da suíte de documentação, descobrir os guias recursivamente, validar referências locais e fragmentos e comparar os comandos equivalentes de demonstração, demanda, consulta e retrospectiva em português e inglês. Demonstrar detecção em memória de flag divergente e âncora quebrada em subpasta, com localização útil e sem rede.

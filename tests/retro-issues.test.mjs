@@ -1771,6 +1771,70 @@ test('destino · a raiz Git deve corresponder à árvore do run', async t => {
   assert.equal(itemOf(await prepare(module, valid), 'P-1').state, 'AWAITING_APPROVAL');
 });
 
+test('Retrospectiva retém telefone e documento antes da prévia pública', async t => {
+  const trap = trapFetch(t);
+  const module = await loadRetroIssues();
+  const longPrefix = 'Conferir os resultados da importação de planilhas antes de concluir a revisão do exemplo ';
+  assert.ok(longPrefix.length > 80);
+  for (const [kind, sample] of [
+    ['celular com DDD', '(11) 90000-0000'],
+    ['fixo com DDD', '(21) 3000-0000'],
+    ['CPF com verificadores inválidos', '123.456.789-00'],
+  ]) {
+    for (const field of ['action', 'success_criterion']) {
+      for (const prefix of ['Conferir o exemplo ', longPrefix]) {
+        const label = `${kind} em ${field}, posição ${prefix.length}`;
+        const s = scenario(t, { proposals: root => [
+          proposalOf(root, 'P-1', ACTION, { [field]: prefix + sample }),
+        ] });
+        const github = fakeGitHub();
+        const operator = fakeOperator({ approve: null });
+        const prepared = await prepare(module, s);
+        const attempted = await publish(module, s, 'P-1', { github, operator, clock: fakeClock() });
+
+        assert.equal(prepared.status, 'ok', label);
+        const item = itemOf(prepared, 'P-1');
+        assert.equal(item.code, 'RETRO_REVIEW_REQUIRED', label);
+        assert.equal(item.state, 'PENDING', label);
+        assert.ok(item.preview === null && item.issue === null, label);
+        assert.equal(JSON.stringify([prepared, attempted]).includes(sample), false, label);
+        pendingAfterPublish(attempted, 'P-1', 'RETRO_REVIEW_REQUIRED');
+        assert.deepEqual(operator.names(), ['channel'], label);
+        assert.equal(github.factoryCalls.length, 0, label);
+        assert.equal(github.calls.length, 0, label);
+        assert.equal(trap.calls, 0, label);
+      }
+    }
+  }
+});
+
+test('privacidade · versão, data, percentual e número de issue chegam à aprovação', async t => {
+  const trap = trapFetch(t);
+  const module = await loadRetroIssues();
+  const action = 'Validar a versão 0.11.1 em 2026-12-23';
+  const criterion = 'Atingir 95% de cobertura na issue 49';
+  const s = scenario(t, { proposals: root => [
+    proposalOf(root, 'P-1', action, { success_criterion: criterion }),
+  ] });
+  const item = itemOf(await prepare(module, s), 'P-1');
+  assert.equal(item.state, 'AWAITING_APPROVAL');
+  assert.equal(item.code, null);
+  const marker = markerOf(item.preview.body);
+  assert.ok(marker);
+  assert.deepEqual(item.preview, { title: action, body: bodyOf(action, criterion, 'alta', marker), labels: [LABEL] });
+
+  const github = fakeGitHub();
+  const operator = fakeOperator({ approve: null });
+  const result = await publish(module, s, 'P-1', { github, operator, clock: fakeClock() });
+  assert.deepEqual(operator.names(), ['channel', 'authorizeRead', 'approve']);
+  assert.equal(operator.calls[2][1].body, item.preview.body);
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.error, 'RETRO_APPROVAL_CANCELLED');
+  assert.equal(github.writes().length, 0);
+  assert.deepEqual(itemOf(await status(module, s), 'P-1'), item);
+  assert.equal(trap.calls, 0);
+});
+
 test('privacidade · segurança em inglês retém ação e critério antes de qualquer leitura', async t => {
   trapFetch(t);
   const module = await loadRetroIssues();

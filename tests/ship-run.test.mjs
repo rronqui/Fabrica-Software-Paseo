@@ -152,7 +152,7 @@ const stateMarker = 'SHIP_FIXTURE_STATE ';
 
 // Synthetic REST responses for §14.4. Classic protection and effective rules
 // are independent. The default fixture has no F6 adoption.
-function githubDouble(remote, branch, number, url) {
+function githubDouble(remote, branch, number, url, legacyMerge) {
   const { rules = [], quality = 'success', baseSha = 'b'.repeat(40), headSha = 'a'.repeat(40),
     previous, session = {} } = remote;
   const { defaultBranch = 'main' } = remote;
@@ -207,6 +207,11 @@ function githubDouble(remote, branch, number, url) {
       if (remote.failArmedRead && pr.auto_merge) throw Error('Leitura simulada indisponível');
       if (pullReads === 1 && remote.firstBaseRepo) {
         return { ...pr, base: { ...pr.base, repo: { ...pr.base.repo, full_name: remote.firstBaseRepo } } };
+      }
+      if (legacyMerge) {
+        const fields = legacyMerge.requested ? legacyMerge.after : legacyMerge.before;
+        if (fields === null) throw Error('Leitura simulada indisponível');
+        return { ...pr, ...fields };
       }
       return remote.pullResponse ? remote.pullResponse(pr, pullReads) : pr;
     }
@@ -313,7 +318,11 @@ function installDouble({
   existing = false, remote = {}, trees = {}, ignored = [], gitRoot, gitHead = 'a'.repeat(40),
 }, root = fs.realpathSync(process.cwd()), calls) {
   const url = `https://${process.env.GH_HOST}/fixture-owner/fixture-repo/pull/${number}`;
-  const api = githubDouble(remote, branch, number, url);
+  // For legacy CLI cases pass remote.legacyMerge = { before, after, stderr }.
+  // before/after override REST fields of this PR around --auto. null fails the read.
+  // A nonempty stderr fails the command and is returned verbatim to Ship.
+  const legacyMerge = remote.legacyMerge && { ...remote.legacyMerge, requested: false };
+  const api = githubDouble(remote, branch, number, url, legacyMerge);
   const objects = gitObjects(trees);
   const { session } = remote;
   if (session && !calls) {
@@ -388,6 +397,12 @@ function installDouble({
           if (args[1] === 'merge') {
             if (args.includes('--disable-auto') && remote.failWithdrawal === 'disable') throw Error('Falha ao desarmar');
             if (args.includes('--disable-auto') && remote.ignoreDisable) return '';
+            if (legacyMerge && args.includes('--auto')) {
+              if (!args.includes(url)) return unexpected(command, args);
+              legacyMerge.requested = true;
+              if (legacyMerge.stderr) throw Error(legacyMerge.stderr);
+              return '';
+            }
             if (session) session.armed = args.includes('--auto');
             return '';
           }

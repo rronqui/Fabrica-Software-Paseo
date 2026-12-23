@@ -1264,7 +1264,7 @@ test('AC6.5 · histórico ambíguo entre páginas impede ativação e prontidão
       }
       results['status ' + context] = await diagnosis(op)
     }
-    for (const name of names) {
+    for (const name of [...names, 'quality']) {
       const { runs } = f.proveIssuer()
       while (runs.length < 100) runs.push({ ...runs[0], name: 'other-' + runs.length })
       runs.push({ ...runs[0], name })

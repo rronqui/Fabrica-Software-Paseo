@@ -9,7 +9,7 @@ import { validateQualityReportFile } from "../../tdd-orchestrator/lib/quality.mj
 import { verifyGitHandoff } from "../../core/handoff.mjs";
 import { openRun } from "../../core/store.mjs";
 import { delivery, prepareDelivery } from "../lib/f6-publish.mjs";
-import { gitEnvironment } from "../lib/f6-github.mjs";
+import { gitEnvironment, github } from "../lib/f6-github.mjs";
 import { semverLessThan } from "../lib/f6-version.mjs";
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -482,9 +482,60 @@ function deliverProduct(prUrl, options) {
     console.log(result.message);
     return;
   }
-  const auto = spawnSync("gh", ["pr", "merge", prUrl, "--auto", "--squash"], { cwd: root, encoding: "utf8" });
-  if (auto.status === 0) console.log("Auto-merge habilitado — o PR mergeia quando o CI ficar verde.");
-  else console.warn("Auto-merge sem confirmação. Confira a política e o estado do PR antes de retomar.");
+  reportLegacyMerge(prUrl, options);
+}
+
+function reportLegacyMerge(prUrl, options) {
+  const { repository, branch, prepared } = options;
+  const number = Number(prUrl.split("/").at(-1));
+  const service = github(options);
+  const uncertain = () => console.warn("Auto-merge sem confirmação. Confira o mesmo PR e a mesma ponta antes de retomar.");
+
+  // pull validates the PR number, canonical URL, SHAs and product classification.
+  function observe() {
+    try {
+      const pr = service.pull(number);
+      const matches = repo => repo?.id === prepared.repo.id && repo.full_name === repository;
+      if (matches(pr.base.repo) && matches(pr.head.repo) &&
+          pr.base.ref === prepared.repo.default_branch && pr.head.ref === branch) return pr;
+    } catch {
+      // Never print a remote response or command error.
+    }
+    return null;
+  }
+
+  function reportConfirmed(pr) {
+    if (pr.merged && pr.state === "closed") {
+      console.log("PR integrado.");
+      return true;
+    }
+    if (!pr.merged && pr.state === "open" && !pr.draft && pr.auto_merge?.merge_method === "squash") {
+      console.log("Auto-merge agendado. Acompanhe os controles do PR.");
+      return true;
+    }
+    return false;
+  }
+
+  const before = observe();
+  if (!before) return uncertain();
+  if (reportConfirmed(before)) return;
+  if (before.state !== "open" || before.merged || before.auto_merge) return uncertain();
+
+  const auto = spawnSync("gh", ["pr", "merge", prUrl, "--auto", "--squash", "--match-head-commit", before.head.sha],
+    { cwd: root, encoding: "utf8" });
+  const after = observe();
+  if (!after || after.head.sha !== before.head.sha) return uncertain();
+  if (reportConfirmed(after)) return;
+  if (after.state !== "open" || after.merged || after.auto_merge) return uncertain();
+
+  const denied = /^GraphQL: Pull request auto[- ]merge is not allowed for this repository(?: \(enablePullRequestAutoMerge\))?$/i;
+  if (auto.status === 1 && denied.test(auto.stderr?.split(/\r?\n/, 1)[0])) {
+    console.warn("Auto-merge recusado pela política do repositório. Confira a configuração com o responsável.");
+  } else if (auto.status === 0 && !before.draft && before.mergeable === true && before.mergeable_state === "clean") {
+    console.log("O PR já estava pronto antes do pedido. Integração sem confirmação. Confira o estado do PR.");
+  } else {
+    uncertain();
+  }
 }
 
 function cmdReconcile(argv) {

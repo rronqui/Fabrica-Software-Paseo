@@ -153,3 +153,9 @@ Veja [como ativar, diagnosticar e restaurar a política](governance.md).
 - [Roteiro consolidado de diagnóstico](historico-governanca.md#q99-8)
 
 </details>
+
+## Transição do rascunho e confirmação da integração
+
+O CI começa na abertura do PR, inclusive em rascunho. Confira a execução e o emissor antes de marcar pronto. Com base e ponta estáveis, essa transição conserva o mesmo `quality`. Novo commit exige outra prova. Se aparecerem controles concorrentes, interrompa a entrega e confira a origem de cada um. Projetos que já copiaram o modelo devem remover manualmente `ready_for_review` dos eventos de PR e limitar o push à branch padrão do destino.
+
+No Ship legado, observe a diferença entre prontidão prévia, agendamento e integração confirmada. Em caso de recusa, siga a orientação do diagnóstico. Se faltar confirmação, confira o mesmo PR e a mesma ponta antes de considerar outra tentativa. Preserve a decisão humana para integrar a versão.

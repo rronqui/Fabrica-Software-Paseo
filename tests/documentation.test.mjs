@@ -47,10 +47,15 @@ test('the installed getting-started example works offline, from any directory, w
 // ---------------------------------------------------------------------------
 import { dirname, relative, resolve } from 'node:path';
 
-const GUIDES = [
-  'README.md', 'README.en.md', 'docs/cli.md', 'docs/installation.md',
-  'docs/arquitetura.md', 'docs/recovery.md', 'docs/execucao.md'
-];
+function installedGuides(base) {
+  const files = ['README.md', 'README.en.md'];
+  for (const entry of readdirSync(join(base, 'docs'), { recursive: true, withFileTypes: true })) {
+    if (entry.isFile() && /\.md$/i.test(entry.name)) {
+      files.push(relative(base, join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
+    }
+  }
+  return new Map(files.map(file => [file, parseGuide(read(join(base, file)))]));
+}
 
 const SHORTCUTS = [
   ['v090', 'docs/recovery.md', 'compatibilidade'],
@@ -77,8 +82,8 @@ const slugOf = text => text
   .trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M}_\- ]/gu, '').replace(/ /g, '-');
 
 // Lines of a markdown file outside fenced code, with headings and explicit ids.
-function parseGuide(base, file) {
-  const lines = read(join(base, file)).split(/\r?\n/);
+function parseGuide(text) {
+  const lines = text.split(/\r?\n/);
   const ids = new Map();
   const slugs = new Map();
   const headings = [];
@@ -133,8 +138,69 @@ function resolveLink(base, from, target) {
   return { file, anchor: decodeURIComponent(rawAnchor) };
 }
 
-// One installation (the one of the case above) serves the four guide cases.
+// Compare the shared examples by purpose. Other examples and translated prose may differ.
+const CLI = 'node bin/factory.mjs ';
+const COMMANDS = [
+  ['uso-vigente', 'current-workflow', [CLI + '--version', CLI + 'routing simulate']],
+  ['primeira-demanda', 'first-run', ['node examples/demo.mjs', 'node --test']],
+  ['ensaio-roteado', 'local-routing-drill', [CLI + 'begin', CLI + 'summary']],
+  ['estado-e-retomada', 'resume-work', [CLI + 'summary', CLI + 'status']],
+  ['recomendacoes-da-retrospectiva', 'retrospective-recommendations',
+    [CLI + 'retro-issues prepare', CLI + 'retro-issues status', CLI + 'retro-issues publish']]
+];
+
+const matchesPrefix = (command, prefix) => command === prefix || command.startsWith(prefix + ' ');
+
+function sharedCommands(doc, anchor, prefixes) {
+  const text = sectionOf(doc, anchor)?.text ?? '';
+  const commands = [];
+  for (const [, command] of text.matchAll(/(?:^[ \t]*|`)(node[ \t]+[^`\r\n]+)/gm)) {
+    // Preserve spaces in quoted arguments and translate only whole placeholders.
+    const tokens = command.match(/"[^"]*"|'[^']*'|\S+/g);
+    const normalized = tokens.map(token => token === '"TARGET"' ? '"ALVO"' : token).join(' ');
+    if (prefixes.some(prefix => matchesPrefix(normalized, prefix))) {
+      commands.push(normalized);
+    }
+  }
+  return commands;
+}
+
+function commandProblems(docs) {
+  const problems = [];
+  for (const [pt, en, prefixes] of COMMANDS) {
+    const left = sharedCommands(docs.get('README.md'), pt, prefixes);
+    const right = sharedCommands(docs.get('README.en.md'), en, prefixes);
+    for (const prefix of prefixes) {
+      if (!left.some(command => matchesPrefix(command, prefix))) {
+        problems.push(`README.md#${pt} lacks ${prefix}`);
+      }
+    }
+    if (left.join('\n') !== right.join('\n')) {
+      problems.push(`README.md#${pt} [${left.join(', ')}] differs from README.en.md#${en} [${right.join(', ')}]`);
+    }
+  }
+  return problems;
+}
+
+function linkProblems(base, docs) {
+  const problems = [];
+  const destinations = new Map(docs);
+  for (const [file, doc] of docs) {
+    for (const { target, line } of localLinks(doc)) {
+      const link = resolveLink(base, file, target);
+      if (!existsSync(join(base, link.file))) { problems.push(`${file}:${line} ${target} has no file`); continue; }
+      if (!link.anchor || !/\.md$/i.test(link.file)) continue;
+      if (!destinations.has(link.file)) destinations.set(link.file, parseGuide(read(join(base, link.file))));
+      if (!sectionOf(destinations.get(link.file), link.anchor)) problems.push(`${file}:${line} ${target} has no anchor`);
+      if (link.file === 'README.md' && LEGACY_IDS.has(link.anchor)) problems.push(`${file}:${line} ${target} uses a legacy ID`);
+    }
+  }
+  return problems;
+}
+
+// Reuse the demo installation for all guide cases.
 async function verificarGuias(t, base) {
+  const docs = installedGuides(base);
   await t.test('the installed entry shortcuts lead to the command and entry they promise', () => {
     const promises = [
       ['README.md', 'uso-vigente', ['node bin/factory.mjs']],
@@ -146,7 +212,7 @@ async function verificarGuias(t, base) {
     ];
     const problems = [];
     for (const [file, anchor, commands] of promises) {
-      const section = sectionOf(parseGuide(base, file), anchor);
+      const section = sectionOf(docs.get(file), anchor);
       if (!section) { problems.push(`${file}#${anchor} does not resolve`); continue; }
       for (const command of commands) {
         if (!section.text.includes(command)) problems.push(`${file}#${anchor} lacks ${command}`);
@@ -156,10 +222,10 @@ async function verificarGuias(t, base) {
   });
 
   await t.test('every legacy shortcut stays in README.md beside a visible link to a canonical destination that resolves', () => {
-    const readme = parseGuide(base, 'README.md');
+    const readme = docs.get('README.md');
     const problems = [];
     for (const [id, file, anchor] of SHORTCUTS) {
-      const destination = sectionOf(parseGuide(base, file), anchor);
+      const destination = sectionOf(docs.get(file), anchor);
       if (!destination) problems.push(`${file}#${anchor} (canonical destination of ${id}) does not resolve`);
       if (!readme.ids.has(id)) { problems.push(`README.md lost the legacy anchor ${id}`); continue; }
       const near = [];
@@ -177,19 +243,29 @@ async function verificarGuias(t, base) {
   });
 
   await t.test('the installed guides resolve every local link and point to canonical destinations, not legacy IDs', () => {
-    const docs = new Map(GUIDES.map(file => [file, parseGuide(base, file)]));
-    const problems = [];
-    for (const [file, doc] of docs) {
-      for (const { target, line } of localLinks(doc)) {
-        const link = resolveLink(base, file, target);
-        if (!existsSync(join(base, link.file))) { problems.push(`${file}:${line} ${target} has no file`); continue; }
-        if (!link.anchor || !link.file.endsWith('.md')) continue;
-        const linked = docs.get(link.file) ?? parseGuide(base, link.file);
-        if (!sectionOf(linked, link.anchor)) problems.push(`${file}:${line} ${target} has no anchor`);
-        if (link.file === 'README.md' && LEGACY_IDS.has(link.anchor)) problems.push(`${file}:${line} ${target} uses a legacy ID`);
-      }
-    }
-    assert.deepEqual(problems, []);
+    assert.deepEqual(linkProblems(base, docs), []);
+  });
+
+  await t.test('the installed Portuguese and English READMEs agree on shared commands', () => {
+    assert.deepEqual(commandProblems(docs), []);
+  });
+
+  await t.test('a divergent flag in one README is reported with the command', () => {
+    const changed = new Map(docs);
+    const file = 'README.en.md';
+    const text = docs.get(file).lines.join('\n').replace(/retro-issues[ \t]+publish\b/, '$& --unexpected');
+    changed.set(file, parseGuide(text));
+    assert.match(commandProblems(changed).join('\n'),
+      /README\.en\.md#retrospective-recommendations .*retro-issues publish --unexpected/);
+  });
+
+  await t.test('a broken anchor in a nested installed guide is reported with its source and target', () => {
+    const changed = new Map(docs);
+    const file = [...docs.keys()].find(name => /^docs\/.+\//.test(name));
+    assert.ok(file, 'Expected to discover a guide in a subdirectory of docs/');
+    const target = relative(dirname(file), 'README.md').replaceAll('\\', '/') + '#missing-test-anchor';
+    changed.set(file, parseGuide(`[broken](${target})\n` + docs.get(file).lines.join('\n')));
+    assert.deepEqual(linkProblems(base, changed), [`${file}:1 ${target} has no anchor`]);
   });
 
   await t.test('the sections of current use carry no transition markers', () => {
@@ -201,7 +277,7 @@ async function verificarGuias(t, base) {
     const marker = /\b(?:[Cc]andidat[ae]s?|R2|T\d{2}|(?:Fase|Phase) [A-G]\d?)\b/g;
     const problems = [];
     for (const [file, anchor] of active) {
-      const section = sectionOf(parseGuide(base, file), anchor);
+      const section = sectionOf(docs.get(file), anchor);
       if (!section) continue; // resolution is proved by the shortcut cases
       const text = section.text.replace(/\]\([^)]*\)/g, ']').replace(/<[^>]*>/g, '');
       for (const found of new Set(text.match(marker) ?? [])) problems.push(`${file}#${anchor} contains "${found}"`);

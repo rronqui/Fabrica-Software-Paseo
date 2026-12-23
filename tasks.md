@@ -2419,3 +2419,15 @@ O responsável autorizou o [replanejamento e desenvolvimento local](spec.md#v011
 
 3. **GREEN após aceite independente de RED.** Outro autor reproduz RED e corrige os consumidores sem editar testes ou condicionar produção a nomes de cenários. Repetir a prova focal sob o mesmo limite e conferir regressões com a base preservada em Windows e Linux. Registrar revisão, comandos, resultados, limites e eventuais temporários próprios, sem alterar dados preexistentes.
 4. **Decisões pendentes.** Pareceres independentes técnico e de requisitos sobre a mesma revisão e provas, distinguindo P1 demonstrável de observações. Somente a coordenação decide incorporar após aprovação independente e comparação de hashes, preservando edições supervenientes. T12 confere o [guia](docs/propostas/guia-0.11.0.md#v011-q137-guide) após T11. T13 segue T12. Piloto e liberação aguardam T11 e as demais condições da matriz.
+
+## Execução da 0.11.1
+
+| Fase | Responsável e dependência | Resultado verificável |
+|---|---|---|
+| T01–T03 | Coordenação e documentação | Base e inventário preservados, demanda, critérios e fronteiras revistos por requisitos e arquitetura antes de RED. |
+| T04–T06 | Preparação em paralelo sobre T01–T02 | Instalação 46A, guias 48A, dublê legado 47A e controle de duplicidade 45C em quatro arquivos de teste separados. Consolidar antes da abertura da onda. |
+| T07 | Coordenação após preparação | Conferir prévia, política, simulações, orçamento e pareceres de T03. |
+| T08–T10 | Autores RED e GREEN distintos por fatia após T07 | ci45 cobre 45A e 45C, retro49 cobre 49A e 49B, ship47 cobre 47A. Paralelizar por fase com aplicação e prova pelo núcleo. Usar títulos literais da demanda nos testes focais. |
+| T11–T12 | Integração, dois revisores e validador independente após T08–T10 | Prova acumulada, suíte completa, confiança Git, Bootstrap, ensaio autorizado 45B sem merge e revisão das cinco issues desde a base. Falta de evidência ou P0/P1 impede entrega. |
+| T13–T16 | Coordenação de entrega após T12 | PR de produto com vínculo principal à #45, matriz e três controles. PR de versão separado, autorização humana do SHA, publicação e conferência dos artefatos. |
+| T17–T18 | Operador após verificação da release | Ativar a instalação preservando configuração e retorno. Conferir integridade, demonstração e prévias antes do encerramento com evidências. |
