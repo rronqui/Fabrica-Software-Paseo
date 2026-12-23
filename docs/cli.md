@@ -4,6 +4,26 @@
 
 Execute a CLI da raiz da distribuição. Nas sintaxes abaixo, `ALVO` é a pasta original do projeto e `ID` é o identificador da demanda, igual a `runId` no plano. Coloque caminhos com espaços entre aspas. Use `node bin/factory.mjs --version` para ler a versão do [manifesto](../package.json).
 
+## Execução local por fatias
+
+Na árvore de desenvolvimento, use os [exemplos do guia](propostas/guia-0.11.0.md) com o cadastro `factory.json` e o plano com `routing.version = 2`. Planos com `options` ou roteamento anterior mantêm seus leitores. Para o exemplo de três fatias, confira a prévia antes de abrir o trabalho.
+
+```sh
+node bin/factory.mjs config validate
+node bin/factory.mjs config preview ALVO onda.json
+node bin/factory.mjs begin ALVO onda-011 onda.json
+node bin/factory.mjs routing simulate ALVO onda-011 consulta.json
+node bin/factory.mjs wave status ALVO onda-011
+```
+
+A prévia é local. A abertura congela grafo, limites e preferências sem iniciar sessões. A simulação consulta o catálogo. Com autorização e contexto do Paseo confirmados, use `wave next ALVO ID` para a fase elegível e `wave resume ALVO ID` para coletar e reconciliar as tentativas. Confira `pending` e `nextAction`. A intenção consome saldo mesmo se o envio for vetado após a reserva.
+
+Em `shared`, os autores depositam propostas e o núcleo aplica e testa cada fatia. Em `worktree`, a origem Git precisa estar limpa e as árvores devem reproduzir a base e as dependências. O modo exige suporte a workspaces locais. Na preparação, uma conferência sem alterações exige os cinco documentos na ordem do plano e leitores independentes.
+
+Em `redReview`, um revisor distinto confere a prova e registra `accept ALVO ID RED FATIA decisao.json`. Informe `assignmentId` e `proofDigest` da fatia atual, `reviewer` e `reason`. O plano simples usa `slice`. Avance as ondas até os dois pareceres e a validação dos dez controles. Achados P2 e P3 permanecem no parecer aprovado. A entrega exige `promote ALVO ID` explícito.
+
+O histórico real pode ajustar apenas a capacidade inicial. Em `observe`, a recomendação fica na prévia. Em `auto`, a falta de cinco encerramentos comparáveis e completos ou uma janela adversa mantém a base. O ajuste por saturação depende de indicação booleana explícita do adaptador. Uma falha de teste ou mensagem de erro não comprova saturação.
+
 ## Consultar sem delegar
 
 ```sh

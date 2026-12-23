@@ -2,6 +2,12 @@
 
 [Início](../README.md) · [Instalação](installation.md) · [Referência da CLI](cli.md) · [Governança](governance.md)
 
+## Recuperar uma onda da política 3
+
+Consulte `wave status ALVO ID`. Uma tentativa incerta ocupa vaga. Use `wave resume ALVO ID` para procurar a correlação original e conferir o diário sem reservar sessões. Após falta de espaço, libere espaço fora dos materiais da execução e repita a retomada. Se o destino reaparecer, preserve a versão encontrada, a cópia e os dados preparados. Mesmo conteúdo não comprova a identidade de uma criação. Não apague travas, arquivos ignorados ou workspaces pendentes.
+
+Em caso de ausência comprovada, use `retry-absent ALVO ID ATRIBUIÇÃO`. Para corrigir uma fase elegível, use `request ALVO ID RED FATIA MOTIVO` ou `request ALVO ID GREEN FATIA MOTIVO`. Uma correção autorizada invalida provas dependentes e pareceres globais. Confira a nova revisão e as vagas antes de avançar. Uma edição externa divergente exige reconciliação e não autoriza uma correção automática.
+
 ## Localizar o run e a atribuição
 
 Abra a CLI da distribuição compatível. Use a raiz original do projeto e o ID exato usado em `begin`. Consulte `summary` para uma visão local e `status` em privado para localizar o `assignmentId` registrado. No legado, consulte também `handoff.nextAction`, `current.status` e `handoff.jobs`. No roteado, a projeção confirmada mostra os estados das etapas. Os detalhes privados ficam em `status`. Mantenha o alvo original, `.factory/runs/` com checkpoints, histórico e cópias do código sob acesso restrito e fora do Git. [Contrato da CLI roteada](../contracts/interface-contract.md#v090-t15-contrato)

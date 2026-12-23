@@ -50,6 +50,7 @@ function collectTap(stdout, files, root) {
   const fileLabels = new Set(files.map(file => escapeTitle(path.resolve(root, file))));
   const lines = output.slice(0, totals.index).split('\n');
   let assertionFailures = 0;
+  const failures = [];
   let otherFailures = 0;
   let fileOnlyResult = false;
   for (const [index, line] of lines.entries()) {
@@ -59,13 +60,16 @@ function collectTap(stdout, files, root) {
     if (!indent && fileLabels.has(title)) fileOnlyResult = true;
     if (status !== 'not ok' || / # TODO(?: |$)/.test(title)) continue;
     const { failureType, code } = diagnostics(lines, index + 1, indent);
-    if (failureType === 'testCodeFailure' && code === 'ERR_ASSERTION') assertionFailures++;
+    if (failureType === 'testCodeFailure' && code === 'ERR_ASSERTION') {
+      assertionFailures++;
+      failures.push(title);
+    }
     else if (failureType !== 'subtestsFailed') otherFailures++;
   }
-  return { testCount, passed, failed, cancelled, skipped, todo, assertionFailures, otherFailures, fileOnlyResult };
+  return { testCount, passed, failed, cancelled, skipped, todo, assertionFailures, otherFailures, fileOnlyResult, failures };
 }
 
-export function prove(root, tests, expected) {
+export function prove(root, tests, expected, criteria) {
   if (!['RED', 'GREEN'].includes(expected)) throw Error('expected test outcome must be RED or GREEN');
   const files = testPaths(tests);
   if (typeof root !== 'string' || !root.trim()) throw Error('project root required');
@@ -94,15 +98,17 @@ export function prove(root, tests, expected) {
   if (result.error || result.signal || result.status === null) throw Error('test execution failed to finish within runner limits');
   const tap = collectTap(result.stdout, files, cwd);
   if (expected === 'RED' && (result.status !== 1 || tap.failed === 0 || tap.assertionFailures === 0
-    || tap.cancelled || tap.otherFailures || tap.fileOnlyResult)) {
-    throw Error('RED requires an assertion failure in a test case and complete test execution');
+    || tap.cancelled || tap.otherFailures || tap.fileOnlyResult || (criteria && (tap.skipped || tap.todo ||
+      !criteria.every(title=>tap.failures.includes(title.replaceAll('\\','\\\\').replaceAll('#','\\#'))))))) {
+    throw Object.assign(Error('RED requires an assertion failure in a test case and complete test execution'),{exitCode:result.status});
   }
   if (expected === 'GREEN' && (result.status !== 0 || tap.testCount === 0 || tap.passed !== tap.testCount
     || tap.fileOnlyResult || tap.assertionFailures || tap.otherFailures)) {
-    throw Error('GREEN requires every test case to run and pass');
+    throw Object.assign(Error('GREEN requires every test case to run and pass'),{exitCode:result.status});
   }
   const evidence = expected === 'RED'
     ? `TAP recorded ${tap.assertionFailures} ERR_ASSERTION failure(s) and ${tap.passed} passing test(s).`
     : `TAP recorded ${tap.passed} passing test(s) and zero skipped tests.`;
-  return { revision: before.digest, tests: hashes, expected, command, exitCode: result.status, evidence };
+  return { revision: before.digest, tests: hashes, expected, command, exitCode: result.status, evidence,
+    ...(criteria && {tap}) };
 }

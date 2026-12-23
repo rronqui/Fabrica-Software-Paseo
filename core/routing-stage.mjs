@@ -1,7 +1,7 @@
 import { assignments } from './routing-policy.mjs';
 import { routingError } from './routing-authority.mjs';
 
-const stages = {
+export const stages = {
   draft: ['draft', 'SDD', 'spec-kit-author'],
   requirements: ['requirements', 'SDD', 'requirements-reader'],
   architecture: ['architecture', 'SDD', 'architect'],

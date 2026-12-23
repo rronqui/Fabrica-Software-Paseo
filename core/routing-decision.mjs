@@ -10,7 +10,7 @@ export function routingInput(state, key, dataClass) {
 }
 
 // A coleta e a decisão usam o mesmo conjunto estático.
-export function routingCandidates({ snapshot, request, risk, scope }) {
+export function routingCandidates({ snapshot, request, risk, scope, boundTarget }) {
   const { targets, effective, floors, exact } = snapshot.policy;
   const rule = assignments[request.assignment];
   const files = rule.write !== 'none' && Array.isArray(scope[rule.write]) ? scope[rule.write] : [];
@@ -19,6 +19,9 @@ export function routingCandidates({ snapshot, request, risk, scope }) {
     if (!effective.allowedData.includes(request.dataClass) || !target.allowedData.includes(request.dataClass)) return 'DATA_DENIED';
     if (target.qualityClass < floor || target.qualityClass > effective.maxQualityClass) return 'QUALITY_OUTSIDE';
     if (exact && !matches(target, exact)) return 'EXACT_MISMATCH';
+    if (snapshot.version===3 && boundTarget && target.id!==boundTarget) return 'EXACT_MISMATCH';
+    if (snapshot.version === 3 && snapshot.fixed[request.assignment] &&
+        snapshot.fixed[request.assignment] !== target.id) return 'EXACT_MISMATCH';
     return null;
   };
   const considered = targets.map(target => ({ id: target.id, reason: staticRejection(target) }));
@@ -175,6 +178,11 @@ export function validArchivedReceipt(state, entry) {
       !id(entry.hostId) || !id(entry.workspaceId) || !id(entry.dataClass) ||
       typeof entry.cwd !== 'string' || !entry.cwd) return false;
   const input = routingInput(state, key, entry.dataClass);
+  if (state.routing.version===3 && entry.previousAssignmentId) {
+    const prior=state.jobs.find(j=>j.assignmentId===entry.previousAssignmentId);
+    if (!prior || prior.sliceId!==entry.sliceId || prior.routingKey!==key) return false;
+    input.boundTarget=prior.routingDecision.selected;
+  }
   const target = archivedTarget(input, entry.routingDecision);
   if (!target) return false;
   const { provider, model, effort, mode, adapter, authority } = target;

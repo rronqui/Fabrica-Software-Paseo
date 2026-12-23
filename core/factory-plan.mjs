@@ -1,0 +1,196 @@
+import fs from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { align } from './alignment.mjs';
+import { validateSpecialties } from './dispatch.mjs';
+import { openExclusive } from './factory-journal.mjs';
+import { documentation } from './planning.mjs';
+import { reviewRoundConfig } from './slice.mjs';
+import { inventory, checkNewSliceBase, checkSlicePaths, preserveSliceBase, isPortableRunId } from './store.mjs';
+import { fields, id, list, restrictions, selector, topFields, topOptional, parseRoutingJson } from './routing-schema.mjs';
+import { loadProject, normalizer, materialize, verifyProjectInventory } from './routing-config.mjs';
+import { assignments, preferenceChain } from './routing-policy.mjs';
+import { routingCandidates } from './routing-decision.mjs';
+import { initialRows, selectWave } from './factory-scheduler.mjs';
+import { recommendCapacity, history } from './factory-optimization.mjs';
+import { decisions, digest, ensure, loadConfig, positive, text } from './factory-config.mjs';
+
+function validatePlan(plan) {
+  try {
+    ensure(isDeepStrictEqual(plan,parseRoutingJson(Buffer.from(JSON.stringify(plan)))));
+    fields(plan,{
+      runId:v=>id(v)&&isPortableRunId(v),
+      routing:r=>fields(r,{version:v=>v===2,dataClass:id},{
+        restrictions, exact:selector, prefer:selector,
+        kind:v=>v==='drill'||v==='real'&&r.dataClass!=='synthetic'
+      }),
+      demand:d=>fields(d,{goal:text,criteria:list(text),risk:v=>['low','high'].includes(v),delivery:v=>v==='local'},{
+        requiresAnalysis:v=>typeof v==='boolean',questions:list(text,true),
+        decisions
+      }),
+      ...(Object.hasOwn(plan,'slices') ? {slices:Array.isArray} : {tests:list(text),sources:list(text)})
+    },{...topFields,...topOptional,adapter:v=>v==='paseo',documents:list(text),
+      implementer:v=>['backend-developer','frontend-developer'].includes(v),specialties:list(id),
+      reviewRound:positive,maxReviewRounds:positive,parentRunId:id,roundOverrideReason:text});
+    validateSpecialties(plan);
+    const alignment = align(plan.demand);
+    return {alignment,documents:documentation(plan,alignment),...reviewRoundConfig(plan)};
+  } catch { throw Error('ROUTING_PLAN_INVALID'); }
+}
+
+export function graphFor(root,plan,documents) {
+  const graph = plan.slices ?? [{id:'slice',tests:plan.tests,sources:plan.sources,
+    criteria:plan.demand.criteria.map((_,i)=>i+1),dependsOn:[],resources:[],reads:[]}];
+  try {
+    ensure(list(s=>fields(s,{id:v=>id(v)&&v!=='global',tests:list(text),sources:list(text),
+      criteria:list(n=>positive(n)&&n<=plan.demand.criteria.length),
+      dependsOn:list(id,true),resources:list(id,true),reads:list(text,true)}))(graph));
+    const nodes = new Map(graph.map(s=>[s.id,s]));
+    ensure(nodes.size===graph.length && new Set(graph.flatMap(s=>s.criteria)).size===plan.demand.criteria.length);
+    const ancestors = new Map(), stack = new Set();
+    function visit(key) {
+      if (ancestors.has(key)) return ancestors.get(key);
+      ensure(nodes.has(key)&&!stack.has(key));
+      stack.add(key);
+      const deps = new Set(nodes.get(key).dependsOn);
+      for (const dep of nodes.get(key).dependsOn) for (const parent of visit(dep)) deps.add(parent);
+      ancestors.set(key,deps);
+      stack.delete(key);
+      return deps;
+    }
+    const tests = graph.flatMap(s=>s.tests);
+    const sources = [...new Set(graph.flatMap(s=>s.sources))];
+    const names = [...tests,...sources,...documents];
+    ensure(new Set(names).size===names.length && tests.every(f=>f.endsWith('.test.mjs')) &&
+      !sources.some(f=>/\.(test|spec)\./i.test(f)));
+    const all = [...names,...graph.flatMap(s=>s.reads)];
+    ensure(!all.some(f=>/(^|\/)(\.factory|\.omp|node_modules)(\/|$)/i.test(f)));
+    checkSlicePaths(root,all);
+    for (const s of graph) visit(s.id);
+    for (const a of graph) {
+      const writes = new Set([...a.tests,...a.sources]);
+      for (const b of graph) {
+        if (a===b || ancestors.get(b.id).has(a.id)) continue;
+        ensure(!b.reads.some(f=>writes.has(f)));
+        if (!ancestors.get(a.id).has(b.id)) ensure(!b.sources.some(f=>writes.has(f)));
+      }
+    }
+    return {graph,tests,sources};
+  } catch { throw Error('SLICE_GRAPH_INVALID'); }
+}
+
+function policyFor(root,plan,registry,project,graph,initial,records) {
+  const {config,defaults,profiles} = registry;
+  const {risk,route} = initial.alignment;
+  const {dataClass,kind} = plan.routing;
+  const profile = profiles[risk], fixed = profile.fixed;
+  const normalize = normalizer(config);
+  ensure(!Object.keys(fixed).length || !plan.routing.prefer,'ROUTING_PLAN_INVALID');
+  const top = normalize.restrictions(Object.fromEntries(Object.keys({...topFields,...topOptional})
+    .filter(k=>Object.hasOwn(plan,k)).map(k=>[k,plan[k]])));
+  const demand = normalize.restrictions(plan.routing.restrictions) ?? {};
+  const origin = normalize.restrictions(project?.restrictions);
+  const personal = normalize.restrictions(config.restrictions);
+  const minimum = graph.length*2+(route==='full'?6:3);
+  const tier = config.sizing.tiers.find(t=>t.upTo>=graph.length);
+  const budgetError=code=>Object.assign(Error(code),{budget:{sliceCount:graph.length,minimum}});
+  if (!tier) throw budgetError('CONFIG_SIZE_UNCOVERED');
+  const limits = [top,demand,personal,profile.restrictions,origin].filter(Boolean);
+  const limit = Math.min(tier.limit,...limits.map(l=>l.limit??Infinity));
+  if (limit<minimum) throw budgetError('CONFIG_LIMIT_INSUFFICIENT');
+  const origins = {demand:{top:{...top,limit},restrictions:demand},personalGlobal:{restrictions:personal},
+    profile:{restrictions:profile.restrictions},...(project&&{projectRestrictions:{hash:project.hash,restrictions:origin}})};
+  const exact = normalize.selector(plan.routing.exact);
+  const {floors,qualityClasses} = defaults;
+  const universe = config.targets.filter(t=>t.allowedData.includes(dataClass))
+    .map(t=>({...t,allowedData:[dataClass]}));
+  const policy = {floors,qualityClasses,...materialize(universe,origins,exact),...(exact&&{exact})};
+  const selectors = Object.keys(fixed).length ? [] : [plan.routing.prefer,config.projects?.[fs.realpathSync.native(root)]?.prefer,
+    config.prefer,defaults.prefer].map(normalize.selector);
+  const {preferences} = preferenceChain(policy.targets,selectors);
+  const {parallelism} = config;
+  const {workspace} = parallelism;
+  const ceiling = policy.effective.capacity;
+  const optimization = recommendCapacity({records,root,risk,workspace,rule:1,mode:config.optimization.mode,
+    base:parallelism.default,ceiling});
+  const body = {version:3,rule:1,root,plan,route,risk,dataClass,...(kind&&{kind}),graph,parallelism,
+    policy,origins,tier,minimum,limit,ceiling,fixed,preferences,assignmentPreferences:profile.preferences,optimization};
+  const eligibility = [];
+  const authorities = new Set();
+  for (const assignment of Object.keys(assignments)) {
+    if (route==='short' && ['draft','requirements','architecture'].includes(assignment)) continue;
+    for (const slice of ['RED','GREEN'].includes(assignment)?graph:[{id:'global'}]) {
+      const {candidates,error} = routingCandidates({snapshot:body,risk,request:{assignment,dataClass},
+        scope:{...slice,documents:initial.documents}});
+      ensure(!error && candidates.length,exact||fixed[assignment]?'ROUTING_EXACT_UNSATISFIED':'ROUTING_POLICY_EMPTY');
+      candidates.forEach(t=>authorities.add(t.authority));
+      eligibility.push({assignment,sliceId:slice.id,targets:candidates.map(t=>t.id)});
+    }
+  }
+  ensure(authorities.size===1,'ROUTING_POLICY_EMPTY');
+  body.eligibility = eligibility;
+  return {...body,digest:digest(body)};
+}
+
+function resolvePlan(root,plan) {
+  const initial = validatePlan(plan);
+  const stat = fs.lstatSync(root,{bigint:true});
+  ensure(stat.isDirectory() && fs.realpathSync(root)===root,'ROUTING_IDENTITY_UNVERIFIED');
+  const registry = loadConfig(root);
+  const project = loadProject(root);
+  const {graph,tests,sources} = graphFor(root,plan,initial.documents);
+  const routing = policyFor(root,plan,registry,project,graph,initial,history(root,registry.config.optimization.mode));
+  const after = fs.lstatSync(root,{bigint:true});
+  ensure(stat.dev===after.dev && stat.ino===after.ino,'ROUTING_IDENTITY_UNVERIFIED');
+  return {...initial,tests,sources,routing,root,runId:plan.runId,rootId:[String(stat.dev),String(stat.ino)]};
+}
+
+export function preview(root,plan) {
+  const {routing:r} = resolvePlan(root,plan);
+  const {mode,sampleCount,recommended,reason,initialCapacity} = r.optimization;
+  return {runId:plan.runId,route:r.route,risk:r.risk,workspace:r.parallelism.workspace,sliceCount:r.graph.length,
+    minimum:r.minimum,limit:r.limit,theoreticalMaximum:3*r.minimum,margin:r.limit-r.minimum,ceiling:r.ceiling,
+    initialCapacity,firstWave:selectWave(r.graph,initialRows(r.graph),initialCapacity).ids,eligibility:r.eligibility,
+    optimization:{mode,sampleCount,recommended,reason},policyDigest:r.digest};
+}
+
+export function beginFactory(run,root,plan) {
+  ensure(!run.read().version,'ROUTING_RESERVATION_CONFLICT');
+  const state = resolvePlan(root,plan);
+  return openExclusive(root,plan.runId,()=>captureBase(run,state));
+}
+
+function captureBase(run,state) {
+  const {root,routing:{plan}}=state;
+  const {routing:r,tests,sources,documents} = state;
+  checkNewSliceBase(root,plan.runId,[...tests,...sources,...documents]);
+  const baseline = inventory(root);
+  verifyProjectInventory(r,baseline);
+  Object.assign(state,{baseline,current:baseline,limit:r.limit,capacity:r.ceiling,
+    jobs:[],waves:[],journal:[],trees:[],pending:[],slices:initialRows(r.graph),progress:[],
+    scheduler:{capacity:r.optimization.initialCapacity,ceiling:r.ceiling,parallelism:r.parallelism,streak:0},
+    phase:r.route==='full'?'preparation':'implementation'});
+  const opened = run.save(state,0);
+  preserveSliceBase(opened.value);
+  return opened;
+}
+
+// Planning preferences, tiers and learning are frozen. Re-evaluate only authorization.
+export function livePolicy(state) {
+  const {root,routing:r} = state;
+  try {
+    const registry = loadConfig(root);
+    const project = loadProject(root);
+    ensure(project?.hash===r.origins.projectRestrictions?.hash);
+    const config = {...registry.config,sizing:{tiers:[r.tier]}};
+    const plan = structuredClone(r.plan);
+    if (Object.keys(registry.profiles[r.risk].fixed).length) delete plan.routing.prefer;
+    const current = policyFor(root,plan,{...registry,config},project,r.graph,state,[]);
+    ensure(current.limit>=r.limit && current.ceiling>=r.ceiling &&
+      current.parallelism.workspace===r.parallelism.workspace &&
+      current.policy.effective.maxQualityClass>=r.policy.effective.maxQualityClass &&
+      current.policy.effective.minQualityClass<=r.policy.effective.minQualityClass &&
+      (current.policy.effective.maxCost??Infinity)>=(r.policy.effective.maxCost??Infinity));
+    for (const t of r.policy.targets) ensure(isDeepStrictEqual(t,current.policy.targets.find(v=>v.id===t.id)));
+    r.eligibility.forEach((e,i)=>ensure(e.targets.every(id=>current.eligibility[i].targets.includes(id))));
+  } catch { throw Error('ROUTING_LIVE_VETO'); }
+}

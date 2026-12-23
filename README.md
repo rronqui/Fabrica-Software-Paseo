@@ -7,6 +7,8 @@
 <p align="center"><strong>Testes, revisão independente e um histórico de cada decisão.</strong></p>
 <p align="center"><strong>Português</strong> · <a href="README.en.md">English</a></p>
 
+**Execução local por fatias nesta árvore de desenvolvimento.** Consulte o [guia com dados fictícios](docs/propostas/guia-0.11.0.md) e a [referência dos comandos](docs/cli.md#execução-local-por-fatias). Use a CLI desta árvore para planos com `routing.version = 2`. A instalação 0.10.0 mantém o fluxo anterior.
+
 [![CI](https://github.com/rronqui/Fabrica-Software-Paseo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rronqui/Fabrica-Software-Paseo/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/rronqui/Fabrica-Software-Paseo?color=3371b8)](https://github.com/rronqui/Fabrica-Software-Paseo/releases/latest)
 [![Node.js](https://img.shields.io/badge/Node.js-20%20%7C%2022%20%7C%2024%2B-287858)](package.json)

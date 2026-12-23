@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { validateState } from './factory-state.mjs';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -24,7 +25,7 @@ export function guardRoutingDispatch(state) {
   if (isRouted(state)) fail('ROUTING_DISPATCH_BLOCKED');
 }
 
-function canonicalJson(value) {
+export function canonicalJson(value) {
   if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   const entries = Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonicalJson(value[key]));
@@ -36,7 +37,7 @@ const sameIdentity = (a, b) => a.dev === b.dev && a.ino === b.ino;
 const sameFile = (a, b) => sameIdentity(a, b) && a.nlink === 1n && b.nlink === 1n && a.size === b.size &&
   a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 
-function inspectPath(file, privateRoot) {
+function inspectPath(file, privateRoot, operational) {
   const root = path.parse(file).root;
   const parts = path.relative(root, file).split(path.sep);
   const identities = [];
@@ -45,10 +46,16 @@ function inspectPath(file, privateRoot) {
     const part = parts[index];
     current = path.join(current, part);
     const stat = fs.lstatSync(current, { bigint: true, throwIfNoEntry: false });
-    if (!stat) return;
+    if (!stat) {
+      if (operational) requireValid(pathKey(fs.realpathSync(path.dirname(current))) === pathKey(path.dirname(current)));
+      return;
+    }
     const last = index === parts.length - 1;
     requireValid(!stat.isSymbolicLink() && (last ? stat.isFile() && stat.nlink === 1n : stat.isDirectory()));
-    requireValid(pathKey(fs.realpathSync(current)) === pathKey(current));
+    // The operational reader checks every component above with lstat, then
+    // resolves the complete chain once per pass instead of walking each
+    // prefix again. Links are rejected before descending into a directory.
+    if (!operational || last) requireValid(pathKey(fs.realpathSync(current)) === pathKey(current));
     if (privateRoot && !windows && (current === privateRoot || current.startsWith(privateRoot + path.sep))) {
       requireValid(stat.uid === BigInt(process.geteuid()) && (stat.mode & 0o022n) === 0n);
     }
@@ -60,13 +67,21 @@ function inspectPath(file, privateRoot) {
 // Read a bounded amount from a pinned file, with identity checks on every
 // component on both sides of the read.
 export function readSource(file, privateRoot) {
-  const checked = inspectPath(file, privateRoot);
+  return readPinned(file, privateRoot, false);
+}
+
+export function readOperationalSource(file) {
+  return readPinned(file, undefined, true);
+}
+
+function readPinned(file, privateRoot, operational) {
+  const checked = inspectPath(file, privateRoot, operational);
   if (!checked) return;
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const opened = fs.fstatSync(fd, { bigint: true });
     const recheck = () => {
-      const current = inspectPath(file, privateRoot);
+      const current = inspectPath(file, privateRoot, operational);
       requireValid(current && current.slice(0, -1).every((stat, i) => sameIdentity(stat, checked[i])) &&
         sameFile(opened, current.at(-1)) &&
         sameFile(opened, fs.fstatSync(fd, { bigint: true })));
@@ -87,7 +102,7 @@ export function readSource(file, privateRoot) {
   } finally { fs.closeSync(fd); }
 }
 
-function inside(root, file) {
+export function inside(root, file) {
   const relative = path.relative(root, file);
   return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
 }
@@ -117,7 +132,7 @@ function loadRegistry(root) {
   } catch { fail('ROUTING_REGISTRY_INVALID'); }
 }
 
-function loadDefaults() {
+export function loadDefaults() {
   try {
     const file = new URL('../config/routing.defaults.json', import.meta.url);
     requireValid(fs.statSync(file).size <= maxBytes);
@@ -127,7 +142,7 @@ function loadDefaults() {
   } catch { fail('ROUTING_DEFAULTS_INVALID'); }
 }
 
-function loadProject(root) {
+export function loadProject(root) {
   try {
     const bytes = readSource(path.join(root, projectFile));
     if (!bytes) return;
@@ -137,7 +152,7 @@ function loadProject(root) {
   } catch { fail('ROUTING_PROJECT_INVALID'); }
 }
 
-function normalizer({ targets, aliases = {} }) {
+export function normalizer({ targets, aliases = {} }) {
   const ids = new Set(targets.map(target => target.id));
   const resolve = name => {
     const seen = new Set();
@@ -180,9 +195,9 @@ function normalizer({ targets, aliases = {} }) {
   };
 }
 
-function materialize(targets, origins, exact) {
+export function materialize(targets, origins, exact) {
   const contributions = [origins.demand.top, origins.demand.restrictions, origins.personalGlobal.restrictions,
-    origins.projectRestrictions?.restrictions].filter(Boolean);
+    origins.projectRestrictions?.restrictions, origins.profile?.restrictions].filter(Boolean);
   const values = field => contributions.filter(source => has(source, field)).map(source => source[field]);
   const lists = Object.fromEntries(listFields.map(field => [field, values(field).map(list => new Set(list))]));
   const allowed = (field, item) => lists[field].every(list => list.has(item));
@@ -301,6 +316,7 @@ const routeMarkers = ['routingKey', 'routingDecision', 'modeReceipt', 'workspace
 
 export function validateRoutingHistory(state) {
   try {
+    if (state.routing?.version===3) return validateState(state);
     requireValid(Array.isArray(state.jobs) && state.jobs.every(job =>
       job && typeof job === 'object' &&
         (!routeMarkers.some(field => has(job, field)) || validArchivedReceipt(state, job))));
@@ -322,6 +338,7 @@ export function validateRoutingCheckpoint(state, root, runId) {
   try {
     requireValid(!has(state, 'options') && state.root === root && state.runId === runId);
     requireValid(!has(state, 'adapter') || state.adapter === 'paseo');
+    if (state.routing.version===3) return validateState(state);
     // v2 differs from v1 only by the frozen per-assignment map.
     const v2 = has(state.routing, 'version') && state.routing.version === 2;
     fields(state.routing, {

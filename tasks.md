@@ -2183,3 +2183,239 @@ Os casos são ensaios funcionais com `node:test` e `node:assert/strict`, sem exi
 | Git, PR, publicação, instalação em produção, rede, regressão integral, cobertura e mudança de versão | Fora desta autorização | Coordenação e responsável pelo produto |
 
 **Fechamento.** Registrar testes e omissões por sistema, rastreabilidade, coerência SDD e os dez controles aplicáveis da política comum, com justificativa para os inaplicáveis. Zero P0/P1 e zero vulnerabilidade alta ou crítica abertos. O validador é distinto da autoria. Cancelamento, tempo esgotado, caminho quebrado e erro de ambiente não demonstram a falha funcional do RED. Não editar as provas para acomodar a implementação.
+
+<a id="v011-tasks"></a>
+
+## 0.11.0 · Matriz de trabalho futuro e evidências
+
+[Especificação](spec.md#v011-spec) · [Plano de arquitetura](plan.md#v011-plan) · [Contrato §19](contracts/interface-contract.md#v011-contract)
+
+**Histórico.** A matriz original partiu de 13 tarefas não iniciadas. Após `v011-q132-b`, o responsável autorizou Q133 A para desenvolvimento local. As linhas mantêm donos, dependências e escopo acumulado. As provas abaixo são exigências, sem declaração de execução ou aceite. O [recorte Q133 A](#v011-q133) preserva a sequência inicial. A [rodada corretiva 2/2](#v011-q133-r2) registra a etapa seguinte. Em Q134 A, a [rodada 1/2](#v011-q134) antecede a [rodada corretiva 2/2](#v011-q134-r2). Após o encerramento de Q134 A, segue [Q135 A, rodada 1/2](#v011-q135) e a [rodada 2/2](#v011-q135-r2). Após `v011-q135-b`, segue [Q136 A, rodada 1/2](#v011-q136) e [Q136 A, rodada 2/2](#v011-q136-r2) · [Q137 A, rodada 1/2](#v011-q137). Donos são responsabilidades, sem provedor ou modelo fixo.
+
+| Tarefa | Depende de | Dono | Critérios | Trabalho futuro e prova mínima |
+|---|---|---|---|---|
+| V11-T01 | Fechamento e autorização | Responsável pelo núcleo | V11-AC04 | Caracterizar API e CLI antigas, preservar amostras de registros e recibos. Demonstrar leitura compatível e recusa de versão desconhecida e corrupção. Em Q133 A, verificar erro autenticado na leitura e confirmação de `collect` admitido, erro duplo, imitação e disputa de geração. Comparar stdout, stderr, saída e efeitos. |
+| V11-T02 | V11-T01 | Núcleo de configuração | V11-AC01, V11-AC02 | Separar leitor pessoal comum do legado. Limites inclusivos, arquivos redirecionados ou instáveis, referências inválidas. Contas comuns em ambos os sistemas. |
+| V11-T03 | V11-T02 | Roteamento | V11-AC05, V11-AC06, V11-AC07 | Resolver perfis e autorização. Comparar oito decisões por risco em catálogo controlado. Provar obrigatoriedade, veto e estabilidade de preferências. |
+| V11-T04 | V11-T02 | Agendamento | V11-AC08, V11-AC09, V11-AC10 | Validar grafo, conflitos, orçamento por N e margem de correção. Cobrir fronteiras e disputas pela última reserva. |
+| V11-T05 | V11-T03, V11-T04 | Estado e execução | V11-AC03, V11-AC04, V11-AC19, V11-AC21 | Unificar prévia e abertura. Vincular instâncias e preservar bases por formato. Reproduzir disputas, falha de envio, ausência e recoleta. Validar cópias mesmo sem tarefa literal slice. Em Q133 A, reler após sumiço e timeout, reconfirmar ativo e terminal, contar uma intenção e conferir vaga, geração, motivo e correlação. Contrastar ausência definitiva, contradição e terminal prévio. |
+| V11-T06 | V11-T05 | Integrador | V11-AC19, V11-AC20 | Implementar diário e retomada. Interromper cada transição, disputar a raiz e verificar conteúdo e identidade das versões preservadas em Windows e Linux. Em Q133 A, cobrir aquisição inicial, sucessão de `pending` com ENOSPC antes e depois de criar `owner.json` (zero e alguns bytes), queda antes e após publicação e retirada integral de `takeover` morto, inclusive queda após remover o marcador. Disputar e repetir retomada. Verificar recusa de dono vivo ou ambíguo, cópias íntegras e integração única. |
+| V11-T07 | V11-T06 | Integração e testes | V11-AC14, V11-AC15 | Propostas comuns, conferência por arquivo e TAP por fatia. Cobrir alteração direta, aceite atrasado, reentrada parcial e preservação de evidência independente. Em Q133 A, adulterar manifesto e `payload` na coleta e entre coleta e aplicação. Provar zero escrita no produto e zero TAP do lote, reler diagnóstico e bloqueio, repetir retomada, corrigir via `request` e concluir com nova prova e aplicação única da independente. |
+| V11-T08 | V11-T07 | Agendamento e observação | V11-AC11 | Executar várias fatias por onda, uma transição por evento. Registrar pico, fila, saturação, utilização e reentrada. Provar limite de revisão com uma vaga. |
+| V11-T09 | V11-T08 | Adaptador e integrador | V11-AC16, V11-AC17, V11-AC18, V11-AC21, V11-AC22 | Preparar e reconciliar árvores e workspaces. Exercitar dependências, colisão, falha integrada, arquivos novos e limpeza seletiva em repositório descartável. Em Q133 A, verificar o cenário de sucessão de T11 em `worktree`, distinguindo vínculo da árvore, efeitos na candidata e original intacto. |
+| V11-T10 | V11-T08 | Núcleo de métricas | V11-AC12, V11-AC13 | Aplicar regra histórica com dados controlados. Demonstrar ganho limitado, cobertura insuficiente, observação e reversão sem mudar destinos. |
+| V11-T11 | V11-T09, V11-T10 | Revisores e responsável pela validação | V11-AC21, V11-AC22 | Verificar identidade de autores, revisão integrada e invalidação seletiva. Demonstrar que prova parcial ou obsoleta impede promoção. Em Q133 A, em `shared` e com a conferência de T09, integrar A e B, depois C dependente que acrescenta exportação à fonte de A sem mudar o teste de A. Recoletar o mesmo GREEN de A. Comparar recibo, geração e prova. Adulterar conteúdo, identidade, ordem e elo intermediário. Combinar lacuna com conflito terminal para provar precedência. |
+| V11-T12 | V11-T11 | Documentação e distribuição | V11-AC24 | Conferir pacote, migração manual e retorno, sem mudança de perfil por instalação. Atualizar guias publicados somente para comportamento entregue. |
+| V11-T13 | V11-T12 | Validador independente | V11-AC23 | Executar cenários equivalentes nos dois sistemas e modos, piloto autorizado do Paseo real e suíte completa. Registrar cobertura, falhas, custos de preparação e retrabalho. |
+
+<a id="v011-q133"></a>
+
+### Q133 A · sequência dentro das tarefas existentes
+
+**Histórico da sequência inicial, anterior a `v011-q133-a`.** Os arquivos, a contagem de testes e o comando desta sequência pertencem à primeira rodada.
+
+**Decisão tomada.** O responsável escolheu a sucessão histórica comprovada da [matriz §19.9](contracts/interface-contract.md#v011-transitions). O desenvolvimento local cobre os deltas de T01, T05–T07, T09 e T11. T12 confere a orientação do [guia](docs/propostas/guia-0.11.0.md#v011-resume) sem instalar ou distribuir. Manter os 113 testes existentes intactos.
+
+1. **Antes de RED.** Requisitos e arquitetura conferem independentemente os cinco documentos, os consumidores, o [modelo de ameaças](plan.md#v011-threat-model) e o controle legado de disco cheio. A liberação pela coordenação continua pendente. Havendo lacuna de contrato, registrá-la antes de executar.
+2. **RED após liberação.** O autor RED cria somente `tests/v011-transitions.test.mjs` (T01, T05, T07, T09 e T11) e `tests/v011-claims.test.mjs` (T06). Reutilizar dublê offline e exports de `v011-config`, `v011-integration` e `v011-compat` da suíte. Demonstrar falhas próprias `ERR_ASSERTION` por causa reproduzida. Erro de carga, ferramenta ou timeout não satisfaz RED. Preservar em `v011-resumption.test.mjs` a injeção efetiva de ENOSPC em `writeFileSync` no caminho exato de `owner.json` durante a transferência. Sem chamadas artificiais, desvios para teste ou enfraquecimento da asserção.
+3. **GREEN após aceite independente de RED.** Outro autor reproduz RED e corrige as seis causas sem alterar testes. Repetir o comando focal abaixo, com limite global de 30 s por execução, preservando o limite interno de 25 s. Git somente nos repositórios descartáveis da suíte.
+4. **Após GREEN.** Revisores independentes confrontam delta e consumidores com cada critério, incluindo CLI, leitores, retomada, contagem, revisão e promoção. A coordenação conduz matriz completa em Windows e Linux e piloto real em T13 com o validador independente, após aprovação. Não antecipar esses atos nesta rodada.
+
+```sh
+node --test --test-timeout=25000 tests/v011-transitions.test.mjs tests/v011-claims.test.mjs
+```
+
+<a id="v011-q133-r2"></a>
+
+### Q133 A · rodada corretiva 2/2 após `v011-q133-a`
+
+**Escopo autorizado em Q133 A.** O responsável autorizou desenvolvimento local sobre a revisão indicada na [história funcional](spec.md#v011-spec). Manter os 139 testes anteriores intactos, inclusive os da sequência inicial. Preservar trabalho, histórico, perfil, instalação 0.10.0 e Git do projeto. Sem delegação, rede, registros privados, instalação, commit, publicação ou Progress. Operar com permissões comuns. A matriz abaixo acrescenta provas aos donos e predecessores já definidos em T01–T12.
+
+| Critérios e tarefas | Responsabilidade e predecessores | Prova focal exigida |
+|---|---|---|
+| V11-AC04/21 · T01, T05 | Estado e execução, após T03 e T04 e com a compatibilidade de T01 | Em `tests/v011-observation.test.mjs`, disputar atividade contra terminal, perder CAS diante de refutação de X e conflito de digest, variar X/Y e esgotar quatro decisões. Conferir chamadas ao adaptador, gerações, vencedor e recibo. Injetar `EIO` na leitura de `exclusive` já admitida com leitura seguinte íntegra. Exigir `unconfirmed`, `ROUTING_RESERVATION_CONFLICT`, saída 1. Contrastar confirmação final, imitação, corrupção autenticada e erro duplo, comparando JSON e stderr. |
+| V11-AC11/21 · T05, T08 | Estado e agendamento, após T05 para a observação e T07 para a onda | No mesmo arquivo, reler prova e ID não terminais, incerteza, invalidação e reconfirmação. Contrastar `unknown` com saturação vinculada e repetida com vínculo ou configuração não confirmados. Conferir CLI, `wave resume`, vaga, saldo, capacidade, pico, projeções e rejeição de prova incoerente. |
+| V11-AC19/20 · T06 | Integrador, após T05 | Em `tests/v011-lineage.test.mjs`, retomar transferência interrompida, conferir retirada sincronizada e ausência de resíduos próprios `slot` e `interrupted`. Repetir com identidade trocada, material estranho e vencedor concorrente. Verificar preservação e idempotência. |
+| V11-AC15/21/22 · T07, T11 | Integração após T06, revisores após T09 e T10 | No mesmo arquivo, em `shared`, provar A, falhar GREEN de B, restaurar, corrigir B por `request`, integrar e suceder A com C. Conferir `RESTORED`, diagnóstico, revisões, identidades e vencedora correta. Recoleta de A íntegra mantém recibo e geração. Desvio bloqueia. |
+| V11-AC19/21/22 · T09, T11 | Adaptador e integrador após T08, revisão e validação após T09 e T10 | No mesmo arquivo, em ambos os modos, após aprovação atual de A→C, adulterar `.data` de A ou retirar elo. Tentar `promote` imediatamente, sem recoleta, e em caso separado após coleta inconclusiva. Conferir saída 1, ausência de entrega e destino preservado. Exercitar também a barreira de confirmação, sucessão íntegra, fluxo direto e reentrada legítima. |
+
+**Sequência e pendências de autorização**
+
+1. **Antes de RED.** Requisitos e arquitetura avaliam independentemente a prontidão desta correção, incluindo os cinco documentos, [ameaças](plan.md#v011-threat-model), [transições](contracts/interface-contract.md#v011-transitions), consumidores e exemplos. Resolver lacunas materiais. A liberação pela coordenação está pendente.
+2. **RED após liberação.** Autor RED restrito aos dois arquivos indicados. Reusar o dublê offline e os exports de `v011-config`, `v011-integration` e `v011-compat`. Reproduzir P1 por `ERR_ASSERTION`, cobrir P2/P3 e controles. Falha de ambiente ou timeout não comprova a causa. Nos workers Windows, admitir caixa mista da chave `Path`. Git somente nos alvos descartáveis da suíte.
+3. **GREEN após aceite independente de RED.** Outro autor reproduz a falha e faz a correção mínima comum aos consumidores sem editar testes. Em RED e GREEN, limite global de 30 s por execução do comando focal abaixo.
+4. **Depois de GREEN.** Revisores independentes conferem delta e consumidores por critério. T12 confere o [guia](docs/propostas/guia-0.11.0.md#v011-resume) após T11, sem distribuir. Após aprovação, a coordenação conduz matriz completa, piloto e validação T13 com validador independente. Nenhum aceite é presumido.
+
+```sh
+node --test --test-timeout=25000 tests/v011-observation.test.mjs tests/v011-lineage.test.mjs
+```
+
+**Encerramento futuro.** Conferir todas as linhas por critério, revisão, fonte e evidência. Repetir a matriz de compatibilidade depois das mudanças de estado. Comparar entradas iguais com e sem ajuste histórico sem atribuir causalidade a grupos diferentes. Registrar motivos de bloqueio e omissões. Não substituir o piloto por simulação, nem tratar a ausência de uma medição como sucesso. Uma lacuna material suspende a liberação.
+
+<a id="v011-q134"></a>
+
+### Q134 A · ciclo local após `v011-q133-b` · rodada 1/2
+
+**Decisão tomada.** O responsável autorizou o desenvolvimento local da [revisão indicada na história](spec.md#v011-q134-spec). Preservar edições, histórico, os 173 testes existentes, perfil, instalação 0.10.0 e Git do projeto. Conta comum, sem isolamento obrigatório, delegação, rede, registros privados, instalação, commit, publicação ou Progress. Git apenas em repositórios descartáveis das provas autorizadas.
+
+A matriz mantém as 13 tarefas. Cada linha acrescenta prova aos donos e predecessores de T01–T13. As três primeiras causas e a retirada de árvores pertencem a `tests/v011-continuity.test.mjs`. A medição e a disputa pertencem a `tests/v011-intervals.test.mjs`.
+
+| Critérios e tarefas | Dono e dependências | Prova focal após liberação |
+|---|---|---|
+| V11-AC14/19/20/21/22 · T05–T07, T11 | Estado após T03/T04, integrador após T05, integração após T06, revisão após T09/T10 | Remover o lote inteiro de `draft` e comparar saída, entrega e inventário sem recoleta. Variar elo, ordem, revisão, conteúdo e identidade física antes e depois dos efeitos. Conferir recoleta, recuperação, caminho íntegro e `COMPLETE` sem delta. |
+| V11-AC15/19/20/21/22 · T05–T07, T09, T11 | Estado após T03/T04, integração após T05 e T06, adaptador após T08, revisão após T09/T10 | Reproduzir GREEN local falho, veto após intenção e terceira intenção bem-sucedida. Conferir preservação da edição, identidades, ordinais, saldo, cobrança única e entrega. Contrastar ausência falsa, motivo, diagnóstico, predecessor ou base divergentes. |
+| V11-AC14/15/19/20/21/22 · T06, T07, T09, T11 | Integrador após T05, integração após T06, adaptador após T08, validação após T09/T10 | Exercitar A→C→nova A nos dois modos aplicáveis. Comparar prova histórica e atual, contribuição de C, B intacta e entrega única. Perturbar elo físico, autorização de A, prova acumulada de C e pareceres. |
+| V11-AC11/12/13/21 · T05, T08, T10 | Estado após T03/T04, agendamento após T07, métricas após T08 | Contrastar pico 1 e sobreposição 2, incerteza e refutação, vaga, saturação e deduplicação após reabertura. Conferir pico da fase, onda, agregado e efeito na janela de cinco registros controlados em observação e automático, sem usar histórico privado. |
+| V11-AC21 · T05 | Estado após T03/T04 | Publicar X ativo só na releitura final sem escrita de AC13.4. Conferir geração, CAS de invalidação, reserva, saída e contagem de observações. Preservar Y alheio. |
+| V11-AC19/20/21/22 · T06, T09, T11 | Integrador após T05, adaptador após T08, validação após T09/T10 | Encerrar sessões no dublê, comprovar a retirada legítima da candidata e das árvores de fatia no disco antes da segunda promoção. Comparar recibo, destino e ausência de nova transferência com histórico íntegro e adulterado. |
+
+1. **Prontidão pendente.** Requisitos e arquitetura conferem independentemente os cinco documentos, [ameaças](plan.md#v011-q134-plan), [contrato](contracts/interface-contract.md#v011-q134-contract), exemplos e consumidores. Resolver lacunas materiais antes de a coordenação liberar RED.
+2. **RED após liberação.** Autor RED escreve exclusivamente os dois arquivos acima. Somente nessa fase pode consultar, em leitura, os roteiros externos autorizados `qa-final.mjs` e `qa-metric.mjs` de `v011-q133-b`. Manter provas autocontidas com o dublê offline e exports de `v011-config`, `v011-integration` e `v011-compat`. Exigir `ERR_ASSERTION` própria para cada uma das quatro causas. Erro de carga, ferramenta ou tempo não serve. Admitir variação de caixa de `Path` nos workers Windows.
+3. **GREEN após aceite independente de RED.** Outro autor reproduz as falhas e corrige as causas e todos os consumidores sem editar testes. Em ambas as fases, aplicar limite global de 30 s por execução do comando focal.
+
+   ```sh
+   node --test --test-timeout=25000 tests/v011-continuity.test.mjs tests/v011-intervals.test.mjs
+   ```
+
+4. **Revisão e validação pendentes.** Revisores independentes conferem delta e consumidores por critério. T12 após T11 confere o [guia](docs/propostas/guia-0.11.0.md#v011-q134-guide). Após aprovação, cabem à coordenação a prova complementar com Git real descartável, matriz completa em Windows e Linux e piloto real, com validação independente em T13 após T12.
+
+<a id="v011-q134-r2"></a>
+
+### Q134 A · rodada corretiva 2/2 após `v011-q134-a`
+
+**Escopo autorizado pelo responsável.** Desenvolvimento local de risco alto na [base da rodada](spec.md#v011-q134-r2-spec). Preservar edições, histórico, 186 testes e controles, perfil, instalação 0.10.0 e Git. Sem delegação, instalação, rede, registros privados, commit, publicação ou Progress. Valem os donos e predecessores da matriz T01–T13. O recorte abaixo substitui apenas a programação focal anterior.
+
+| Critérios | Tarefas e donos | Prova e controles |
+|---|---|---|
+| V11-AC14/15/19/20/21/22 | T05–T07 e T11 · estado, integração e revisão | Em `tests/v011-prefix.test.mjs`, cobrir as duas omissões documentais e os dois percursos de correção em pasta comum. Comparar inventário, pendências e TAP antes e depois de retomar. Contrastar prefixo íntegro, recusas sem escrita, reversões e lotes distintos com a mesma base. Conferir recoleta e entrega única. |
+| V11-AC15/19/20/21/22 | T05, T06, T09 e T11 · estado, integrador, adaptador e revisão | Em `tests/v011-synchronization.test.mjs`, interromper antes, durante e após sincronizar, inclusive entre `finishBatch` e reserva. Variar catálogo. Repetir retomada e pedido, contar efeitos e sessões, conferir origem. Inverter lotes inteiros e trocar a cópia de B em C. Contrastar ordem íntegra, edição autorizada e retirada legítima. |
+| V11-AC11/12/13/21 | T05, T08 e T10 · estado, agendamento e métricas | Se couber no focal, usar cinco registros elegíveis controlados em área descartável, passando por histórico, prévia e abertura. Com picos 5, base 3 e teto 8, recomendar 4, iniciar com 3 em `observe` e 4 em `auto`. Comparar digest por modo e capacidade gravada. Se faltar cobertura, registrar a prova complementar da coordenação em T13. |
+
+1. **Prontidão pendente.** Requisitos e arquitetura conferem independentemente os cinco documentos, [ameaças](plan.md#v011-q134-r2-plan), [contrato](contracts/interface-contract.md#v011-q134-r2-contract) e consumidores antes de a coordenação liberar RED.
+2. **Após liberação**, autor RED escreve somente os dois arquivos acima. Demonstrar cada P1 por `ERR_ASSERTION` própria, com controles. Reusar dublês offline, exports de `v011-config`, `v011-integration` e `v011-compat` e padrões de `v011-continuity`. Preservar a caixa de `Path` nos workers. Se necessário, simular Git só na suíte.
+3. **Após aceite independente de RED**, outro autor reproduz RED e corrige causas e consumidores em GREEN sem editar testes. Limite global de 30 s por execução focal em ambas as fases.
+
+   ```sh
+   node --test --test-timeout=25000 tests/v011-prefix.test.mjs tests/v011-synchronization.test.mjs
+   ```
+
+4. **Revisão pendente.** Revisores técnicos e de requisitos conferem delta e consumidores com achados concretos. T12 confere o [guia](docs/propostas/guia-0.11.0.md#v011-q134-r2-guide). Após aprovação, a coordenação conduz matriz completa, Git real descartável, piloto e validação independente em T13.
+
+<a id="v011-q135"></a>
+
+### Q135 A · matriz focal · rodada 1/2
+
+**Autorizado pelo responsável.** Desenvolvimento local de risco alto na [revisão de origem](spec.md#v011-q135-spec). Preservar edições, histórico, os 199 testes existentes, perfil e instalação 0.10.0. Conta comum, sem isolamento obrigatório, delegação, rede externa, registros privados, instalação, Git, commit, publicação ou Progress pelos agentes. A matriz complementa as 13 tarefas e mantém seus predecessores.
+
+| Critérios | Donos e predecessores | Prova focal exigida |
+|---|---|---|
+| V11-AC14/15/20/21/22 | T05 estado após T03/T04, T06 integrador após T05, T07 integração após T06, T11 revisão após T09/T10 | `tests/v011-batches.test.mjs` · Reproduzir A1+B1, A2 restaurada, B2 válida, A3 e entrega. Conferir participantes por geração, ordens de reserva e aplicação, restaurações, provas, recoleta e recibo único. Inverter as fatias ou demonstrar controle equivalente. Contrastar lote conjunto, bloqueio, ausência, prova pendente e reconstrução após reinício. |
+| V11-AC16/18/19/20/21 | T05 e T06 como acima, T09 adaptador e integrador após T08 | `tests/v011-recovery-binding.test.mjs` · Interromper sincronização corretiva antes da escrita e durante. Trocar apenas o ID no registro `created` do dublê. Variar indisponibilidade, autoridade, contexto e `cwd`. Conferir consulta, pendência, identidades, inventários, TAP, saldo e envios. Restabelecer, retomar duas vezes e repetir o pedido. Exigir uma sincronização e uma reserva de correção. |
+| V11-AC04/19/20/22 | T01 núcleo após autorização, T05 e T06 como acima, T09 após T08, T11 revisão e validação após T09/T10 | No mesmo arquivo, falhar só o TAP do destino, restaurar, promover e reconfirmar. Via `run.save`, omitir só a transferência restaurada e comprovar releitura. Contrastar antes e depois da entrega, cache aquecido e reinício, ordem ou identidade alterada, avanço e reversão pendentes legítimos. Conferir recusa sem repetir efeito, arquivos, diário e recibo preservados. |
+
+1. **Prontidão pendente.** Requisitos e arquitetura conferem independentemente os cinco documentos, [ameaças e consumidores](plan.md#v011-q135-plan), exemplos e [contrato](contracts/interface-contract.md#v011-q135-contract). Resolver lacunas antes de a coordenação liberar RED.
+2. **Após liberação**, o autor RED escreve apenas os dois arquivos indicados. Exigir uma falha `ERR_ASSERTION` própria por P1 e controles. Erro de carga, ferramenta ou tempo não comprova a causa. Reusar padrões de `v011-prefix` e `v011-synchronization` e exports disponíveis da suíte. Simular Git e adaptador offline, preservando a caixa de `Path` nos workers Windows.
+3. **Após aceite independente de RED**, outro autor reproduz RED e corrige causas e consumidores em GREEN sem editar testes. Limite global de 30 s por execução focal em ambas as fases.
+
+   ```sh
+   node --test --test-timeout=25000 tests/v011-batches.test.mjs tests/v011-recovery-binding.test.mjs
+   ```
+
+4. **Revisão e liberação pendentes.** Revisores independentes de técnica e requisitos confrontam mudanças, impacto e evidências concretas por critério. T12, documentação após T11, confere o [guia](docs/propostas/guia-0.11.0.md#v011-q135-guide). A coordenação mantém matriz completa em Windows e Linux, Git real descartável, piloto real e aceites de liberação em T13, com validador independente após T12.
+
+<a id="v011-q135-r2"></a>
+
+### Q135 A · matriz focal · rodada 2/2 após `v011-q135-a`
+
+O responsável autorizou a [correção local](spec.md#v011-q135-r2-spec). Este recorte substitui apenas a programação focal da rodada anterior. Manter as [restrições locais](#v011-q135), os 208 testes existentes e os donos e predecessores de T01–T13.
+
+| Critérios e prioridade | Donos e dependências | Trabalho e prova exigida |
+|---|---|---|
+| V11-AC04/14/15/19/20/21/22 · P1 | T05 estado após T03/T04, T06 integrador após T05, T07 integração após T06, T11 revisão após T09/T10 | `tests/v011-participants.test.mjs` · Com A e B coletadas, gravar via `run.save` só `processed=true` em A antes de `stage`. Variar conteúdo intacto e adulterado. Conferir recusa, arquivos, propostas, diário, TAP e reservas. Contrastar lote legítimo, diagnóstico fabricado, geração intermediária, cache e reinício. Conferir também lote em trânsito, prova pendente, bloqueio e reversão legítimos. |
+| V11-AC16/18/19/20/21 · P1 | T05 e T06 como acima, T09 adaptador e integrador após T08 | `tests/v011-prepared.test.mjs` · Reproduzir A→C→A após retomada sem reserva. Duplicar a raiz com outro ID antes da reserva e entre intenção e envio. Comparar saldo, preparação, arquivos, TAP, intenções, ausência e sessões. Retirar a duplicata no dublê e provar continuação única. Conferir preparo direto e `retry-absent` cabível. |
+| V11-AC16/18/19/20/21 · P2 de cobertura | T09 após T08, T11 após T09/T10 | No mesmo arquivo, durante retomada ou autorização corretiva, observar `status` correto, `workspace ls` correto e autoridade divergente só no segundo `status`. Exigir recusa por vínculo, prefixo preservado e controle com origem estável. |
+
+1. **Prontidão pendente.** Requisitos e arquitetura conferem separadamente os cinco documentos, [ameaças](plan.md#v011-q135-r2-plan), consumidores e [contrato](contracts/interface-contract.md#v011-q135-r2-contract) antes da liberação de RED pela coordenação.
+2. **Após liberação**, RED edita exclusivamente os dois arquivos indicados. Exigir `ERR_ASSERTION` comportamental por P1 e controles, sem exigir falha prévia do P2. Reusar exports de `v011-integration` e `v011-prefix`, workers e dublês offline de Git e Paseo de `v011-recovery-binding`. Preservar `Path` no Windows.
+3. **Após aceite independente de RED**, outro autor reproduz RED e corrige causas e consumidores em GREEN sem alterar testes. Limite global de 30 s por execução focal.
+
+   ```sh
+   node --test --test-timeout=25000 tests/v011-participants.test.mjs tests/v011-prepared.test.mjs
+   ```
+
+4. **Pareceres e aceites pendentes.** Revisores independentes de técnica e requisitos confrontam fatos e obrigações na mesma revisão e distinguem falha demonstrada de melhoria. T12 confere o [guia](docs/propostas/guia-0.11.0.md#v011-q135-r2-guide) após T11. Matriz completa, piloto e aceites finais cabem à coordenação em T13 com validação independente.
+
+<a id="v011-q136"></a>
+
+### Q136 A · matriz focal · rodada 1/2 após `v011-q135-b`
+
+O responsável autorizou o [replanejamento local de risco alto](spec.md#v011-q136-spec). Este recorte substitui apenas a programação focal anterior. Manter as 13 tarefas, os 24 aceites, as edições, o histórico e os 223 testes existentes. Usar permissões comuns, sem delegação, instalação, publicação, rede externa, leitura de registros privados, alteração do perfil, Git do produto ou Progress pelos agentes.
+
+| Critérios e prioridade | Donos e predecessores | Trabalho e prova após liberação |
+|---|---|---|
+| V11-AC04/14/15/19/20/21/22 · P1 | T01 núcleo após autorização, T05 estado após T03/T04, T06 integrador após T05, T07 integração após T06, T11 revisão após T09/T10 | `tests/v011-rollback.test.mjs` · Reproduzir `transit` de `v011-participants` com A `COMMITTED` antes do TAP e B `STAGED`. Via `run.save`, usar `recordFailure(a,'PROOF_FAILED','inexistente')`, fatia A `blocked` com o mesmo motivo e `undo` na última linha de A. Comprovar releitura e recusa de `wave resume` sem efeitos. Comparar inventários, identidades, pendência, recibos, TAP e reservas. |
+| Mesmos critérios · controles | T05–T07 e T11 como acima, T09 adaptador e integrador após T08 | No mesmo arquivo, variar tipo, fração, inteiro impossível, campo extra ou ausente, fase, fatia, origem, resultado e estado incompatíveis, inclusive com digest refeito. Distinguir recusa estrutural de registro legível. Cruzar gravação operacional, cache, reinício e reconfirmação com prova pendente, falha real com código ou sem ele, reversão imediata ou parcial, falha no destino e sua recuperação. Preservar bloqueio, ausência, refutação e repetição legítimos. |
+| V11-AC15/16/18/19/20/21/22 · P1 | T05 e T06 como acima, T09 após T08, T11 após T09/T10 | `tests/v011-correction.test.mjs` · Reproduzir `prepare` de `v011-prepared` até A→C e validação `FAIL`. Solicitar RED de `filtro`, manter o título do critério e testar `assert.equal(src.default,1)`. Responder RED, retomar até `redReview` e aceitar. Duplicar o `cwd` de A com outro ID. Exigir recusa de `request GREEN` sem débito ou sessão. Retirar a duplicata, concluir GREEN preservando a contribuição de C e integrar uma vez. |
+| Mesmos critérios · P2 e controles | T05, T06, T09 e T11 como acima | No mesmo arquivo, duplicar a raiz com ID distinto após reservar GREEN e, em cenário com margem, na segunda guarda da sucessora `retry-absent`. A perda nessa segunda guarda já foi demonstrada externamente na correção GREEN direta. Reusar a evidência equivalente e cobrir a mudança RED→GREEN. Comparar saldo antes e depois de cada guarda, uma intenção debitada por tentativa reservada, correlação, prova `not-invoked`, zero novos envios e sincronização única. Variar autoridade só no segundo `status`, ID, contexto e geração. Contrastar vínculo estável, incerteza após invocação, limite esgotado e retorno autorizado. |
+
+1. **Prontidão pendente.** Requisitos e arquitetura conferem independentemente os cinco documentos, [ameaças e consumidores](plan.md#v011-q136-plan), exemplos e [contrato](contracts/interface-contract.md#v011-q136-contract). Resolver lacunas materiais antes da liberação de RED pela coordenação.
+2. **RED após liberação.** Autor RED edita exclusivamente os dois arquivos indicados. Reusar os padrões locais de `transit` e `prepare` e os auxiliares exportados que eles consomem. Dublês offline de Git e Paseo, workers preservando `Path` no Windows. Exigir `ERR_ASSERTION` comportamental por P1 e controles válidos. Erro de carga, ferramenta ou timeout não serve. P2 é controle de cobertura.
+3. **GREEN após aceite independente de RED.** Outro autor reproduz RED e corrige causas e consumidores sem editar testes. Limite global de 30 s por prova focal em ambas as fases.
+
+   ```sh
+   node --test --test-timeout=25000 tests/v011-rollback.test.mjs tests/v011-correction.test.mjs
+   ```
+
+   Antes de encerrar GREEN, cruzar as origens e entradas do contrato com interrupção e retomada. Para a correção, cruzar preparo direto ou recuperado, RED, GREEN, repetição de falha e ausência com as duas guardas, inclusive via `wave next` quando cabível. Reusar controles equivalentes. Relatar por critério a revisão, evidências, cobertura e limites.
+4. **Pareceres e liberação pendentes.** Revisores técnico e de requisitos conferem mudanças e consumidores na mesma revisão, distinguindo violações demonstradas de melhorias. T12, documentação após T11, confere o [guia](docs/propostas/guia-0.11.0.md#v011-q136-guide). Matriz completa de distribuição em Windows e Linux, piloto e aceites de liberação cabem à coordenação em T13 após T12 com validação independente.
+
+<a id="v011-q136-r2"></a>
+
+### Q136 A · matriz focal · rodada 2/2 após `v011-q136-a`
+
+O responsável autorizou o [replanejamento e desenvolvimento local](spec.md#v011-q136-r2-spec). Este recorte de risco alto preserva os 236 testes, 24 aceites, 13 tarefas, edições e histórico. Aplicam-se os limites operacionais da [rodada 1/2](#v011-q136). Os números seguem a [matriz do §19.9](contracts/interface-contract.md#v011-q136-r2-contract).
+
+**Donos e predecessores.** Em ambos os grupos, T01 núcleo após autorização, T05 estado após T03/T04, T06 integrador após T05 e T11 revisão e validação após T09/T10. Incluir T07 integração e testes após T06 em 4–6, T08 agendamento após T07 em 6 e T09 adaptador e integrador após T08 em 1–4.
+
+| Critérios e arquivo exclusivo de RED | Reprodução independente e controle positivo |
+|---|---|
+| V11-AC04/15/16/18/19/20/21/22 · `tests/v011-authorization.test.mjs` | **1 · P1.** Em `correction(f, 'lost')`, após perder a resposta de GREEN, trocar via `run.save` o `unknown` com `startSettled` por `absent` com `absenceProof` de tipo `not-invoked` e a mesma correlação, apagando o marcador. Comprovar releitura e recusa de `retry-absent` sem débito ou envio. Contrastar reconciliação da sessão original e ausências legítimas. |
+| Mesmo grupo e arquivo | **2 · P1.** Em `prepare`, interceptar no `openRun` da CLI só a gravação da coleta do validador ativo. Salvar clone com `FAIL`, dez gates `PASS` e achados preservados. Refazer `responseDigest` por SHA-256 do JSON, `resultDigest` e `recordFailure` com `QUALITY_BLOCKED`. Reler e recusar `request RED filtro` sem preparo, débito ou envio. Contrastar negativo real, revisão e consumo via `retryReason`. |
+| Mesmo grupo e arquivo | **3 · P1.** Em `correction`, obter ausência por veto e retirar a duplicidade. Injetar `barrier(f, 'geração')` em `run.confirm` no `openRun` importado pelo binário, preservando o preload de Git. Exigir falha de `retry-absent` antes do débito e envio. Variar confirmação da desistência, disputa, erro autenticado e imitação. Sem falha, confirmar uma única sucessora admissível. |
+| V11-AC04/14/15/19/20/21/22 · `tests/v011-reconciliation-effects.test.mjs` | **4 · P1.** Em `pair(f, wrong)`, interceptar `spawnSync` da prova após status 1 e antes do retorno. Retirar temporariamente `base/filtro.mjs` da execução. Exigir saída 1 de `wave resume`, A `COMMITTED`, B `STAGED` e pendência intacta. Contrastar base íntegra e recuperada, continuidade sem duplicação e reversão no destino. |
+| Mesmo grupo e arquivo | **5 · P1.** Após `pair(f, wrong)` e retomada legítima com A restaurada e B aplicada, gravar via `run.save` em A `recordFailure` de `PROOF_FAILED` com código textual e digest correspondente. Mudar `evidence` do terminal vinculado de B e recoletar. Comparar gerações, primeira resposta e demais fatos. Exigir `invalid` e conflito persistido, inclusive na repetição. Contrastar observação inconclusiva sem conflito. |
+| Mesmo grupo e arquivo | **6 · P2.** Em `sharedGreen(f)`, alterar `evidence` e recoletar RED de A com GREEN ativo. Coletar GREEN com `BLOCKED` e, em outro ensaio, falha. Conferir terminal histórico, vaga liberada, refutação, drenagem e encerramento adverso sem sucessão. Contrastar incerteza e término normal. |
+
+1. **Prontidão pendente.** Requisitos e arquitetura revisam independentemente os cinco documentos e o [modelo de ameaças](plan.md#v011-q136-r2-plan). A coordenação libera RED após resolver lacunas materiais.
+2. **RED após liberação.** Autor RED altera apenas os dois arquivos da tabela. Reusar os cenários de `v011-correction` e `v011-rollback` e o padrão `barrier` de `v011-transitions`, sem importar suítes extras. Dublês offline e workers com `Path` no Windows. Exigir seis falhas comportamentais independentes por `ERR_ASSERTION`, inclusive P2. Comparar arquivos, diário, recibos, saldo, vagas, sessões, envios e TAP. Falha de infraestrutura não serve.
+3. **GREEN após aceite independente de RED.** Outro autor reproduz e resolve as causas com guardas comuns sem editar testes. Cruzar consumidores e combinações adjacentes com cache, reinício, disputa, falha antes da publicação e do envio e incerteza posterior. Relatar revisão, comandos, provas e limites. Em ambas as fases, limite global de 30 s por prova focal.
+
+   ```sh
+   node --test --test-timeout=25000 tests/v011-authorization.test.mjs tests/v011-reconciliation-effects.test.mjs
+   ```
+
+4. **Pareceres e liberação pendentes.** Revisores independentes de técnica e requisitos distinguem violações materiais reproduzíveis de sugestões na mesma revisão. Após aprovação independente, a coordenação conduz T12 após T11 com a conferência do [guia](docs/propostas/guia-0.11.0.md#v011-q136-r2-guide) e T13 após T12 com matriz integral nos dois sistemas, piloto, validação independente e decisão de liberação.
+
+<a id="v011-q137"></a>
+
+### Q137 A · matriz focal após `v011-q136-b-check` · rodada 1/2
+
+**Execução local autorizada.** A [decisão do responsável](spec.md#v011-q137-spec) restringe a rodada à candidata no diretório atual e às três causas do [§19.9](contracts/interface-contract.md#v011-q137-contract). Preservar 251 testes, 24 aceites, 13 tarefas, histórico e edições. Sem Git do projeto, delegação, registro privado, instalação, rede externa ou mudança de perfil. A coordenação mantém o Progress e a matriz geral.
+
+**Donos e predecessores.** Manter a [matriz original](#v011-tasks). T01 núcleo após autorização, T04 agendamento após T02, T05 estado e execução após T03/T04, T06 integrador após T05, T07 integração e testes após T06, T08 agendamento e observação após T07, T09 adaptador e integrador após T08. Em todas as linhas, T11 revisores e validação após T09/T10.
+
+| Critérios e trabalho | Prova comportamental e controle |
+|---|---|
+| V11-AC04/10/15/20/21 · T01/T04/T05/T06/T09 · `tests/v011-publication.test.mjs` | **3 · P1 de requisitos, P2 técnico.** Isolar reserva e desistência. Injetar `EIO` antes da visibilidade e, após publicação, no `fsync` do diretório em Linux ou logo após `rename` em Windows. Exigir `ROUTING_RESERVATION_CONFLICT` e saída 1 na falha de publicação. Conferir geração visível, confirmação, débito e um único CAS por transição tentada. Exigir zero chamadas a `start` antes de confirmar a reserva ou ao desistir e nenhuma segunda chamada após invocar. Variar resposta perdida, confirmação falha, vencedor concorrente e gravação pós-invocação. Contrastar sucesso, veto com desistência confirmada, pedido inválido, erro do integrador, corrupção autenticada e imitação. Conferir reconciliação sem reenvio e recibos herdados de coleta. |
+| V11-AC14/19/20 · T05/T06/T07/T09 · `tests/v011-drain.test.mjs` | **4.** Em `shared` e no destino de `worktree`, manter a cópia retirada durante a prova até depois de outra chamada de `wave resume`. Exigir `RECOVERY_REQUIRED`, saída 1, mesma pendência, diário, arquivos e contagem de TAP. Contrastar conflito e corrupção. Repor a cópia original, conferir identidades, retomar e repetir sem duplicar efeitos. Comparar com base íntegra. |
+| V11-AC11/15/20/21/22 · T05/T06/T07/T08/T09 · `tests/v011-drain.test.mjs` | **6.** Refutar RED com duas GREEN abertas. Observar A desconhecida duas vezes, com terminal vinculado de B disponível na segunda. Inverter a ordem das sessões e repetir a observação. Conferir prova e correlação de A, histórico de B, vagas 2 → 1 → 0, encerramento adverso único após A e métricas estáveis. Contrastar contradição, falha de confirmação e prefixo divergente fora da drenagem. Excluir novos envios, TAP, aplicação e promoção. |
+
+1. **Prontidão pendente.** Leitores independentes de requisitos e arquitetura conferem os cinco documentos e o [modelo de ameaças](plan.md#v011-q137-plan). A coordenação resolve lacunas materiais e decide a liberação de RED.
+2. **RED após liberação.** Autor RED escreve só nos dois arquivos da tabela. Reutilizar `preload`, `reopen` e `startWorktree` de `v011-authorization` quando aplicáveis, `scenario`, `resume` e `taps` de `v011-prefix` e a `fixture` offline de `v011-config`. Usar os casos de `v011-reconciliation-effects` como referência local, pois seus auxiliares são internos. Não duplicar dublês, registrar suítes por importação ou incorporar caminhos externos. Isolar quatro reproduções, duas de publicação, uma de retomada sem base e uma de drenagem. Exigir `ERR_ASSERTION` comportamental em cada uma, sem inspeção de código. Preservar `Path` no worker Windows e margem para o limite global de 30 s por prova focal.
+
+   ```sh
+   node --test --test-timeout=25000 tests/v011-publication.test.mjs tests/v011-drain.test.mjs
+   ```
+
+3. **GREEN após aceite independente de RED.** Outro autor reproduz RED e corrige os consumidores sem editar testes ou condicionar produção a nomes de cenários. Repetir a prova focal sob o mesmo limite e conferir regressões com a base preservada em Windows e Linux. Registrar revisão, comandos, resultados, limites e eventuais temporários próprios, sem alterar dados preexistentes.
+4. **Decisões pendentes.** Pareceres independentes técnico e de requisitos sobre a mesma revisão e provas, distinguindo P1 demonstrável de observações. Somente a coordenação decide incorporar após aprovação independente e comparação de hashes, preservando edições supervenientes. T12 confere o [guia](docs/propostas/guia-0.11.0.md#v011-q137-guide) após T11. T13 segue T12. Piloto e liberação aguardam T11 e as demais condições da matriz.

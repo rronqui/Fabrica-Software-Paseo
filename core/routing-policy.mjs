@@ -23,7 +23,7 @@ export const assignmentOrigins = Object.freeze(['demand', 'personalAssignment', 
 // A null marker names a preference that did not survive the opening filters.
 export function chainFor(snapshot, assignment) {
   const selectors = snapshot.preferences.map(item => item.selector);
-  if (snapshot.version !== 2) return { origins: generalOrigins, selectors };
+  if (snapshot.version !== 2 && snapshot.version !== 3) return { origins: generalOrigins, selectors };
   const map = snapshot.assignmentPreferences;
   const value = Object.hasOwn(map, assignment) ? map[assignment] : undefined;
   const own = value === undefined || value === null ? value : { target: value };

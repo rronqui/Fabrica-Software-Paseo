@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import {readFileSync,realpathSync} from 'node:fs';
+import {factoryCommand, factoryOperation, collectDiagnostic} from '../core/factory-cli.mjs';
 import {loadAdapter} from '../adapters/registry.mjs';
 import {readBeginPlan} from '../core/routing-schema.mjs';
 import {isRouted} from '../core/routing-config.mjs';
-import {routingError} from '../core/routing-authority.mjs';
+import {routingError,routingErrorCode} from '../core/routing-authority.mjs';
 import {routingActions} from '../core/routing-policy.mjs';
 import {publicRoutingError,routedLocalActions,routedPublicAction,routingOperation} from '../core/routing-operation.mjs';
 import {openRun,inventory} from '../core/store.mjs';
@@ -41,7 +42,9 @@ async function main() {
   if (command==='import') return importProgress(run,root,runId,json(arg));
   if (command==='begin') {
     if (plan.runId!==runId) throw Error('Run id mismatch');
-    return begin(run,root,plan).value.alignment;
+    if (plan.routing?.version===2 && extra.length) throw Error('ROUTING_PLAN_INVALID');
+    const {alignment,routing}=begin(run,root,plan).value;
+    return routing?.version===3 ? {version:2,runId,alignment,policyDigest:routing.digest} : alignment;
   }
   const snapshot=run.read();
   const {value}=snapshot;
@@ -52,6 +55,16 @@ async function main() {
     return {...value,current:{status:value.revision===inventory(root).digest?'HANDOFF':'STALE'}};
   }
   const routed=isRouted(value);
+  if (value.routing?.version===3) {
+    publicErrors='factory';
+    const result=await factoryOperation(run,command,arg===undefined?[]:[arg,...extra],snapshot);
+    if (command==='collect' && result.error) {
+      const diagnostic=collectDiagnostic(result);
+      if (diagnostic) console.error(diagnostic);
+      process.exitCode=1;
+    }
+    return result;
+  }
   publicErrors=routed && command!=='status';
   if (publicErrors && !routedLocalActions.includes(command)) {
     if (!routedPublicAction(command)) throw routingError('ROUTING_REQUEST_INVALID');
@@ -102,7 +115,11 @@ async function retroIssues(argv) {
 }
 
 try {
-  if (command==='retro-issues') {
+  if (command==='config'||command==='wave') {
+    const result=await factoryCommand(process.argv.slice(2));
+    console.log(JSON.stringify(result));
+    process.exitCode=result.error ? 1 : 0;
+  } else if (command==='retro-issues') {
     let result;
     try { result=await retroIssues(process.argv.slice(3)); }
     catch { result={version:1,operation:null,status:'blocked',items:[],error:'RETRO_REQUEST_INVALID'}; }
@@ -125,4 +142,10 @@ try {
     console.log(json(new URL('../package.json',import.meta.url)).version);
   else console.log(JSON.stringify(await main(),null,2));
 }
-catch(error) { console.error(publicErrors ? publicRoutingError(error) : error.message); process.exitCode=1; }
+catch(error) {
+  const code=routingErrorCode(error);
+  const integration=publicErrors==='factory' && (code==='INTEGRATION_CONFLICT' ||
+    code==='RECOVERY_REQUIRED' || command==='promote' && code==='PROPOSAL_INVALID');
+  console.error(integration ? code : publicErrors ? publicRoutingError(error) : error.message);
+  process.exitCode=1;
+}
