@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.10.0...v0.11.0) (2026-12-23)
+
+
+### Features
+
+* configuração declarativa e paralelismo adaptativo por fatia ([#51](https://github.com/rronqui/Fabrica-Software-Paseo/issues/51)) ([80b4df9](https://github.com/rronqui/Fabrica-Software-Paseo/commit/80b4df98a4359d2b9be719eca7ff419301bce4e8))
+
 ## [0.10.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.9.0...v0.10.0) (2026-12-21)
 
 
