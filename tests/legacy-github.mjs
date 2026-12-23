@@ -15,10 +15,12 @@ export function legacyGitHub(args, repo = 'owner/repository') {
       return JSON.stringify([{ total_count: 0, check_runs: [] }]);
     if (/^\/pulls\/\d+$/.test(route)) {
       const number = Number(route.split('/').at(-1));
+      const repository = { id: 42, full_name: repo };
       return JSON.stringify({
         number, html_url: 'https://github.com/' + repo + '/pull/' + number,
-        head: { sha: head, ref: 'feat/12-quality' }, base: { sha: base, ref: 'main' },
-        draft: false, merged: false, auto_merge: null,
+        head: { sha: head, ref: 'feat/12-quality', repo: repository },
+        base: { sha: base, ref: 'main', repo: repository },
+        state: 'open', draft: false, merged: false, auto_merge: null,
         user: { type: 'User', login: 'fixture-author' }, title: 'Fixture', labels: [],
       });
     }
