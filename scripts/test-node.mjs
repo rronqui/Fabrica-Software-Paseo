@@ -12,10 +12,13 @@ const suites = readdirSync(new URL('../tests/', import.meta.url))
 // Installing checks the source directory's link count. On Linux, another
 // suite creating a temporary subdirectory changes that count mid-read.
 const installers = ['tests/documentation.test.mjs', 'tests/install.test.mjs'];
-const rest = suites.filter(file => !installers.includes(file));
+// On Windows the real Git worktree round trip can exceed the offline CLI
+// deadline when other suites are spawning processes. Keep the same deadline.
+const worktrees = process.platform === 'win32' ? ['tests/v011-compat.test.mjs'] : [];
+const rest = suites.filter(file => !installers.includes(file) && !worktrees.includes(file));
 // Several suites run their own subprocesses with short deadlines.
 const concurrency = Math.min(4, availableParallelism());
-for (const group of [installers, rest]) {
+for (const group of [installers, worktrees, rest]) {
   if (!group.length) continue;
   const result = spawnSync(process.execPath, ['--test', '--test-concurrency=' + concurrency, '--', ...group],
     { cwd, stdio: 'inherit' });
