@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { branchA, cli, fixture } from './ship-run.test.mjs';
@@ -96,6 +97,97 @@ test('Ship legado comunica o resultado confirmado do auto-merge', t => {
     }
     actual[name] = Object.fromEntries(Object.keys(checks).map(key => [key, observation[key]]));
     expected[name] = checks;
+  }
+  assert.deepEqual(actual, expected);
+});
+
+// cli() serializes its double as JSON. Build secondPull in the child so the
+// actual Ship entry point sees a different response on just the second read.
+async function runWithSecondPull() {
+  const { default: child } = await import('node:child_process');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const { branchA, withTransport } = await import(process.argv.pop());
+  const { before, second, after } = JSON.parse(process.argv.pop());
+  let observed = false;
+  const remote = {
+    legacyMerge: { before, after },
+    secondPull(pr) {
+      observed = true;
+      return { ...pr, ...second, head: { ...pr.head, ...second.head } };
+    },
+  };
+  // withTransport restores the builtins synchronously. Keep its doubles for
+  // the asynchronous entry point only in this disposable CLI process.
+  const { calls, transport } = withTransport(process.cwd(), { branch: branchA, remote }, {},
+    () => ({ transport: { ...child } }));
+  Object.assign(child, transport);
+  syncBuiltinESMExports();
+  await import(process.argv[1]);
+  console.log(JSON.stringify({ observed, calls }));
+}
+
+function observeSecondPull(t, second) {
+  const result = spawnSync(process.execPath, [
+    '--input-type=module', '-e', 'await (' + runWithSecondPull.toString() + ')()',
+    new URL('../ship/bin/ship.mjs', import.meta.url).href, 'ship', 'Ajustar',
+    JSON.stringify({ before: pending, second: { ...second, body: privateDetail }, after: armed }),
+    new URL('./ship-run.test.mjs', import.meta.url).href,
+  ], {
+    cwd: fixture(t, { legacy: true }), encoding: 'utf8', timeout: 30000,
+    env: { ...process.env, NODE_OPTIONS: '', GH_HOST: 'github.com',
+      FABRICA_POLICY: undefined, FABRICA_PROOF: undefined, SHIP_RUN_DOUBLE: undefined },
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) return { status: result.status };
+  const lines = result.stdout.trimEnd().split(/\r?\n/);
+  const { observed, calls } = JSON.parse(lines.pop());
+  const output = lines.join('\n') + '\n' + result.stderr;
+  const first = calls.findIndex(readsPr);
+  const next = calls.findIndex((call, index) => index > first && readsPr(call));
+  const verified = ['statuses', 'check-runs'].every(endpoint =>
+    calls.slice(first + 1, next).some(([cmd, action, resource]) =>
+      cmd === 'gh' && action === 'api' &&
+      resource.split('?')[0] === 'repos/' + repository + '/commits/' + head.sha + '/' + endpoint));
+  const requests = calls.filter(([cmd, group, action]) =>
+    cmd === 'gh' && group === 'pr' && action === 'merge');
+  const request = requests[0];
+  const index = calls.indexOf(request);
+  const flag = request?.indexOf('--match-head-commit');
+  return {
+    status: result.status, published: output.includes(url),
+    checkedThenObserved: first >= 0 && verified && observed && next > first,
+    attempts: requests.length,
+    bound: index > next && flag >= 0 && request[flag + 1] === head.sha &&
+      [url, '--auto', '--squash'].every(arg => request.includes(arg)),
+    confirmedAfter: index >= 0 && calls.slice(index + 1).some(readsPr),
+    incerto: uncertain.test(output), agendado: scheduled.test(output),
+    integrado: integrated.test(output), pronto: previouslyReady.test(output), recusado: denied.test(output),
+    leak: /CORPO_INTERNO|Authorization|CREDENCIAL_TESTE|privado\.invalid|VALOR_TESTE/i.test(output),
+  };
+}
+
+test('Ship legado recusa troca de ponta antes do pedido de merge', t => {
+  const changed = { sha: 'd'.repeat(40) };
+  const stopped = {
+    status: 0, published: true, checkedThenObserved: true, attempts: 0,
+    bound: false, confirmedAfter: false, incerto: true, agendado: false,
+    integrado: false, pronto: false, recusado: false, leak: false,
+  };
+  const stable = { ...stopped, attempts: 1, bound: true, confirmedAfter: true, incerto: false, agendado: true };
+  const matrix = [
+    ['A → A', pending, stable],
+    ['A → B', { ...pending, head: changed }, stopped],
+    ['B já agendada', { ...armed, head: changed }, stopped],
+    ['B já integrada', { ...merged, head: changed }, stopped],
+    ['outro PR', { ...pending, number: 42 }, stopped],
+    ['outra origem', { ...pending, head: { ref: 'feat/42-outra' } }, stopped],
+    ['outro repositório', { ...pending, base: { ...base, repo: { ...repo, id: 43 } } }, stopped],
+  ];
+  const actual = {};
+  const expected = {};
+  for (const [name, second, outcome] of matrix) {
+    actual[name] = observeSecondPull(t, second);
+    expected[name] = outcome;
   }
   assert.deepEqual(actual, expected);
 });

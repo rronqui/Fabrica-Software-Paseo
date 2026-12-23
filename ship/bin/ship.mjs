@@ -482,10 +482,10 @@ function deliverProduct(prUrl, options) {
     console.log(result.message);
     return;
   }
-  reportLegacyMerge(prUrl, options);
+  reportLegacyMerge(prUrl, options, result.verifiedHeadSha);
 }
 
-function reportLegacyMerge(prUrl, options) {
+function reportLegacyMerge(prUrl, options, verifiedHeadSha) {
   const { repository, branch, prepared } = options;
   const number = Number(prUrl.split("/").at(-1));
   const service = github(options);
@@ -496,7 +496,7 @@ function reportLegacyMerge(prUrl, options) {
     try {
       const pr = service.pull(number);
       const matches = repo => repo?.id === prepared.repo.id && repo.full_name === repository;
-      if (matches(pr.base.repo) && matches(pr.head.repo) &&
+      if (pr.head.sha === verifiedHeadSha && matches(pr.base.repo) && matches(pr.head.repo) &&
           pr.base.ref === prepared.repo.default_branch && pr.head.ref === branch) return pr;
     } catch {
       // Never print a remote response or command error.
@@ -521,10 +521,10 @@ function reportLegacyMerge(prUrl, options) {
   if (reportConfirmed(before)) return;
   if (before.state !== "open" || before.merged || before.auto_merge) return uncertain();
 
-  const auto = spawnSync("gh", ["pr", "merge", prUrl, "--auto", "--squash", "--match-head-commit", before.head.sha],
+  const auto = spawnSync("gh", ["pr", "merge", prUrl, "--auto", "--squash", "--match-head-commit", verifiedHeadSha],
     { cwd: root, encoding: "utf8" });
   const after = observe();
-  if (!after || after.head.sha !== before.head.sha) return uncertain();
+  if (!after) return uncertain();
   if (reportConfirmed(after)) return;
   if (after.state !== "open" || after.merged || after.auto_merge) return uncertain();
 

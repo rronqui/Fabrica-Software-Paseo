@@ -1115,11 +1115,12 @@ function readReserved({ service, config, number, host, repository, branch, url, 
   const initial = request ? undefined : service.pull(number);
   if (preflight && config.legacy) return initial;
   if (config.legacy) {
+    const verifiedHeadSha = initial.head.sha;
     requireF6(!reconcile && initial.base.ref === config.repo.default_branch &&
-      !service.validatedStatuses(initial.head.sha).some(s => contexts.includes(s.context)),
+      !service.validatedStatuses(verifiedHeadSha).some(s => contexts.includes(s.context)),
       'reconciliação exige política confiável');
-    service.inspectChecks(initial.head.sha);
-    return { legacy: true };
+    service.inspectChecks(verifiedHeadSha);
+    return { legacy: true, verifiedHeadSha };
   }
   const store = reserve(config, request?.headSha ?? initial.head.sha, request?.image);
   const facts = diagnostics(store);

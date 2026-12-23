@@ -2803,3 +2803,9 @@ As interfaces e as condições de aprovação anteriores permanecem em vigor. Os
 
 - 46A. Congelar hashes das origens A e B de mesma versão, com uma diferença sentinela em arquivo gerenciado. Instalar A, B e A no mesmo destino. Conferir versão, bytes gerenciados e arquivo alheio em cada etapa. No retorno exigir `--check` sem divergência e CLI funcional. Excluir cópias de segurança e metadados mutáveis da igualdade.
 - 48A. Na instalação da suíte de documentação, descobrir os guias recursivamente, validar referências locais e fragmentos e comparar os comandos equivalentes de demonstração, demanda, consulta e retrospectiva em português e inglês. Demonstrar detecção em memória de flag divergente e âncora quebrada em subpasta, com localização útil e sem rede.
+
+### 20.5 Continuidade da verificação em 47A e 49A
+
+No caminho legado de 47A, a ponta de referência é a que teve status e checks verificados. Conservar esse vínculo entre o retorno interno de `readReserved` em `ship/lib/f6-publish.mjs` e o comando em `ship/bin/ship.mjs`. Se a consulta imediatamente anterior ao pedido já mostrar outra ponta ou identidade, informar incerteza e não pedir merge. Manter a condição de ponta no pedido e a confirmação posterior. Preservar integralmente a F6 de projetos com adesão.
+
+Em 49A, o DDD torna reconhecível também a notação com nono dígito separado, blocos separados por ponto e assinante contínuo após DDD entre parênteses. Aplicam-se a mesma retenção nos dois campos e os controles benignos de 49B.

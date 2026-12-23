@@ -1808,6 +1808,55 @@ test('Retrospectiva retém telefone e documento antes da prévia pública', asyn
   }
 });
 
+test('Retrospectiva retém outras formas de telefone com DDD', async t => {
+  const trap = trapFetch(t);
+  const module = await loadRetroIssues();
+  const longPrefix = 'Conferir os resultados da importação de planilhas antes de concluir a revisão do exemplo ';
+  assert.ok(longPrefix.length > 80);
+  const code = 'RETRO_REVIEW_REQUIRED';
+  const retained = result => {
+    const item = itemOf(result, 'P-1');
+    return result.items.length === 1 && item?.state === 'PENDING' && item.code === code &&
+      item.preview === null && item.issue === null;
+  };
+  const actual = [];
+  const expected = [];
+  for (const [kind, sample] of [
+    ['nono dígito separado', '(11) 9 0000-0000'],
+    ['nono dígito separado sem parênteses', '11 9 0000-0000'],
+    ['blocos com ponto', '11.90000.0000'],
+    ['fixo com ponto', '(21) 3000.0000'],
+    ['celular contínuo', '(11) 900000000'],
+    ['fixo contínuo', '(21)30000000'],
+  ]) {
+    for (const field of ['action', 'success_criterion']) {
+      for (const prefix of ['Conferir o exemplo ', longPrefix]) {
+        const label = `${kind} em ${field}, posição ${prefix.length}`;
+        const s = scenario(t, { proposals: root => [
+          proposalOf(root, 'P-1', ACTION, { [field]: prefix + sample }),
+        ] });
+        const github = fakeGitHub();
+        const operator = fakeOperator({ approve: null });
+        const prepared = await prepare(module, s);
+        const attempted = await publish(module, s, 'P-1', { github, operator, clock: fakeClock() });
+
+        actual.push({
+          label,
+          prepare: prepared.status === 'ok' && retained(prepared),
+          publish: attempted.status === 'blocked' && attempted.error === code && retained(attempted),
+          exposed: JSON.stringify([prepared, attempted]).includes(sample),
+          operator: operator.names(), clients: github.factoryCalls.length, calls: github.calls.length,
+        });
+        expected.push({
+          label, prepare: true, publish: true, exposed: false,
+          operator: ['channel'], clients: 0, calls: 0,
+        });
+      }
+    }
+  }
+  assert.deepEqual({ cases: actual, fetch: trap.calls }, { cases: expected, fetch: 0 });
+});
+
 test('privacidade · versão, data, percentual e número de issue chegam à aprovação', async t => {
   const trap = trapFetch(t);
   const module = await loadRetroIssues();

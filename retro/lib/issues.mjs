@@ -13,7 +13,7 @@ const ADDRESS = /(?:\bwww\.|[\p{L}\p{Nd}]\.\p{L}{2,}(?![\p{L}\p{Nd}])|\b(?:\d{1,
 const SENSITIVE = /vulnerab|seguran[cç]a|security|\bcve\b|exploit|senha|password|token|credencia|credential|segredo|secret/iu;
 
 // Retain formatted Brazilian numbers even when the CPF check digits are invalid.
-const PHONE_WITH_DDD = /(?:\(\p{Nd}{2}\) *|\p{Nd}{2}[ -]+)\p{Nd}{4,5}[-–— ]+\p{Nd}{4}/u;
+const PHONE_WITH_DDD = /(?:\(\p{Nd}{2}\)[-.–— ]*|\p{Nd}{2}[-.–— ]+)(?:\p{Nd}[-.–— ]*)?\p{Nd}{4}[-.–— ]*\p{Nd}{4}/u;
 const CPF = /\p{Nd}{3}\.\p{Nd}{3}\.\p{Nd}{3}[-–—]\p{Nd}{2}/u;
 
 const safe = value => typeof value === 'string' && value.trim() !== '' && value.length <= MAX_TEXT &&
