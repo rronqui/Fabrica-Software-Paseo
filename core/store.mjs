@@ -1,15 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { readQualityFile } from '../tdd-orchestrator/lib/quality.mjs';
 import { isRouted, validateRoutingCheckpoint } from './routing-config.mjs';
 import { progressPublisher } from './progress-projection.mjs';
 import { routingError } from './routing-authority.mjs';
+import { verifyJournalStep } from './factory-state.mjs';
 
 export { captureInventory as inventory } from '../tdd-orchestrator/lib/quality.mjs';
 
-const sha256 = value => createHash('sha256').update(value).digest('hex');
+const sha256 = value => hash('sha256',value,'hex');
 const sameDirectory = (before, after) => before.dev === after.dev && before.ino === after.ino;
 const checkpointName = 'checkpoint.json';
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -21,6 +22,7 @@ export const isPortableRunId = value => typeof value === 'string' && Boolean(por
 const basePath = runId => `.factory/runs/${runId}/base`;
 // Both versions of begin persist the ordered scope as the slice task's writes.
 function isSlice(state) {
+  if (state.routing?.version === 3) return true;
   const { root, baseline, alignment, tests, sources, documents = [], tasks } = state;
   if (typeof root !== 'string' || !baseline?.files || !alignment ||
       !Array.isArray(tests) || !tests.length || !Array.isArray(sources) || !sources.length ||
@@ -71,11 +73,82 @@ function findParent(root, parts, create) {
   return parent;
 }
 
-function scopedFile(root, file, createParents = false) {
+// Existing operational directories only. Match case and refuse links at
+// every step. One realpath of the complete chain checks all its prefixes.
+function operationalDirectory(root, parts, expectedRoot) {
+  let directory = root;
+  let identity;
+  const stat=fs.lstatSync(root,{bigint:true});
+  if (!stat.isDirectory() || expectedRoot && !sameDirectory(stat,expectedRoot)) throw Error('invalid operational root');
+  const entries = [[root,stat]];
+  for (const part of parts) {
+    const entry = findEntry(directory, part, part);
+    if (!entry) {
+      inspectDirectory(directory);
+      return;
+    }
+    identity = fs.lstatSync(entry, { bigint: true });
+    if (!identity.isDirectory() || identity.isSymbolicLink()) throw Error('invalid operational directory');
+    entries.push([entry,identity]);
+    directory = entry;
+  }
+  if (path.relative(directory, fs.realpathSync(directory))) throw Error('noncanonical operational directory');
+  return {directory, identity, entries};
+}
+
+function samePath(before,after) {
+  return after && before.entries.length===after.entries.length && before.entries.every(([name,stat],i)=>
+    name===after.entries[i][0] && sameDirectory(stat,after.entries[i][1]));
+}
+
+export function runsDirectory(root) {
+  inspectDirectory(root);
+  return findParent(root,['.factory','runs'],true);
+}
+
+// Read-only scope for one synchronous journal inspection. Check the
+// shared ancestors at both ends, including each batch directory's inode.
+export function journalScope(root,runId) {
+  if (!isPortableRunId(runId)) throw Error('invalid run ID');
+  const parts=['.factory','runs',runId,'journal'];
+  const parent=operationalDirectory(root,parts);
+  const batches=new Map();
+  return {
+    directory(batch) {
+      if (!/^[a-f0-9-]{36}$/.test(batch)) throw Error('invalid batch');
+      if (!batches.has(batch)) batches.set(batch,findDirectory(parent.directory,batch));
+      return batches.get(batch).directory;
+    },
+    // Direct children only. The batch's canonical path is checked on
+    // entry and on confirmation. Pin its inode at both ends of each read.
+    material(batch,name) {
+      if (!/^\d+\.(data|backup|rejected)$/.test(name)) throw Error('invalid journal file');
+      const directory=this.directory(batch);
+      const current=fs.lstatSync(directory,{bigint:true});
+      if (!current.isDirectory() || !sameDirectory(batches.get(batch).identity,current)) throw Error('batch changed');
+      const absolute=findEntry(directory,name,name);
+      if (!absolute) return;
+      const stat=fs.lstatSync(absolute,{bigint:true});
+      if (!stat.isFile() || stat.nlink!==1n) throw Error('invalid journal file');
+      return {absolute,stat};
+    },
+    confirm() {
+      const after=operationalDirectory(root,parts);
+      if (!samePath(parent,after)) throw Error('journal changed');
+      for (const [batch,before] of batches) {
+        const now=findDirectory(after.directory,batch);
+        if (!sameDirectory(before.identity,now.identity)) throw Error('batch changed');
+      }
+    }
+  };
+}
+
+export function scopedFile(root, file, createParents = false) {
   const parts = file.split('/');
   if (!parts.every(portableSegment)) throw Error(`invalid portable path: ${file}`);
   const name = parts.pop();
-  const parent = findParent(root, parts, createParents);
+  const parent = parts.length && !createParents ? operationalDirectory(root, parts)?.directory :
+    findParent(root, parts, createParents);
   if (!parent) return;
   const existing = findEntry(parent, name, file);
   const stat = existing && fs.lstatSync(existing, { bigint: true });
@@ -155,18 +228,41 @@ export function verifySliceBase(state) {
   inspectDirectory(root);
   const files = sliceBase(state);
   checkSlicePaths(root, files.map(({ file }) => file));
-  for (const { copy, hash } of files) {
-    const present = scopedFile(root, copy)?.stat;
+  // Pin the common prefix around the batch. Each read checks its real
+  // root and pins every component below it, including the open file.
+  const prefix = state.routing?.version === 3 ? basePath(state.runId).split('/') : null;
+  const base = prefix && operationalDirectory(root, prefix);
+  const pendingFiles = prefix && state.pending.some(p => p.kind === 'file');
+  for (const { file, copy, hash } of files) {
+    const present = base ? scopedFile(base.directory, file)?.stat : scopedFile(root, copy)?.stat;
     if (hash === undefined) {
       if (present) throw Error(`unexpected slice base copy for an initially absent file: ${copy}`);
     } else {
-      if (!present) throw Error(`missing slice base copy: ${copy}`);
-      if (sha256(readQualityFile(root, copy)) !== hash) throw Error(`divergent slice base copy: ${copy}`);
+      if (!present) {
+        // A pending file batch cannot resume until the original is back.
+        if (pendingFiles) throw Error('RECOVERY_REQUIRED');
+        throw Error(`missing slice base copy: ${copy}`);
+      }
+      let bytes;
+      try {
+        bytes = base && !file.includes('/') ? readPinned(base.directory, file, base.identity).bytes :
+          readQualityFile(root, copy);
+      } catch (error) {
+        // An unreadable original also blocks recovery. Keep identity failures distinct.
+        if (pendingFiles && ['EIO', 'ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EMFILE', 'ENFILE'].includes(error?.code) &&
+            (!error.syscall || error.syscall === 'open' || error.syscall === 'read')) throw Error('RECOVERY_REQUIRED');
+        throw error;
+      }
+      if (sha256(bytes) !== hash) throw Error(`divergent slice base copy: ${copy}`);
     }
+  }
+  if (base) {
+    const after = operationalDirectory(root, prefix);
+    if (!samePath(base,after)) throw Error('slice base directory changed');
   }
 }
 
-function syncDirectory(directory) {
+export function syncDirectory(directory) {
   // Node cannot open directory handles for fsync on Windows.
   if (process.platform === 'win32') return;
   const descriptor = fs.openSync(directory, 'r');
@@ -203,7 +299,9 @@ function latestVersion(directory) {
   return versions.length;
 }
 
-function decodeCheckpoint(bytes, runId, version, root) {
+function decodeCheckpoint(bytes, runId, version, root, validated) {
+  if (validated?.version === version && validated.bytes.equals(bytes))
+    return {version, value: JSON.parse(decoder.decode(bytes)).value};
   let record;
   try { record = JSON.parse(decoder.decode(bytes)); }
   catch { throw routingError('ROUTING_CHECKPOINT_INVALID'); }
@@ -217,6 +315,10 @@ function decodeCheckpoint(bytes, runId, version, root) {
       throw Error('checkpoint metadata or checksum mismatch');
     }
     if (routed) validateRoutingCheckpoint(value, root, runId);
+    if (value?.routing?.version===3) {
+      const {integrity,...contents}=value;
+      if (contents.generation!==version || integrity!==sha256(JSON.stringify(contents))) throw Error();
+    }
     return { version, value };
   } catch (error) {
     if (routed) throw routingError('ROUTING_CHECKPOINT_INVALID');
@@ -228,6 +330,176 @@ function staleVersion(expectedVersion, actualVersion) {
   return Object.assign(Error(`stale checkpoint version: expected ${expectedVersion}, current ${actualVersion}`), {
     code: 'CHECKPOINT_STALE_VERSION',
   });
+}
+
+// A cache entry only attests to an exact, already verified prefix. Keep no
+// caller-owned state. Reread every generation and compare all bytes with
+// the verified record, falling back to its digest beyond the memory budget.
+const histories=new Map();
+const fileId=s=>s.dev+':'+s.ino;
+function historyFor(location) {
+  const key=location.directory+'\0'+fileId(location.identity);
+  let chain=histories.get(key);
+  if (!chain) {
+    if (histories.size>=16) histories.delete(histories.keys().next().value);
+    histories.set(key,chain={signatures:[],remaining:4*1024*1024});
+  }
+  return chain;
+}
+
+// Keep only the latest detached checkpoint and the journal position at
+// each reservation. A divergent checkpoint is readable, but cannot serve
+// as the basis for effects, even after subsequent unchanged generations.
+const evidence=new WeakMap();
+const facts=({generation,previous,integrity,...state})=>state;
+function journalEvidence(parent,current) {
+  const positions=parent?.positions??new Map();
+  const before=parent?.confirmed;
+  try {
+    if (parent && !parent.valid) ensureReinstated();
+    else verifyJournalStep(before,current);
+    const added=current.jobs.slice(before?.jobs.length??0);
+    const next=added.length?new Map(positions):positions;
+    for (const j of added) next.set(j.assignmentId,current.journal.length);
+    return {valid:true,confirmed:current,positions:next};
+  } catch {
+    // Reinstating an identical journal may repair a displaced row. It
+    // cannot erase a contradictory processing step in an author's history.
+    const changed=before && !isDeepStrictEqual(before.jobs,current.jobs) &&
+      (current.routing.parallelism.workspace==='shared' || current.jobs.some((j,i)=>
+        j.state!==before.jobs[i]?.state || !isDeepStrictEqual(j.startSettled,before.jobs[i]?.startSettled) ||
+        !isDeepStrictEqual(j.absenceProof,before.jobs[i]?.absenceProof) ||
+        !isDeepStrictEqual(j.diagnostic,before.jobs[i]?.diagnostic)));
+    return {valid:false,confirmed:changed?undefined:before,positions};
+  }
+  function ensureReinstated() {
+    if (!before || !isDeepStrictEqual(facts(before),facts(current))) throw Error();
+  }
+}
+
+export function inheritJournalEvidence(state,source) {
+  evidence.set(state,evidence.get(source));
+}
+
+export function journalPosition(state) {
+  const proof=evidence.get(state);
+  if (!proof?.valid || proof.confirmed.integrity!==state.integrity) throw Error('INTEGRATION_CONFLICT');
+  try { verifyJournalStep(proof.confirmed,state); }
+  catch { throw Error('INTEGRATION_CONFLICT'); }
+  return job=>proof.positions.get(job.assignmentId);
+}
+
+function checkTransition(prior,current,parent) {
+  if (current.routing.version!==3 || current.previous!==(prior?.integrity??null))
+    throw routingError('ROUTING_CHECKPOINT_INVALID');
+  if (!prior) return journalEvidence(undefined,current);
+  if (prior.routing.digest!==current.routing.digest || prior.baseline.digest!==current.baseline.digest ||
+      prior.jobs.length>current.jobs.length || prior.jobs.some((j,i)=>{
+        const next=current.jobs[i];
+        return j.assignmentId!==next.assignmentId || j.correlation!==next.correlation ||
+          j.revision!==next.revision || j.executionId && next.executionId!==j.executionId ||
+          j.responseDigest && (next.responseDigest!==j.responseDigest || next.observedState!==j.observedState ||
+            j.output && next.output!==j.output || !isDeepStrictEqual(j.delta,next.delta)) ||
+          j.conflictDigest && next.conflictDigest!==j.conflictDigest ||
+          j.resultDigest && next.resultDigest!==j.resultDigest ||
+          j.proofDigest && next.proofDigest!==j.proofDigest ||
+          j.acceptanceDigest && next.acceptanceDigest!==j.acceptanceDigest ||
+          j.refuted && !isDeepStrictEqual(j.refuted,next.refuted);
+      })) throw routingError('ROUTING_CHECKPOINT_INVALID');
+  return journalEvidence(parent,current);
+}
+
+// The common directory is pinned around the pass, leaving only two path
+// components per ancestor. Check the open descriptor against the live name.
+function readPinned(folder,name,dir,scratch) {
+  const file=path.join(folder,name);
+  if (!dir.isDirectory() || dir.isSymbolicLink()) throw Error();
+  // For base copies and the current generation, check spelling and pin
+  // the name to the descriptor before consuming any bytes.
+  function checkPath() {
+    const parent=fs.lstatSync(folder,{bigint:true});
+    if (!parent.isDirectory() || !sameDirectory(dir,parent) || !findEntry(folder,name,file)) throw Error();
+  }
+  const named=fs.lstatSync(file,{bigint:true});
+  if (!named.isFile() || named.nlink!==1n) throw Error();
+  if (!scratch) {
+    checkPath();
+    if (path.relative(file,fs.realpathSync(file))) throw Error();
+  }
+  const fd=fs.openSync(file,fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW??0) | (fs.constants.O_NONBLOCK??0));
+  try {
+    const start=fs.fstatSync(fd,{bigint:true});
+    if (!start.isFile() || start.nlink!==1n || !sameDirectory(named,start)) throw Error();
+    // The next ancestor overwrites this buffer. Never retain a view of it.
+    let bytes;
+    if (!scratch) {
+      checkPath();
+      const live=fs.lstatSync(file,{bigint:true});
+      if (!live.isFile() || live.nlink!==1n || !sameDirectory(start,live)) throw Error();
+      bytes=fs.readFileSync(fd);
+      const after=fs.fstatSync(fd,{bigint:true});
+      if (!sameDirectory(start,after) || after.nlink!==1n || after.size!==start.size || after.mtimeNs!==start.mtimeNs ||
+          after.ctimeNs!==start.ctimeNs) throw Error();
+      checkPath();
+    } else if (start.size<=1048576n) {
+      const size=Number(start.size);
+      if (!scratch.bytes || scratch.bytes.length<size) scratch.bytes=Buffer.allocUnsafe(Math.max(size,65536));
+      bytes=scratch.bytes.subarray(0,size);
+      for (let offset=0;offset<size;) {
+        const count=fs.readSync(fd,bytes,offset,size-offset);
+        if (!count) throw Error();
+        offset+=count;
+      }
+    } else bytes=fs.readFileSync(fd);
+    const end=fs.lstatSync(file,{bigint:true});
+    if (!end.isFile() || end.nlink!==1n || !sameDirectory(start,end) || start.size!==BigInt(bytes.length) ||
+        start.size!==end.size || start.mtimeNs!==end.mtimeNs || start.ctimeNs!==end.ctimeNs ||
+        !sameDirectory(dir,fs.lstatSync(folder,{bigint:true}))) throw Error();
+    return {bytes,identity:fileId(dir)+'/'+fileId(end)};
+  } finally { fs.closeSync(fd); }
+}
+
+function generationFile(directory,n,scratch) {
+  const folder=path.join(directory,String(n));
+  return readPinned(folder,checkpointName,fs.lstatSync(folder,{bigint:true}),scratch);
+}
+
+function verifyChain(location,root,runId,snapshot,bytes,openedIdentity) {
+  const {version,value}=snapshot;
+  const history=historyFor(location);
+  const chain=history.signatures;
+  const scratch={};
+  if (chain.length>version) throw Error();
+  function matches(n,identity,bytes) {
+    const cached=chain[n-1];
+    if (!cached) return false;
+    if (cached.identity!==identity || !(cached.bytes ? cached.bytes.equals(bytes) : cached.hash===sha256(bytes)))
+      throw Error();
+    return true;
+  }
+  function append(current,identity,bytes) {
+    history.proof=checkTransition(history.tip,current,history.proof);
+    history.tip=current;
+    if (bytes.length<=history.remaining) {
+      chain.push({identity,bytes:Buffer.from(bytes)});
+      history.remaining-=bytes.length;
+    } else chain.push({identity,hash:sha256(bytes)});
+  }
+  for (let n=1;n<version;n++) {
+    const entry=generationFile(location.directory,n,scratch);
+    if (!matches(n,entry.identity,entry.bytes)) {
+      const current=decodeCheckpoint(entry.bytes,runId,n,root).value;
+      append(current,entry.identity,entry.bytes);
+    }
+  }
+  const folder=path.join(location.directory,String(version));
+  const identity=fileId(fs.lstatSync(folder,{bigint:true}))+'/'+
+    fileId(fs.lstatSync(path.join(folder,checkpointName),{bigint:true}));
+  if (openedIdentity && identity!==openedIdentity) throw Error();
+  if (!matches(version,identity,bytes)) append(JSON.parse(decoder.decode(bytes)).value,identity,bytes);
+  const after=operationalDirectory(root,['.factory','runs',runId,'checkpoints']);
+  if (!samePath(location,after)) throw Error();
+  evidence.set(value,history.proof);
 }
 
 export function openRun(root, runId, options = undefined) {
@@ -242,30 +514,57 @@ export function openRun(root, runId, options = undefined) {
   catch { /* An unavailable optional destination leaves the store usable. */ }
 
   function checkpointDirectory(create = false) {
-    if (!sameDirectory(rootIdentity, inspectDirectory(projectRoot))) throw Error('project root identity changed');
+    const parts = ['.factory', 'runs', runId, 'checkpoints'];
+    if (verified) {
+      const existing = operationalDirectory(projectRoot, parts, rootIdentity);
+      if (existing || !create) return existing;
+    }
+    const root=inspectDirectory(projectRoot);
+    if (!sameDirectory(rootIdentity,root)) throw Error('project root identity changed');
+    const entries=[[projectRoot,root]];
     let location = { directory: projectRoot };
-    for (const name of ['.factory', 'runs', runId, 'checkpoints']) {
+    for (const name of parts) {
       location = findDirectory(location.directory, name, create);
       if (!location) return;
+      entries.push([location.directory,location.identity]);
     }
-    return location;
+    return {...location,entries};
   }
 
+  // Cache only previously validated bytes on this handle. Always pin and
+  // reread the file and return a fresh value, including during a mutation.
+  let verified;
+  let published;
   function read() {
     for (let attempt = 0; ; attempt++) {
       const location = checkpointDirectory();
       const version = location ? latestVersion(location.directory) : 0;
       if (!version) return { version: 0, value: null };
       const file = path.join(location.directory, String(version), checkpointName);
-      const relative = path.relative(projectRoot, file).split(path.sep).join('/');
-      let bytes;
-      try { bytes = readQualityFile(projectRoot, relative); }
+      // Once policy 3 is established, verifyChain brackets the pinned
+      // directory. Read the tip relative to that same real directory.
+      let bytes,openedIdentity;
+      try {
+        if (verified) {
+          const tip=generationFile(location.directory,version);
+          bytes=tip.bytes;
+          openedIdentity=tip.identity;
+        } else bytes=readQualityFile(projectRoot, path.relative(projectRoot, file).split(path.sep).join('/'));
+      }
       catch (error) {
         // On POSIX, another writer can change the ancestor directory link count.
         if (attempt < 3 && error.message.startsWith('path identity changed:')) continue;
         throw Object.assign(routingError('ROUTING_CHECKPOINT_INVALID'), { cause: error });
       }
-      return decodeCheckpoint(bytes, runId, version, projectRoot);
+      const snapshot=decodeCheckpoint(bytes,runId,version,projectRoot,published??verified);
+      if (snapshot.value?.routing?.version===3) {
+        try {
+          verifyChain(location,projectRoot,runId,snapshot,bytes,openedIdentity);
+        } catch { throw routingError('ROUTING_CHECKPOINT_INVALID'); }
+        verified={version,bytes};
+        published=undefined;
+      }
+      return snapshot;
     }
   }
 
@@ -278,10 +577,25 @@ export function openRun(root, runId, options = undefined) {
     if (expectedVersion === 0 && value && isSlice(value) &&
         (value.runId !== runId || path.resolve(value.root) !== projectRoot)) throw Error('slice checkpoint target mismatch');
     const version = expectedVersion + 1;
+    if (value?.routing?.version===3) {
+      const {integrity,...contents}=value;
+      contents.generation=version;
+      contents.previous=current.value?.integrity??null;
+      value={...contents,integrity:sha256(JSON.stringify(contents))};
+    }
     if (current.version && (isRouted(current.value) !== isRouted(value) ||
         current.value?.routing?.digest !== value?.routing?.digest)) throw routingError('ROUTING_CHECKPOINT_INVALID');
-    if (isRouted(value)) validateRoutingCheckpoint(value, projectRoot, runId);
+    const factory = value?.routing?.version === 3;
+    if (!factory && isRouted(value)) validateRoutingCheckpoint(value, projectRoot, runId);
     const record = encodeCheckpoint(runId, version, value);
+    // Validate the actual serialized checkpoint before publication. Reread
+    // both files on first use and check the transition from the pinned parent.
+    const serialized = JSON.stringify(record, null, factory ? 0 : 2) + '\n';
+    const bytes = factory && Buffer.from(serialized);
+    if (factory) {
+      const candidate=decodeCheckpoint(bytes,runId,version,projectRoot).value;
+      evidence.set(record.value,checkTransition(current.value,candidate,evidence.get(current.value)));
+    }
     const { directory, identity } = checkpointDirectory(true);
     const staging = fs.mkdtempSync(path.join(directory, '.pending-'));
     const stagingIdentity = inspectDirectory(staging);
@@ -292,7 +606,7 @@ export function openRun(root, runId, options = undefined) {
       const descriptor = fs.openSync(stagedFile, 'wx', 0o600);
       written = true;
       try {
-        fs.writeFileSync(descriptor, `${JSON.stringify(record, null, 2)}\n`);
+        fs.writeFileSync(descriptor, serialized);
         fs.fsyncSync(descriptor);
       } finally { fs.closeSync(descriptor); }
       syncDirectory(staging);
@@ -325,6 +639,7 @@ export function openRun(root, runId, options = undefined) {
       }
     }
     const saved = { version, value: record.value };
+    if (factory) published={version,bytes};
     if (isRouted(saved.value)) publish?.({ confirm }, current, saved);
     return saved;
   }
@@ -332,6 +647,13 @@ export function openRun(root, runId, options = undefined) {
   function confirm(version) {
     if (!Number.isSafeInteger(version) || version < 1) throw Error('invalid checkpoint version');
     function directories() {
+      if (verified) {
+        // One canonical walk pins all the directories to sync. Keep the
+        // same leaf-to-root order and compare every inode after the barrier.
+        const location=operationalDirectory(projectRoot,['.factory','runs',runId,'checkpoints',String(version)],rootIdentity);
+        if (!location) throw Error('checkpoint directory missing');
+        return location.entries.reverse();
+      }
       const location = checkpointDirectory();
       if (!location) throw Error('checkpoint directory missing');
       const entries = [[path.join(location.directory, String(version)),

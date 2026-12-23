@@ -4,6 +4,12 @@
 
 Use Node.js `^20.19.0`, `^22.12.0` ou `>=24.0.0`. Confira com `node --version`. A CLI usa módulos nativos, o pacote é privado no npm e o código é distribuído sob a [licença MIT](../LICENSE).
 
+## Coexistência com a política 3
+
+Para experimentar a árvore de desenvolvimento sem substituir a instalação 0.10.0, use `node bin/factory.mjs` na própria árvore. O [guia de migração](propostas/guia-0.11.0.md) contém exemplos fictícios. Prepare manualmente `~/.config/fabrica/factory.json` fora do alvo, com uma conta comum. Compare os destinos e os limites com o cadastro anterior antes de enviar trabalho. A instalação não cria nem converte cadastros.
+
+Preserve a distribuição anterior e `routing.json`. Para voltar ao fluxo antigo, use o formato anterior nos trabalhos novos. Reconcilie os trabalhos iniciados no leitor compatível com a política gravada. Aplique revogações em ambos os cadastros enquanto coexistirem.
+
 Identifique a distribuição com `node bin/factory.mjs --version`. O comando lê o [manifesto](../package.json) da cópia em uso. Para retomar registros existentes, confira a [compatibilidade do formato](recovery.md#compatibilidade).
 
 ## Rodar a partir do código

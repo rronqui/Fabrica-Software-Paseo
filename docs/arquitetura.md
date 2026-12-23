@@ -4,6 +4,12 @@
 
 Desde a versão 0.1.0, os papéis descrevem responsabilidades e a escolha de provedor, modelo e esforço fica na configuração da execução. As regras ficam no núcleo Node.js. O Paseo é a única integração da CLI para operar sessões.
 
+## Funcionamento no ambiente do usuário
+
+**A Fábrica deverá funcionar sem depender de isolamento ou de permissões especiais de leitura, escrita e execução.**
+
+O usuário deve poder instalar e operar a Fábrica com as permissões comuns do seu ambiente. O motor deve coordenar tarefas simultâneas e evitar conflitos de escrita sem exigir contas separadas, privilégios administrativos ou ambientes isolados por agente.
+
 ## Quatro termos que mudam a decisão
 
 | Termo | O que significa aqui | Exemplo |

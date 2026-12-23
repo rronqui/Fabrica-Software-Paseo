@@ -1519,3 +1519,191 @@ Registrado na preparação, antes do RED. A coordenação o ratifica junto das l
 **Exclusões e riscos aceitos.** O produto não prova que uma pessoa está diante do terminal. No Windows, o Node não expõe o dono de um arquivo, por isso a separação de contas é verificada pelas condições de perfil do contrato e pela posse da credencial. Executar agentes na mesma conta do operador anula a separação e é proibido pelo guia. Perfil, host ou distribuição comprometidos ficam fora do escopo. Não há confinamento do sistema operacional nem exclusão entre máquinas independentes. A retenção é conservadora e não garante detectar todo dado sensível. A pertinência ao produto depende da leitura do coordenador. O vínculo da entrega Git confia no alvo que o Ship comprovou na entrega, e a conferência do ID em `publish` é feita de forma independente pelo operador. Disponibilidade e limites do GitHub são observações.
 
 **Migração e recuperação.** Sem conversão. Para suspender, o operador deixa de usar `publish`, preserva o registro privado e reconcilia itens `UNKNOWN` ou `PARTIAL` por leitura. Issues não são apagadas, fechadas, reabertas ou editadas. A distribuição anterior não lê o registro e continua operando os runs. [Retorno no contrato](contracts/interface-contract.md#recomendacoes-da-retrospectiva-retorno)
+
+<a id="v011-plan"></a>
+
+## 0.11.0 · Plano de execução declarativa e integração local
+
+**Plano de destino · [Q136 A, rodada 1/2](#v011-q136-plan) · [Q136 A, rodada 2/2](#v011-q136-r2-plan) · [Q137 A, rodada 1/2](#v011-q137-plan).** [Requisitos](spec.md#v011-spec) · [Contrato único §19](contracts/interface-contract.md#v011-contract) · [Dependências e provas](tasks.md#v011-tasks)
+
+### Decisão e fronteiras
+
+Uma única execução contém o grafo e o orçamento da demanda. Reutilizar o coordenador, os papéis, as oito chaves de política, o adaptador e o armazenamento existentes. Distinguir a chave que escolhe o modelo da instância que recebe uma tentativa. Manter os fluxos antigos identificáveis pelo formato. Evitar um segundo orquestrador, uma fila persistente paralela, um daemon de métricas ou uma biblioteca nova de produção.
+
+| Fronteira | Consumidores atuais a conferir | Responsabilidade futura |
+|---|---|---|
+| Entrada | `bin/factory.mjs`, `core/plan-capture.mjs`, `core/routing-schema.mjs`, `core/slice.mjs` | Selecionar versão antes de exigir limites antigos. API e CLI compartilham normalização e validação, distinguindo política computada de dados fornecidos. |
+| Política | `routing-config`, `routing-policy`, `routing-decision`, `routing-query`, `routing-diagnostics` em `core/` | Isolar a leitura de arquivo do cálculo puro. Usar a mesma decisão na prévia estática, simulação, despacho e verificação de recibos, respeitando a disponibilidade de catálogo de cada operação. |
+| Grafo e identidade | `scheduler`, `planning`, `slice`, `routing-stage`, `routing-attempt`, `routing-history`, `routing-reentry`, `routing-chain`, `routing-origin` | Substituir buscas pelo último RED ou GREEN global por busca da instância. Distinguir ação documental, fase da fatia e revisão global. |
+| Persistência | `store`, `routing-config`, `routing-transition`, `routing-recovery` | Verificar a base por formato e escopo. A guarda atual de `isSlice` por nome literal não pode desativar a proteção de uma fatia nomeada. Separar política imutável de estado da onda. |
+| Execução | `execution-identity`, `dispatch`, `routing-dispatch`, `routing-authority`, `routing-operation`, `routing-reconcile`, `adapters/paseo.mjs` | Resolver raiz e workspace por escopo, manter vínculo na recoleta, tratar resposta incerta e controlar abertura e encerramento apenas de recursos temporários próprios. |
+| Integração | `proof`, `review`, `wave`, inventário de qualidade | Um integrador valida manifestos e diário nos dois modos. Prova do autor, prova TAP do núcleo e aceite da revisão são fatos distintos. Incluir autores de propostas sem escrita direta nas restrições de independência. |
+| Observação | `summary`, `progress-projection`, balanço e recibos | Usar telemetria local deduplicada da execução, sem mudar o balanço anterior. Medir ocupação confirmada, repetição, saturação e qualidade. Projetar a causa do bloqueio e a próxima ação por escopo. |
+| Distribuição | Manifesto, instalador, exemplos, guias e skills | Só atualizar comportamento publicado quando houver implementação comprovada. Não incluir perfil pessoal, arquivos operacionais nem planos de desenvolvimento na cópia portátil. |
+
+### Fluxo de dados e consistência
+
+1. Validar uma única captura de cada entrada. Calcular grafo e política sem I/O na função de decisão. A prévia não reserva nem grava. Na abertura persistir a decisão com base, referências e origens auditáveis. Revalidar fontes autorizativas antes de enviar.
+2. O agendador escolhe ondas e ocupa vagas conforme o §19.5. O histórico pode alterar o início de uma execução nova. Não retroalimentar a mesma abertura com medições parciais. A coleta concorrente não pode aplicar duas vezes a mesma transição.
+3. No modo comum, autores produzem dados fora do produto, sem cópia executável. Um integrador aplica e prova cada fatia. Em worktrees, aplicar deltas conferidos na candidata e publicar o resultado aprovado apenas no final. Uma base diferente interrompe a operação. Não tentar uma mescla de texto automática.
+4. Separar recuperação da tentativa de recuperação de arquivos. A primeira consulta o vínculo original. A segunda confere diário, hashes e versão efetivamente encontrada. Nenhum caminho de recuperação cria reserva por conta própria.
+5. Uma falha de qualidade impede promoção. A promoção concluída não dispensa revalidar o conteúdo ao consultar uma entrega histórica. Preservar o material exclusivo até confirmar seu destino.
+
+### Q133 A · causas e fronteiras da correção
+
+Após `v011-q132-b`, o responsável escolheu A para a política 3. O [§19.9](contracts/interface-contract.md#v011-transitions) concentra as transições. A correção deve alcançar produtores, persistência e consumidores da mesma decisão. Os nomes abaixo são módulos de `core/`, salvo a CLI.
+
+| Ponto de falha observado | Mudança planejada e alternativa descartada |
+|---|---|
+| `factory-dispatch.collect` pode retornar o ativo antigo sem observação e só ativar ao receber o primeiro ID. | Classificar a observação antes de projetar o recibo. Aplicar CAS mesmo com ID já conhecido quando a situação muda. Conferir `factory-state`, ocupação em `factory-scheduler`, picos e reconciliação em `factory-wave`. Não transformar perda de contato em autorização para repetir. |
+| `factory-wave.settle` recusa antes de gravar o bloqueio. A validação tardia em `sharedBatch` e `factory-journal.stage` pode perder a atribuição da falha. | Conservar a identificação da proposta da coleta até a conferência do lote. Persistir a recusa antes de retornar, sem aplicar o restante. Fazer `view`, `request`, prova e contadores consumirem o mesmo predecessor. Não descartar a onda nem insistir no terminal recusado. |
+| `factory-cli.collectOperation` reduz falhas da barreira final a conflito ou conserva apenas o erro anterior. | Preservar a classificação tipada do store em leituras, CAS e `routing-absence.confirmRouting`. Conferir o recibo da tentativa publicada e levar o diagnóstico complementar até `bin/factory.mjs` fora do JSON, como em `routing-operation`. Não autenticar por texto. |
+| `factory-journal.takeOver` escreve diretamente o novo dono quando só resta a pendência. | Separar preparação durável de aquisição efetiva. Vincular a transferência à pendência e à geração sob exclusão, mantendo evidência suficiente para reconhecer resíduo próprio após queda. Preservar a escrita real coberta pelo controle de ENOSPC. Um prefixo do registro não comprova propriedade. |
+| A remoção do marcador dentro de `takeover` pode deixar uma reivindicação vazia no caminho ativo. | Retirar a unidade comprovada inteira antes da limpeza. Revalidar o vencedor, o diário e as cópias sob a mesma exclusão de raiz usada na abertura. Jamais expirar por tempo. |
+| `factory-dispatch.terminalInventory` exige que a saída antiga ainda ocupe a fonte. | Conferir a sucessão documentada em `factory-journal` contra grafo, manifestos e inventário. Em `factory-worktree`, distinguir árvore da fatia de candidata integrada. Exigir igualdade direta impediria a sucessão válida. Aceitar só o último hash ocultaria substituições. Conferir separadamente `factory-proof`, revisão, validação e promoção. |
+
+#### Rodada corretiva 2/2 após `v011-q133-a`
+
+O responsável manteve a alternativa A. O [recorte de aceite](spec.md#v011-q133-r2-spec) e a [sequência desta rodada](tasks.md#v011-q133-r2) limitam o delta. A tabela anterior registra o diagnóstico original. Nesta rodada, reutilizar os mecanismos abaixo e manter a regra na [matriz do §19.9](contracts/interface-contract.md#v011-transitions).
+
+| Fronteira | Dependências e decisão de desenho | Risco da alternativa |
+|---|---|---|
+| Observação → checkpoint | Em `factory-dispatch.collect`, reutilizar classificação de `routing-observation`, vínculos de `execution-identity` e decisão de `routing-transition` com as guardas da política 3. Separar a evidência imutável do candidato de cada geração. Revalidar a tentativa em `factory-journal.exclusive` e no CAS sem perder a exclusividade. Manter o tratamento do digest e do estado nativo da política 3. | Repetir consultas pode mudar a evidência. Salvar o objeto antigo perde mudanças do vencedor. |
+| Checkpoint → consumidores | Validar a prova aberta em `factory-state`. Compartilhar a transição entre `collect` e `factory-wave.resume`. Conferir `factory-scheduler`, `factory-optimization`, `wave status`, `summary` e `progress-projection` contra a geração confirmada, distinguindo vaga reservada, pico medido e saturação deduplicada. | Gravar prova só no terminal perde a identidade anterior. Usar `active` como prova conta uma sessão sem confirmação. |
+| Admissão → recibo | Preservar a origem da falha de leitura sob exclusão até `factory-cli.collectOperation`. Separar a releitura de decisão da confirmação do recibo em `confirmRouting` e manter os canais de `bin/factory.mjs`. | Uma leitura posterior bem-sucedida pode ocultar `EIO` ou atribuir à chamada um terminal alheio. |
+| Diário → entrega | Em `factory-journal`, reusar `verifyApplied`, `verifySuccession` e as evidências de `rollback`. Distinguir lotes, prefixos restaurados e vencedores de cada onda. Usar a conferência comum em `terminalInventory` e nas barreiras de `factory-wave.promote`, inclusive recuperação. Confrontar `approval`, `view` e `resume` com a entrega que confirmam. Separar raízes e limpeza de `factory-worktree`. | Olhar só a última linha por caminho esconde a perda do efeito de A. Exigir apenas linhas `COMMITTED` rejeita a restauração lícita de B. |
+| Transferência → limpeza | Em `takeOver` e `retire`, conservar o registro de propriedade até verificar os resíduos na área retirada. Respeitar a ordem de sincronização e os vínculos entre nomes do mesmo arquivo. | Descartar primeiro o marcador perde a evidência. Limpeza por nome pode atingir o sucessor. |
+
+<a id="v011-threat-model"></a>
+
+### Modelo de ameaças (threat-model) · antes de RED
+
+**Ativos e confiança.** Proteger produto e trabalho de terceiros, histórico, propostas, cópias, controle exclusivo, identidade, vagas, orçamento e autorização de entrega. O núcleo decide com base no plano congelado e no checkpoint validado. Respostas do adaptador cruzam a fronteira de autoridade e correlação. Dados de autores cruzam a fronteira de aplicação ao produto. Arquivos locais, registros de posse e candidatas podem mudar entre leitura e efeito. CLI e projeções só comunicam fatos confirmados e códigos públicos.
+
+**Vetores no escopo.** Simular perda ou contradição de sessão, erro forjado ou simultâneo à falha de confirmação, disputa de geração, adulteração de manifesto e conteúdo, troca de arquivo com bytes iguais, lacuna ou inversão de efeitos, queda, disco cheio e retomadas concorrentes. Verificar as barreiras da matriz antes de gravar, reenviar ou promover. Preservar a última evidência íntegra quando faltar confirmação.
+
+**Fronteiras adicionais da rodada 2/2.** Uma resposta positiva de identidade pode coexistir com atividade desconhecida. Uma observação vinculada não autoriza escrever sobre uma geração posterior. Tratar como entradas concorrentes a publicação entre leituras, a perda do CAS e a troca de identidade entre retirada e limpeza. Exercitar falha transitória sob exclusão seguida de leitura íntegra. Entre aprovação, promoção e confirmação, considerar troca de `.data`, omissão de elo e falsa restauração mesmo com a ponta intacta. As provas da rodada devem demonstrar preservação da reserva, da revisão vencedora e do material alheio, além de bloquear a entrega sem cadeia íntegra.
+
+**Limites e riscos residuais.** Não exigir isolamento, privilégios, ACL especial ou Git em `shared`. Permanecem os limites do §19.1 e §19.7 quanto a adulteração coerente pelo mesmo usuário, perda física e atomicidade entre arquivos. Sem rede, registros privados, instalação, publicação ou mudança do perfil, da 0.10.0, do Git do projeto ou do Progress nesta rodada. O piloto real pertence à coordenação em T13.
+
+### Riscos e decisões rejeitadas
+
+Risco alto de implementação por envolver roteamento, gravações no produto, concorrência e mudanças persistidas. Ativos protegidos incluem o trabalho preexistente, o índice Git, as propostas, a autorização do operador, orçamento e evidências. O plano, o repositório, as respostas externas e as medições são entradas a conferir. Um digest verifica consistência, não autentica uma pessoa nem impede processos com a mesma identidade de escrever.
+
+| Falha ou alternativa | Decisão de desenho e prova exigida |
+|---|---|
+| Dois autores editam a pasta comum e um escreve no arquivo do outro | Não descontar a união das escritas. Conferir inventário, autoria, manifesto, revisão e caminho. Injetar escrita direta e troca de conteúdo. |
+| Trabalho local omitido ao criar árvore a partir de HEAD | Modo Git explícito. Conferir original limpo, arquivos novos, dependências e reprodução dos predecessores. Recusar preparação ambígua antes do envio afetado. |
+| Queda, disco cheio ou processo concorrente entre cópia e publicação | Diário exclusivo e verificável, sem substituição silenciosa. Injetar falha antes e após efeitos. Retomar duas vezes. Confirmar bloqueio com preservação diante de divergência. |
+| Perfil adulterado, caminhos redirecionados ou workspace trocado | Leitura estável e comparação canônica, vínculos completos, revogação material e contenção de dados nas saídas. Sem requisito de UID, ACL ou ambiente separado. |
+| Feedback histórico enviesado | Não comparar dezenas de grupos vazios nem escolher outro modelo. Usar apenas ondas observadas e limitar o ganho. Provar retorno à base, ausência de amostra e redução operacional. |
+| Mistura de formatos e dados históricos | Exercitar leitores antigos e novos com registros intactos e perturbados. Preservar revisão e invólucro. Não inferir versão por presença do arquivo novo. |
+
+### Transição e autorização
+
+A migração é manual e comparativa. Preservar a distribuição e o cadastro anteriores. Reproduzir o mapa, conjuntos permitidos, pisos e tetos. Usar `shared` e observação como ponto de partida. Simular os perfis aplicáveis antes de adotar o novo plano. Durante coexistência, revogações devem alcançar os cadastros ainda em uso. Na reversão, apenas novos trabalhos podem voltar ao formato anterior. Reconciliar trabalhos iniciados com uma versão capaz de ler sua política. Não apagar reservas, cópias ou workspaces pendentes.
+
+**Recuperação em Q133 A.** Sem conversão de esquema ou reconstrução presumida de elos ausentes. Ao interromper a adoção, suspender novos envios e consultar o estado com leitor compatível. Conservar intenção, pendência, área de transferência, versões e provas. Reconciliar pelo diário da própria execução antes de continuar. Se o vínculo for ambíguo, manter o bloqueio e encaminhar a evidência para decisão do responsável.
+
+**Autorização de Q133 A à época.** O responsável autorizou o desenvolvimento local de Q133 A. Antes de liberar RED, os leitores independentes de requisitos e arquitetura devem confrontar o delta, consumidores, modelo de ameaças, exemplos e [provas planejadas para a rodada 2/2](tasks.md#v011-q133-r2) com o contrato. Resolver lacunas materiais e registrar os pareceres. Este rascunho não aprova nem inicia a execução. A liberação futura exige todos os aceites, suíte completa, controles de qualidade e evidências de operação real em ambiente autorizado.
+
+<a id="v011-q134-plan"></a>
+
+### Q134 A · replanejamento após `v011-q133-b` · rodada 1/2
+
+Decisão do responsável e revisão na [história funcional](spec.md#v011-q134-spec). Manter no núcleo a [regra única de continuidade](contracts/interface-contract.md#v011-q134-contract). Derivar em memória o que precisa ser comprovado. Um segundo diário, um serviço de reconciliação ou exceções por cenário criariam versões concorrentes da mesma decisão.
+
+| Dependência observada | Mudança planejada e consumidores |
+|---|---|
+| `factory-journal.verifySuccession` começa na revisão preparada, exclui o lote de `draft` e percorre linhas sobreviventes. | Partir da base inicial e dos fatos de `factory-wave.finalizeGlobals`, `completeShared` e `integrate`. Confrontar os efeitos esperados com o diário, inclusive restaurações. Reusar a conferência em `factory-dispatch.terminalInventory` inclusive no caminho direto e em `factory-wave.approval`, `promote` e recuperação, antes e depois de aplicar. |
+| A busca da edição local exige diagnóstico no predecessor imediato. A verificação por arquivo usa o último escritor para decidir também a autorização da correção. | Separar a sequência validada por `factory-state`, `routing-absence`, `request` e `retryAbsent` da reconstrução por raiz e arquivo. Confrontar ambas com aceite RED, provas de fase, onda e revalidação das consumidoras. Na reconfirmação, conferir a retirada por `factory-worktree.cleanup` e o destino preservado. |
+| `factory-dispatch.decideCollection` reaproveita o início de atividade após refutação. | Tratar a validade do intervalo junto com a prova no CAS de `collect` e na retomada. Conferir `observedPeak`, `confirmedPeak`, agendamento e fechamento da onda até `metrics`, `history` e `recommendCapacity` em `factory-optimization`. Comparar prévia e abertura, reserva e projeções. |
+
+**Complemento ao [modelo de ameaças](#v011-threat-model) antes de RED.** Proteger autorização de entrega, edições, identidades, provas e capacidade histórica. Manifestos de autores, observações do adaptador e arquivos mutáveis cruzam a fronteira do núcleo. Um checkpoint legível ou recibo positivo isolado não garante completude. Exercitar supressão integral de lote, troca de cópia com bytes iguais, inversão de efeitos, ausência forjada, correção sem vínculo, revalidação obsoleta, retirada indevida, publicação concorrente e união de intervalos refutados. Permanecem as exclusões e riscos residuais do modelo, inclusive adulteração coerente pelo mesmo usuário e perda física.
+
+**Compatibilidade e recuperação.** Sem migração, nova interface, esquema ou mudança das políticas anteriores. Em divergência, suspender o efeito, preservar versões, diário e recibos e retomar no leitor compatível conforme §19.7. Nunca preencher lacunas pela versão final. Manter os limites de operação local do modelo. Requisitos e arquitetura ainda devem conferir a prontidão conforme a [sequência Q134 A](tasks.md#v011-q134).
+
+<a id="v011-q134-r2-plan"></a>
+
+### Q134 A · continuidade durante a execução · rodada 2/2
+
+Na [revisão da rodada](spec.md#v011-q134-r2-spec), `factory-wave.verifyPrefix` reduz a conferência durante a onda e `resume` pode recuperar arquivos antes dela. Ampliar a reconstrução em memória de `factory-journal.verifySuccession` segundo o [§19.9](contracts/interface-contract.md#v011-q134-r2-contract). Conferir a sequência global antes de separar raízes. Filtrar linhas cedo oculta inversões e alinhar filas por posição mistura correções independentes.
+
+Reusar a conferência em preparação, `completeShared`, `recoverFiles`, integração, provas, recoleta, aprovação e promoção. Coordenar `request`, `factory-worktree.synchronize` e `factory-dispatch.reserve` para que o vínculo seja recuperável antes de qualquer efeito, inclusive se `finishBatch` persistir antes da consulta ao catálogo. Usar o checkpoint e diário existentes. Sem outro motor, serviço, diário, migração ou mudança de interfaces, esquema ou políticas legadas.
+
+**Complemento ao [modelo de ameaças](#v011-threat-model).** Proteger também edições parciais, cópias sincronizadas e saldo. Entre checkpoint, disco e resposta do catálogo, considerar supressão de lote em onda aberta, preparação órfã, transferência antecipada e troca de identidade com bytes iguais. Em dúvida preservar origens e evidências, suspender efeitos e reconciliar pelo §19.7 com leitor compatível. Mantêm-se as exclusões do modelo e a operação com permissões comuns. [Prontidão e provas](tasks.md#v011-q134-r2).
+
+<a id="v011-q135-plan"></a>
+
+### Q135 A · continuidade entre gerações · rodada 1/2
+
+Na [base da decisão](spec.md#v011-q135-spec), `store.checkTransition` protege vínculos de tentativas, mas a reconstrução do diário em `factory-journal.verifySuccession` vê apenas as linhas sobreviventes. Aplicar a [regra comum do §19.9](contracts/interface-contract.md#v011-q135-contract) em duas etapas.
+
+1. Na passagem já feita por `store` para `save`, `read` e `confirm`, derivar em memória a evidência de transição entre gerações. Comparar o candidato serializado ao pai confirmado e conferir a cadeia publicada em `verifyChain`. Associar o resultado ao prefixo exato já verificado, inclusive divergências. Reconstruir após reinício ou descarte do cache. Não guardar objetos mutáveis do chamador nem iniciar outra leitura da cadeia por arquivo.
+2. Em `factory-journal`, combinar essa evidência com a transição em curso sob exclusão e as provas físicas de `verifyPrefix` e `verifySuccession`. Em `sharedPhase` usar o fechamento comprovado para delimitar participantes. Em `factory-wave`, alinhar `completeShared`, `recoverFiles`, `request`, `resume`, `approval` e `promote`. Antes de recuperar a sincronização corretiva, reutilizar as guardas de contexto e `routing-authority.verifyRoutingIdentity` do pedido, além da conferência física de `factory-worktree`. Reconferir geração e vínculo após a consulta. Manter coerentes reserva e recoleta em `factory-dispatch`, validação de estado, CLI e projeções.
+
+Agrupar por digest mistura correções. Examinar só o destino oculta reversões. Recusar toda divergência em `run.save` inviabiliza a inspeção de históricos legíveis. Evitar exceções por cenário, segundo diário ou serviço novo.
+
+**Modelo de ameaças (threat-model) antes de RED.** Complementa o [modelo comum](#v011-threat-model). Proteger edições, cópias, identidades, pendências, intenções e recibo nas fronteiras entre gerações persistidas e cache, entre núcleo e disco e entre adaptador e árvore. Considerar fusão de lotes após reversão, supressão ou permuta de lote inteiro, regressão de estado, cache defasado, queda parcial, troca do workspace com Git intacto e perda de autoridade durante a consulta. Os [controles focais](tasks.md#v011-q135) devem mostrar o efeito único legítimo e a preservação na recusa. Permanecem fora da garantia reescrita coerente de toda a evidência pelo mesmo usuário, falha física e atomicidade entre arquivos.
+
+**Compatibilidade e recuperação.** Sem migração, conversão de registros ou alteração de esquema, contrato público, políticas legadas, perfil ou instalação 0.10.0. Na dúvida, suspender efeitos e conservar versões e pendências. Retomar com leitor compatível após reconciliação conforme §19.7. Sem evidência suficiente, manter bloqueio e encaminhar ao responsável.
+
+<a id="v011-q135-r2-plan"></a>
+
+### Q135 A · guardas de processamento e despacho · rodada 2/2
+
+Para os [dois P1](spec.md#v011-q135-r2-spec), aplicar o [§19.9](contracts/interface-contract.md#v011-q135-r2-contract) nas fronteiras existentes.
+
+- **Processamento.** Em `factory-state.verifyJournalStep`, conferir a transição da tentativa mesmo sem lote aberto. Reusar a passagem de `store.journalEvidence` pela cadeia e a conferência de `factory-journal` na gravação operacional, hoje condicionada à pendência de arquivo. Fazer `verifyParticipants`, `verifyAdvance`, `sharedPhase` e os consumidores de `verifyPrefix` usarem a mesma evidência. Em `factory-wave`, conferir antes de filtrar propostas, preparar, recuperar ou fechar o lote. Conferir também coleta, reserva, aceite e entrega. Filtrar pela ponta perde transições intermediárias.
+- **Despacho.** Em `factory-dispatch.reserve`, reutilizar a conferência de origem de `factory-wave.authorizeSync` e a consulta de `routing-authority.verifyRoutingIdentity` com `uniqueRoot` nas duas barreiras da correção. Derivar o vínculo pelos predecessores mesmo após criar a intenção ou confirmar ausência. Após a reserva, conferir a intenção vigente em vez de exigir que a fatia continue em `stale`. A consulta feita na sincronização pode já estar desatualizada.
+
+**Modelo de ameaças (threat-model) antes de RED.** Proteger propostas, arquivos, provas, saldo e sessões. Entre checkpoint, cache e disco, considerar marcador ou diagnóstico fabricado, conteúdo trocado e omissão de participante durante o lote. Entre núcleo e Paseo, considerar ID ou raiz duplicados e mudança de autoridade durante a consulta ou entre reserva e envio. Os [controles](tasks.md#v011-q135-r2) verificam preservação e recuperação. Mantêm-se os [limites comuns](#v011-threat-model), inclusive perda física e reescrita coerente de toda a evidência pelo mesmo usuário. As consultas não são atômicas com o envio.
+
+Sem novo motor, serviço, diário ou migração. Preservar formato e interfaces. Em dúvida, conservar o prefixo e reconciliar conforme §19.7 com leitor compatível ou restabelecer o vínculo original antes de prosseguir.
+
+<a id="v011-q136-plan"></a>
+
+### Q136 A · autorização por operação · rodada 1/2
+
+Na [base da rodada](spec.md#v011-q136-spec), concentrar as decisões do [§19.9](contracts/interface-contract.md#v011-q136-contract) nas fronteiras que já controlam os efeitos. Uma verificação exclusiva de `resume` ou `request` deixaria outras entradas descobertas.
+
+| Operação | Dependências e consumidores a conferir |
+|---|---|
+| Produzir e consumir diagnóstico | Confrontar `proof.prove`, `factory-proof.testSlice/recordFailure`, `factory-dispatch.terminalFacts/decideCollection` e `factory-wave.blockProposal/proveApplied`. Hoje `factory-state.validateState` confere o digest sem garantir o domínio do código. Reusar a comparação de gerações de `verifyJournalStep` em `store.journalEvidence` e na gravação operacional de `factory-journal.exclusive`. Validar a transição proposta e a história sem nova leitura da cadeia por arquivo. |
+| Desfazer ou avançar | Em `factory-journal`, aplicar a mesma decisão em `verifyPrefix`, `verifySuccession` e antes de qualquer efeito de `rollback`. Cobrir tanto a chamada imediata quanto `recoverFiles → completeShared`, que pode desfazer antes de outra prova. Distinguir `promote` e recuperação da transferência ao destino. Conferir também coleta, processamento de lote, aceite, reentrada, reserva, integração, aprovação e reconfirmação. |
+| Sincronizar, reservar e enviar | Em `factory-dispatch`, condicionar o vínculo à árvore da reabertura em curso. Hoje o filtro por `firstPhase` e `reentryId` em `reserve` deixa de cobrir GREEN após RED. Separar em `authorizeCorrection` a primeira entrada da conferência contínua usada no preparo, em `factory-worktree.synchronize`, na recuperação e nas duas guardas de `reserve`. Reusar `routing-authority.verifyRoutingIdentity` com `uniqueRoot` e o adaptador Paseo existente. Conferir `next`, `request`, `retryAbsent`, aceite RED, limites do agendador e fechamento da reabertura na integração. |
+
+**Modelo de ameaças (threat-model) antes de RED.** Proteger arquivos, provas, recibos, origem da correção, saldo e sessões. Entre checkpoint, cache e disco, considerar diagnóstico impossível com digest recalculado, troca de origem, queda no desfazimento e reversão parcial. Entre núcleo, árvore e adaptador, considerar mudança de fase ou predecessor, ID ou raiz duplicados, troca transitória de autoridade, contexto ou geração durante a consulta e resposta perdida após envio. As consultas não são atômicas com o envio. Mantêm-se os [riscos residuais](#v011-threat-model) de adulteração coerente de toda a evidência pelo mesmo usuário, perda física e falta de atomicidade entre arquivos.
+
+**Compatibilidade e recuperação.** Sem serviço, diário, comando, mudança de esquema ou migração. Preservar interfaces, políticas anteriores, instalação 0.10.0 e operação sem isolamento ou permissões especiais. Suspender o efeito em dúvida, conservar a evidência e reconciliar na origem com leitor compatível conforme §19.7. Recuperado o vínculo, consultar a tentativa antes de prosseguir. [Prontidão e matriz focal](tasks.md#v011-q136).
+
+<a id="v011-q136-r2-plan"></a>
+
+### Q136 A · consumidores e modelo de ameaças (threat-model) · rodada 2/2
+
+Antes de RED, cruzar a [história](spec.md#v011-q136-r2-spec) com a [matriz normativa](contracts/interface-contract.md#v011-q136-r2-contract) e as [provas 1–6](tasks.md#v011-q136-r2). Proteger saldo, sessões, vagas, arquivos, cópias, primeiro resultado e autoridade de aprovação. Separar no núcleo a autorização de um efeito da gravação de um fato vinculado. Validar só na CLI deixaria chamadas internas descobertas. Recusar toda gravação diante de um prefixo divergente ocultaria a refutação.
+
+| Caso e fronteira de confiança | Vetor e ponto de controle |
+|---|---|
+| 1 · adaptador → gerações → despacho | Apagar a invocação entre versões. Cruzar a história de cada intenção em `store.journalEvidence` e `factory-state.verifyJournalStep` com `routing-absence`, inclusive nas etapas globais e ausências intermediárias. |
+| 2 · resposta → diagnóstico → correção | Recalcular digests de um resultado impossível. Compartilhar a semântica de `factory-dispatch.response` e `terminalFacts` com a guarda de consumo, inclusive pareceres, validação, `retryReason` e preparação de árvore. Evitar um segundo parser. |
+| 3 · store → emissor → adaptador | Confundir geração visível com durável ou perder o CAS. Em `factory-journal.exclusive`, distinguir a releitura de `ctx.confirm` da barreira `confirmRouting` sobre o run real. Conferir coleta, desistência, `factory-wave.retryAbsent` e as duas guardas de `reserve`. |
+| 4 · processo de prova → disco → diário | Trocar a base durante o TAP. Reunir `verifySliceBase` e `verifyPrefix` nas barreiras de `rollback`, inclusive nas vias de `recoverFiles`, `completeShared` e `promote`. |
+| 5 · sessão → coleta → histórico divergente | Suprimir conflito ou aproveitar sua gravação para alterar outro fato. Em `decideCollection`, `refute` e `exclusive.save`, comparar a mudança inteira com a geração vigente. Conferir o recibo em `factory-cli.collectOperation`. |
+| 6 · refutação → sessão ativa → agendador | Reter a vaga ou reabilitar o dependente. Cruzar `verifyProcessing`, coleta direta e por `resume`, `recordTerminal`, métricas, revisão, validação e promoção. |
+
+**Migração e recuperação.** Manter §§15 e 19, leitores anteriores e instalação 0.10.0, sem conversão, mudança de esquema, nova CLI, serviço ou diário. Operar sem isolamento ou permissões especiais. Conservar a geração vencedora e reconciliar a tentativa ou a cópia original conforme §19.7 antes de retomar. Permanecem os [limites comuns](#v011-threat-model), inclusive perda física, reescrita coerente de toda a evidência pelo mesmo usuário e falta de atomicidade entre arquivos ou entre consulta e envio.
+
+<a id="v011-q137-plan"></a>
+
+### Q137 A · fronteiras de falha e modelo de ameaças (threat-model) · rodada 1/2
+
+Antes de RED, confrontar a [decisão do responsável](spec.md#v011-q137-spec), o [§19.9](contracts/interface-contract.md#v011-q137-contract) e a [matriz focal](tasks.md#v011-q137). Conservar a arquitetura local. Classificar cada falha onde sua origem ainda é conhecida. A CLI sozinha já perdeu essa informação e um tratamento genérico em `exclusive` alteraria também a coleta e o integrador.
+
+| Ativo e fronteira de confiança | Vetor, controle e consumidores |
+|---|---|
+| 3 · geração, débito e correlação entre emissor, disco e adaptador | Em `factory-dispatch.reserve` e seu `publish`, distinguir as guardas e a posse em `factory-journal.exclusive/save` da publicação por `store.save`. Considerar disputa, erro de E/S e perda de resposta em ambos os lados de `rename`. A releitura observa a geração visível. A barreira `ctx.durable` usa `confirmRouting` e `run.confirm` para conferir durabilidade. Verificar os consumidores de ausência, o retorno de `start` e os recibos de `factory-cli`. Refazer a reserva sobre outra geração poderia consumir saldo outra vez. |
+| 4 · cópias, produto e diário entre processo de prova e retomada sob posse | Uma cópia pode sumir durante o TAP e continuar ausente quando `exclusive` chama `verifySliceBase`, antes de `verifyPrefix`. Interpretar a falta conforme a pendência de arquivo da geração conferida. Preservar as barreiras de posse, identidade e prefixo em `recoverFiles`, reversão e transferência de `promote`. Corrigir só a reversão deixaria a próxima entrada descoberta. |
+| 6 · provas, vagas e encerramento entre adaptador, coleta e agendador | Em `factory-wave.resume` e no ramo sem mudança de `factory-dispatch.collect`, distinguir a observação repetida de uma autorização para consumir o prefixo refutado. Manter `decideCollection`, reconferência da geração e prioridade de contradições. Conferir `view`, `closeIfTerminal`, `recordTerminal` e bloqueio de aceite e promoção. Ignorar exceções no laço esconderia falhas reais. |
+
+**Migração e recuperação.** Sem conversão, novo diário, dependência, comando ou mudança de esquema. Preservar versões legadas e a instalação 0.10.0. Sob permissões comuns e sem isolamento, suspender o efeito duvidoso, preservar arquivos e geração, reconciliar na origem conforme §19.7 e seguir o [guia](docs/propostas/guia-0.11.0.md#v011-q137-guide). Se a evidência continuar insuficiente, manter a pendência. Permanecem os [limites comuns](#v011-threat-model), inclusive perda física, reescrita coerente de toda a evidência pelo mesmo usuário e ausência de atomicidade entre disco e adaptador. A rodada exclui incorporar ou publicar a candidata por iniciativa dos autores.

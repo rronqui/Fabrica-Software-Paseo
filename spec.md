@@ -1383,3 +1383,190 @@ Os IDs AC14–AC23 e T12–T18 desta seção pertencem às recomendações da re
 **Limites.** Uma única label obrigatória e preexistente. Três operações e seis estados visíveis. Ficam fora: criação ou edição de labels, comentários, edição, fechamento ou exclusão de issues, deduplicação por tema entre demandas, publicação automática, mapa no plano, novo agente, nova análise, mudança de branch, PR, alteração do fluxo, das credenciais ou da governança de PRs do Ship, salvo a chamada do preparo e a passagem à triagem do alvo que o Ship já comprovou, credenciais na linha de comando, em variável de ambiente ou em arquivo, persistência no alvo, autorização por ambiente, argumento, arquivo de aprovação ou modelo, e exclusão garantida entre máquinas independentes. Uma raiz movida ou recriada em outro caminho sem a coordenação original é outra origem, fica bloqueada, fora da garantia contra repetição, e não autoriza repetir a publicação. O cadastro de modelos nunca escolhe o repositório nem autoriza publicação.
 
 **Requisitos não funcionais.** Somente APIs nativas do Node. Até 10 s por chamada e 20 s de rede acumulada por tentativa interativa, excluindo o tempo humano. `Retry-After` e limites de serviço geram pendência, sem nova tentativa automática. Registro privado fora da árvore do projeto e da distribuição, sem credenciais. Provas focais offline com `node:test`, dublês, relógio controlado, fatos sintéticos do canal do operador e `fetch` dublê no adaptador, injetados só pela API interna, os três arquivos focais juntos muito abaixo de 25 s no Windows. Saídas sanitizadas, sem credencial, caminho pessoal, evidência bruta ou texto retido. Arquivos em UTF-8 sem BOM. [Modelo de ameaças](plan.md#recomendacoes-da-retrospectiva-ameacas)
+
+<a id="v011-spec"></a>
+
+## 0.11.0 · Política pessoal e execução por fatias
+
+**Especificação de destino · [Q136 A, rodada 1/2](#v011-q136-spec) · [Q136 A, rodada 2/2](#v011-q136-r2-spec) · [Q137 A, rodada 1/2](#v011-q137-spec).** [Contrato §19](contracts/interface-contract.md#v011-contract) · [Plano](plan.md#v011-plan) · [Trabalho e provas](tasks.md#v011-tasks)
+
+### Objetivo e limites
+
+Como operador, quero administrar provedores, modelos, esforços, qualidade, dimensionamento, paralelismo e estratégia em um só arquivo. Para cada demanda, quero informar o trabalho e seus limites, prever a decisão, executar as partes independentes e retomar sem perder alterações ou repetir uma entrega. Quero distinguir capacidade disponível, orçamento de intenções e resultado comprovado.
+
+**A Fábrica deverá funcionar sem depender de isolamento ou de permissões especiais de leitura, escrita e execução.** O fluxo local usa conta comum e funciona em pasta sem Git. Só a escolha explícita de worktrees exige Git e árvores reproduzíveis. A entrega é local, com Paseo como adaptador. Modelos concretos pertencem ao operador. A classificação dos dados e a autorização do trabalho continuam explícitas.
+
+Não incluir implantação, publicação, migração automática, configuração por ID, novos provedores embutidos, escolha automática de ambiente, treinamento, telemetria remota, otimização histórica de modelos, estimativa de fatura ou execução entre projetos. As operações opcionais de outras versões mantêm seus próprios contratos.
+
+**História de retomada · Q133 A.** Após `v011-q132-b`, seis falhas reproduzidas em Windows e Linux afetam a leitura da sessão, a correção do lote, o diagnóstico do checkpoint, duas etapas da transferência de propriedade e a recoleta de prova. Como operador, quero retomar a tentativa certa, corrigir apenas a proposta rejeitada e consultar o que uma fatia comprovou mesmo depois que outra alterou legitimamente a mesma fonte. Preciso distinguir esse resultado histórico da autorização de entregar a versão atual.
+
+O responsável autorizou a alternativa A para desenvolvimento local da política 3. A [matriz do §19.9](contracts/interface-contract.md#v011-transitions) especializa a conferência histórica e conserva o §15 nos demais casos. O rascunho requer revisão independente.
+
+**Continuação autorizada pelo responsável · rodada corretiva 2/2.** Após `v011-q133-a`, na revisão `aaa086e0ec91fa23b38db395539f2aa3a6cfb601170241c1227f40f533fbb937`, a promoção aceitou uma cadeia danificada mesmo após recoleta inconclusiva. Como operador, quero que a coleta informe o que a minha chamada conseguiu confirmar e que a entrega confira a história necessária mesmo quando vou direto a `promote`. Quero também recuperar a onda após a correção de B sem perder a prova legítima de A. O recorte abaixo complementa os mesmos critérios da política 3 e preserva a história anterior.
+
+### Requisitos verificáveis
+
+| ID | Comportamento exigido | Aceites |
+|---|---|---|
+| V11-R01 | Resolver uma política determinística por demanda, com diagnóstico local, compatibilidade e permissões comuns. | 01–04 |
+| V11-R02 | Escolher destinos elegíveis conforme perfil, dados, qualidade, esforço e orçamento. Preservar o vínculo após reserva. | 05–07 |
+| V11-R03 | Validar o grafo e determinar o trabalho mínimo e os limites sem contagem auxiliar. | 08–10 |
+| V11-R04 | Adaptar vagas ao trabalho disponível e usar o histórico real somente para ajustar a capacidade inicial. | 11–13 |
+| V11-R05 | Executar propostas em paralelo no modo comum, com verificação e prova individual pelo núcleo. | 14–15 |
+| V11-R06 | Coordenar worktrees explícitos com identidades distintas, candidata e entrega local controlada. | 16–18 |
+| V11-R07 | Preservar arquivos, recuperar tentativas e impedir sobreposição de integradores. | 19–21 |
+| V11-R08 | Exigir prova integrada e independente, manter rastreabilidade e demonstrar operação portátil. | 22–24 |
+
+### Critérios de aceite da 0.11.0
+
+Cada linha é obrigatória. Um resultado bloqueado só satisfaz o cenário que exige a recusa. Exercitar também o caminho de sucesso.
+
+| ID | Cenário | Resultado observável |
+|---|---|---|
+| V11-AC01 | Validar perfil em Windows e Linux com conta comum, diretório ancestral legítimo redirecionado e projeto sem Git. Variar arquivo ausente, ilegível, trocado na leitura ou dentro do alvo. | O perfil comum funciona sem alterar permissões. Casos inválidos falham antes da abertura, sem buscar a configuração antiga. |
+| V11-AC02 | Variar chaves repetidas ou desconhecidas, nulo, alias cíclico, referência inválida em perfil inativo, excesso de bytes, níveis e itens. | Rejeição determinística com campo ou origem segura. O leitor aceita entradas válidas nos limites inclusivos. |
+| V11-AC03 | Executar prévia, abrir por CLI e API com as mesmas entradas e histórico. Repetir ID, misturar formatos ou selecionar entrega Git. | Mesma política e digest. Prévia sem escrita ou rede, abertura sem sessão. Uma única abertura aceita. Mistura e entrega incompatível rejeitadas. |
+| V11-AC04 | Retomar planos com `options`, políticas 1 e 2 e uma nova política 3. Alterar digest, grafo ou versão. Na política 3, simular falha de leitura ou confirmação após admitir `collect`, inclusive com erro anterior. | Leitores anteriores preservam decisões e recibos compatíveis. Estado inválido ou futuro impede mutação. Nenhuma conversão em lugar. Na coleta admitida, preservar `ROUTING_CHECKPOINT_INVALID` autenticado, `unconfirmed` e saída 1, distinguindo disputa de geração e imitação. |
+| V11-AC05 | Simular as oito atribuições em risco baixo com análise e em risco alto, com esforços distintos de mesma classe. Retirar o preferido e depois o único obrigatório. | A rota completa não muda o perfil baixo. Só `balanced` admite alternativa elegível. `fixed` não reduz esforço. As decisões equivalem às do despacho com os mesmos fatos. |
+| V11-AC06 | Cruzar dados, teto de custo, unidades, autoridades, restrições locais, seletor exato e catálogo incompatível. | Nenhuma preferência amplia autorização. Recusar incompatibilidade estática antes da abertura e indisponibilidade antes da reserva. |
+| V11-AC07 | Editar preferências, faixas, otimização e depois retirar autorização ou reduzir teto efetivo. Repetir tentativa já reservada. | Alterações administrativas não recalculam o histórico. Veto material impede novos envios. Coleta preserva identidade e decisão originais. |
+| V11-AC08 | Abrir grafo A e B independentes, C dependente de ambas. Variar ciclos, dependência ausente, critério descoberto, caminhos equivalentes e recurso exclusivo. | C aguarda a integração de A e B. Grafo inválido é recusado. Conflito de recurso serializa mesmo em worktrees. |
+| V11-AC09 | Variar N entre 1, 5, 6, 15, 16, 30, 31, 60 e 61 nas faixas de referência. Informar `taskCount`. | Limites 20, 20, 40, 40, 72, 72, 144, 144 e faixa ausente. Campo removido é recusado. N deriva exclusivamente do plano. |
+| V11-AC10 | Com 15 fatias completas, aplicar tetos 35 e 36. Com 30 completas, manter limite anterior de 64. Disputar a última margem em dois processos. | Mínimos 36 e 66. Recusar insuficiência sem aumentar limites. Uma única reserva pode vencer e a repetição nunca consome a vaga de uma etapa obrigatória. |
+| V11-AC11 | Começar em três vagas, teto oito, fila suficiente, duas ondas limpas, saturação e retomada. Variar modo estático e vaga única na revisão dupla. | Alvos 3, 4 e 2 sem ajuste duplicado. Estático não aprende. Com uma vaga, completar somente o eixo pendente após a coleta. |
+| V11-AC12 | Comparar quatro e cinco execuções reais elegíveis, picos sustentados de cinco, base três e teto oito. Repetir com teto três e incluir duplicatas e ensaios. | Inícios 3 e 4. Com teto três, iniciar em 3. Ensaios, vagas ociosas e recoletas não contam como amostras novas. |
+| V11-AC13 | Alternar observação, automático e desligado. Injetar saturação, aumento de retrabalho, falha grave e histórico incompleto. | Recomendar sem aplicar na observação. Recuar à base na abertura seguinte quando indicado. Nunca mudar modelo nem reclassificar tentativa iniciada. |
+| V11-AC14 | Receber duas propostas válidas em ordem inversa. Alterar conteúdo após manifesto, caminho, base ou produto durante coleta. | Confirmar hashes e concluir em ordem estável. Divergência impede qualquer escrita do lote no produto e qualquer TAP. Para proposta adulterada, inclusive `payload` divergente na coleta ou antes da aplicação, persistir diagnóstico da tentativa e fatia `blocked`, verificáveis após reabertura. Edição externa do produto continua conflito. O retorno do autor sozinho não constitui prova. |
+| V11-AC15 | Uma fatia apresenta RED por erro de ferramenta ou GREEN inválido. Outra já tem prova válida. | Diagnóstico ligado à reentrada. Restaurar apenas a fase própria comprovada, conservar o teste aceito e o trabalho independente. RED exige falha de asserção prevista. Após AC14, repetir a retomada e corrigir só a rejeitada por `request`. Revalidar a proposta independente preservada, exigir nova prova e concluir sem duplicar aplicação ou envio. |
+| V11-AC16 | Solicitar worktrees sem Git, com base local alterada, dependências ausentes, workspace ambíguo ou caminho trocado. | Nenhuma reserva sobre ambiente inválido. Não mudar implicitamente de modo. Preservar diretórios e trabalho local. |
+| V11-AC17 | Integrar duas árvores com arquivos novos e preparar sucessora. Depois introduzir colisão e falha conjunta apesar de provas individuais verdes. | Sucessora enxerga os dois deltas válidos. Falha bloqueia a entrega e preserva versões. Original intacto antes da publicação local autorizada. |
+| V11-AC18 | Publicar candidata aprovada com workspace preexistente e árvore com pendência. | Inventário final equivalente ao aprovado. HEAD, branch e índice intactos. Somente recursos temporários próprios reconciliados podem ser encerrados. |
+| V11-AC19 | Remover ou corromper uma cópia de base, inclusive sem tarefa literal `slice`. Simular edição de usuário, destino recriado e arquivo novo em conflito. | Bloquear a mutação afetada. Conservar versões divergentes. Ausência de cópia necessária jamais dispensa a verificação. Após transferência de dono, reconferir inclusive identidades das cópias e dos destinos antes de retomar. |
+| V11-AC20 | Interromper antes e depois de cada efeito do diário, inclusive com disco cheio, arquivo aberto e recuperação concorrente. | Retomar idempotentemente ou parar com diagnóstico e material recuperável. Nenhuma restauração cega ou promoção parcial. Na aquisição inicial e ao suceder `pending`, simular ENOSPC antes da criação, com zero e com alguns bytes gravados. Interromper também a retirada de `takeover` morto, inclusive após remover o marcador retirado. Com evidência suficiente, retomadas concorrentes dão uma única integração. Dono ambíguo permanece intacto. |
+| V11-AC21 | Disputar envio, perder resposta, confirmar ausência e repetir coleta de dois RED em fatias distintas. | Identidades separadas, uma intenção por tentativa, incerteza ocupa vaga, ausência definitiva consome intenção e recoleta não duplica efeito. Antes do primeiro terminal, sessão ativa que deixa de ser localizada ou excede o tempo de consulta passa por CAS a `unknown` com `Cannot verify execution`, projeta `uncertain` e sai com 1. Reconfirmar atividade e depois término com a mesma correlação e reserva. Separar contradição de incerteza e preservar terminal histórico. Conferir também AC04 e a recoleta de AC22. |
+| V11-AC22 | Tentar autoaprovação, adulterar teste aprovado, repetir revisão sobre versão obsoleta e alterar base de A com C dependente. | Bloquear aprovação. Revalidar A e C, preservar B comprovadamente independente e invalidar pareceres globais obsoletos. Em cenário distinto, após integrar A e B, a dependente C acrescenta uma exportação na fonte de A e preserva o teste de A. `collect` idêntico do GREEN de A confirma o histórico apenas pela cadeia completa até o inventário atual. Adulteração ou elo ausente deixa a coleta inconclusiva. Conflito terminal tem precedência. Prova obsoleta nunca autoriza promoção. Exercitar `shared` e conferir `worktree`. |
+| V11-AC23 | Executar o mesmo grafo com respostas determinísticas nos dois ambientes em Windows e Linux e piloto autorizado com Paseo. | Resultado funcional equivalente, rastreabilidade completa, sem ajuste de ACL ou privilégios. Medir duração, preparação, ocupação, reservas, reentradas, conflitos e recuperação. |
+| V11-AC24 | Instalar cópia limpa, usar guia com entradas fictícias e migrar manualmente mantendo trabalhos antigos. Inspecionar saídas e testar retorno. | Exemplos reproduzíveis em distribuição compatível, nenhum segredo nas saídas, perfil anterior preservado, execuções reconciliadas pelo leitor correto. |
+
+**Requisitos não funcionais.** Determinismo para entradas iguais, decisões explicáveis, consulta local sem processos por destino, memória limitada por entradas e propostas, ausência de serviço permanente e de dependência de execução nova no modo comum. Nunca descartar evidência única para cumprir meta de latência. Informar cobertura e resultados do piloto antes de afirmar ganhos. Uma análise documental não satisfaz os aceites de execução. Em Q133 A, exigir persistência após reinício, idempotência sob concorrência, diagnósticos sanitizados e o [limite da prova focal da rodada 2/2](tasks.md#v011-q133-r2).
+
+<a id="v011-q133-r2-spec"></a>
+
+### Cenários de aceite da rodada 2/2
+
+| Critérios | Situação e resultado observável |
+|---|---|
+| V11-AC04, V11-AC21 | Uma chamada observa atividade e outra assenta o terminal. A primeira não anuncia sucesso. Na disputa, reaplicar [AC13.4 e §19.9](contracts/interface-contract.md#v011-transitions) ao vencedor com a evidência original, inclusive diante de refutação e conflito de digest. Distinguir leitura genérica após admissão, corrupção autenticada e falha da confirmação final. Preservar canais, saída e efeitos do vencedor. |
+| V11-AC11, V11-AC21 | Confirmar sessão aberta, perder contato, refutar o vínculo e reconfirmá-lo. Conferir ID e prova correlacionada na mesma geração, preservação na incerteza, invalidação na contradição e renovação só por confirmação vinculada. Em `unknown` com saturação comprovada, manter a vaga reservada e contabilizar o evento uma vez mesmo após reinício. |
+| V11-AC15, V11-AC21, V11-AC22 | Em `shared`, aplicar A e restaurar B após falha da prova GREEN. Corrigir B por `request`, integrar a onda e fazer C suceder A. Com restauração comprovada, recoletar A sem repetir trabalho nem eleger a tentativa recusada. Desvio na restauração impede confirmar a cadeia. |
+| V11-AC19, V11-AC21, V11-AC22 | Em ambos os modos, após A e C integrarem a mesma fonte e a revisão atual ser aprovada, adulterar o `.data` de A ou retirar um elo. Promoção direta e promoção após recoleta inconclusiva falham sem entregar. Repetir a conferência antes de confirmar a entrega. Preservar casos íntegros com e sem sucessão e reentradas válidas. |
+| V11-AC19, V11-AC20 | Interromper a transferência de posse e retomar. Depois da retirada sincronizada, limpar `slot` e `interrupted` comprovadamente próprios. Preservar o vencedor e todo material estranho ou ambíguo, inclusive em nova retomada. |
+
+<a id="v011-q134-spec"></a>
+
+### Q134 A · continuidade da execução e da prova · rodada 1/2
+
+Após `v011-q133-b`, o responsável autorizou novo ciclo local da política 3 sobre a revisão `e8dfc54a77b81ee45a142f5d735e20ffc4912610e20f2ae83320b9a113ceb848`. Quatro falhas foram reproduzidas em Windows e Linux. Como operador, quero impedir uma entrega com documentação sem lastro, concluir correções rastreáveis mesmo com tentativas ausentes ou escritas intermediárias e dimensionar a próxima execução só pela simultaneidade confirmada.
+
+Os cenários detalham os 24 aceites existentes. Aplicar o [§19.9](contracts/interface-contract.md#v011-q134-contract) nos dois modos conforme a origem dos efeitos. Preservar os limites anteriores, a recuperação após reinício e a execução com conta comum. O [plano](plan.md#v011-q134-plan) e as [provas focais](tasks.md#v011-q134) delimitam a rodada de risco alto.
+
+| Critérios | Reprodução e resultado exigido |
+|---|---|
+| V11-AC14/19/20/21/22 | Em `shared` com rota completa, `draft` propõe alterar só `spec.md`. Após os dois leitores, uma fatia integrada e aprovação atual, retirar todo o lote documental do diário mantendo checkpoint legível, documentos e recibo. Hoje há entrega indevida. `promote` direto deve sair com 1 sem gravar entrega. Com cadeia íntegra ou conferência `COMPLETE` sem delta, concluir normalmente. |
+| V11-AC15/19/20/21/22 | Em uma fatia `worktree`, a primeira edição GREEN falha na prova. A segunda intenção, de `request`, termina em ausência comprovada por veto antes do envio. A terceira, por `retry-absent`, conclui e passa pela validação. Eliminar o falso `INTEGRATION_CONFLICT`, mantendo três intenções e uma correção. Recusar ausência ou base sem prova. |
+| V11-AC14/15/19/20/21/22 | A e B independentes integram, C depende de A e escreve na mesma fonte. Após reprovação global, corrigir GREEN de A preservando a contribuição de C. Hoje a entrega válida é recusada. Com C revalidada pela prova acumulada e novos pareceres e validação, promover sem repetir B. Sem revalidação de C ou com quebra na sucessão física, recusar. |
+| V11-AC11/12/13/21 | Confirmar A ativa, refutar sua identidade, observar e encerrar B, depois reconfirmar A ativa na mesma fase. O pico esperado é 1 em vez dos 2 registrados hoje, inclusive no histórico elegível. Sobreposição efetivamente confirmada deve continuar medindo 2. |
+
+**Controles pendentes.** Em V11-AC21, publicar X ativo somente na releitura final de uma decisão idempotente sem escrita. A refutação original deve alcançar X sem nova observação. Em V11-AC19/20/21/22, após entrega e retirada legítima efetiva das árvores, reconfirmar o mesmo recibo apenas com história íntegra. Diante de adulteração, preservar a entrega histórica sem confirmá-la nem repetir a transferência.
+
+<a id="v011-q134-r2-spec"></a>
+
+### Q134 A · retomada de uma onda em curso · rodada 2/2
+
+Após o bloqueio técnico e de requisitos de `v011-q134-a`, o responsável autorizou a correção local sobre `b0d4bcbeb0d27a090bc663d2eae90133f7a41adb0b1cb72dadbede0c307a3f8f`. Como operador, quero retomar do último efeito comprovado, mesmo quando só parte da onda terminou, sem perder edições, repetir sessões ou entregar com histórico incompleto. Aplicam-se os mesmos aceites e o [§19.9](contracts/interface-contract.md#v011-q134-r2-contract).
+
+| Critérios | Cenários independentes e resultados |
+|---|---|
+| V11-AC14/19/20/21/22 | Em `shared` completo com `draft` aplicado por `PROPOSED`, retirar o lote documental após abrir RED ou após interromper RED com lote preparado. Mesmo com estado legível, a retomada bloqueia antes de aplicar ou restaurar. Zero nova escrita no produto e zero TAP. Preservar pendências, prefixo aplicado e material de recuperação. |
+| V11-AC14/15/19/20/21/22 | Em `shared`, A e B independentes. GREEN de A passa e B responde `BLOCKED` sem editar. Corrigir B sobre a saída de A. Em outro caso, ambas falham em TAP com `RESTORED`. Corrigir e provar A sozinha, depois B em outro lote. Nos dois casos integrar, recoletar as provas válidas, promover após aprovação e reconfirmar uma única entrega. |
+| V11-AC15/19/20/21/22 | Em `worktree`, A→C→nova A. Interromper a sincronização de A, cair após seu fechamento antes da reserva ou perder o catálogo. Retomar e repetir o pedido autorizado sem duplicar sincronização, reserva ou sessão. Preservar C e a origem. Recusar desvios de vínculo ou revisão. |
+| V11-AC19/20/21/22 | Mover a transferência intacta para antes da integração impede reconfirmar. Em outro ensaio, recriar na árvore de C uma fonte sincronizada de B nunca editada por C, com bytes iguais, impede promover. Manter válidas edições autorizadas e retirada comprovada após entrega. |
+
+Para V11-AC11/12/13/21, preservar os picos corrigidos e comparar prévia e abertura com a mesma janela de cinco execuções elegíveis em cada modo conforme as [provas da rodada](tasks.md#v011-q134-r2).
+
+<a id="v011-q135-spec"></a>
+
+### Q135 A · retomar a operação certa · rodada 1/2
+
+Após o encerramento de Q134 A, o responsável escolheu Q135 A para desenvolvimento local de risco alto sobre `03593d6e848177058bb2fc7aa8d846f3e8a09d4c0bd3edb9bd533f6bce4fa1e1`. Três P1 foram reproduzidos em cópias independentes no Windows e no Linux. Como operador, quero corrigir uma fatia mesmo quando a restauração devolveu os mesmos bytes, retomar apenas na árvore autorizada e poder conferir a entrega sem perder o registro das transferências desfeitas.
+
+| Critérios existentes | Cenário e resultado observável |
+|---|---|
+| V11-AC14/15/20/21/22 | Em `shared`, A1 e B1 independentes falham no TAP de GREEN e voltam a `RESTORED`. A2 solicitada sozinha também falha e é restaurada. B2 válida sobre o mesmo digest hoje encontra `INTEGRATION_CONFLICT` antes da escrita. Retomar deve aplicar e provar só B2. Corrigir A com A3 sobre o resultado de B2, integrar ambas, validar e entregar uma vez após os pareceres. A1, B1 e A2 permanecem no histórico. |
+| V11-AC16/18/19/20/21 | Em `worktree`, após A→C, interromper a sincronização da correção de A já preparada, antes da escrita ou durante a aplicação. Trocar só `workspaceId` na linha `created` de A no adaptador. Hoje a retomada grava quatro linhas sem consultar o Paseo. Vínculo divergente ou indisponível deve preservar a pendência e o prefixo sem escrita, restauração, TAP, reserva ou envio. Com o vínculo restabelecido, concluir uma vez, retomar de novo sem efeito e admitir o mesmo `request` sem duplicação. |
+| V11-AC04/19/20/22 | Em `worktree`, após aprovação e TAP válido na candidata, falhar no TAP do destino em `promote`. Restaurar, promover com sucesso e reconfirmar o mesmo recibo. Omitir do estado legível apenas o lote `RESTORED`, mantendo `COMMITTED`. Hoje há reconfirmação indevida. Exigir recusa de promoção e retomada, conservando arquivos e entrega histórica. Se a lacuna anteceder a entrega, bloquear antes de repetir efeitos. |
+
+Aplicar o [§19.9](contracts/interface-contract.md#v011-q135-contract) com o mesmo resultado em memória e após reinício, com permissões comuns, sem nova varredura por arquivo. A [matriz focal](tasks.md#v011-q135) detalha controles e decisões pendentes.
+
+<a id="v011-q135-r2-spec"></a>
+
+### Q135 A · autorização antes de cada efeito · rodada 2/2
+
+Após `v011-q135-a`, o responsável autorizou a correção local de risco alto sobre `09db6f4a9a7e1b2cf83478520c42cd481deee9af82e5798fd068318d984b4469`. Como operador, quero retomar sem pular uma proposta coletada nem consumir saldo quando a árvore preparada perdeu o vínculo único com o Paseo.
+
+| Critérios existentes | Cenário e resultado observável |
+|---|---|
+| V11-AC04/14/15/19/20/21/22 | Em `shared`, após coletar GREEN válidas de A e B e antes de preparar o lote, marcar só A como processada sem prova, diagnóstico ou efeito. Hoje B é escrita e executa TAP. Com o conteúdo de A intacto ou adulterado, exigir recusa antes de qualquer efeito, preservando propostas e prefixo. Sem alteração, processar A e B em ordem. A mesma garantia cobre RED e proposta documental de `draft`, inclusive durante o lote. |
+| V11-AC16/18/19/20/21 | Em `worktree`, integrar A, depois C dependente, e corrigir A. Interromper a sincronização e concluí-la com `wave resume` sem reserva. Outro ID na mesma raiz de A hoje permite consumir uma intenção. Recusar o pedido enquanto houver ambiguidade. Se o vínculo se perder após a reserva, impedir o envio. Recuperado o vínculo, continuar uma única vez sem repetir sincronização. |
+
+Aplicar o [§19.9](contracts/interface-contract.md#v011-q135-r2-contract) com permissões comuns, inclusive após reinício. A [matriz](tasks.md#v011-q135-r2) distingue os dois P1 demonstrados em Windows e Linux do controle P2 de autoridade.
+
+<a id="v011-q136-spec"></a>
+
+### Q136 A · autorização de reversões e sessões · rodada 1/2
+
+Após `v011-q135-b`, o responsável escolheu Q136 A para desenvolvimento local de risco alto sobre `c2bda3a1907877a9a82c6c4681723812a951a962dfb341e8ddc1855fcd4f7cd6`. Como operador, quero retomar uma onda sem desfazer trabalho por uma falha impossível e corrigir o teste e a implementação na mesma árvore autorizada sem gastar intenções em sessões indevidas.
+
+Os dois P1 foram reproduzidos em Windows e Linux na revisão de origem. Estes cenários refinam os mesmos 24 aceites da política 3 conforme o [§19.9](contracts/interface-contract.md#v011-q136-contract).
+
+| Critérios | Falha observada e resultado exigido |
+|---|---|
+| V11-AC04/14/15/19/20/21/22 | Em `shared`, interromper GREEN com A aplicada antes do TAP e B preparada. Com diagnóstico de prova cujo código é texto, digest correspondente, A bloqueada e intenção de desfazer, a retomada hoje restaura A, escreve B, roda TAP e sai com 0. Exigir saída 1 e prefixo intacto. Uma falha legítima permite restaurar só A, concluir a reversão interrompida e prosseguir com B uma vez. Sem diagnóstico, provar A primeiro. |
+| V11-AC15/16/18/19/20/21/22 | Em `worktree`, após A→C e reprovação global, reabrir RED de A e aceitar a nova prova. Outro ID na mesma raiz de A hoje permite a `request GREEN` consumir uma intenção e iniciar uma sessão. Exigir recusa antes de ambos. Retirado o conflito, concluir GREEN sobre o teste aceito, preservar C e integrar uma vez. Se o vínculo se perder após reservar e antes do envio, conservar a intenção sem iniciar sessão, inclusive na sucessora admissível. |
+
+Exigir a mesma decisão em todas as entradas, com cache ou reinício, permissões comuns e diagnóstico sanitizado. Preservar registros legíveis, recibos e transições legítimas. [Riscos e recuperação](plan.md#v011-q136-plan) · [Provas e pendências](tasks.md#v011-q136)
+
+<a id="v011-q136-r2-spec"></a>
+
+### Q136 A · retomar sem repetir nem perder fatos · rodada 2/2
+
+O responsável autorizou a continuidade local de risco alto após `v011-q136-a` na base `5370947aea1a074ec6624f88c11e4d02630d3e00d05df6e24c494d0874945ffb`. Apesar dos 236 testes aprovados nos dois sistemas, as revisões técnica e de requisitos bloquearam a rodada anterior. A coordenação confirmou as seis falhas por asserção em Windows e Linux.
+
+Como operador, quero saber quando ainda posso repetir um pedido e quando preciso aguardar a sessão original. Se a base desaparecer durante a prova, quero preservar a aplicação pendente. Se uma prova for refutada, quero ver a contradição e liberar as vagas à medida que as sessões terminarem, sem aprovar trabalho obsoleto.
+
+Os números remetem à [matriz de operações do §19.9](contracts/interface-contract.md#v011-q136-r2-contract) e refinam os mesmos 24 aceites da política 3.
+
+| Critérios | Cenários e resultados observáveis |
+|---|---|
+| V11-AC04/15/16/18/19/20/21/22 | **1.** Perda da resposta de GREEN seguida de falsa desistência não permite nova sessão. **2.** Validação negativa com todos os gates aprovados não abre correção RED. Um negativo coerente pode abri-la. **3.** Mesmo retirado o veto, ausência sem confirmação durável não permite novo débito nem envio. Confirmada a ausência legítima e satisfeitas as guardas, admitir uma única sucessora. |
+| V11-AC04/14/15/19/20/21/22 | **4.** Se a cópia de A sumir após o TAP, parar antes de restaurar A ou aplicar B. Com a base recuperada, concluir uma vez. **5.** Com histórico divergente de A, registrar o conflito terminal comprovado de B e conservar sua primeira resposta. **6.** Se a refutação do RED tornar GREEN obsoleto, coletar seu término negativo, liberar sua vaga e encerrar sem sucesso após a drenagem. |
+
+Manter o resultado após reinício, sob disputa e com permissões comuns. Preservar evidências e diagnósticos sanitizados. [Ameaças e recuperação](plan.md#v011-q136-r2-plan) · [Provas e revisão pendente](tasks.md#v011-q136-r2)
+
+<a id="v011-q137-spec"></a>
+
+### Q137 A · reconhecer o efeito de uma tentativa · rodada 1/2
+
+Após `v011-q136-b-check`, o responsável autorizou replanejamento e desenvolvimento local de risco alto na candidata preservada de revisão `5144bcc64b305633a398f62c1ede111714e5e0a1956994d95d013cdc7860ba56`. A coordenação confirmou a identidade da candidata e preservou o original. Os dois eixos apontaram três causas. Segundo a coordenação, os quatro cenários falharam por asserção em Windows e Linux.
+
+Como operador, quero saber quando reconciliar um envio, quando recuperar uma cópia e quais sessões ainda ocupam vagas. Preciso retomar o trabalho sem repetir efeitos nem perder evidência de uma execução refutada.
+
+Na política 3, estes cenários refinam os 24 aceites existentes conforme as [operações do §19.9](contracts/interface-contract.md#v011-q137-contract).
+
+| Critérios | Cenário e resultado observável |
+|---|---|
+| V11-AC04/10/15/20/21 | **3 · Publicação.** Se falhar a gravação da reserva ou da desistência, antes ou depois de ficar visível, indicar conflito de reserva e sair com 1, ressalvada corrupção autenticada. Conservar a geração vencedora e seu saldo. Não repetir a gravação nem enviar por inferência. Depois de invocar, reconciliar a mesma tentativa. |
+| V11-AC14/19/20 | **4 · Base.** Se uma cópia necessária desaparecer durante a prova e continuar ausente na próxima retomada com lote pendente, exigir recuperação já na entrada, sem novo TAP ou efeito no produto. Reposta e verificada a cópia, completar só o que falta, uma vez, nos dois modos. |
+| V11-AC11/15/20/21/22 | **6 · Drenagem.** Após refutação, duas observações incertas de A não impedem registrar o término comprovado de B na mesma retomada em que estiver disponível. De duas vagas ocupadas passar a uma, independentemente da ordem de consulta. Ao terminar A, sem outras pendências, chegar a zero e encerrar sem sucesso uma única vez. |
+
+Exigir resultados estáveis sob reinício, disputa e repetição em Windows e Linux com permissões comuns. Manter diagnósticos sanitizados, compatibilidade e limites de autorização. [Plano e ameaças](plan.md#v011-q137-plan) · [Provas e decisões pendentes](tasks.md#v011-q137) · [Guia](docs/propostas/guia-0.11.0.md#v011-q137-guide)

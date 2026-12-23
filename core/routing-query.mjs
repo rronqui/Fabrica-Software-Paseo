@@ -9,7 +9,8 @@ export function readRoutingQuery(args) {
     if (!args[3] || /^[\\/]{2}/.test(args[3])) throw Error();
     const query = parseRoutingJson(readSource(path.resolve(args[3])));
     fields(query, {
-      version: value => value === 1,
+      version: value => value === 1 || value === 2 && args[0] === 'simulate',
+      ...(query.version === 2 && ['RED','GREEN'].includes(query.assignment) && {sliceId:id}),
       assignment: value => typeof value === 'string' && Object.hasOwn(assignments, value),
       dataClass: id,
     });

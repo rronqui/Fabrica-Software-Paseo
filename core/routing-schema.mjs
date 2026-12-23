@@ -132,6 +132,10 @@ export function readBeginPlan(file, runId, target) {
   try {
     requireValid(!inspectJson(source));
     const plan = JSON.parse(source);
+    if (plan.routing?.version === 2) {
+      requireValid(plan.runId === runId);
+      return parseRoutingJson(input.bytes);
+    }
     validatePlan(plan, runId);
     return plan;
   } catch { throw Error('ROUTING_PLAN_INVALID'); }

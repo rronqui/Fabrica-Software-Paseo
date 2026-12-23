@@ -156,8 +156,36 @@ export class Paseo {
     return projectAuthority(await cli('status'), home);
   }
 
-  async lookupWorkspace(root, id) {
-    return projectWorkspace(await cli('workspace', 'ls', '--background'), root, id);
+  async lookupWorkspace(root, id, { uniqueRoot = false } = {}) {
+    const rows = await cli('workspace', 'ls', '--background');
+    const bound = projectWorkspace(rows, root, id);
+    // A temporary correction must also have a unique canonical directory
+    // in this same listing. Never fall back to the operator's workspace.
+    if (uniqueRoot && resolveListedWorkspace(rows, root).workspaceId !== id)
+      throw routingError('ROUTING_IDENTITY_UNVERIFIED');
+    return bound;
+  }
+
+  async createTemporary(root,beforeCreate) {
+    const rows=await cli('workspace','ls','--background');
+    if (rows.some(row=>row.cwd && !relative(root,row.cwd))) throw Error('Workspace already exists');
+    beforeCreate?.(rows.map(row=>required(row.workspaceId,'workspaceId')));
+    const created=await cli('workspace','create','--isolation','local','--path',root);
+    if (rows.some(row=>row.workspaceId===created.workspaceId)) throw Error('Workspace already exists');
+    return this.lookupWorkspace(root,created.workspaceId);
+  }
+
+  async locateTemporary(root) {
+    return resolveListedWorkspace(await cli('workspace','ls','--background'),root);
+  }
+
+  async archiveTemporary(root,id) {
+    await this.lookupWorkspace(root,id);
+    const sessions=await cli('ls','--global','--all');
+    if (!Array.isArray(sessions)||sessions.some(s=>!s.workspaceId||s.workspaceId===id)) return false;
+    await this.lookupWorkspace(root,id);
+    const result=await cli('workspace','archive','--',id);
+    return result.workspaceId===id;
   }
 
   async resolveWorkspace(root) {
@@ -273,6 +301,9 @@ export class Paseo {
     return {
       ...execution, provider: info.Provider, model: info.Model,
       effort: info.Thinking ?? null, mode: info.Mode ?? null, state, text,
+      // Only an explicit capacity signal from the bound inspect response counts.
+      ...(routed && (info.Saturation === true || info.saturation === true) &&
+        info.Saturation !== false && info.saturation !== false ? { saturation: true } : {}),
       ...(cancelled ? { cancelled: true } : {}),
       createdAt: info.CreatedAt ?? null, updatedAt: info.UpdatedAt ?? null, usage: info.LastUsage ?? null,
     };

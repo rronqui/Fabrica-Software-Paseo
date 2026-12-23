@@ -134,11 +134,13 @@ export async function resolveRoutingWorkspace(adapter, target, root, home) {
   }
 }
 
-export async function verifyRoutingIdentity(adapter, target, root, workspaceId, home, collecting = false) {
+export async function verifyRoutingIdentity(adapter, target, root, workspaceId, home, collecting = false, options) {
   const { authority: expectedAuthority, hostId } = target;
   await verifyAuthority(adapter, expectedAuthority, home);
   try {
-    const workspace = await adapter.lookupWorkspace(root, workspaceId);
+    const workspace = options ? await adapter.lookupWorkspace(root, workspaceId, options) :
+      await adapter.lookupWorkspace(root, workspaceId);
+    if (options?.uniqueRoot) await verifyAuthority(adapter, expectedAuthority, home);
     if (paseoHome() !== home) throw unverified();
     checkWorkspace(workspace, root, workspaceId);
   } catch (error) {

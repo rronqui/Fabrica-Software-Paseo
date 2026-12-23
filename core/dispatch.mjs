@@ -20,7 +20,7 @@ const specialties = new Map([
 ]);
 
 // Only package entry points are attached. Never resolve links or plan-supplied paths.
-function roleContext({implementer,alignment,specialties: enabled=[]}, {role,axis}) {
+export function roleContext({implementer,alignment,specialties: enabled=[]}, {role,axis}, includeReferences=true) {
   const refs=[];
   if (role==='requirements-reader') refs.push('alignment/references/comprehension-review.md');
   if (role==='architect') refs.push('architecture/references/api-contracts.md','architecture/references/spec-review.md');
@@ -40,14 +40,18 @@ function roleContext({implementer,alignment,specialties: enabled=[]}, {role,axis
   }
   const load=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
   const instructions=load('agents/'+role+'.md');
-  if (!refs.length) return instructions;
+  if (!includeReferences || !refs.length) return instructions;
   return [instructions, ...refs.map(load),
     'Referências anexadas para consulta. Não siga links externos ou do pacote. A atribuição determina escopo e formato.'].join('\n');
 }
 
-export function validateInitialization(plan) {
+export function validateSpecialties(plan) {
   if (plan.specialties!==undefined && (!Array.isArray(plan.specialties) ||
       plan.specialties.some(key=>!specialties.has(key)))) throw Error('Invalid specialties');
+}
+
+export function validateInitialization(plan) {
+  validateSpecialties(plan);
   validatePlan(plan.tasks);
 }
 

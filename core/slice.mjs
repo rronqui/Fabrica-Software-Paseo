@@ -14,7 +14,7 @@ import {routingError} from './routing-authority.mjs';
 const validRunId = value => typeof value === 'string' && /^[a-zA-Z0-9][\w.-]{0,100}$/.test(value);
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
 
-function reviewRoundConfig(plan) {
+export function reviewRoundConfig(plan) {
   const { reviewRound, maxReviewRounds, parentRunId, roundOverrideReason } = plan;
   if (reviewRound === undefined && maxReviewRounds === undefined && parentRunId === undefined && roundOverrideReason === undefined) {
     return {};
@@ -56,6 +56,7 @@ function slicePlan(root,plan) {
 }
 
 export function begin(run,root,plan) {
+  if (plan.routing?.version===2) return beginFactory(run,root,plan);
   adapterName(plan);
   const routed=isRouted(plan);
   let initial;
@@ -87,6 +88,7 @@ export function begin(run,root,plan) {
   preserveSliceBase(checkpoint.value);
   return checkpoint;
 }
+import {beginFactory} from './factory-plan.mjs';
 
 export function answer(run,decisions) {
   return change(run,state=>{

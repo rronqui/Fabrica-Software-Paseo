@@ -28,6 +28,7 @@ export function correlatedProof(state, job, identityJobs = state.jobs) {
 // Legacy consumers keep their existing ID rules. Routed consumers require a durable observation.
 export function hasExecutionProof(state, job, identityJobs = state.jobs) {
   if (!routedJob(job)) return !Object.hasOwn(state, 'routing');
+  if (state.routing?.version===3 && (job.refuted || job.stale)) return false;
   // Independent reads of a checkpoint can return distinct objects for the same job.
   const matches = state.jobs.filter(current => current.assignmentId === job.assignmentId);
   if (matches.length !== 1 || !isDeepStrictEqual(matches[0], job)) return false;

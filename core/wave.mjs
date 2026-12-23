@@ -10,6 +10,7 @@ import {routingError} from './routing-authority.mjs';
 import {correctionFields,routedReentry} from './routing-reentry.mjs';
 import {liveStageRevision} from './routing-origin.mjs';
 import {hash} from './routing-schema.mjs';
+import {approval} from './factory-wave.mjs';
 
 const axes=['technical','requirements'];
 const reviewId=axis=>'Review-'+axis;
@@ -281,6 +282,11 @@ export function promote(run) {
 export function status(run) {
   const {value:state}=run.read();
   if (isRouted(state)) validateRoutingHistory(state);
+  if (state.routing?.version===3) {
+    if (!state.delivery) return {status:state.finished?'BLOCKED':'PENDING'};
+    if (inventory(state.root).digest!==state.delivery.revision) return {status:'STALE'};
+    return approval(state);
+  }
   if (state.progress.some(p=>p.blocked)) return {status:'BLOCKED',reason:'Task reentry limit'};
   if (state.green) {
     try {

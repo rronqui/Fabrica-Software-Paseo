@@ -48,6 +48,13 @@ export async function routingDiagnostic(args) {
     return envelope('ROUTING_CHECKPOINT_INVALID');
   }
   const { value: state } = initial;
+  if (state?.routing?.version === 3) {
+    version = 3;
+    const sliceId = request.sliceId ?? 'global';
+    if (request.version !== 2 || request.dataClass !== state.routing.dataClass ||
+        !state.routing.eligibility.some(e=>e.assignment===request.assignment && e.sliceId===sliceId))
+      return envelope('ROUTING_QUERY_INVALID');
+  } else if (request.version !== 1) return envelope('ROUTING_QUERY_INVALID');
   if (isRouted(state) && state.routing.version === 2) version = 2;
   if (!isRouted(state) || state.kind === 'legacy-handoff' || state.alignment?.status !== 'READY' ||
       state.alignment.delivery !== 'local' || !['low', 'high'].includes(state.alignment.risk)) {
@@ -56,7 +63,8 @@ export async function routingDiagnostic(args) {
   let before;
   try {
     before = inventory(root).digest;
-    if (before !== state.baseline.digest) return envelope('ROUTING_STALE');
+    if (before !== (version===3 && (state.delivery || state.routing.parallelism.workspace==='shared') ? state.current : state.baseline).digest)
+      return envelope('ROUTING_STALE');
   } catch {
     return envelope('ROUTING_STALE');
   }
@@ -64,6 +72,11 @@ export async function routingDiagnostic(args) {
     snapshot: state.routing, request, risk: state.alignment.risk,
     scope: { documents: state.documents, tests: state.tests, sources: state.sources },
   };
+  if (version===3) {
+    const sliceId=request.sliceId??'global';
+    input.boundTarget=state.jobs.find(j=>j.routingKey===request.assignment &&
+      j.sliceId===sliceId)?.routingDecision.selected;
+  }
   let decision;
   let error;
   try {
@@ -74,6 +87,7 @@ export async function routingDiagnostic(args) {
       catalog = adapter ? await collectCatalog(adapter, candidates, queries) : { global: 'failed', providers: {} };
     }
     decision = decideRouting({ ...input, catalog });
+    if (version===3) decision.sliceId=request.sliceId??'global';
     error = decision.error;
   } catch {
     error = 'ROUTING_DIAGNOSTIC_FAILED';

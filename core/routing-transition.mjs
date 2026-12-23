@@ -50,10 +50,12 @@ export function routingTransition(value, current, initial, original, stable, evi
 
   job.executionId = confirmedId;
   const candidateState = { ...value, jobs: value.jobs.map(entry => entry === current ? job : entry) };
-  const proof = correlatedProof(candidateState, job);
+  const factory = value.routing?.version === 3;
+  const proof = correlatedProof(factory ? { ...candidateState, root: job.cwd } : candidateState, job);
   const repeat = terminal(current) && Boolean(current.responseDigest);
   // A competing terminal result remains definitive even after invalidation wins the CAS.
-  if (proof && repeat && current.responseDigest !== digest) {
+  if (proof && repeat && (current.responseDigest !== digest ||
+      factory && (current.observedState ?? current.state) !== observation.state)) {
     Object.assign(job, { valid: false, error: conflict, conflictDigest: digest });
     invalidate(job);
     return { job };

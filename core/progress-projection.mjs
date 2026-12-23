@@ -35,6 +35,20 @@ function projection(snapshot) {
 }
 
 export function confirmedSummary(run, snapshot) {
+  if (snapshot.value.routing?.version===3) {
+    const {value,version}=snapshot;
+    const stages=Object.fromEntries(routingStageKeys.map(key=>
+      [key,['RED','GREEN'].includes(key)?Object.create(null):'pending']));
+    for (const {assignment,sliceId} of value.routing.eligibility) {
+      const job=value.jobs.findLast(j=>j.routingKey===assignment && j.sliceId===sliceId);
+      const status=!job?'pending':job.stale||job.refuted?'invalid':
+        ['intent','unknown'].includes(job.state)?'uncertain':job.state;
+      if (sliceId==='global') stages[assignment]=status;
+      else stages[assignment][sliceId]=status;
+    }
+    confirmRouting(run,version);
+    return {version:1,revision:version,stages,promotion:value.delivery?'recorded':'pending'};
+  }
   const result = projection(snapshot);
   confirmRouting(run, snapshot.version);
   return result;
