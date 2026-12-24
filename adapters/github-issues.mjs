@@ -16,6 +16,79 @@ const iso = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(val
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const segment = value => encodeURIComponent(value);
 
+// Check the original RFC 3986 spelling before URL parsing can strip tabs or
+// accept stray percent signs. Only a Link target may be a relative reference.
+function validLinkUri(value, base) {
+  if (/[^a-zA-Z0-9._~:/?#\[\]@!$&'()*+,;=%-]/.test(value) || /%(?![0-9a-fA-F]{2})/.test(value)) return false;
+  const [prefix, scheme, authority] = /^(?:([a-z][a-z0-9+.-]*):)?(?:\/\/([^/?#]*))?/i.exec(value);
+  if (!scheme && !base) return false;
+  if (/^https?$/i.test(scheme) && !authority) return false;
+
+  // Brackets delimit an IP literal in the host. URL parsing checks the IPv6 address.
+  if (authority !== undefined && !/^(?:[^@\[\]]*@)?(?:\[[0-9a-f:.]+\]|[^@:\[\]]*)(?::[0-9]*)?$/i.test(authority))
+    return false;
+  const tail = value.slice(prefix.length);
+  if (/[\[\]]/.test(tail) || tail.indexOf('#') !== tail.lastIndexOf('#')) return false;
+  if (!scheme && authority === undefined && /^[^/?#]*:/.test(tail)) return false;
+  return URL.canParse(value, base);
+}
+
+// RFC 8288 Link values. Consume each URI and quoted string as a unit so their
+// delimiters cannot introduce relations. Only the flag leaves this parser.
+function hasNextPage(link) {
+  if (link === null) return false;
+  const invalid = () => { throw failure('INVALID_RESPONSE', 'listIssues'); };
+  let offset = 0;
+  function take(pattern) {
+    pattern.lastIndex = offset;
+    const match = pattern.exec(link);
+    if (!match) return null;
+    offset = pattern.lastIndex;
+    return match[0];
+  }
+  const token = () => take(/[!#$%&'*+.^_\x60|~0-9A-Za-z-]+/y);
+  const space = () => take(/[ \t]*/y);
+  function parameterValue() {
+    if (link[offset] !== '"') return token() ?? invalid();
+    const quoted = take(/"(?:[^\x00-\x08\x0a-\x1f\x7f"\\]|\\[\t\x20-\x7e\x80-\xff])*"/y);
+    if (!quoted) invalid();
+    return quoted.slice(1, -1).replace(/\\(.)/g, '$1');
+  }
+
+  let next = false;
+  do {
+    space();
+    const target = take(/<[^>]*>/y);
+    if (!target || !validLinkUri(target.slice(1, -1), API)) invalid();
+    space();
+    let hasRel = false;
+    while (take(/;/y)) {
+      space();
+      const name = token();
+      if (!name) invalid();
+      space();
+      let value = null;
+      if (take(/=/y)) {
+        space();
+        value = parameterValue();
+        space();
+      }
+      if (name.toLowerCase() !== 'rel') continue;
+      if (hasRel || !value) invalid();
+      hasRel = true;
+      for (const relation of value.split(/ +/)) {
+        if (!/^[a-z][a-z0-9.-]*$/i.test(relation) && !validLinkUri(relation)) invalid();
+        if (relation.toLowerCase() !== 'next') continue;
+        if (next) invalid();
+        next = true;
+      }
+    }
+    if (!hasRel) invalid();
+  } while (take(/,/y));
+  if (offset !== link.length) invalid();
+  return next;
+}
+
 /**
  * @param {{ host: string, credential: string, fetch?: typeof fetch }} options
  * The fetch implementation is replaced only through this internal API by tests.
@@ -119,13 +192,17 @@ export function createGitHubIssues({ host, credential, fetch: fetchImpl = global
     },
     async listIssues({ owner, repo, label, since, page } = {}) {
       const method = 'listIssues';
-      requireArgs(name(owner) && name(repo) && text(label) && iso(since) && positive(page) && page <= MAX_PAGE, method);
+      const unfiltered = label === undefined && since === undefined;
+      requireArgs(name(owner) && name(repo) && (unfiltered || (text(label) && iso(since))) &&
+        positive(page) && page <= MAX_PAGE, method);
       const { value, response } = await request(method, 'GET', `/repos/${segment(owner)}/${segment(repo)}/issues`, {
-        query: { labels: label, state: 'all', since, per_page: 100, page },
+        query: unfiltered ? { state: 'all', per_page: 100, page }
+          : { labels: label, state: 'all', since, per_page: 100, page },
       });
-      check(Array.isArray(value), method);
+      check(response.status === 200 && !response.headers.has('content-range') &&
+        Array.isArray(value) && value.length <= 100, method);
       const items = value.map(entry => convertIssue(entry, owner, repo, method));
-      return { items, next: /rel="next"/.test(response.headers.get('link') ?? '') };
+      return { items, next: hasNextPage(response.headers.get('link')) };
     },
   };
 }

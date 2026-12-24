@@ -770,10 +770,14 @@ aplicar melhorias automaticamente. O protocolo e os gatilhos têm uma fonte em
 Na triagem nova, passe também `deliveryTarget` com `host`, `repositoryId` e
 `repository` copiados do alvo que o Ship comprovou por leitura autenticada no PR
 da entrega deste run, o mesmo conferido por `verifyTarget`, nunca do
-`.git/config`. Depois de `retro` gravar análise válida, chame uma única vez
-`node bin/factory.mjs retro-issues prepare "ALVO" ID` e apresente o resumo. Não
-chame `publish` nem a abertura de demanda do Ship para isso: a criação de issues
-é do operador humano no canal protegido. Decisão gravada sem vínculo continua
+`.git/config`. Com propostas, confira `followUp` na resposta de `retro`. A CLI
+prepara os itens localmente. Use `node bin/factory.mjs retro-issues prepare "ALVO" ID`
+só para recuperar o preparo. Na entrega direta sem checkpoint, leia `followUp`
+de `validateRetro` e siga o protocolo portátil. Apresente cada item e a próxima
+ação antes de encerrar. Peça decisão explícita por proposta elegível e registre
+no relatório final a decisão ou pendência por item e os links confirmados, sem
+dados privados. Não abra demanda. Só o operador humano pode chamar `publish`
+no canal protegido. Decisão gravada sem vínculo continua
 válida e deixa as propostas `PENDING` com `RETRO_TARGET_UNRESOLVED`. Consulte
 [obter o vínculo da entrega](references/integrated-delivery.md#pós-entrega) e as
 [operações](../docs/cli.md#recomendacoes-da-retrospectiva).

@@ -390,6 +390,30 @@ async function checkRemote(client, net, project, view) {
   } catch (error) { return { code: remoteCode(error) }; }
 }
 
+// Compare only the preview title. The listing never receives proposal content.
+// Lowercase first for capital sharp S and dotted I. Uppercase the rest to fold
+// sharp S and both sigmas, leaving dotless i distinct from ASCII I.
+const normalizedTitle = title => title.normalize('NFC').trim().replace(/\s+/gu, ' ').replace(/ ?\.$/, '')
+  .toLowerCase().replace(/[^\u0131]+/gu, part => part.toUpperCase()).normalize('NFC');
+
+async function checkDuplicate(client, net, { owner, repo }, title) {
+  const expected = normalizedTitle(title);
+  try {
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const result = await net(() => client.listIssues({ owner, repo, page }));
+      if (!plain(result) || !Array.isArray(result.items) || typeof result.next !== 'boolean' || result.items.length > 100)
+        return 'RETRO_NETWORK_FAILED';
+      for (const issue of result.items) {
+        if (!plain(issue) || typeof issue.isPullRequest !== 'boolean' || !text(issue.title)) return 'RETRO_NETWORK_FAILED';
+        if (!issue.isPullRequest && normalizedTitle(issue.title) === expected) return 'RETRO_DUPLICATE_FOUND';
+      }
+      if (net.exhausted()) return 'RETRO_NETWORK_FAILED';
+      if (!result.next) return null;
+    }
+    return 'RETRO_NETWORK_FAILED';
+  } catch (error) { return remoteCode(error); }
+}
+
 async function localItem(origin, runId, proposal, current, marker) {
   const view = await revalidate(origin, runId, current);
   if (view.skipped) throw coded('RETRO_PROPOSAL_UNKNOWN');
@@ -519,6 +543,10 @@ export async function publishRetroIssue(request, deps = {}) {
   if (first.result.state !== 'AWAITING_APPROVAL') return pendingPublish(proposal, first.result.code);
   const project = first.result.project;
   const approved = first.result.preview;
+  const base = draftRecord({ key, origin, runId, proposal, view: first.view, marker, result: first.result, previous: record });
+  const binding = view => JSON.stringify(canonical([view.owner, view.decision.delivery_revision,
+    view.decision.delivery_proof?.proof ?? null, view.decision.delivery_proof?.target ?? null]));
+  const approvedBinding = binding(first.view);
   const grant = await operator.authorizeRead({ host: project.host, owner: project.owner, repo: project.repo, proposal });
   if (!plain(grant) || !text(grant.credential)) return blocked('publish', 'RETRO_READ_DECLINED');
   const net = networkBudget(clock);
@@ -526,10 +554,21 @@ export async function publishRetroIssue(request, deps = {}) {
   try { client = github({ host: project.host, credential: grant.credential, fetch: net.fetch }); } catch { return pendingPublish(proposal, 'RETRO_NETWORK_FAILED'); }
   const remote = await checkRemote(client, net, project, first.view);
   if (remote.code) return pendingPublish(proposal, remote.code);
+  // A decision committed during an asynchronous check takes precedence.
+  const concurrentDecision = () => {
+    let latest;
+    try { latest = store.read(key); } catch { return blocked('publish', 'RETRO_STORE_UNTRUSTED'); }
+    return latest && FINAL.includes(latest.state) ? presentDecision(latest) : null;
+  };
+  const checkNewIntent = async () => {
+    const code = await checkDuplicate(client, net, project, approved.title);
+    return concurrentDecision() ?? (code ? pendingPublish(proposal, code) : null);
+  };
+  const beforeApproval = await checkNewIntent();
+  if (beforeApproval) return beforeApproval;
   const destination = { host: project.host, fullName: remote.repository.fullName, id: remote.repository.id,
     visibility: remote.repository.visibility, actor: remote.actor };
   const decision = await operator.approve({ destination, operation: 'create-issue', proposal, ...approved });
-  const base = draftRecord({ key, origin, runId, proposal, view: first.view, marker, result: first.result, previous: record });
   if (decision === false) {
     const refused = { ...base, state: 'SKIPPED', code: 'RETRO_CONSENT_REFUSED', decision: 'refused',
       decidedAt: iso(clock.now()), preview: null, actor: remote.actor };
@@ -541,26 +580,36 @@ export async function publishRetroIssue(request, deps = {}) {
   if (decision !== true) return blocked('publish', 'RETRO_APPROVAL_CANCELLED');
   const decidedAt = iso(clock.now());
 
-  // Re-read the destination and repeat the local revalidation immediately before the reservation.
+  // Re-read the destination and check the approved item on both sides of the final search.
   const again = await checkRemote(client, net, project, first.view);
   if (again.code) return pendingPublish(proposal, again.code);
   if (again.repository.id !== destination.id) return pendingPublish(proposal, 'RETRO_TARGET_MISMATCH');
   if (again.repository.fullName !== destination.fullName || again.repository.visibility !== destination.visibility ||
     again.actor !== destination.actor) return blocked('publish', 'RETRO_PREVIEW_CHANGED');
-  let second;
-  try { second = await localItem(origin, runId, proposal, current, marker); } catch (error) { return blocked('publish', error.code); }
-  if (second.result.state !== 'AWAITING_APPROVAL') return pendingPublish(proposal, second.result.code);
-  if (!sameName(second.result.project.owner, project.owner) || !sameName(second.result.project.repo, project.repo) ||
-    !samePreview(second.result.preview, approved)) return blocked('publish', 'RETRO_PREVIEW_CHANGED');
-  // Revision, proof, owner or delivery binding changed since the first reading: no publication.
-  const binding = view => JSON.stringify(canonical([view.owner, view.decision.delivery_revision,
-    view.decision.delivery_proof?.proof ?? null, view.decision.delivery_proof?.target ?? null]));
-  if (binding(first.view) !== binding(second.view)) return blocked('publish', 'RETRO_PREVIEW_CHANGED');
+  const recheckApproval = async () => {
+    let latest;
+    try { latest = await localItem(origin, runId, proposal, current, marker); }
+    catch (error) { return blocked('publish', error.code); }
+    const { result, view } = latest;
+    if (result.state !== 'AWAITING_APPROVAL') return pendingPublish(proposal, result.code);
+    if (!sameName(result.project.host, project.host) || !sameName(result.project.owner, project.owner) ||
+      !sameName(result.project.repo, project.repo) || !samePreview(result.preview, approved) ||
+      binding(view) !== approvedBinding) return blocked('publish', 'RETRO_PREVIEW_CHANGED');
+    return null;
+  };
+  const beforeSearch = await recheckApproval();
+  if (beforeSearch) return beforeSearch;
+  const duplicate = await checkNewIntent();
+  if (duplicate) return duplicate;
+  const afterSearch = await recheckApproval();
+  const decided = concurrentDecision();
+  if (decided) return decided;
+  if (afterSearch) return afterSearch;
   // Never reserve without budget left for the single creation request.
   if (net.exhausted()) return pendingPublish(proposal, 'RETRO_NETWORK_FAILED');
 
   const intent = {
-    ...base, revision: second.view.decision.delivery_revision, proof: second.view.decision.delivery_proof?.proof ?? null,
+    ...base,
     project: { host: project.host, owner: project.owner, repo: project.repo, id: destination.id,
       fullName: destination.fullName, visibility: destination.visibility },
     actor: destination.actor, state: 'UNKNOWN', code: 'RETRO_RESULT_UNKNOWN', decision: 'approved', decidedAt,

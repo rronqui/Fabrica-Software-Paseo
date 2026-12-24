@@ -2431,3 +2431,24 @@ O responsável autorizou o [replanejamento e desenvolvimento local](spec.md#v011
 | T11–T12 | Integração, dois revisores e validador independente após T08–T10 | Prova acumulada, suíte completa, confiança Git, Bootstrap, ensaio autorizado 45B sem merge e revisão das cinco issues desde a base. Falta de evidência ou P0/P1 impede entrega. |
 | T13–T16 | Coordenação de entrega após T12 | PR de produto com vínculo principal à #45, matriz e três controles. PR de versão separado, autorização humana do SHA, publicação e conferência dos artefatos. |
 | T17–T18 | Operador após verificação da release | Ativar a instalação preservando configuração e retorno. Conferir integridade, demonstração e prévias antes do encerramento com evidências. |
+
+## Retrospectiva · fechamento e duplicidades
+
+| Etapa | Responsável | Depende de | Prova |
+|---|---|---|---|
+| RT-01 | Coordenação e leitores independentes | Demanda confirmada | Contrato §21, compatibilidade e modelo de ameaças |
+| RT-02 | Autores RED e GREEN de fechamento | RT-01 | RT-AC1 em tests/retro-follow-up.test.mjs, caminho portátil e CLI, sem rede, retenção e ausência de propostas |
+| RT-03 | Autores RED e GREEN de duplicidade | RT-01 | RT-AC2 em tests/retro-duplicates.test.mjs, duplicata prévia e tardia, busca incompleta, criação e repetição |
+| RT-04 | Revisores e validador independentes | RT-02 e RT-03 | Testes acumulados, regressão da retrospectiva e documentação, mesmos arquivos de teste, sem alteração da instalação |
+
+O coordenador mantém o plano operacional fora do produto, confere as evidências e registra resultados pendentes sem confundir o encerramento da retrospectiva com a promoção do produto.
+
+### Correções da 0.11.2
+
+| Trabalho | Responsável | Depende de | Evidência |
+|---|---|---|---|
+| Cobertura da #56 | Autor de testes | Base 0.11.1 | Dois estados do mesmo commit com zero pedidos em tests/ship-legacy-merge.test.mjs |
+| Contrato | Coordenação e leitores independentes | RT-04 | Compatibilidade dos consumidores e classificação da correção |
+| RED de publicacao | Autor RED | Contrato e cobertura da #56 | A05, A07 e A08 com três falhas de asserção distintas em tests/retro-duplicates.test.mjs. A06 cobre limites e ambiguidades de A05 |
+| GREEN de publicacao | Autor GREEN | RED aceito | Mesmos testes aprovados e controles anteriores preservados |
+| Integração | Revisores e validador independentes | GREEN | Regressão acumulada, privacidade, pacote e instalação local. CI Windows e Ubuntu sobre cada PR antes do respectivo merge |

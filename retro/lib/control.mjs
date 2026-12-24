@@ -1,5 +1,6 @@
 // Read-only retrospective control. Commands in descriptions are never evaluated.
 import {createHash} from 'node:crypto';
+import {issuePreview} from './issues.mjs';
 import {readQualityFile, validateQuality} from '../../tdd-orchestrator/lib/quality.mjs';
 
 const HASH = /^[a-f0-9]{64}$/;
@@ -103,6 +104,15 @@ export function triageRetro(root,input) {
   return decision;
 }
 
+function portableRecommendation(proposal) {
+  const {id,priority,success_criterion}=proposal;
+  // Only the filter and title are needed. No issue or marker is registered.
+  const preview=issuePreview(proposal,'0'.repeat(32));
+  if (!preview.ok) return {id,priority,code:preview.code,nextAction:'Revisar em privado.'};
+  return {id,priority,title:preview.title,success_criterion,
+    nextAction:'Confirmar o destino, verificar duplicidades com leitura autorizada e pedir decisão individual.'};
+}
+
 /** Validate an analysis against a complete required decision and current sources. */
 export function validateRetro(root,decision,report,options) {
   try {
@@ -119,7 +129,9 @@ export function validateRetro(root,decision,report,options) {
     requireValue(revision === decision.delivery_revision, 'Decision revision mismatch');
     proofs(root,decision.evidence,'Decision evidence');
     checkAnalysis(root, decision, report);
-    return {ok:true,errors:[]};
+    const result={ok:true,errors:[]};
+    if (report.proposals.length) result.followUp={items:report.proposals.map(portableRecommendation)};
+    return result;
   } catch (error) { return {ok:false,errors:[message(error)]}; }
 }
 

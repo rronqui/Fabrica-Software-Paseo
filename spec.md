@@ -1584,3 +1584,19 @@ A partir da 0.11.0, o operador deve poder sair do rascunho sem ambiguidade no CI
 | #48 | 48A. Comandos compartilhados equivalentes nos READMEs e links e âncoras válidos em todos os guias instalados, inclusive subpastas. |
 
 O aceite da onda funcional é local. O aceite de entrega inclui o ensaio 45B, a diferença consolidada das cinco issues, revisão e validação independentes e os controles do PR. A troca de instalação sucede a publicação verificada.
+
+## Retrospectiva · fechamento e duplicidades
+
+O responsável pela entrega deve apresentar cada recomendação de produto antes de concluir o relatório, inclusive em entregas diretas sem checkpoint de execução Git. O operador decide por item. Um parecer favorável à entrega não aprova publicações.
+
+- RT-AC1. A retrospectiva apresenta as recomendações e a próxima ação antes de encerrar. Com análise válida e propostas, a resposta distingue os itens que precisam de decisão, revisão privada ou reconciliação e os que já têm resultado. Não revelar material retido nem consultar a rede na preparação. Preservar dispensa, recusa e análise sem propostas. A rota portátil exige verificar duplicidades, pedir decisão específica e registrar o resultado no relatório, sem simular um checkpoint.
+- RT-AC2. O publicador confere duplicidades antes da aprovação e da criação. Após consentimento para leitura, pesquisar títulos em issues abertas e fechadas no repositório confirmado, com ou sem label. Coincidência ou busca incompleta impede o envio. Uma nova coincidência após aprovação também impede a reserva. Repetir uma criação confirmada devolve o link sem novo pedido.
+
+### Correções previstas para 0.11.2
+
+Preservar RT-AC1 e RT-AC2 e os registros anteriores. Sem publicação automática, migração, isolamento ou permissões especiais. Aplicam-se os §§18 e 21 do contrato.
+
+- A05 e A06. Bloquear duplicata encontrada na página seguinte mesmo com rel sem aspas ou REL em maiúsculas. Examinar ambas as buscas e interromper diante de lista parcial ou paginação ambígua. Ignorar PRs.
+- A07. Distinguir o i sem ponto na comparação de títulos. Manter as equivalências de acentos compostos e de caixa já aceitas.
+- A08. Recusar proposta alterada durante a consulta final. Sem reserva e sem criação mesmo se a segunda busca não encontrou coincidência.
+- #56. No Ship legado, após consultar os controles, confirmar separadamente agendamento e integração do mesmo PR e commit com zero novos pedidos de merge. Preservar a recusa de mudança de ponta.

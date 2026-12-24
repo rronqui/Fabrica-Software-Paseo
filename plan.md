@@ -1720,3 +1720,17 @@ Manter os consumidores e corrigir os pontos de origem. A mudança de evento evit
 - Proteger os arquivos do usuário e o retorno à versão anterior. Comparar conteúdo com a origem aprovada e testar em destino descartável com conta comum. Preservar a versão instalada até verificar o pacote publicado. Repor os apontamentos anteriores se a troca local falhar.
 
 Sem mudança de esquema, permissões especiais, isolamento obrigatório, migração automática ou serviço novo. Os projetos adotantes com CI já copiado atualizam os eventos manualmente. Na retomada conferir a revisão, os efeitos remotos e as evidências antes de repetir qualquer operação.
+
+## Retrospectiva · fechamento e duplicidades
+
+Na validação portátil o retorno de sucesso não informa que há recomendações. Na CLI a preparação depende de uma segunda ação do coordenador. O publicador reconcilia intenções já gravadas por marcador, mas não detecta título preexistente de outra demanda. Evoluir os pontos de retorno e a verificação de criação existentes. Evitar novo armazenamento ou serviço. O custo adicional da publicação é de até duas leituras paginadas dentro do orçamento vigente.
+
+Duas fatias com escritas disjuntas seguem após os pareceres documentais. A primeira adapta a validação portátil, a CLI e as instruções de encerramento. A segunda adapta o publicador e a listagem no GitHub. Integrar e verificar em conjunto com os testes anteriores, revisão técnica e de requisitos independentes e validação dos dez controles.
+
+Modelo de ameaças. Proteger os dados da análise, a identidade do projeto, o consentimento e os recibos. Não copiar evidências, segredos ou texto retido para prévias. Nenhum acesso remoto na validação ou no preparo. Antes de qualquer busca remota no publicador, verificar canal, autorização de leitura e destino. Resultados remotos podem ser incompletos ou mudar entre leituras. Falha de consulta bloqueia criação. Preservar a recusa, a reserva exclusiva e a reconciliação existentes. Comparação de títulos não detecta paráfrases nem elimina a corrida externa entre leitura final e criação. Nenhuma garantia de isolamento. Retorno ao leitor anterior sem migração de registro.
+
+### Integração da 0.11.2
+
+Para a 0.11.2, o §21 do contrato substitui as orientações anteriores sobre preparo manual e ordem das consultas de publicação. As duas fatias RT anteriores são a base desta correção. Reutilizar a evidência das partes inalteradas e rever o conjunto final. O Ship legado já reconhece os dois estados da #56. Ampliar a matriz de testes sem mudar o fluxo de integração. A preparação local já cabia aos responsáveis TDD e Ship. A resposta opcional followUp dispensa uma segunda ação manual no caminho integrado e conserva decisão, prova, destinatário, recibo e formato persistido.
+
+Na fatia publicacao, o adaptador interpreta Link. O núcleo controla paginação, normalização do título, vínculo da prévia e reserva. Conferir em conjunto porque as três causas compartilham a mesma prova. A página remota não escolhe a origem da próxima requisição. Após a busca, a proposta local pode ter mudado enquanto o operador aguardava. Revalidar antes da reserva e manter os limites de rede. Outra publicação externa ainda pode ocorrer após a última busca. Sem alteração de cadastro, credenciais, dependências ou registro. Em retorno, conservar as intenções para reconciliação pelo leitor compatível e retomar o preparo manual na versão anterior.

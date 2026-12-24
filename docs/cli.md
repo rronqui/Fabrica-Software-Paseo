@@ -196,7 +196,7 @@ Em `ROUTING_STALE`, confira inventário e revisão antes de retomar. Em `ROUTING
 
 ## Recomendações da retrospectiva
 
-Depois de uma análise válida gravada com `retro`, as recomendações de produto podem virar issues no GitHub do projeto atendido. Rode da raiz da distribuição confiável, substituindo `ALVO`, `ID` e `PROPOSTA`:
+Quando `retro` grava uma análise com propostas, confira `followUp`. O preparo é automático e local. Use `prepare` para recuperar uma interrupção ou preparar uma análise anterior. Os comandos abaixo são operações independentes. Rode da raiz da distribuição confiável, substituindo `ALVO`, `ID` e `PROPOSTA`:
 
 ```sh
 node bin/factory.mjs retro-issues prepare "ALVO" ID
@@ -231,3 +231,13 @@ A saída é uma única linha JSON com `version`, `operation`, `status` (`ok`, `s
 | `RETRO_RESULT_UNKNOWN`, `LABEL_REPAIR_REQUIRED`, `RETRO_CONSENT_REFUSED`, `RETRO_PROPOSAL_UNKNOWN` | Resultado incerto, label omitida, recusa registrada ou proposta inexistente. Veja a [recuperação](recovery.md#recomendacoes-pendentes). |
 
 Mensagens não trazem credencial, caminho pessoal, evidência nem texto retido. [Regras e códigos](../contracts/interface-contract.md#recomendacoes-da-retrospectiva-contrato)
+
+## Encerramento da retrospectiva
+
+Quando a chamada retro grava uma análise com recomendações, confira followUp antes de encerrar. A CLI prepara os itens localmente. Se houver pendência de preparo, use a operação de recuperação indicada em [recomendações da retrospectiva](#recomendacoes-da-retrospectiva). Não repita um envio incerto. Apresente os itens ao operador, peça uma decisão por proposta e informe no relatório o estado de cada uma e os links confirmados. O preparo não publica. A recusa e a opção de manter um item privado devem ser respeitadas.
+
+No canal do operador, publish verifica títulos de issues abertas e fechadas antes de pedir a aprovação e novamente antes de reservar. RETRO_DUPLICATE_FOUND impede a criação. Confira a issue existente e registre o link somente se corresponder à recomendação. Busca incompleta também impede criar. Títulos diferentes podem tratar do mesmo assunto. Revise o escopo antes de aprovar.
+
+Para uma entrega portátil sem checkpoint, use o retorno followUp da validação positiva. Confirme o destino da entrega e confira possíveis duplicatas com leitura autorizada. Apresente somente o título e o critério seguros. Solicite aprovação individual e registre o link confirmado ou a pendência no relatório privado da entrega. Não invente um run nem uma aprovação para usar o registro integrado.
+
+Se qualquer página indicar título equivalente, `RETRO_DUPLICATE_FOUND` mantém a proposta pendente. Confira a issue existente antes de decidir o próximo passo. Uma busca incompleta também impede a criação. Se a recomendação mudar durante a consulta final, `RETRO_PREVIEW_CHANGED` exige revisar a nova prévia antes de aprová-la. Se já houver intenção incerta, use a reconciliação prevista sem repetir a criação.

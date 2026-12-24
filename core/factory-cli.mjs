@@ -107,6 +107,38 @@ async function collectOperation(run,snapshot,args) {
   return receipt;
 }
 
+const retroActions={
+  AWAITING_APPROVAL:'Solicitar decisão individual ao operador no canal protegido.',
+  PENDING:'Resolver a pendência e retomar retro-issues prepare.',
+  SKIPPED:'Respeitar a recusa registrada.',
+  UNKNOWN:'Reconciliar por leitura, sem repetir o envio.',
+  PARTIAL:'Reparar a label e reconciliar a mesma issue.',
+  CONFIRMED:'Registrar o link confirmado no relatório.'
+};
+
+// Keep the decision and private checkpoint separate from the CLI response.
+export async function retroOperation(run,request) {
+  const decision=triage(run,request);
+  const proposals=request.analysis?.proposals;
+  if (decision.decision_status!=='COMPLETE' || !decision.required || !proposals?.length) return {decision};
+
+  let prepared;
+  try {
+    const {prepareRetroIssues}=await import('./retro-issues.mjs');
+    prepared=await prepareRetroIssues({root:run.projectRoot,runId:run.runId});
+  } catch {
+    prepared={status:'blocked',error:'RETRO_ANALYSIS_UNAVAILABLE',items:[]};
+  }
+  const items=proposals.map(({id,priority})=>{
+    const item=prepared.items.find(entry=>entry.proposal===id);
+    const {state,code,preview,issue}=item ?? {state:'PENDING',code:prepared.error};
+    const nextAction=code==='RETRO_REVIEW_REQUIRED' ? 'Revisar em privado.' : retroActions[state];
+    return {proposal:id,priority,state,code,nextAction,
+      ...(preview && {title:preview.title}),...(issue && {issue})};
+  });
+  return {decision,followUp:{status:prepared.status,error:prepared.error,items}};
+}
+
 export async function factoryOperation(run,command,args,snapshot=run.read()) {
   const [arg,second,third]=args;
   const result={version:1,operation:command,status:'ok'};
@@ -119,8 +151,9 @@ export async function factoryOperation(run,command,args,snapshot=run.read()) {
       return snapshot.value;
     }
     if (command==='retro'&&args.length===1) {
-      const decision=triage(run,input(arg));
+      const {decision,followUp}=await retroOperation(run,input(arg));
       ensure(decision.decision_status!=='INCOMPLETE');
+      if (followUp) result.followUp=followUp;
       return result;
     }
     return await exclusive(run,async ctx=>{
