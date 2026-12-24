@@ -3,6 +3,7 @@ import { isMainThread, workerData } from 'node:worker_threads';
 import { join } from 'node:path';
 import fs from 'node:fs';
 import { inventory, openRun } from '../core/store.mjs';
+import { digest } from '../core/factory-config.mjs';
 import { recordFailure } from '../core/factory-proof.mjs';
 import { hash, put, project, read } from './v011-config.test.mjs';
 import { collect, green, original, phase, product, propose, reviewAndValidate, sharedGreen, wrong } from './v011-integration.test.mjs';
@@ -125,14 +126,37 @@ function contradiction(f, job) {
   return collect(f, job);
 }
 
+// Só a abertura descartável usa a política antiga. A próxima CLI inicia
+// sem o cache da geração escrita por begin.
+function beginLegacy(f) {
+  f.mock.dist = project;
+  try { f.begin(); }
+  finally { delete f.mock.dist; }
+  const file = join(f.runDir, 'checkpoints/1/checkpoint.json');
+  const { checksum, ...record } = JSON.parse(read(file));
+  const { integrity, transition, ...state } = record.value;
+  const { digest: previous, autonomy, ...policy } = state.routing;
+  assert.equal(policy.rule, 2);
+  policy.rule = 1;
+  state.routing = { ...policy, digest: digest(policy) };
+  record.value = { ...state, integrity: hash(JSON.stringify(state)) };
+  put(file, { ...record, checksum: hash(JSON.stringify(record)) });
+}
+
 function conflict(f, divergent) {
-  rollback(f, false);
+  rollback(divergent ? { ...f, begin: () => beginLegacy(f) } : f, false);
   const run = openRun(f.root, f.runId);
   const { value, version } = run.read();
   const [a, b] = value.jobs.filter(j => j.routingKey === 'GREEN');
+  assert.equal(value.routing.rule, divergent ? 1 : 2);
   if (divergent) {
     recordFailure(a, 'PROOF_FAILED', 'inexistente');
     run.save(value, version);
+  } else {
+    const changed = structuredClone(value);
+    recordFailure(changed.jobs.find(j => j.assignmentId === a.assignmentId), 'PROOF_FAILED', 2);
+    assert.throws(() => run.save(changed, version), /ROUTING_CHECKPOINT_INVALID/);
+    assert.deepEqual(run.read(), { value, version });
   }
   const before = f.state(), unchanged = effects(f, before);
   if (divergent) assert.deepEqual(before.jobs.find(j => j.assignmentId === a.assignmentId), a);

@@ -56,6 +56,14 @@ As duas sessões são um exemplo. O fluxo pode usar o mesmo provedor em instânc
 | Persistência | Mantém checkpoints versionados, sintetiza resultados e permite consultar o histórico importado. | [Armazenamento](../core/store.mjs) · [Síntese](../core/summary.mjs) · [Importação](../core/legacy.mjs) |
 | Entrega | Verifica a passagem para Git e a triagem pós-entrega. | [Passagem](../core/handoff.mjs) · [Ship](../ship/SKILL.md) · [Retrospectiva](../core/retro.mjs) |
 
+### Condução local por geração
+
+Na abertura de um plano local v2 por `run` ou `begin`, a política v3 registra a regra 2 e o teto de autonomia. O [condutor](../core/factory-run.mjs) consulta a fase, as pendências e a próxima ação. O [agendador](../core/factory-scheduler.mjs) conserva a seleção por dependências, recursos e vagas. Sob exclusão, o núcleo reconfirma a geração, os vínculos, a revisão e a política vigente antes de produzir efeitos. Se outro processo avançou, relê a geração vencedora. O diário protege a aplicação dos lotes.
+
+A [recuperação](../core/factory-recovery.mjs) separa a causa comprovada da permissão para agir. A intenção durável mantém a vaga enquanto houver incerteza. O condutor libera a exclusão durante a espera e antes de atualizar o [Progress](../adapters/progress.mjs). O [relatório](../core/factory-report.mjs) usa as transições confirmadas até o corte da leitura. A projeção não cria checkpoints e o histórico de capacidade continua separado por regra.
+
+Em `shared`, os autores entregam propostas e o núcleo confere as escritas com permissões comuns. `worktree` é opcional. Esse controle detecta divergências observáveis e pressupõe máquina e operador confiáveis. Um processo com os mesmos direitos pode ler provas locais ou alterar o ambiente. Consulte as [fronteiras de confiança](../plan.md) e o [contrato](../contracts/interface-contract.md) §22.
+
 ### Como uma atribuição legada atravessa o sistema
 
 Considere o teste do [exemplo de filtro](paseo.md). `ativos-1` é o `runId` da demanda. A tarefa `slice` recebe a atribuição `SliceRED`. O agente escreve `ativos.test.mjs`. O campo `executionId` identifica a sessão criada no Paseo. Uma nova tentativa recebe outra identidade. O hash da revisão associa o resultado aos arquivos observados.
@@ -78,7 +86,7 @@ As provas históricas valem para os ambientes e as tarefas registrados. A elegib
 | [Paseo Desktop](https://paseo.sh/docs) no Windows | Integração legada exercitada com a versão 0.21.2 | Catálogo, espaços locais, envio, coleta, retomada, revisão e validação em demandas acompanhadas. Ver [histórico de execução](execucao.md#g1-aprovado-no-escopo-local-da-f1). |
 | Paseo em outro sistema | Caminho de CLI previsto pelo adaptador | Fora do Windows, ele chama `paseo` pelo PATH. CI no Ubuntu e ensaios no WSL não comprovam o ciclo completo com o daemon e todos os provedores nesses sistemas. |
 | T3 Code e Orca | Sem integração de sessões com a Fábrica | Os guias podem ser consultados nesses ambientes. A CLI continua usando Paseo para operar sessões. |
-| Terminal sem Paseo | Operações locais | Instalação, versão, abertura e leituras como `status`, `summary` e `balance`. Diagnósticos que consultam o catálogo e operações de sessão dependem do adaptador. |
+| Terminal sem Paseo | Operações locais | Instalação, versão, abertura manual, `resume` em `manual` e leituras como `report`, `status`, `summary` e `balance`. Diagnósticos que consultam o catálogo e operações de sessão dependem do adaptador. |
 
 ### Harnesses e provedores
 

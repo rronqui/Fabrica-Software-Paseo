@@ -8,6 +8,7 @@ import { canonicalJson, inside, loadDefaults, normalizer, readSource } from './r
 
 export const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 export const digest = value => sha(canonicalJson(value));
+export const autonomyModes = Object.freeze(['manual','advance','recover']);
 export const positive = n => Number.isSafeInteger(n) && n > 0;
 export const text = v => typeof v === 'string' && !!v.trim();
 const decision = v=>fields(v,{question:text,answer:text});
@@ -32,7 +33,8 @@ function profile(p) {
 }
 
 export function validateConfig(config) {
-  const { profiles, sizing, parallelism, optimization, ...registry } = config;
+  const { profiles, sizing, parallelism, optimization, autonomy, ...registry } = config;
+  ensure(!Object.hasOwn(config,'autonomy') || autonomyModes.includes(autonomy),'CONFIG_INVALID');
   validateRegistry(registry, key => path.isAbsolute(key) && path.resolve(key) === key);
   ensure(!registry.preferByAssignment && registry.restrictions?.capacity);
   fields(profiles, { low: profile, high: profile });

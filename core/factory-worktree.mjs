@@ -150,11 +150,13 @@ export async function prepareTree(ctx,adapter,id) {
   const token=randomUUID();
   const cwd=path.join(path.dirname(state.root),'.fabrica-'+token);
   ensure(path.dirname(cwd)!==state.root && !fs.lstatSync(cwd,{throwIfNoEntry:false}),mismatch);
+  ctx.beforeEffect?.('ordinary');
   tree={id,cwd,token};
   state.trees.push(tree);
   state.pending.push({kind:'workspace',id:token,reason:mismatch});
   ctx.save();
   ensure(fs.realpathSync(git(state.root,'rev-parse','--show-toplevel'))===state.root,mismatch);
+  ctx.beforeEffect?.('ordinary');
   git(state.root,'worktree','add','--quiet','--detach',cwd,state.origin.head);
   bindTree(ctx,tree);
   synchronize(ctx,tree);
@@ -168,11 +170,15 @@ async function createWorkspace(ctx,adapter,tree) {
   const target=state.routing.policy.targets.find(t=>state.routing.eligibility.some(e=>e.targets.includes(t.id)));
   const home=paseoHome();
   ensure((await adapter.authority()).authority===target.authority,mismatch);
+  ctx.beforeEffect?.('ordinary');
   const ws=await adapter.createTemporary(cwd,ids=>{
+    ctx.beforeEffect?.('ordinary');
     tree.creation={authority:target.authority,hostId:process.env.FABRICA_ROUTING_HOST_ID,existing:ids.map(sha)};
     ctx.save();
+    ctx.beforeEffect?.('ordinary');
   });
   await verifyRoutingIdentity(adapter,target,cwd,ws.workspaceId,home);
+  ctx.beforeEffect?.('ordinary');
   tree.owned=true;
   ensure(ws.cwd===cwd && !state.trees.some(t=>t.workspaceId===ws.workspaceId),mismatch);
   tree.workspaceId=ws.workspaceId;
@@ -208,6 +214,7 @@ export async function reconcileWorkspaces(ctx,adapter) {
       !state.trees.some(t=>t!==tree && t.workspaceId===ws.workspaceId) &&
       (!tree.workspaceId || tree.workspaceId===ws.workspaceId),mismatch);
     await verifyRoutingIdentity(adapter,{authority},tree.cwd,ws.workspaceId,home);
+    ctx.beforeEffect?.('ordinary');
     verifyTree(tree);
     ensure(!state.delivery && !git(tree.cwd,'ls-files','--others','--ignored','--exclude-standard'),mismatch);
     tree.workspaceId=ws.workspaceId;

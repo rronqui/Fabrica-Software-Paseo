@@ -24,10 +24,27 @@ O Paseo gerencia as sessões. A Fábrica coordena o trabalho entre elas, define 
 
 Use a [instalação verificada](docs/installation.md#manter-uma-cópia-separada) ou execute a CLI na raiz da distribuição. Consulte `node bin/factory.mjs --version` para conferir a versão do [manifesto](package.json).
 
+Para planos locais v2, siga o [ensaio por fatias](#abrir-e-retomar-uma-demanda-por-fatias). Para o roteiro com `routing: {}`, siga estes passos.
+
 1. Rode a [demonstração offline](#primeira-demanda) e prepare a primeira solicitação no projeto atendido.
 2. Abra um run de teste com o [ensaio roteado](#ensaio-roteado). Para usar a rota em trabalho autorizado, adapte o [plano distribuído](examples/plano-roteado.json) com `routing: {}` e prepare o [cadastro protegido](docs/installation.md#proteger-o-perfil-e-a-configuração) em `~/.config/fabrica/routing.json`.
 3. Para conferir a seleção no run autorizado, prepare a entrada no formato da [consulta fictícia](examples/consulta.json) e execute `node bin/factory.mjs routing simulate "ALVO" ID "CONSULTA.json"`, com a raiz, o ID e a consulta do run. A simulação mostra a escolha hipotética e pode consultar o catálogo, sem reservar ou iniciar trabalho. Em caso de saída 1, leia `error` no JSON e siga o [diagnóstico da CLI](docs/cli.md#simular-e-configurar-o-envio). `modeVerification: "unverified"` indica que o catálogo não confirmou o ID do modo. Confira o ID antes de enviar. [Contrato de decisão](contracts/interface-contract.md#v090-routing-decision)
 4. Antes do [primeiro envio](docs/cli.md#primeiro-envio), confirme autorização e workspace. Consulte o [estado e a retomada](#estado-e-retomada) para acompanhar o trabalho.
+
+### Abrir e retomar uma demanda por fatias
+
+Para ensaiar sem sessões, prepare o [cadastro de ensaio](docs/installation.md#configurar-a-condução-local) e uma pasta descartável com `filtro.mjs`. Use o primeiro bloco JSON do [guia](docs/propostas/guia-0.11.0.md#cadastro-fictício-para-uma-nova-instalação) como `~/.config/fabrica/factory.json` em um perfil de teste para preservar o cadastro de uso diário. O [plano local v2](examples/plano-012.json) usa dados sintéticos. Na raiz da distribuição, substitua `ALVO` pela pasta de teste. Confira se a prévia indica `manual` antes de abrir.
+
+```sh
+node bin/factory.mjs config preview "ALVO" "examples/plano-012.json"
+node bin/factory.mjs run "ALVO" "examples/plano-012.json"
+node bin/factory.mjs resume "ALVO" simples-012
+node bin/factory.mjs report "ALVO" simples-012
+```
+
+Sem `autonomy` em `factory.json`, o padrão é `manual`. `run` abre uma vez e para antes de reservar trabalho. `resume` só consulta o ID nesse modo. Confira `result.nextAction` e use `report` para ler a última geração confirmada, inclusive após uma interrupção.
+
+Em trabalho autorizado, `advance` acompanha as etapas ordinárias e `recover` também permite correções comprovadas dentro dos limites. Respostas a requisitos, aceite independente de RED e promoção local exigem decisões explícitas. Confira a [operação pela CLI](docs/cli.md), o [Progress opcional](docs/paseo.md#acompanhar-uma-demanda-por-fatias) e a [exportação F9](docs/metrics.md). A entrega local mantém o Ship e a publicação sob autorização separada.
 
 <a id="preferencia-por-atribuicao"></a>
 
@@ -159,7 +176,7 @@ O [catálogo de 42 capacidades](docs/catalogo.md) distingue os procedimentos con
 | Delegação | [Paseo](https://paseo.sh/docs) e provedor configurado. Há ensaios acompanhados com Codex e OpenCode no Windows. |
 | Entrega pelo GitHub | Git, GitHub CLI autenticada, Actions e proteções configuradas para o destino. |
 
-A CLI coordena uma mudança de comportamento por demanda com testes Node `*.test.mjs`. O Paseo é o único adaptador incluído. A [adoção comprovada](docs/execucao.md) cobre demandas locais acompanhadas. Para instalar em outra pasta ou conferir outros ambientes, consulte o [guia de instalação](docs/installation.md) e a [matriz de compatibilidade](docs/arquitetura.md#compatibilidade).
+A CLI coordena uma ou mais fatias por demanda local com testes Node `*.test.mjs`. O Paseo opera as sessões. A [adoção comprovada](docs/execucao.md) cobre demandas locais acompanhadas. Para instalar em outra pasta ou conferir outros ambientes, consulte o [guia de instalação](docs/installation.md) e a [matriz de compatibilidade](docs/arquitetura.md#compatibilidade).
 
 <a id="f8--operação-e-recuperação"></a>
 <a id="f9--balanço-de-ciclos"></a>
@@ -176,7 +193,7 @@ A CLI coordena uma mudança de comportamento por demanda com testes Node `*.test
 
 ### Estado e retomada
 
-Substitua `ALVO` pela pasta original e `ID` pelo identificador da demanda. No legado, confira `handoff.nextAction` e `current.status`. Para runs roteados, siga a [retomada na CLI](docs/cli.md#revisar-e-retomar).
+Substitua `ALVO` pela pasta original e `ID` pelo identificador da demanda. No legado, confira `handoff.nextAction` e `current.status`. Na regra 2, use `resume` pelo ID original. Para a rota com `routing: {}`, siga a [retomada na CLI](docs/cli.md#revisar-e-retomar).
 
 ```sh
 node bin/factory.mjs summary "ALVO" ID

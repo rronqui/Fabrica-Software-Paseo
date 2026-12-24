@@ -2,7 +2,19 @@
 
 [Início](../README.md) · [Catálogo](catalogo.md) · [Arquitetura e compatibilidade](arquitetura.md) · [Releases](releases.md)
 
-Este tutorial preserva a rota legada com planos que usam `options` e a CLI coordenadora estável 0.8.0. Para usar o roteamento da candidata, siga o [roteiro vigente](../README.md#uso-vigente) e a [referência da CLI](cli.md#matriz-de-comandos).
+Para escolher o fluxo, consulte o [roteiro vigente](../README.md#uso-vigente) e a [referência da CLI](cli.md#matriz-de-comandos).
+
+## Acompanhar uma demanda por fatias
+
+No [ensaio manual](../README.md#abrir-e-retomar-uma-demanda-por-fatias), consulte `report` localmente. Para acompanhar sessões autorizadas em `advance` ou `recover`, confirme o host, a classe de dados e o workspace conforme a [CLI](cli.md). O Progress é opcional.
+
+1. Na pasta do alvo, confira em `paseo-progress show` a raiz, o título exato e o ticket já reservado para a demanda. Sem identificação inequívoca, mantenha o acompanhamento local.
+2. Somente no processo de `run` ou `resume` autorizado, defina `FABRICA_PROGRESS` como [JSON de vínculo](cli.md#acompanhar-pelo-progress) com `root` canônica, `runId` original, `title` e `ticket`. A CLI confere o destino e substitui apenas o detalhe do ticket. Não cria nem encerra o painel.
+3. Confira fase, fatias ativas, dependências, vagas, saldo e próxima decisão. Uma atualização repetida ou atrasada é descartada. Com pelo menos cinco ciclos reais completos comparáveis, a visão ao vivo pode incluir mediana, faixa e tamanho da amostra do tempo restante.
+
+Se aparecer `PROGRESS_UNAVAILABLE`, confira o vínculo e consulte `report`. A falha do painel preserva o resultado e o orçamento. Na próxima retomada autorizada, a CLI reconstrói a última visão confirmada. Não repita um envio para atualizar o painel. Mantenha mensagens, caminhos, credenciais e provas fora do detalhe.
+
+## Tutorial legado com planos que usam `options`
 
 Use este roteiro para experimentar a Fábrica com uma função pequena e dados fictícios. A primeira parte cria uma demanda local e permite consultar seu estado **sem solicitar uma sessão de agente**. A segunda envia trabalho real ao Paseo e pode consumir a cota do provedor.
 

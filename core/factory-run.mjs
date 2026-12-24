@@ -1,0 +1,319 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { loadAdapter } from '../adapters/registry.mjs';
+import { parseRoutingJson } from './routing-schema.mjs';
+import { paseoHome, verifyRoutingIdentity } from './routing-authority.mjs';
+import { inventory, openRun, verifySliceBase } from './store.mjs';
+import { confirmedSummary, factoryProjection } from './progress-projection.mjs';
+import { estimateRemaining } from './factory-report.mjs';
+import { autonomyModes, ensure } from './factory-config.mjs';
+import { context } from './factory-dispatch.mjs';
+import { candidate, exclusive, verifyPrefix } from './factory-journal.mjs';
+import { livePolicy } from './factory-plan.mjs';
+import { active, last } from './factory-scheduler.mjs';
+import { blockingTarget, confirmedFailure, failureClass } from './factory-recovery.mjs';
+import { collectWave, next, request, resume, retryAbsent, retryGlobal, view } from './factory-wave.mjs';
+
+const decisions={
+  answer:['REQUIREMENT_OPEN','requirements-reader'],
+  accept:['RED_REVIEW_REQUIRED','reviewer'],
+  promote:['PROMOTION_REQUIRED','operator']
+};
+const coordinator='coordinator';
+const conflict='ROUTING_RESERVATION_CONFLICT';
+
+export function outcome(snapshot,statusView,status,reason,owner=coordinator,nextAction=statusView.nextAction) {
+  const {runId,generation,phase,pending,remaining,slices}=statusView;
+  const coverage=snapshot.value.finished?'complete':status==='waiting_execution'?'pending':'partial';
+  const result={runId,generation,phase,status,reason,owner,nextAction,pending,remaining,coverage};
+  if (nextAction==='accept') result.slices=slices.filter(s=>s.state==='redReview');
+  return result;
+}
+
+function* cycles({projectRoot,runId}) {
+  const entries=fs.readdirSync(path.join(projectRoot,'.factory','runs'),{withFileTypes:true});
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name===runId || entry.name.startsWith('.')) continue;
+    try {
+      const run=openRun(projectRoot,entry.name);
+      const snapshot=run.read();
+      if (snapshot.value?.routing?.rule===2 && snapshot.value.delivery)
+        yield {...snapshot,transitions:run.transitions(snapshot)};
+    } catch { /* Uma cadeia ilegível não é uma amostra. */ }
+  }
+}
+
+function panel(run,warnings) {
+  const raw=process.env.FABRICA_PROGRESS;
+  let destination,previous;
+  return async (snapshot,current,allowed)=>{
+    if (raw===undefined || warnings.includes('PROGRESS_UNAVAILABLE')) return;
+    try {
+      if (!destination) {
+        const binding=parseRoutingJson(Buffer.from(raw));
+        ensure(binding.root===run.projectRoot && binding.runId===run.runId);
+        const {progressDestination}=await import('../adapters/progress.mjs');
+        destination=progressDestination(binding);
+      }
+      const summary=confirmedSummary({
+        projectRoot:run.projectRoot,runId:run.runId,
+        confirm(version) { ensure(allowed()); return run.confirm(version); }
+      },snapshot);
+      const projection=factoryProjection(snapshot,summary,current);
+      if (projection.detail===previous) return;
+      const estimate=estimateRemaining(snapshot,cycles(run));
+      if (!allowed()) return;
+      const update=estimate?factoryProjection(snapshot,summary,current,estimate):projection;
+      ensure(!await destination.upsert(update));
+      previous=projection.detail;
+    } catch { warnings.push('PROGRESS_UNAVAILABLE'); }
+  };
+}
+
+// A queda não transforma o restante de uma correção em trabalho ordinário.
+function correcting(s) {
+  const wave=s.waves.find(w=>!w.integrated);
+  if (s.reopening || wave?.repairs?.length || wave?.reentries) return true;
+  if (wave) return wave.ids.some(id=>last(s,wave.key,id)?.executionAttempt>1);
+  const globalPhase={review:'REVIEW',validation:'VALIDATE',preparation:'SDD'}[s.phase];
+  return s.jobs.some(j=>j.sliceId==='global' && (j.stale || j.phase===globalPhase && j.executionAttempt>1));
+}
+
+function authority(signal) {
+  let ceiling=autonomyModes.length-1;
+  function mode(state) {
+    ceiling=Math.min(ceiling,autonomyModes.indexOf(livePolicy(state)));
+    return autonomyModes[ceiling];
+  }
+  function bind(ctx,recovery,wait) {
+    const {state}=ctx;
+    const {hostId,dataClass}=context(state);
+    const home=paseoHome();
+    ctx.beforeEffect=kind=>{
+      try {
+        signal.throwIfAborted();
+        const current=mode(state);
+        const automatic=kind==='ordinary' || kind==='recovery';
+        ensure(current!=='manual' && (kind==='collect' || automatic && state.phase!=='promotion' &&
+          (kind==='ordinary' && !recovery || current==='recover')),'ROUTING_LIVE_VETO');
+        ensure(process.env.FABRICA_ROUTING_HOST_ID===hostId && process.env.FABRICA_ROUTING_DATA_CLASS===dataClass &&
+          paseoHome()===home,'ROUTING_CONTEXT_INVALID');
+      } catch (error) { throw Object.assign(error,{effectDenied:true}); }
+      if (kind==='collect') wait.check();
+    };
+  }
+  return {mode,bind};
+}
+
+const latest=s=>s.jobs.filter(j=>!j.stale && last(s,j.routingKey,j.sliceId)===j);
+const failed=s=>latest(s).filter(j=>j.diagnostic || j.state==='absent');
+
+// Só uma causa comprovada e não refutada pode chegar às operações de recuperação.
+// Os métodos da onda ainda conferem a autorização, a revisão e todo o orçamento.
+async function recover(ctx,adapter) {
+  const {state:s}=ctx;
+  const wave=s.waves.find(w=>!w.integrated);
+  const repair=wave?.key==='RED' && wave.repairs?.at(-1);
+  const reopening=s.reopening;
+  if (repair && s.slices.some(r=>r.id===repair.sliceId && ['green','stale'].includes(r.state)))
+    return next(ctx,adapter);
+  if (reopening) {
+    const {sliceId,firstPhase,previousAssignmentId,reason}=reopening;
+    if (last(s,firstPhase,sliceId)?.assignmentId===previousAssignmentId)
+      return request(ctx,adapter,firstPhase,sliceId,reason);
+    if (firstPhase==='RED' && last(s,'GREEN',sliceId)?.stale &&
+        s.slices.some(r=>r.id===sliceId && r.state==='green'))
+      return request(ctx,adapter,'GREEN',sliceId,reason);
+  }
+  const jobs=failed(s);
+  if (!jobs.length) return;
+  const facts=ctx.facts();
+  const proved=jobs.map(job=>{
+    const c=confirmedFailure(job,facts)?.classification;
+    if (!c || c.pauseReason) return;
+    const original=failureClass(s,job);
+    if (original.evidenceDigest===c.evidenceDigest && original.cause===c.cause) return original;
+    if (job.proofFailure && original.cause==='ambiguous' && c.action==='request' &&
+        (c.cause==='invalid_test' && c.origin==='TESTE' ||
+         c.cause==='assertion' && c.origin==='CODIGO' && job.phase==='GREEN' && job.proofFailure.assertion))
+      return c;
+  });
+  if (proved.some(c=>!c || c.pauseReason)) return;
+  const absent=proved.findIndex(c=>c.cause==='absent');
+  if (absent>=0) return retryAbsent(ctx,adapter,jobs[absent]);
+  const [job]=jobs,[decision]=proved;
+  if (proved.every(c=>c.cause==='transient') && job.sliceId==='global')
+    return retryGlobal(ctx,adapter,job.routingKey,'Indisponibilidade transitória comprovada.');
+  if (!['invalid_test','assertion'].includes(decision.cause)) return;
+  const target=j=>j.sliceId==='global'?blockingTarget(s,j)?.sliceId:j.sliceId;
+  const id=target(job);
+  if (!id || !jobs.every((j,i)=>target(j)===id && proved[i].cause===decision.cause)) return;
+  const red=decision.cause==='invalid_test';
+  return request(ctx,adapter,red?'RED':'GREEN',id,red?'Teste inválido comprovado.':'Falha de comportamento comprovada.');
+}
+
+// Conferir novamente os vínculos de autores ao retomar propostas já coletadas.
+async function authors(ctx,adapter) {
+  const {state}=ctx;
+  const checked=new Set();
+  const pending=state.pending.find(p=>p.kind==='file');
+  const batch=pending?state.journal.filter(r=>r.batch===pending.id):[];
+  const wave=state.waves.find(w=>!w.integrated);
+  for (const job of latest(state)) {
+    const required=batch.some(r=>r.root===job.cwd || r.assignmentId===job.assignmentId) ||
+      wave?.key==='GREEN' && job.phase==='GREEN' && wave.ids.includes(job.sliceId);
+    if (!required && (job.processed || job.diagnostic || job.state!=='completed')) continue;
+    if (checked.has(job.workspaceId)) continue;
+    await verifyRoutingIdentity(adapter,job,job.cwd,job.workspaceId,paseoHome(),false,{uniqueRoot:true});
+    ctx.beforeEffect('ordinary');
+    checked.add(job.workspaceId);
+  }
+  if (checked.size) ctx.confirm();
+}
+
+async function step(ctx,policy,recovery,action,wait) {
+  const {state}=ctx;
+  const polling=state.jobs.some(active);
+  policy.bind(ctx,recovery,wait);
+  const kind=polling?'collect':recovery?'recovery':'ordinary';
+  ctx.beforeEffect(kind);
+  const adapter=await loadAdapter(state);
+  ctx.beforeEffect(kind);
+  if (polling) {
+    ensure(!state.pending.some(p=>p.kind==='file'),'RECOVERY_REQUIRED');
+    adapter.collection={signal:wait.signal,remaining:wait.remaining};
+    const observed=await collectWave(ctx,adapter,wait.confirm);
+    return {version:ctx.version,observed};
+  }
+  verifyPrefix(state);
+  await authors(ctx,adapter);
+  if (state.pending.length) await resume(ctx,adapter);
+  else if (action==='wave next' && !(state.reopening && state.slices.some(r=>
+      r.state==='green' && last(state,'GREEN',r.id)?.stale))) await next(ctx,adapter);
+  else await recover(ctx,adapter);
+  return {version:ctx.version};
+}
+
+function pause(run,snapshot,current,reason) {
+  const [job]=failed(snapshot.value);
+  const decision=job && confirmedFailure(job,run.transitions(snapshot).flatMap(row=>row.facts))?.classification;
+  const result=outcome(snapshot,current,'blocked',reason??decision?.pauseReason??decision?.cause??'RECOVERY_REQUIRED',
+    decision?.owner??coordinator);
+  if (decision) result.evidence={assignmentId:job.assignmentId,revision:job.revision,digest:decision.evidenceDigest};
+  return result;
+}
+
+function waitState(signal) {
+  let previous,delay=1000,deadline;
+  const expired=Error('EXECUTION_UNCERTAIN');
+  const remaining=()=>deadline===undefined?Infinity:deadline-performance.now();
+  function check() {
+    if (remaining()<=0) throw expired;
+  }
+  function interval(s,current,observed) {
+    const key=JSON.stringify([s.phase,current.pending,s.alignment.decisions.length,
+      s.slices.map(r=>r.state),observed]);
+    if (key!==previous) delay=1000;
+    previous=key;
+    const ms=Math.min(delay,remaining());
+    delay=Math.min(15000,delay*2);
+    return ms;
+  }
+  // Uma observação ativa encerra a incerteza inclusive no meio da onda.
+  return {signal,expired,remaining,check,interval,
+    begin() { deadline??=performance.now()+120000; },
+    confirm() { deadline=undefined; }
+  };
+}
+
+async function interrupt(run,snapshot,policy) {
+  const {value:s}=snapshot;
+  if (!s.finished && s.phase!=='promotion' && !s.pending.length && policy.mode(s)!=='manual') {
+    await exclusive(run,ctx=>{
+      ensure(policy.mode(ctx.state)!=='manual','ROUTING_LIVE_VETO');
+      const fact={type:'interrupt',id:'interrupt-'+(ctx.version+1),at:new Date().toISOString(),source:'local'};
+      ctx.save(undefined,{facts:[fact]});
+    },true,snapshot);
+    snapshot=run.read();
+  }
+  return outcome(snapshot,view(snapshot),'interrupted','INTERRUPTED',coordinator,'resume');
+}
+
+export async function conduct(run,snapshot,signal,warnings) {
+  const policy=authority(signal), publish=panel(run,warnings);
+  try { verifySliceBase(snapshot.value); }
+  catch { throw Error('RECOVERY_REQUIRED'); }
+  let poll,wait=waitState(signal);
+  for (;;) {
+    const {value:s,version}=snapshot;
+    const current=view(snapshot);
+    const action=current.nextAction;
+    const polling=s.jobs.some(active);
+    if (signal.aborted) return interrupt(run,snapshot,policy);
+    if (polling && poll?.version!==version) wait.begin();
+    if (polling && wait.remaining()<=0)
+      return outcome(snapshot,current,'waiting_execution','EXECUTION_UNCERTAIN',coordinator,'resume');
+    let mode=s.routing.autonomy==='manual'?'manual':policy.mode(s);
+    if (!s.delivery && !s.pending.length && !polling && (mode==='manual' || Object.hasOwn(decisions,action))) {
+      verifyPrefix(s);
+      const draft=last(s,'draft');
+      if (!draft || draft.processed || draft.state!=='completed')
+        ensure(inventory(candidate(s)).digest===s.current.digest,'INTEGRATION_CONFLICT');
+    }
+    if (mode!=='manual' && process.env.FABRICA_PROGRESS!==undefined) {
+      await publish(snapshot,current,()=>!signal.aborted && policy.mode(s)!=='manual');
+      mode=policy.mode(s);
+    }
+    if (signal.aborted) return interrupt(run,snapshot,policy);
+    if (s.delivery) return outcome(snapshot,current,'delivered',null,null);
+    if (s.phase==='promotion' && s.pending.length)
+      return outcome(snapshot,current,'waiting_decision','TRANSFER_PENDING','operator','wave resume');
+    if (Object.hasOwn(decisions,action)) return outcome(snapshot,current,'waiting_decision',...decisions[action]);
+    if (s.finished || s.refutation && !polling) {
+      const conflict=s.refutation || s.waves.some(w=>w.conflict);
+      return pause(run,snapshot,current,conflict?'INTEGRATION_CONFLICT':'ROUTING_DISPATCH_LIMIT');
+    }
+    const recovery=correcting(s) || !['wave next','wave resume'].includes(action);
+    if (mode==='manual') {
+      if (action==='blocked' || action==='request') return pause(run,snapshot,current);
+      return outcome(snapshot,current,polling?'waiting_execution':'waiting_decision','MANUAL');
+    }
+    if (!polling && recovery && mode!=='recover') return pause(run,snapshot,current);
+    let held;
+    try {
+      if (polling && poll?.version===version) {
+        const ms=wait.interval(s,current,poll.observed);
+        if (ms<=0) return outcome(snapshot,current,'waiting_execution','EXECUTION_UNCERTAIN',coordinator,'resume');
+        await sleep(ms,undefined,{signal});
+        poll=undefined;
+        snapshot=run.read();
+        continue;
+      }
+      if (!polling) wait=waitState(signal);
+      else wait.check();
+      const result=await exclusive(run,ctx=>{
+        held=ctx;
+        return step(ctx,policy,recovery,action,wait);
+      },true,snapshot);
+      snapshot=run.read();
+      if (signal.aborted || result.version!==snapshot.version) continue;
+      if (result.observed) poll=result;
+      else if (result.version===version) return pause(run,snapshot,current);
+    } catch (error) {
+      if (signal.aborted) return interrupt(run,run.read(),policy);
+      if (error===wait.expired) {
+        snapshot=run.read();
+        continue;
+      }
+      if (![conflict,'RECOVERY_REQUIRED','ROUTING_START_UNCONFIRMED'].includes(error.message) &&
+          error.code!=='CHECKPOINT_STALE_VERSION') throw error;
+      const winner=run.read();
+      if (error.message==='ROUTING_START_UNCONFIRMED') {
+        if (!winner.value.jobs.some(active)) throw error;
+      } else if (winner.version<=(held?.version??version)) throw error;
+      snapshot=winner;
+      poll=undefined;
+    }
+  }
+}

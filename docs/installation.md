@@ -12,6 +12,12 @@ Preserve a distribuição anterior e `routing.json`. Para voltar ao fluxo antigo
 
 Identifique a distribuição com `node bin/factory.mjs --version`. O comando lê o [manifesto](../package.json) da cópia em uso. Para retomar registros existentes, confira a [compatibilidade do formato](recovery.md#compatibilidade).
 
+### Configurar a condução local
+
+Para conferir o [plano de uma fatia](../examples/plano-012.json) sem enviar trabalho, use uma pasta de teste fora da distribuição com um módulo fictício `filtro.mjs`, por exemplo `export const filtrar = clientes => clientes`. Reserve `filtro.test.mjs` para o teste. No processo do ensaio, aponte `HOME` no POSIX ou `USERPROFILE` no Windows para um perfil descartável fora do alvo e da distribuição. Salve o primeiro bloco JSON do [guia](propostas/guia-0.11.0.md#cadastro-fictício-para-uma-nova-instalação) em `.config/fabrica/factory.json` desse perfil, em UTF-8 sem BOM. Conserve o modo `shared` e omita `autonomy`. Execute `node bin/factory.mjs config validate` e siga o [ensaio manual](../README.md#abrir-e-retomar-uma-demanda-por-fatias).
+
+Para uso autorizado, guarde antes uma cópia privada do cadastro anterior. Na raiz de `factory.json`, `autonomy` admite `manual` (padrão), `advance` ou `recover`. O plano não pode definir esse campo. Confira o modo, destinos e limites em `config preview` antes da abertura. O teto inicial permanece fixo. Uma redução vale imediatamente e levantar a restrição exige nova chamada para voltar a avançar. Os comandos manuais mantêm suas próprias verificações. Veja as [condições para envio](cli.md) e o [retorno seguro](recovery.md#escolher-a-distribuição-para-retomar).
+
 ## Rodar a partir do código
 
 Na raiz da distribuição extraída ou clonada, execute os comandos abaixo. Para uma versão aprovada, use o pacote correspondente da [página de versões](https://github.com/rronqui/Fabrica-Software-Paseo/releases) e confira o hash do arquivo contra a referência aprovada antes de extrair. Em ensaio offline, use a cópia já conferida e disponível localmente.

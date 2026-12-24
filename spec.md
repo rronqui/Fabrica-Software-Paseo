@@ -1600,3 +1600,47 @@ Preservar RT-AC1 e RT-AC2 e os registros anteriores. Sem publicação automátic
 - A07. Distinguir o i sem ponto na comparação de títulos. Manter as equivalências de acentos compostos e de caixa já aceitas.
 - A08. Recusar proposta alterada durante a consulta final. Sem reserva e sem criação mesmo se a segunda busca não encontrou coincidência.
 - #56. No Ship legado, após consultar os controles, confirmar separadamente agendamento e integração do mesmo PR e commit com zero novos pedidos de merge. Preservar a recusa de mudança de ponta.
+
+## 0.12.0 · Condução e retomada de uma demanda local
+
+Como responsável pela demanda, quero iniciá-la uma vez, saber quando preciso decidir e retomá-la pelo ID. Se uma fatia falhar, preciso distinguir o defeito de uma falha de execução e conservar as provas independentes. Quero conferir o tempo observado mesmo quando o processo termina sem concluir.
+
+A entrega reúne condução (#57), correção seletiva (#58) e observação (#59). O [contrato](contracts/interface-contract.md) §22 define o comportamento comum à [operação pela CLI](docs/cli.md) e ao motor. A condução termina na entrega local verificável. Decisões humanas, publicação de propostas e transferência ao Ship conservam suas autorizações próprias.
+
+### Critérios de aceite da 0.12.0
+
+1. A autonomia local é estrita e congelada sem alterar a operação manual anterior
+2. A abertura recupera somente a geração zero abandonada e preserva a base publicada
+3. A classificação separa causa comprovada de autorização e pausa na ambiguidade
+4. A prova falha preserva a causa da asserção em privado antes da reversão
+5. O relatório por geração calcula atividade e espera sem somar intervalos simultâneos
+6. O balanço recebe reentradas únicas com motivo saneado e distingue cobertura incompleta
+7. A correção aprovada de teste inválido retorna de GREEN a RED sem afetar outra fatia
+8. A recuperação seletiva preserva independentes e revalida dependências com orçamento e vínculo válidos
+9. A projeção por fatia atualiza somente o destino confirmado e descarta duplicatas
+10. Falha do painel preserva os efeitos e a reconstrução da última visão confirmada
+11. Run e resume preservam decisões obrigatórias e a entrega local verificável
+12. A espera acompanha atividade longa e limita somente incerteza sem reenvio
+13. O relatório pela CLI respeita o corte confirmado e exporta F9 sem acionar sessões
+14. A distribuição entrega os comandos e módulos operacionais sem artefatos de piloto
+
+### Cenários de referência
+
+- **Interrupção.** Dois operadores disputam o mesmo ID. Só um captura a base. Após perda da resposta de início, retomar reconcilia a intenção. Uma sessão ainda ativa após 20 minutos pode terminar e avançar. Com 120 segundos contínuos de incerteza, o operador recebe orientação e a vaga permanece ocupada.
+- **Correção.** A e B são independentes. C depende de A. Se o teste de A for demonstrado inválido durante GREEN, só A volta a RED e exige novo aceite. Se um bloqueio global for atribuído a A, revalidar C após corrigi-la, preservar B válida e renovar os controles globais. Uma alteração externa impede sobrescrita e promoção.
+- **Conferência.** Em 35 s, A executa de 2 a 12 e B de 7 a 17 e de 20 a 26. Há espera operacional de 0 a 2 e de 17 a 20, e decisão obrigatória de 26 a 35. São 21 s ativos, 5 s operacionais e 9 s humanos. O esforço é 26 s, o pico é 2 e a média é 26/35. B falha em 17 e restaura o controle em 26. Os 9 s de recuperação já estão na janela. Com B corrigida uma vez e A aprovada de primeira, há uma reentrada e uma aprovação inicial entre duas. Refutar A deixa 16 s ativos, pico 1 e 5 s sem classificação.
+
+Exigir permissões comuns, modo compartilhado funcional, tempos reproduzíveis, privacidade das provas e tolerância à indisponibilidade do painel. A [matriz de trabalho](tasks.md) vincula esses cenários às provas, incluindo compatibilidade dos leitores e equivalência com a condução manual.
+
+### Casos de regressão da 0.12.0
+
+Os títulos abaixo detalham os aceites indicados entre parênteses e orientam as provas da mesma entrega local.
+
+- (3, 7) A reabertura de RED depende de controle independente verificável na releitura
+- (6, 8, 13) O F9 conserva a causa comprovada da correção sem atribuir causa incerta
+- (9, 10) Duas invocações do Progress preservam a visão recente sem repetir uma atualização
+- (12) O prazo contínuo de incerteza impede outra coleta após o limite
+- (11) A falha terminal recusa a condução sem confundir a consulta com a execução
+- (5, 13) O relatório distingue conflito sem restauração de transferência que aguarda decisão
+- (3, 8) A refutação da causa global impede outro envio e a aplicação da correção
+- (7, 8) O saldo considera as demais fatias com prova reprovada antes de reabrir RED

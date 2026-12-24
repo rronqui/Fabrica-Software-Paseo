@@ -24,6 +24,76 @@ Em `redReview`, um revisor distinto confere a prova e registra `accept ALVO ID R
 
 O histórico real pode ajustar apenas a capacidade inicial. Em `observe`, a recomendação fica na prévia. Em `auto`, a falta de cinco encerramentos comparáveis e completos ou uma janela adversa mantém a base. O ajuste por saturação depende de indicação booleana explícita do adaptador. Uma falha de teste ou mensagem de erro não comprova saturação.
 
+## Conduzir e retomar uma demanda local na 0.12.0
+
+Use um plano local com `routing.version = 2`, `runId` portátil e `demand.delivery = "local"`. Declare a classe de dados e identifique `routing.kind` como `drill` para ensaio ou `real` para trabalho real autorizado. Confira o alvo, o host e o workspace do Paseo e defina `FABRICA_ROUTING_HOST_ID` e `FABRICA_ROUTING_DATA_CLASS` no processo para operar sessões. O cadastro pessoal `factory.json` aceita `autonomy` na raiz. Deixe o campo de fora para começar em `manual`. Nulo, modo desconhecido e autonomia declarada no plano são recusados.
+
+| Modo | Até onde a condução avança |
+|---|---|
+| `manual` | `run` abre e para antes de reservar. `resume` só lê o estado local |
+| `advance` | Também acompanha sessões, coleta e executa etapas ordinárias autorizadas. Para quando precisa repetir ou corrigir |
+| `recover` | Também pode repetir ou corrigir com causa comprovada, autorização vigente e saldo para completar o trabalho |
+
+Confira `autonomy`, limite, margem e primeira onda na prévia. A abertura congela o teto. Uma redução vigente restringe a condução imediatamente. Depois de levantar a restrição, invoque o comando de novo. Os comandos manuais continuam sujeitos às suas verificações próprias. O cadastro sozinho não autoriza envios.
+
+```sh
+node bin/factory.mjs config validate
+node bin/factory.mjs config preview ALVO PLANO.json
+node bin/factory.mjs run ALVO PLANO.json
+```
+
+Use o `runId` devolvido no lugar de `ID`. Para continuar uma demanda já aberta, execute `node bin/factory.mjs resume ALVO ID`. A repetição de `run` com ID publicado preserva a execução. Se a abertura caiu antes do primeiro checkpoint e a orientação confirma abandono, repita `run` com o plano original. Em `RECOVERY_REQUIRED` ou base incompleta, preserve os registros e siga a [recuperação](recovery.md). Não remova a trava nem refaça a base a partir de arquivos modificados. Para demandas anteriores à regra 2, use o fluxo manual da versão compatível.
+
+Leia `result.status`, `reason`, `owner`, `nextAction`, `pending` e `remaining` no JSON. O `status` externo descreve o comando. Uma consulta bem-sucedida pode mostrar uma demanda pausada.
+
+| Situação | Como proceder |
+|---|---|
+| `waiting_decision` | Responda requisitos com `answer ALVO ID respostas.json` antes das atribuições. Em RED, um revisor distinto usa `accept ALVO ID RED FATIA decisao.json` com os dados atuais indicados acima. Depois use `resume` |
+| `waiting_execution` | Sessão confirmada pode durar mais de 20 minutos. Após 120 s contínuos sem atividade confirmável e com execução pendente, use `resume` para reconciliar a mesma intenção. Não reenvie por silêncio |
+| `blocked` | Confira a causa, a evidência indicada e o responsável. Corrija apenas o que foi autorizado. Contradição ou escopo novo exige esclarecimento e replanejamento |
+| `interrupted` | Ctrl+C preserva tentativas e provas. Consulte `report` e retome pelo ID. A sessão externa pode continuar ativa |
+| `delivered` | Confira a revisão local. Trate Ship e cada proposta de retrospectiva separadamente |
+
+Quando a ação indicada for `promote`, o responsável executa `promote ALVO ID` após os dois pareceres e a validação. Se a transferência foi interrompida, confira autorização, lote, revisão, origem e destino antes de usar `wave resume ALVO ID` explicitamente. Nenhum modo aceita RED, promove ou publica por conta própria. Saída 0 indica conclusão do comando ou pausa prevista, 1 indica recusa ou falha e 130 indica interrupção tratada. Só o recibo confirmado comprova entrega.
+
+Os 120 s incluem o tempo das consultas durante a incerteza. Ao atingir o prazo, a condução para antes de consultar de novo. Se um controle independente confirmar erro no teste, confira a referência da prova antes de pedir novo RED. O novo teste ainda exige aceite independente.
+
+Antes de reabrir RED, confira se o saldo cobre também as tentativas obrigatórias das outras fatias com prova reprovada. Se faltar saldo, o motor preserva o aceite e recusa a reserva. Se a causa global da correção foi refutada, ainda é possível coletar a intenção original. Mesmo com ausência comprovada, o motor impede novo envio, aplicação e integração dessa correção.
+
+### Conferir o relatório e exportar para o balanço
+
+`node bin/factory.mjs report ALVO ID` lê a geração confirmada sem sessões ou escrita. Confira `window.cutoff`, cobertura por medida e próxima ação. Enquanto faltar o término, a duração final permanece desconhecida. Uma medição parcial pode cobrir apenas parte da atividade real. Guarde a exportação fora do produto.
+
+Se `run` ou `resume` encerrar com `ROUTING_DISPATCH_LIMIT` ou `INTEGRATION_CONFLICT` terminal, confira `error` e `result.reason` na saída 1. Uma consulta bem-sucedida sai com 0 mesmo após falha ou cancelamento. Um conflito de integração gravado sem restauração mantém a recuperação pendente. Uma transferência de promoção interrompida aparece como `waiting_decision` com ação manual `wave resume`. Uma edição externa posterior ao corte pode impedir a ação indicada. Preserve as versões e reconcilie antes de prosseguir.
+
+Para exportar, prepare `metadados.json` com janela que cubra a execução e quatro aliases anônimos. O `runId` deste arquivo é o alias da demanda. Use letras e números ASCII, hífen ou sublinhado, até 80 caracteres, começando por letra ou número. Se faltar o tipo na origem, acrescente `kind` somente com classificação comprovada.
+
+```json
+{
+  "from": "2026-12-01T00:00:00Z",
+  "to": "2026-12-02T00:00:00Z",
+  "target": "demo",
+  "source": "motor",
+  "observer": "equipe",
+  "runId": "ensaio01"
+}
+```
+
+```sh
+node bin/factory.mjs report ALVO ID --f9 metadados.json > ENTRADA.json
+node bin/factory.mjs balance ENTRADA.json
+```
+
+Use um destino novo em pasta privada e execute a segunda linha apenas se a primeira concluir com sucesso. Em sucesso, `--f9` imprime diretamente a [entrada do balanço](metrics.md). Uma reentrada sem causa comprovada mantém o par com `reason: null` e resulta em retrabalho desconhecido.
+
+Uma correção comprovada conserva o motivo mesmo após nova reserva por ausência. Em caso de incidente único ainda aberto, o balanço mostra `PENDING` para a recuperação.
+
+### Acompanhar pelo Progress
+
+Opcionalmente, forneça `FABRICA_PROGRESS` somente no processo de condução autorizado. Use JSON com `root` (raiz canônica do alvo), `runId` original da demanda, `title` exato do painel e `ticket` existente, por exemplo `T01`. Confira o vínculo antes de ativar. Nos modos `advance` e `recover`, a condução confere o destino com `paseo-progress show` e substitui apenas o detalhe do ticket confirmado. Sem destino seguro, use o relatório local. Falha do painel não muda o trabalho. Só a visão ao vivo pode trazer estimativa, com faixa e quantidade de ciclos comparáveis. Consulte o [contrato](../contracts/interface-contract.md) §22.
+
+Duas invocações para o mesmo destino comparam o detalhe visível antes de atualizar. Se o painel ficar indisponível, consulte `report` pelo ID. A próxima condução autorizada pode recompor a visão atual.
+
 ## Consultar sem delegar
 
 ```sh

@@ -9,26 +9,34 @@ Siga o [contrato de execução](../contracts/interface-contract.md) e a [políti
 
 ## Entrada e retomada
 
-1. Abra a demanda com `openRun(root, runId).read()` em [store.mjs](../core/store.mjs). A versão zero indica ausência de checkpoint. Se houver histórico, confira a revisão do produto e reconcilie as atribuições pendentes antes de planejar novos envios.
+Para planos locais v2, siga a [CLI por fatias](../docs/cli.md). Confira `autonomy` na prévia e abra uma vez com `run`. Use `report` para conferir o corte e `resume` para retomar pelo ID. Em `manual`, a retomada só consulta. Confira fase, responsável e próxima ação. Não confunda ausência de atualização do painel com ausência de sessão.
+
+1. Consulte a demanda com `openRun(root, runId).read()` em [store.mjs](../core/store.mjs). A versão zero indica ausência de checkpoint. Se houver histórico, confira a revisão do produto e reconcilie as atribuições pendentes antes de planejar novos envios.
 2. Em uma demanda nova, confirme objetivo, critérios, risco, limites, modo local ou Git e decisões já tomadas. Capture o inventário inicial. Planeje fatias de comportamento verificáveis, dependências e recursos de escrita. Valide o plano antes de iniciar. No modo local, preserve o estado Git.
-3. Use [dispatch.mjs](../core/dispatch.mjs) para registrar intenção e reserva antes do envio. Vincule demanda, tarefa, tentativa, fase, atribuição, papel, revisão e partição à execução observada. Confirme permissões, orçamento e disponibilidade. Registre a escolha e as diferenças observadas. Só execute em paralelo com dependências satisfeitas, capacidade e escopos de escrita disjuntos.
-4. Em `reconcile`, acompanhe a execução ativa e conserve a reserva. Colete o término uma vez, inclusive em caso de falha. Só autorize novo envio após ausência comprovada e revalidação dos limites. Na dúvida, preserve a reserva e bloqueie o reenvio. Tempo esgotado e listagem vazia são inconclusivos.
+3. Na política 3, use [factory-dispatch.mjs](../core/factory-dispatch.mjs) por meio da onda. No fluxo legado, use [dispatch.mjs](../core/dispatch.mjs) para registrar intenção e reserva antes do envio. Vincule demanda, tarefa, tentativa, fase, atribuição, papel, revisão e partição à execução observada. Confirme permissões, orçamento e disponibilidade. Registre a escolha e as diferenças observadas. Só execute em paralelo com dependências satisfeitas, capacidade e escopos de escrita disjuntos.
+4. Na reconciliação, acompanhe a execução ativa e conserve a reserva. Colete o término uma vez, inclusive em caso de falha. Só autorize novo envio após ausência comprovada e revalidação dos limites. Na dúvida, preserve a reserva e bloqueie o reenvio. Tempo esgotado e listagem vazia são inconclusivos.
 
 Preserve as versões em `.factory/runs/<runId>/checkpoints/`. Grave com a versão que leu. Se outro escritor avançou, releia e reconcilie. Se houver corrupção, interrompa o avanço e preserve as provas. O checksum protege a integridade do registro. Confira separadamente a revisão do produto, a origem do retorno e os arquivos alterados.
 
 ## Ciclo por comportamento
 
+Na execução local por fatias, use a [onda](../core/factory-wave.mjs) para reservar, coletar e integrar. Em `shared`, os autores entregam propostas e o núcleo aplica e executa as provas dos passos abaixo. Exija em RED a falha de asserção no título literal do critério. Antes de GREEN, um revisor distinto confere a atribuição e o digest atuais e registra `accept ALVO ID RED FATIA decisao.json`.
+
 1. **RED.** O [autor de testes](../agents/test-author.md) liga cada aceite executável a uma asserção observável. Execute antes da solução. Revise a intenção do teste, o comando e a saída. Exija falha pelo comportamento ausente. Erros de preparação, sintaxe ou importação invalidam a prova. Fixe o conteúdo dos testes aprovados. Se já passam, verifique a cobertura e registre o comportamento existente sem alegar uma falha anterior.
-2. **GREEN.** O [desenvolvedor](../agents/backend-developer.md) reproduz o RED, implementa o comportamento completo no escopo permitido e executa os testes. Confira o delta contra o inventário da atribuição e confirme que os testes permaneceram intactos. Registre comandos, resultados, revisão produzida e impacto documental.
+2. **GREEN.** O [desenvolvedor](../agents/backend-developer.md) confere a prova RED e implementa o comportamento completo no escopo permitido. Exija a execução dos testes pelo responsável do modo de trabalho. Confira o delta contra o inventário da atribuição e confirme que os testes permaneceram intactos. Registre comandos, resultados, revisão produzida e impacto documental.
 3. **Refatoração e documentação.** Registre o benefício concreto e reconfirme a suíte após refatorar. Se dispensada, registre o motivo. Atualize a documentação afetada antes de fixar a revisão para avaliação. Critérios exclusivamente normativos exigem classificação justificada e validação semântica independente. Separe critérios mistos antes de implementar.
 4. **Revisão.** Aplique o [protocolo dos dois eixos](../deep-review/SKILL.md) à revisão produzida. Verifique inclusive a qualidade dos testes e a correspondência com os aceites. Recuse autoria própria, cobertura incompleta, parecer antigo ou duplicado. Apenas P0/P1 demonstráveis justificam `BLOCKED`; pareceres com apenas P2/P3 devem retornar `PASS` preservando `findings` para follow-up. Ao abrir fatia de correção pós-revisão, informe `reviewRound` e `parentRunId` no plano; respeite o teto mecânico de **2 rodadas** (`maxReviewRounds = 2`) antes de escalar para replanejamento.
 5. **Validação.** O [validador independente](../agents/validator.md) confere os controles da política na mesma revisão. Exija provas atuais de cada controle aplicável antes de avançar. Término técnico, validade do retorno e aprovação são decisões separadas.
 
 ## Encerramento local
 
+Na regra 2, exija `promote` explícito após os dois pareceres e a validação da mesma revisão. Confira o recibo e a revisão entregue. O Ship exige autorização própria.
+
 Na entrega local, o TDD é o dono da [retrospectiva](../retro/SKILL.md). Com propostas, leia `followUp` de `retro` e apresente estado e próxima ação por item. A CLI prepara localmente, sem rede. Use `node bin/factory.mjs retro-issues prepare "ALVO" ID` só para recuperar o preparo. Sem checkpoint, siga o [protocolo portátil](../retro/references/protocol.md) com `followUp` de `validateRetro`. Peça decisão explícita por proposta elegível. Registre no relatório final cada decisão ou pendência e os links confirmados, sem dados privados. Só o operador humano pode chamar `publish` no canal protegido. Na entrega Git, a triagem e o preparo pertencem ao Ship. [Operações](../docs/cli.md#recomendacoes-da-retrospectiva)
 
 ## Correções
+
+Na [recuperação seletiva](../docs/recovery.md#correção-seletiva-na-regra-2), confira a evidência privada antes de atribuir a causa. Preserve o teste aprovado diante de falha de implementação. Somente um teste comprovadamente inválido com correção autorizada permite voltar de GREEN a RED na fatia afetada. Exija nova falha e outro aceite independente. Preserve provas independentes válidas, revalide os consumidores em ordem e renove os controles globais.
 
 Preserve o diagnóstico e encaminhe a causa ao responsável. Para corrigir um teste, exija `RED_REVISION` com mapa anterior preservado, novo teste e falha própria vinculada ao aceite antes de `GREEN_FIX`. Em `TOOLING_FIX`, reproduza a falha da ferramenta, limite o delta à configuração ou ferramenta e repita o controle e a suíte. Divergência de contrato exige esclarecimento antes da mudança.
 

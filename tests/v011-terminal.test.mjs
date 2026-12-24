@@ -136,7 +136,7 @@ function checkClosure(f) {
   const { finished, metrics } = f.state();
   assert.equal(f.wave().pending.length, 0);
   const records = history(f.root, 'auto');
-  const key = { root: f.root, risk: 'low', workspace: 'shared', rule: 1 };
+  const key = { root: f.root, risk: 'low', workspace: 'shared', rule: f.state().routing.rule };
   const successes = Array.from({ length: 5 }, (_, i) => ({
     ...key, runId: 'anterior-' + i, kind: 'real', dataClass: 'internal', peak: 5,
     endedAt: new Date(1000 * i).toISOString(), complete: true, terminalFailure: false,
