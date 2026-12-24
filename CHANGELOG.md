@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.11.0...v0.11.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* evitar quality duplicado e corrigir entrega e retrospectiva ([#45](https://github.com/rronqui/Fabrica-Software-Paseo/issues/45)) ([#54](https://github.com/rronqui/Fabrica-Software-Paseo/issues/54)) ([5b2f153](https://github.com/rronqui/Fabrica-Software-Paseo/commit/5b2f1537a8b2cc74b18e0eeae0cd40887bc25618))
+
 ## [0.11.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.10.0...v0.11.0) (2026-12-23)
 
 
