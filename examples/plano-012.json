@@ -1,0 +1,11 @@
+{
+  "runId": "simples-012",
+  "routing": { "version": 2, "dataClass": "synthetic", "kind": "drill" },
+  "demand": {
+    "goal": "Filtrar os clientes ativos.",
+    "criteria": ["Preservar ordem e entrada."],
+    "risk": "low", "delivery": "local"
+  },
+  "tests": ["filtro.test.mjs"],
+  "sources": ["filtro.mjs"]
+}

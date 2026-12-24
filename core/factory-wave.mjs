@@ -10,10 +10,11 @@ import { prove } from './proof.mjs';
 import { checkGates, readGates } from './validation.mjs';
 import { ensure, digest, text } from './factory-config.mjs';
 import { active, last, advanceCapacity, selectWave } from './factory-scheduler.mjs';
-import { candidate, changes, stage, verifyPrefix, verifySuccession, applyRows, rollback, finishBatch, derived, manifestFor } from './factory-journal.mjs';
+import { candidate, changes, stage, restoration, verifyPrefix, verifySuccession, applyRows, rollback, finishBatch, derived, manifestFor } from './factory-journal.mjs';
 import { separate, captureTree, prepareTree, verifyTree, verifyBinding, verifyPendingTrees, synchronize, cleanup, reconcileWorkspaces, checkBase } from './factory-worktree.mjs';
 import { reserve, collect, context, stable, authorizeCorrection } from './factory-dispatch.mjs';
 import { recordFailure, testSlice, globalProofs, reviews, staleProofs } from './factory-proof.mjs';
+import { checkLocalCorrections, checkReopening, checkTarget, failureClass, recoveryBudget, testIncident } from './factory-recovery.mjs';
 import { livePolicy } from './factory-plan.mjs';
 
 const conflict='INTEGRATION_CONFLICT';
@@ -22,9 +23,26 @@ const currentWave=state=>state.waves.find(w=>!w.integrated);
 const passed=j=>j?.valid && !j.stale && j.state==='completed';
 const allWrites=state=>[...state.tests,...state.sources,...state.documents];
 
-export function view({value:s,version}) {
+function interrupted(state) {
+  const wave=currentWave(state);
+  if (wave?.key==='RED') return wave.repairs?.at(-1);
+}
+
+export function view(snapshot) {
+  const s=snapshot.value;
   if (s.delivery) ensure(inventory(s.root).digest===s.delivery.revision &&
     digest(approval(s))===digest(s.delivery),conflict);
+  return describe(snapshot);
+}
+
+// O relatório verifica o recibo do corte, mesmo após outra entrega no alvo.
+export function reportView(snapshot) {
+  const s=snapshot.value;
+  if (s.delivery) ensure(s.finished && s.phase==='closed' && digest(receipt(s))===digest(s.delivery),conflict);
+  return describe(snapshot);
+}
+
+function describe({value:s,version}) {
   const pending=[...s.pending,...s.jobs.filter(active).map(j=>({kind:'attempt',id:j.assignmentId,reason:j.state}))];
   for (const j of s.jobs) {
     if (last(s,j.routingKey,j.sliceId)!==j || j.stale) continue;
@@ -37,7 +55,8 @@ export function view({value:s,version}) {
       return {id,state,reason,...(state==='redReview'&&{assignmentId:j.assignmentId,proofDigest:j.proofDigest})};
     }),nextAction:s.refutation?'blocked':s.delivery?'done':s.finished?'blocked':s.alignment.status==='BLOCKED'?'answer':
       s.pending.length||s.jobs.some(active)?'wave resume':pending.some(p=>p.reason==='absent')?'retry-absent':
-      pending.some(p=>p.reason==='QUALITY_BLOCKED') || s.reopening &&
+      pending.some(p=>p.reason==='QUALITY_BLOCKED') || interrupted(s) &&
+        ['stale','green'].includes(rowFor(s,interrupted(s).sliceId).state) || s.reopening &&
         last(s,s.reopening.firstPhase,s.reopening.sliceId)?.assignmentId===s.reopening.previousAssignmentId ?
         'request':pending.length?'blocked':
       s.slices.some(r=>r.state==='redReview')?'accept':s.slices.some(r=>r.state==='blocked')?'request':
@@ -47,6 +66,7 @@ export function view({value:s,version}) {
 function proveApplied(ctx,j,cwd,rows) {
   const {state}=ctx;
   const row=rowFor(state,j.sliceId);
+  ctx.beforeEffect?.('ordinary');
   try {
     testSlice(state,j,cwd);
     row.state=j.phase==='RED'?'redReview':'proved';
@@ -151,6 +171,14 @@ function matchBatch(rows,root,base,groups) {
   ensure(index===rows.length,conflict);
 }
 
+// A integração da árvore também aplica os testes do RED aceito.
+function checkWaveCorrections(ctx,wave,jobs) {
+  const {state}=ctx;
+  if (separate(state) && wave.key==='GREEN')
+    jobs=jobs.concat(wave.ids.map(id=>last(state,'RED',id)));
+  checkLocalCorrections(ctx,jobs);
+}
+
 function integrationGroups(state,wave) {
   return wave.ids.map(id=>{
     const tree=state.trees.find(t=>t.id===id);
@@ -163,21 +191,83 @@ function integrationGroups(state,wave) {
   });
 }
 
+// A mesma autorização vale para a preparação e para o restante do lote
+// depois de uma queda. Nunca redirecionar a outra árvore.
+async function authorizeReturn(ctx,adapter,tree,failed) {
+  const {state}=ctx;
+  const check=()=>{
+    const {hostId,dataClass}=context(state);
+    const target=state.routing.policy.targets.find(t=>t.id===failed.routingDecision.selected);
+    ensure(failed.hostId===hostId && failed.dataClass===dataClass,'ROUTING_CONTEXT_INVALID');
+    ensure(tree.id===failed.sliceId && tree.cwd===failed.cwd && tree.workspaceId===failed.workspaceId &&
+      tree.creation?.hostId===hostId && tree.creation.authority===failed.authority &&
+      !tree.archived && !tree.removed && target?.authority===failed.authority &&
+      target.adapter===failed.adapter && failed.adapter==='paseo','ROUTING_IDENTITY_UNVERIFIED');
+    verifyBinding(tree);
+    checkBase(state);
+    verifyTree(state.trees.find(t=>t.id==='global'));
+    if (ctx.beforeEffect) ctx.beforeEffect('recovery');
+    else livePolicy(state);
+    verifyPrefix(state);
+  };
+  check();
+  await verifyRoutingIdentity(adapter,failed,tree.cwd,tree.workspaceId,paseoHome(),false,{uniqueRoot:true});
+  ctx.durable();
+  check();
+}
+
+function restoreTree(ctx,tree,failed,rows) {
+  const groups=[{assignmentId:tree.token,files:restoration(ctx.state,failed)}];
+  ensure(tree.current.digest===failed.output,conflict);
+  if (rows) matchBatch(rows,tree.cwd,tree.current,groups);
+  else rows=stage(ctx,tree.cwd,tree.current,groups);
+  tree.current=applyRows(ctx,rows,tree.current);
+  ensure(tree.current.digest===failed.revision,conflict);
+  finishBatch(ctx,rows);
+}
+
 async function recoverFiles(ctx,adapter) {
   const {state}=ctx;
   const pending=state.pending.find(p=>p.kind==='file');
   if (!pending) return;
   verifyPrefix(state);
+  checkReopening(ctx);
   const rows=state.journal.filter(r=>r.batch===pending.id);
   const ids=[...new Set(rows.map(r=>r.assignmentId))];
   ensure(rows.length && !state.jobs.some(active),'RECOVERY_REQUIRED');
   const tree=state.trees.find(t=>t.cwd===rows[0].root);
+  if (tree?.id==='global' && separate(state)) checkRepair(ctx);
+  if (!separate(state) && state.routing.rule===2) {
+    const author=state.jobs.find(j=>j.assignmentId===ids[0]);
+    const check=()=>{
+      ensure(!state.refutation && author?.cwd===state.root && context(state).hostId===author.hostId,
+        'ROUTING_CONTEXT_INVALID');
+      if (ctx.beforeEffect) ctx.beforeEffect('ordinary');
+      else livePolicy(state);
+      verifyPrefix(state);
+    };
+    check();
+    await verifyRoutingIdentity(adapter,author,state.root,author.workspaceId,paseoHome(),false,{uniqueRoot:true});
+    ctx.durable();
+    check();
+  }
+  const repair=interrupted(state);
+  if (repair && tree?.id===repair.sliceId) {
+    const failed=last(state,'GREEN',tree.id);
+    ensure(failed.assignmentId===repair.assignmentId && !state.finished && !state.refutation &&
+      testIncident(failed,ctx.facts())===repair.incidentId,conflict);
+    await authorizeReturn(ctx,adapter,tree,failed);
+    restoreTree(ctx,tree,failed,rows);
+    return;
+  }
   if (tree && tree.id!=='global' && state.reopening) await authorizeCorrection(ctx,adapter,tree);
   try {
     ctx.confirm();
     if (!separate(state)) {
       const jobs=ids.map(id=>state.jobs.find(j=>j.assignmentId===id));
       ensure(jobs.every(j=>j?.result?.status==='PROPOSED' && j.revision===jobs[0].revision));
+      for (const j of jobs) if (!j.diagnostic) checkRepair(ctx,j.sliceId);
+      checkLocalCorrections(ctx,jobs.filter(j=>!j.diagnostic));
       completeShared(ctx,jobs,rows);
       return;
     }
@@ -200,6 +290,7 @@ async function recoverFiles(ctx,adapter) {
     verifyBinding(tree);
     if (tree.id!=='global') verifyTree(state.trees.find(t=>t.id==='global'));
     const wave=currentWave(state);
+    if (tree.id==='global') checkWaveCorrections(ctx,wave,wave.ids.map(id=>last(state,'GREEN',id)));
     const groups=tree.id==='global'?integrationGroups(state,wave):[{
       assignmentId:tree.token,files:derived(candidate(state),tree.current,state.current,allWrites(state))
     }];
@@ -210,7 +301,10 @@ async function recoverFiles(ctx,adapter) {
       wave.applied=true;
     } else ensure(tree.current.digest===state.current.digest);
     finishBatch(ctx,rows);
-  } catch { throw Error('RECOVERY_REQUIRED'); }
+  } catch (error) {
+    if (error.effectDenied) throw error;
+    throw Error('RECOVERY_REQUIRED');
+  }
 }
 
 function finalizeGlobals(ctx) {
@@ -248,6 +342,7 @@ function finalizeGlobals(ctx) {
 
 function integrate(ctx,wave) {
   const {state}=ctx;
+  ctx.beforeEffect?.('ordinary');
   const cwd=candidate(state);
   if (separate(state) && !wave.applied) {
     verifyTree(state.trees.find(t=>t.id==='global'));
@@ -269,7 +364,7 @@ function integrate(ctx,wave) {
       ensure(index>=0,conflict);
       const [s]=pending.splice(index,1);
       const green=last(state,'GREEN',s.id);
-      ensure(green.stale && green.valid && s.tests.every(f=>state.current.files[f]===green.proof.tests[f]),conflict);
+      ensure(green.stale && green.valid,conflict);
       refreshed.push(s);
       ready.add(s.id);
     }
@@ -277,13 +372,28 @@ function integrate(ctx,wave) {
   const tests=state.routing.graph.filter(s=>rowFor(state,s.id).state==='integrated'||wave.ids.includes(s.id))
     .concat(refreshed).flatMap(s=>s.tests);
   verifyPrefix(state);
+  let consumer;
+  ctx.beforeEffect?.('ordinary');
   try {
-    wave.integrationAttempt=nextIntegrationAttempt(wave.integrationAttempt??0);
-    ensure(wave.integrationAttempt,conflict);
+    const attempt=nextIntegrationAttempt(wave.integrationAttempt??0);
+    ensure(attempt,conflict);
+    wave.integrationAttempt=attempt;
+    for (const spec of refreshed) {
+      ctx.beforeEffect?.('ordinary');
+      consumer=rowFor(state,spec.id);
+      const green=last(state,'GREEN',spec.id);
+      ensure(spec.tests.every(f=>state.current.files[f]===green.proof.tests[f]),conflict);
+      ensure(prove(cwd,spec.tests,'GREEN',[]).revision===state.current.digest,conflict);
+      verifyPrefix(state);
+      consumer=null;
+    }
+    ctx.beforeEffect?.('ordinary');
     wave.proof=prove(cwd,tests,'GREEN',[]);
     wave.proofDigest=digest(wave.proof);
     ensure(wave.proof.revision===state.current.digest,conflict);
-  } catch {
+  } catch (error) {
+    if (error.effectDenied) throw error;
+    if (consumer) consumer.reason=conflict;
     wave.conflict=true;
     state.phase='integration';
     recordTerminal(state);
@@ -339,6 +449,9 @@ function settleIdle(ctx) {
   if (!wave || wave.conflict) return;
   const jobs=wave.ids.map(id=>last(state,wave.key,id));
   if (jobs.some(j=>!j||j.stale||j.state==='absent')) return;
+  checkReopening(ctx);
+  if (wave.repairs) checkRepair(ctx);
+  checkWaveCorrections(ctx,wave,jobs);
   const pending=jobs.filter(j=>!j.processed);
   // Only the latest attempt blocks the batch. Keep independent proposals
   // unprocessed until the correction can be staged with them.
@@ -365,6 +478,22 @@ function settleIdle(ctx) {
   if (wave.key==='GREEN' && wave.ids.every(id=>rowFor(state,id).state==='proved')) integrate(ctx,wave);
 }
 
+// Coletar a intenção original não autoriza concluir o lote nem promover.
+export async function collectWave(ctx,adapter,onActive) {
+  const {state}=ctx;
+  const observed=[];
+  for (const {assignmentId} of state.jobs.filter(active)) {
+    const current=state.jobs.find(j=>j.assignmentId===assignmentId);
+    if (!active(current)) continue;
+    const job=await collect(ctx,adapter,current);
+    if (job.state==='active' && job.executionProof && !job.executionProof.invalidated) {
+      observed.push(assignmentId);
+      onActive?.();
+    }
+  }
+  return observed;
+}
+
 export async function resume(ctx,adapter) {
   const {state}=ctx;
   if (state.delivery) {
@@ -372,6 +501,7 @@ export async function resume(ctx,adapter) {
     ensure(digest(approval(state))===digest(state.delivery),conflict);
     return;
   }
+  if (ctx.beforeEffect) ensure(state.phase!=='promotion','RECOVERY_REQUIRED');
   if (state.pending.some(p=>p.kind==='file')) verifyPendingTrees(state);
   if (await recoverFiles(ctx,adapter)==='publication') return promote(ctx,adapter,true);
   if (state.pending.some(p=>p.kind==='workspace')) {
@@ -380,10 +510,7 @@ export async function resume(ctx,adapter) {
     if (state.trees.some(t=>!t.creation && state.pending.some(p=>p.id===t.token))) livePolicy(state);
     await reconcileWorkspaces(ctx,adapter);
   }
-  for (const {assignmentId} of state.jobs.filter(active)) {
-    const current=state.jobs.find(j=>j.assignmentId===assignmentId);
-    if (active(current)) await collect(ctx,adapter,current);
-  }
+  await collectWave(ctx,adapter);
   if (state.refutation) return closeIfTerminal(ctx);
   verifyPrefix(state);
   const before=ctx.version;
@@ -405,8 +532,11 @@ export async function next(ctx,adapter) {
   ensure(!state.finished && !state.refutation,conflict);
   if (state.jobs.some(active)) return;
   verifyPrefix(state);
+  const generation=ctx.version;
   settle(ctx,true);
-  livePolicy(state);
+  if (ctx.beforeEffect && generation!==ctx.version) return;
+  if (ctx.beforeEffect) ctx.beforeEffect('ordinary');
+  else livePolicy(state);
   if (separate(state) && !state.trees.length) await prepareTree(ctx,adapter,'global');
   if (state.phase!=='implementation') {
     for (const key of readyPhase(state)) {
@@ -425,6 +555,14 @@ export async function next(ctx,adapter) {
     state.waves.push(wave);
     ctx.save();
   }
+  const repair=interrupted(state);
+  if (repair) {
+    const {sliceId,reason}=repair;
+    const {state:step}=rowFor(state,sliceId);
+    if (step==='green' || step==='stale')
+      return request(ctx,adapter,step==='green'?'GREEN':'RED',sliceId,reason);
+    return;
+  }
   if (wave.key==='RED' && wave.ids.every(id=>rowFor(state,id).state==='green')) {
     wave.key='GREEN';
     ctx.save();
@@ -433,6 +571,42 @@ export async function next(ctx,adapter) {
     if (state.jobs.filter(active).length>=state.scheduler.capacity) break;
     if (!last(state,wave.key,id)) await reserve(ctx,adapter,wave.key,id);
   }
+}
+
+async function returnToRed(ctx,adapter,wave,red,reason) {
+  const {state}=ctx;
+  const id=red.sliceId;
+  const failed=last(state,'GREEN',id);
+  const row=rowFor(state,id);
+  const spec=state.routing.graph.find(s=>s.id===id);
+  ensure(state.routing.rule===2 && wave.ids.includes(id) && !wave.conflict && !wave.applied &&
+    row.state==='blocked' && failed?.processed && failed.diagnostic?.failureKind==='PROOF_FAILED' &&
+    !failed.stale && passed(red) && red.acceptance?.proofDigest===red.proofDigest &&
+    spec.tests.every(f=>red.proof.tests[f]===failed.base.files[f]) &&
+    wave.ids.every(other=>last(state,'GREEN',other)?.processed) &&
+    spec.dependsOn.every(dep=>rowFor(state,dep).state==='integrated'),conflict);
+  checkReopening(ctx);
+  const facts=ctx.facts();
+  const incidentId=testIncident(failed,facts);
+  ensure(state.progress.find(p=>p.taskId===id).attempt+2<=3,'ROUTING_DISPATCH_LIMIT');
+  recoveryBudget(state,id,['RED','GREEN'],facts);
+  const tree=state.trees.find(t=>t.id===id);
+  if (tree) {
+    await authorizeReturn(ctx,adapter,tree,failed);
+    verifyTree(tree);
+  } else {
+    const rows=state.journal.filter(r=>r.assignmentId===failed.assignmentId);
+    ensure(rows.length && rows.every(r=>r.status==='RESTORED' && !r.intent) &&
+      [...spec.tests,...spec.sources,...spec.reads].every(f=>state.current.files[f]===failed.base.files[f]),conflict);
+  }
+  const repair={phase:'GREEN',sliceId:id,assignmentId:failed.assignmentId,revision:failed.revision,
+    previousAssignmentId:red.assignmentId,policyDigest:state.routing.digest,incidentId,reason};
+  (wave.repairs??=[]).push(repair);
+  wave.key='RED';
+  red.stale=failed.stale=repair;
+  Object.assign(row,{state:'stale',reason:'PROOF_FAILED'});
+  if (tree) restoreTree(ctx,tree,failed);
+  return reserve(ctx,adapter,'RED',id,reason);
 }
 
 export async function request(ctx,adapter,key,id,reason) {
@@ -445,6 +619,25 @@ export async function request(ctx,adapter,key,id,reason) {
   const row=rowFor(state,id);
   const attempts=state.progress.find(p=>p.taskId===id).attempt;
   ensure(attempts+(row.state==='integrated' && key==='RED'?2:1)<=3,'ROUTING_DISPATCH_LIMIT');
+  const current=currentWave(state);
+  if (key==='RED' && current?.key==='GREEN' && state.routing.rule===2)
+    return returnToRed(ctx,adapter,current,prior,reason);
+  const repair=interrupted(state);
+  if (repair) {
+    const failed=last(state,'GREEN',id);
+    ensure(repair.sliceId===id && failed.assignmentId===repair.assignmentId &&
+      testIncident(failed,ctx.facts())===repair.incidentId,conflict);
+    if (key==='RED' && row.state==='stale') {
+      ensure(prior.assignmentId===repair.previousAssignmentId && reason===repair.reason,conflict);
+      return reserve(ctx,adapter,key,id,reason);
+    }
+    if (key==='GREEN') {
+      const red=last(state,'RED',id);
+      ensure(row.state==='green' && passed(red) && red.acceptance?.proofDigest===red.proofDigest,conflict);
+      current.key='GREEN';
+      return reserve(ctx,adapter,key,id,reason);
+    }
+  }
   const prepared=state.reopening;
   if (prepared && prior.assignmentId===prepared.previousAssignmentId) {
     ensure(prepared.sliceId===id && prepared.firstPhase===key && prepared.reason===reason &&
@@ -452,10 +645,9 @@ export async function request(ctx,adapter,key,id,reason) {
       currentWave(state)?.key===key && row.state==='stale',conflict);
   } else if (row.state==='integrated') {
     const required=[key,...(key==='RED'?['GREEN']:[]),...globalProofs];
-    const retries=required.map(k=>last(state,k,globalProofs.includes(k)?'global':id)).filter(Boolean);
-    const remaining=state.routing.eligibility.filter(e=>!last(state,e.assignment,e.sliceId)).length;
-    ensure(retries.every(j=>j.executionAttempt<3) &&
-      state.jobs.length+remaining+retries.length<=state.limit,'ROUTING_DISPATCH_LIMIT');
+    const facts=state.routing.rule===2?ctx.facts():undefined;
+    recoveryBudget(state,id,required,facts);
+    if (state.routing.rule===2) checkTarget(state,key,id,facts);
     ensure(!currentWave(state) && (state.reviewRound??1)<(state.maxReviewRounds??2) &&
       globalProofs.some(k=>last(state,k)?.diagnostic?.failureKind==='QUALITY_BLOCKED' && last(state,k).revision===state.current.digest) && passed(prior));
     const correction={origin:'request',sliceId:id,previousAssignmentId:prior.assignmentId,
@@ -487,16 +679,34 @@ export async function request(ctx,adapter,key,id,reason) {
   } else {
     const wave=currentWave(state);
     if (key==='GREEN' && wave?.key==='RED' && wave.ids.every(s=>rowFor(state,s).state==='green')) wave.key='GREEN';
+    if (state.routing.rule===2 && prior.diagnostic) {
+      const facts=ctx.facts();
+      const causes=facts.filter(f=>f.type==='failure' && f.assignmentId===prior.assignmentId);
+      ensure(!causes.some(f=>['conflict','tool'].includes(f.classification.cause) ||
+        key==='GREEN' && f.classification.cause==='invalid_test' ||
+        facts.some(p=>p.type==='refute' && p.refId===f.id)),conflict);
+    }
     ensure(wave?.ids.includes(id) && currentWave(state).key===key &&
       (row.state==='blocked'&&prior.diagnostic || prior.stale && row.state==='green'));
   }
   return reserve(ctx,adapter,key,id,reason);
 }
 
+function checkRepair(ctx,id) {
+  const repairs=currentWave(ctx.state)?.repairs?.filter(r=>!id || r.sliceId===id);
+  if (!repairs?.length) return;
+  const facts=ctx.facts();
+  for (const repair of repairs) {
+    const failed=ctx.state.jobs.find(j=>j.assignmentId===repair.assignmentId);
+    ensure(testIncident(failed,facts)===repair.incidentId,conflict);
+  }
+}
+
 export function retryAbsent(ctx,adapter,job) {
   const {state}=ctx;
   const {routingKey:key,sliceId}=job;
   ensure(last(state,key,sliceId)===job,'ROUTING_STAGE_RESERVED');
+  checkRepair(ctx,sliceId);
   function check() {
     ensure(validAbsence(job) && !job.stale && !state.delivery && !state.refutation,'ROUTING_STAGE_RESERVED');
     const tree=state.trees.find(t=>t.id===sliceId);
@@ -528,6 +738,7 @@ export async function retryGlobal(ctx,adapter,key,reason) {
     !job.stale && job.revision===state.current.digest && readyPhase(state).includes(key));
   if (key==='validate') checkOpinions(state);
   else ensure(reviews.includes(key) && job.result?.status==='BLOCKED' &&
+    (state.routing.rule===1 || failureClass(state,job).cause==='transient') &&
     job.result.findings.length===0 && job.result.evidence.startsWith('ACCESS_UNAVAILABLE:') &&
     state.jobs.filter(j=>j.routingKey===key && j.revision===job.revision && j.state!=='absent').length===1);
   return reserve(ctx,adapter,key,'global',reason);
@@ -572,7 +783,7 @@ function checkIntegration(state,allowReaders=false) {
   }
 }
 
-export function approval(state) {
+function receipt(state) {
   checkIntegration(state);
   const revision=state.current.digest;
   const findings=checkOpinions(state);
@@ -581,6 +792,14 @@ export function approval(state) {
     validator.result.status==='PASS' && !validator.result.findings?.length,conflict);
   const gates=readGates(validator.result);
   ensure(checkGates(gates),conflict);
+  return {status:'APPROVED',revision,validator:validator.executionId,
+    sourceDigest:validator.responseDigest,findings,format:validator.result.gates?'object':'ordered-record',gates};
+}
+
+export function approval(state) {
+  const result=receipt(state);
+  const {revision}=result;
+  const validator=last(state,'validate');
   try {
     if (separate(state)) {
       for (const tree of state.trees) {
@@ -597,13 +816,12 @@ export function approval(state) {
     verifySliceBase(state);
     verifySuccession(state);
   } catch { throw Error(conflict); }
-  return {status:'APPROVED',revision,validator:validator.executionId,
-    sourceDigest:validator.responseDigest,findings,format:validator.result.gates?'object':'ordered-record',gates};
+  return result;
 }
 
 export async function promote(ctx,adapter,recovering=false) {
   const {state}=ctx;
-  ensure(!state.refutation,conflict);
+  ensure(!ctx.beforeEffect && !state.refutation,conflict);
   if (state.delivery) {
     ensure(inventory(state.root).digest===state.delivery.revision,conflict);
     ensure(digest(approval(state))===digest(state.delivery),conflict);

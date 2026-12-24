@@ -136,12 +136,30 @@ function reworkCount(metrics) {
   return partial ? null : pairs.size;
 }
 
+function checkAliases(...aliases) {
+  for (const alias of aliases) {
+    check(typeof alias === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(alias));
+  }
+}
+
+// A exportação cobre a execução inteira até o corte confirmado, inclusive em andamento.
+export function balanceMetadata(metadata, { started, cutoff }) {
+  const keys = ['from', 'to', 'target', 'source', 'observer', 'runId'];
+  check(metadata && typeof metadata === 'object' && !Array.isArray(metadata) &&
+    keys.every(key => Object.hasOwn(metadata, key)) &&
+    Object.keys(metadata).every(key => keys.includes(key) || key === 'kind'));
+  const { from, to, target, source, observer, runId } = metadata;
+  checkAliases(target, runId, source, observer);
+  check(!Object.hasOwn(metadata, 'kind') || ['real', 'drill'].includes(metadata.kind));
+  const begin = instant(started), end = instant(cutoff);
+  check(instant(from) <= begin && begin <= end && end <= instant(to));
+  return metadata;
+}
+
 function project(record, start, end) {
   const { target, source, observer, kind, summary, incident } = record;
   const runId = summary?.runId;
-  for (const alias of [target, runId, source, observer]) {
-    check(typeof alias === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(alias));
-  }
+  checkAliases(target, runId, source, observer);
   check(kind === 'real' || kind === 'drill');
   const periods = [record.opened, record.accepted, summary.started, summary.finished]
     .map(value => value == null ? null : instant(value));

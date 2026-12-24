@@ -6,7 +6,7 @@ import { isDeepStrictEqual as same } from 'node:util';
 import { hostname } from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { inheritJournalEvidence, inventory, journalPosition, journalScope, runsDirectory, scopedFile, syncDirectory, verifySliceBase } from './store.mjs';
+import { inheritJournalEvidence, inventory, journalPosition, journalScope, openRun, runsDirectory, scopedFile, syncDirectory, verifySliceBase } from './store.mjs';
 import { parseRoutingJson, fields, hash, list } from './routing-schema.mjs';
 import { readOperationalSource as readSource, readRoutingCheckpoint } from './routing-config.mjs';
 import { digest, ensure, sha, text } from './factory-config.mjs';
@@ -24,13 +24,61 @@ export { changes, derived };
 
 // Opening a run captures the product too. Serialize that capture with the
 // journal so even a new run cannot adopt a partially applied batch.
-export function openExclusive(root,runId,action) {
-  const lock=path.join(runsDirectory(root),'.integrator');
-  const token=acquire(lock,{runId,host:hostname(),pid:process.pid,generation:0,batch:randomUUID()});
+function openingSeal(root,record) {
+  return digest([root,directoryId(root),record]);
+}
+
+// Sem checkpoint, a trava não contém o plano. A consulta nunca cria diretórios.
+export function openingStatus(run) {
+  const {projectRoot:root,runId}=run;
+  const lock=path.join(root,'.factory','runs','.integrator');
   try {
-    syncDirectory(path.dirname(lock));
-    return action();
-  } finally { release(lock,token); }
+    if (run.read().version) return 'published';
+    if (!statAt(lock)) {
+      run.checkOpening();
+      return 'missing';
+    }
+    directoryId(lock);
+    ensure(same(fs.readdirSync(lock),['owner.json']));
+    const old=checkOwner(readSource(path.join(lock,'owner.json')).toString(),
+      {runId,host:hostname(),generation:0},false,root);
+    if (!inactive(old.pid)) return 'opening';
+    run.checkOpening();
+    return 'abandoned';
+  } catch { throw Error(recovery); }
+}
+
+export function openExclusive(root,runId,action) {
+  const run=openRun(root,runId);
+  const lock=path.join(runsDirectory(root),'.integrator');
+  const owner={runId,host:hostname(),pid:process.pid,generation:0,batch:randomUUID()};
+  const status=openingStatus(run);
+  ensure(status!=='published','ROUTING_RESERVATION_CONFLICT');
+  ensure(status!=='opening',recovery);
+  let token;
+  try {
+    if (status==='abandoned') token=takeOver(run,lock,owner,false);
+    else token=acquire(lock,{...owner,seal:openingSeal(root,owner)});
+  } catch {
+    if (openingStatus(run)==='published') throw Error('ROUTING_RESERVATION_CONFLICT');
+    throw Error(recovery);
+  }
+  const lockId=directoryId(lock);
+  let uncertain=false;
+  function confirm(staging) {
+    try {
+      ensure(lockId===directoryId(lock) && same(fs.readdirSync(lock),['owner.json']) &&
+        readSource(path.join(lock,'owner.json'))?.toString()===token);
+      run.checkOpening(staging);
+    } catch {
+      uncertain=true;
+      throw Error(recovery);
+    }
+  }
+  syncDirectory(path.dirname(lock));
+  confirm();
+  try { return action(confirm,run); }
+  finally { if (!uncertain) release(lock,token); }
 }
 
 function writeOwner(file,token) {
@@ -77,17 +125,26 @@ function release(lock,token) {
   fs.rmdirSync(dir);
 }
 
-function checkOwner(record,owner,dead) {
+function inactive(pid) {
+  try { process.kill(pid,0); return false; }
+  catch (error) {
+    if (error.code==='ESRCH') return true;
+    throw error;
+  }
+}
+
+function checkOwner(record,owner,dead,root) {
   const old=parseRoutingJson(Buffer.from(record));
   fields(old,{runId:v=>v===owner.runId,host:v=>v===owner.host,
     batch:v=>typeof v==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(v),
     generation:v=>Number.isSafeInteger(v) && v>=0 && v<=owner.generation,
-    pid:v=>Number.isSafeInteger(v) && v>0},{replaces:hash});
-  if (dead) {
-    let inactive=false;
-    try { process.kill(old.pid,0); } catch (e) { inactive=e.code==='ESRCH'; }
-    ensure(inactive);
+    pid:v=>Number.isSafeInteger(v) && v>0},{replaces:hash,seal:hash});
+  // Só uma geração já publicada permite retomar um proprietário legado sem selo.
+  if (owner.generation===0 || old.seal) {
+    const {seal,...body}=old;
+    ensure(old.generation===0 && seal===openingSeal(root,body));
   }
+  if (dead) ensure(inactive(old.pid));
   return old;
 }
 
@@ -116,13 +173,14 @@ function takeOver(run,lock,owner,pending) {
   const pendingId=released===undefined?null:fileId(pendingFile);
   if (released!==undefined) {
     ensure(pending);
-    checkOwner(released,owner,false);
+    checkOwner(released,owner,false,run.projectRoot);
     owner.replaces=sha(released);
   }
   const parent=path.dirname(lock);
   const area=batch=>path.join(parent,'.takeover-'+batch);
   const closing=batch=>area(batch)+'-closing';
   function guard() {
+    if (owner.generation===0) run.checkOpening();
     ensure(directoryId(lock)===lockId && readSource(pendingFile)?.toString()===released &&
       (!pendingId || fileId(pendingFile)===pendingId) && run.read().version===owner.generation);
   }
@@ -197,7 +255,7 @@ function takeOver(run,lock,owner,pending) {
     const marker=path.join(claim,entries[0]);
     const receipt=readSource(marker).toString();
     const {transfer,...record}=parseRoutingJson(Buffer.from(receipt));
-    const old=checkOwner(JSON.stringify(record),owner,true);
+    const old=checkOwner(JSON.stringify(record),owner,true,run.projectRoot);
     const dir=statAt(area(old.batch))?area(old.batch):closing(old.batch);
     ensure(entries[0]===old.batch+'.json' && transfer.lock===lockId && transfer.claim===claimId &&
       transfer.area===directoryId(dir) && transfer.root===run.projectRoot);
@@ -224,7 +282,7 @@ function takeOver(run,lock,owner,pending) {
     }
     const current=readSource(ownerFile)?.toString();
     if (current!==undefined) {
-      checkOwner(current,owner,true);
+      checkOwner(current,owner,true,run.projectRoot);
       ensure(current===JSON.stringify(record) && transfer.slot===fileId(ownerFile) ||
         transfer.prior===fileId(ownerFile) && (released!==undefined || old.replaces===sha(current)));
     } else ensure(released!==undefined);
@@ -235,10 +293,11 @@ function takeOver(run,lock,owner,pending) {
   const priorId=prior===undefined?null:fileId(ownerFile);
   ensure(released!==undefined || prior!==undefined);
   if (prior!==undefined) {
-    const old=checkOwner(prior,owner,true);
+    const old=checkOwner(prior,owner,true,run.projectRoot);
     if (released!==undefined) ensure(old.replaces===owner.replaces);
     else owner.replaces=sha(prior);
   }
+  if (owner.generation===0) owner.seal=openingSeal(run.projectRoot,owner);
   const token=JSON.stringify(owner);
   const dir=area(owner.batch);
   const staging=path.join(dir,'claim');
@@ -257,6 +316,10 @@ function takeOver(run,lock,owner,pending) {
   syncDirectory(dir);
   syncDirectory(parent);
   ensure(!statAt(claim));
+  if (owner.generation===0) {
+    guard();
+    ensure(readSource(ownerFile)?.toString()===prior && fileId(ownerFile)===priorId);
+  }
   fs.renameSync(staging,claim);
   try {
     syncDirectory(lock);
@@ -340,6 +403,11 @@ export async function exclusive(run,action,resuming=false,snapshot=run.read()) {
     ensure(version===snapshot.version && state.integrity===initial.integrity,'ROUTING_RESERVATION_CONFLICT');
     let published;
     const context = {state,version:snapshot.version,resuming,
+      facts() {
+        const tip=read();
+        ensure(tip.version===this.version && tip.value.integrity===state.integrity,'ROUTING_RESERVATION_CONFLICT');
+        return run.transitions(tip).flatMap(row=>row.facts);
+      },
       // Only collection may reconsider a winner under the same owner. Keep
       // the outer state reference held by resume, never a losing job or field.
       refresh() {
@@ -357,7 +425,7 @@ export async function exclusive(run,action,resuming=false,snapshot=run.read()) {
         this.version=next.version;
         return true;
       },
-      save(observed,{dispatch=false}={}) {
+      save(observed,{dispatch=false,facts=[]}={}) {
         ensure(readSource(ownerFile)?.toString()===token,recovery);
         const next=state.pending.some(p=>p.kind==='file');
         let publishing=false;
@@ -372,13 +440,14 @@ export async function exclusive(run,action,resuming=false,snapshot=run.read()) {
             // A newer winner must still go through the normal CAS retry.
           }
           publishing=true;
-          const saved=run.save(state,this.version);
+          const saved=run.save(state,this.version,{facts});
           this.version=saved.version;
           published=saved;
           // Further observations in this operation validate the same live
           // objects against the generation that recorded the preceding one.
           const {generation,previous,integrity}=saved.value;
           Object.assign(state,{generation,previous,integrity});
+          if (saved.value.transition) state.transition=structuredClone(saved.value.transition);
           inheritJournalEvidence(state,saved.value);
         }
         catch (error) {
@@ -492,10 +561,20 @@ export function verifyProposal(state,job) {
   return entries;
 }
 
+// Inverter estritamente o delta capturado do GREEN. Uma criação só
+// precisa ser retirada para o backup privado, sem criar um arquivo vazio.
+export function restoration(state,failed) {
+  return failed.manifest.map(({path,before,after})=>{
+    ensure(failed.writes.includes(path) && before===(failed.base.files[path]??null),conflict);
+    return {path,file:path,source:before===null?failed.cwd:candidate(state),before:after,after:before};
+  });
+}
+
 // Copy the entire batch out of author control before the first product write.
 export function stage(ctx,root,base,groups) {
   const {state}=ctx;
   ctx.confirm();
+  ctx.beforeEffect?.('ordinary');
   ensure(inventory(root).digest===base.digest,conflict);
   const seen=new Set();
   ensure(groups.length && !state.pending.some(p=>p.kind==='file'),recovery);
@@ -512,7 +591,7 @@ export function stage(ctx,root,base,groups) {
       let data;
       try {
         data=stream(entry.source,entry.file,output.absolute,0o600);
-        ensure(data.hash===after && (entry.size===undefined||entry.size===data.size),invalid);
+        ensure(data.hash===(after??before) && (entry.size===undefined||entry.size===data.size),invalid);
       } catch (error) {
         // Attribute a changed source, never a failure of the destination disk.
         if (entry.size!==undefined) {
@@ -572,7 +651,7 @@ export function inspectBatch(state,rows,base,scope) {
     const name=scope?path.basename(r.name):r.name;
     const material=journalFiles(state,r,scope);
     const staged=material.read(name+'.data');
-    ensure(staged.id===r.stagedId && staged.hash===r.after && r.root===root,recovery);
+    ensure(staged.id===r.stagedId && staged.hash===(r.after??r.before) && r.root===root,recovery);
     const backup=name+'.backup';
     const saved=material.stat(backup);
     const live=scopedFile(root,r.file)?.stat;
@@ -589,6 +668,12 @@ export function inspectBatch(state,rows,base,scope) {
     if (r.status==='RESTORED') {
       verifyMaterial(material,name,r);
       ensure(r.original ? live && identity(live)===r.restored?.id : !live,recovery);
+      continue;
+    }
+    if (r.after===null) {
+      ensure(saved && !live && (r.status==='COMMITTED' && !r.intent ||
+        r.status==='STAGED' && r.intent==='backup'),recovery);
+      delete files[r.file];
       continue;
     }
     if (r.status==='COMMITTED' && ['undo','restore'].includes(r.intent) &&
@@ -641,8 +726,9 @@ function journalFiles(state,r,scope) {
 
 function verifyMaterial({read,stat},name,r) {
   const data=read(name+'.data');
-  ensure(data.id===r.stagedId && data.hash===r.after && data.size===r.output.size &&
-    r.output.hash===r.after && r.output.id);
+  ensure(data.id===r.stagedId && data.hash===(r.after??r.before));
+  if (r.after===null) ensure(r.original && !r.output && r.status==='COMMITTED');
+  else ensure(data.size===r.output.size && r.output.hash===r.after && r.output.id);
   if (r.original) {
     const backup=read(name+'.backup');
     ensure(backup.id===r.original.id && backup.hash===r.before && backup.mode===r.original.mode);
@@ -739,7 +825,8 @@ export function verifySuccession(state,job) {
           ensure(!r.intent && r.status===(restored?'RESTORED':'COMMITTED'));
           if (!applying) verifyMaterial(journalFiles(state,r,scope),name,r);
           prior.set(r.file,restored?r.restored:r.output);
-          if (!restored) Object.defineProperty(files,r.file,{value:r.after,enumerable:true,configurable:true});
+          if (r.after===null) delete files[r.file];
+          else if (!restored) Object.defineProperty(files,r.file,{value:r.after,enumerable:true,configurable:true});
         }
       }
       if (author && !open && !restored && author.phase!=='SDD') ensure(author.proof.revision===digest(files));
@@ -755,9 +842,9 @@ export function verifySuccession(state,job) {
 
   // No reservation can join an open batch. Its journal position separates
   // preparations even when a rollback restored the exact input digest.
-  function sharedPhase(attempts,ids) {
+  function sharedPhase(attempts,ids,resumed=false) {
     const members=new Map();
-    const entered=new Set();
+    const entered=new Set(resumed?ids:[]);
     function flush() {
       const ordered=ids.map(id=>members.get(id)).filter(Boolean);
       members.clear();
@@ -866,9 +953,37 @@ export function verifySuccession(state,job) {
       local.set(id,member.output);
     }
 
-    for (const phase of reuse?['GREEN']:['RED','GREEN']) {
+    // Cada retorno a RED abre mais um par de fases na mesma onda.
+    // Conservar os membros independentes e a ordem física do diário.
+    const phases=reuse?['GREEN']:['RED','GREEN'];
+    for (const repair of wave.repairs??[]) phases.push(repair,'GREEN');
+    let resumed=false;
+    for (const step of phases) {
+      const repair=typeof step==='object'?step:null;
+      const phase=repair?'RED':step;
+      const ids=repair?[repair.sliceId]:wave.ids;
+      if (repair) {
+        const m=members.get(repair.sliceId);
+        const failed=attempts.slice(0,cursor).findLast(j=>j.phase==='GREEN' && j.sliceId===repair.sliceId);
+        ensure(state.routing.rule===2 && repair.phase==='GREEN' && repair.assignmentId===failed.assignmentId &&
+          failed.revision===repair.revision && failed.processed && failed.diagnostic?.failureKind==='PROOF_FAILED' &&
+          m.red?.acceptance && !m.green && same(m.red.stale,repair) && same(failed.stale,repair) &&
+          repair.previousAssignmentId===m.red.assignmentId && repair.policyDigest===state.routing.digest &&
+          text(repair.reason) && text(repair.incidentId));
+        if (attempts[cursor]) ensure(attempts[cursor].previousAssignmentId===m.red.assignmentId &&
+          attempts[cursor].retryReason?.reason===repair.reason);
+        if (!shared) {
+          const tree=state.trees.find(t=>t.id===repair.sliceId);
+          const entries=restoration(state,failed);
+          m.output=consume(tree.cwd,m.output,[{assignmentId:tree.token,entries}]);
+          ensure(m.output.digest===(rows[index-1].batch===transit?failed.output:failed.revision));
+          local.set(tree.id,m.output);
+        } else ensure(failed.writes.every(f=>current.files[f]===failed.base.files[f]));
+        m.red=undefined;
+        resumed=true;
+      }
       const phaseJobs=[];
-      while (attempts[cursor]?.phase===phase && members.has(attempts[cursor].sliceId)) {
+      while (attempts[cursor]?.phase===phase && ids.includes(attempts[cursor].sliceId)) {
         const j=attempts[cursor], m=members.get(j.sliceId);
         const key=phase==='RED'?'red':'green';
         if (m[key]) break;
@@ -895,7 +1010,7 @@ export function verifySuccession(state,job) {
           }
         }
       }
-      if (shared) sharedPhase(phaseJobs,wave.ids);
+      if (shared) sharedPhase(phaseJobs,ids,phase==='GREEN' && resumed);
     }
     const complete=[...members.values()].every(m=>m.green && m.red?.acceptance);
     if (!shared && (wave.integrated || wave.applied || transit && rows[index]?.root===root)) {
@@ -970,7 +1085,8 @@ export function applyRows(ctx,rows,base) {
   verifyPrefix(state);
   for (const row of rows) {
     const {file,name,original}=row;
-    Object.defineProperty(files,file,{value:row.after,enumerable:true,configurable:true});
+    if (row.after===null) delete files[file];
+    else Object.defineProperty(files,file,{value:row.after,enumerable:true,configurable:true});
     if (row.status==='COMMITTED') continue;
     ensure(row.status!=='RESTORED' && row.before===(base.files[file]??null),recovery);
     if (row.status==='STAGED') {
@@ -980,13 +1096,23 @@ export function applyRows(ctx,rows,base) {
         row.intent='backup';
         ctx.save();
       }
-      if (original && !scopedFile(state.root,name+'.backup')?.stat)
+      if (original && !scopedFile(state.root,name+'.backup')?.stat) {
+        ctx.beforeEffect?.('ordinary');
         move(root,file,state.root,name+'.backup',original);
+      }
+      if (row.after===null) {
+        row.status='COMMITTED';
+        delete row.intent;
+        ctx.save();
+        verifyPrefix(state);
+        continue;
+      }
       row.status='BACKED_UP';
       row.intent='create';
       ctx.save();
       verifyPrefix(state);
     }
+    ctx.beforeEffect?.('ordinary');
     const target=scopedFile(root,file,true);
     ensure(!target.stat,recovery);
     const result=stream(state.root,name+'.data',target.absolute,row.mode);
@@ -1050,8 +1176,10 @@ export function rollback(ctx,rows) {
     if (!scopedFile(state.root,name+'.rejected')?.stat) {
       row.intent='undo';
       ctx.save();
+      if (state.routing.rule===2 && shared) ctx.durable();
       verifyPrefix(state);
       preflight(row);
+      ctx.beforeEffect?.('ordinary');
       move(root,file,state.root,name+'.rejected',row.output);
       verifyPrefix(state);
     }
@@ -1059,6 +1187,7 @@ export function rollback(ctx,rows) {
       row.intent='restore';
       ctx.save();
       verifyPrefix(state);
+      ctx.beforeEffect?.('ordinary');
       const target=scopedFile(root,file,true);
       ensure(!target.stat,recovery);
       const backup=stream(state.root,name+'.backup');

@@ -6,7 +6,7 @@ import { readQualityFile } from '../tdd-orchestrator/lib/quality.mjs';
 import { isRouted, validateRoutingCheckpoint } from './routing-config.mjs';
 import { progressPublisher } from './progress-projection.mjs';
 import { routingError } from './routing-authority.mjs';
-import { verifyJournalStep } from './factory-state.mjs';
+import { checkpointTransition, verifyFactStep, verifyJournalStep } from './factory-state.mjs';
 
 export { captureInventory as inventory } from '../tdd-orchestrator/lib/quality.mjs';
 
@@ -342,7 +342,7 @@ function historyFor(location) {
   let chain=histories.get(key);
   if (!chain) {
     if (histories.size>=16) histories.delete(histories.keys().next().value);
-    histories.set(key,chain={signatures:[],remaining:4*1024*1024});
+    histories.set(key,chain={signatures:[],remaining:4*1024*1024,rows:[],seen:new Map()});
   }
   return chain;
 }
@@ -351,7 +351,7 @@ function historyFor(location) {
 // each reservation. A divergent checkpoint is readable, but cannot serve
 // as the basis for effects, even after subsequent unchanged generations.
 const evidence=new WeakMap();
-const facts=({generation,previous,integrity,...state})=>state;
+const facts=({generation,previous,integrity,transition,...state})=>state;
 function journalEvidence(parent,current) {
   const positions=parent?.positions??new Map();
   const before=parent?.confirmed;
@@ -478,7 +478,13 @@ function verifyChain(location,root,runId,snapshot,bytes,openedIdentity) {
     return true;
   }
   function append(current,identity,bytes) {
-    history.proof=checkTransition(history.tip,current,history.proof);
+    const proof=checkTransition(history.tip,current,history.proof);
+    if (current.routing.rule===2) {
+      const added=verifyFactStep(history.tip,current,history.seen);
+      for (const [key,fact] of added) history.seen.set(key,fact);
+      history.rows.push(current.transition);
+    }
+    history.proof=proof;
     history.tip=current;
     if (bytes.length<=history.remaining) {
       chain.push({identity,bytes:Buffer.from(bytes)});
@@ -500,6 +506,7 @@ function verifyChain(location,root,runId,snapshot,bytes,openedIdentity) {
   const after=operationalDirectory(root,['.factory','runs',runId,'checkpoints']);
   if (!samePath(location,after)) throw Error();
   evidence.set(value,history.proof);
+  return history;
 }
 
 export function openRun(root, runId, options = undefined) {
@@ -533,7 +540,8 @@ export function openRun(root, runId, options = undefined) {
 
   // Cache only previously validated bytes on this handle. Always pin and
   // reread the file and return a fresh value, including during a mutation.
-  let verified;
+  let verified,history,lastSaved;
+  const observed=new Set();
   let published;
   function read() {
     for (let attempt = 0; ; attempt++) {
@@ -559,7 +567,7 @@ export function openRun(root, runId, options = undefined) {
       const snapshot=decodeCheckpoint(bytes,runId,version,projectRoot,published??verified);
       if (snapshot.value?.routing?.version===3) {
         try {
-          verifyChain(location,projectRoot,runId,snapshot,bytes,openedIdentity);
+          history=verifyChain(location,projectRoot,runId,snapshot,bytes,openedIdentity);
         } catch { throw routingError('ROUTING_CHECKPOINT_INVALID'); }
         verified={version,bytes};
         published=undefined;
@@ -568,7 +576,27 @@ export function openRun(root, runId, options = undefined) {
     }
   }
 
-  function save(value, expectedVersion) {
+  // Reutilizar a cadeia conferida nesta leitura. Nunca expor referências do cache.
+  function transitions(snapshot) {
+    const tip=read();
+    if (tip.value?.routing?.rule!==2 || !history?.proof.valid || !isDeepStrictEqual(tip,snapshot) ||
+        history.rows.length!==tip.version || latestVersion(checkpointDirectory().directory)!==tip.version)
+      throw routingError('ROUTING_CHECKPOINT_INVALID');
+    return structuredClone(history.rows);
+  }
+
+  // latestVersion ignora diretórios temporários durante a leitura normal.
+  // Na geração zero só o nosso próprio estágio pode estar em publicação.
+  function checkOpening(staging) {
+    const folder=operationalDirectory(projectRoot,['.factory','runs',runId],rootIdentity);
+    if (!folder && !staging) return;
+    const location=checkpointDirectory();
+    const entries=location ? fs.readdirSync(location.directory) : [];
+    if (!fs.readdirSync(folder.directory).every(name=>name==='checkpoints') ||
+        !isDeepStrictEqual(entries,staging?[path.basename(staging)]:[])) throw Error('RECOVERY_REQUIRED');
+  }
+
+  function save(value, expectedVersion, {facts=[],beforePublish}={}) {
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || expectedVersion === Number.MAX_SAFE_INTEGER) {
       throw Error('invalid expected checkpoint version');
     }
@@ -581,6 +609,16 @@ export function openRun(root, runId, options = undefined) {
       const {integrity,...contents}=value;
       contents.generation=version;
       contents.previous=current.value?.integrity??null;
+      if (contents.routing.rule===2) {
+        try {
+          if (current.version) {
+            if (!contents.transition || !isDeepStrictEqual(contents.transition,history.rows[value.generation-1]))
+              throw Error();
+          } else if (Object.hasOwn(contents,'transition')) throw Error();
+          contents.transition=checkpointTransition(current.value,contents,facts,history?.seen??new Map(),
+            lastSaved===current.value?.integrity ? observed : undefined);
+        } catch { throw routingError('ROUTING_CHECKPOINT_INVALID'); }
+      } else if (facts.length) throw routingError('ROUTING_CHECKPOINT_INVALID');
       value={...contents,integrity:sha256(JSON.stringify(contents))};
     }
     if (current.version && (isRouted(current.value) !== isRouted(value) ||
@@ -595,6 +633,10 @@ export function openRun(root, runId, options = undefined) {
     if (factory) {
       const candidate=decodeCheckpoint(bytes,runId,version,projectRoot).value;
       evidence.set(record.value,checkTransition(current.value,candidate,evidence.get(current.value)));
+      if (candidate.routing.rule===2) {
+        try { verifyFactStep(current.value,candidate,history?.seen??new Map()); }
+        catch { throw routingError('ROUTING_CHECKPOINT_INVALID'); }
+      }
     }
     const { directory, identity } = checkpointDirectory(true);
     const staging = fs.mkdtempSync(path.join(directory, '.pending-'));
@@ -615,6 +657,7 @@ export function openRun(root, runId, options = undefined) {
       if (!checked || !sameDirectory(identity, checked.identity) || !sameDirectory(stagingIdentity, inspectDirectory(staging))) {
         throw Error('checkpoint directory identity changed');
       }
+      beforePublish?.(staging);
       // Publishing a populated directory makes the generation visible in one step.
       // An already-published generation is nonempty, so a concurrent writer cannot replace it.
       try { fs.renameSync(staging, path.join(directory, String(version))); }
@@ -639,7 +682,16 @@ export function openRun(root, runId, options = undefined) {
       }
     }
     const saved = { version, value: record.value };
-    if (factory) published={version,bytes};
+    if (factory) {
+      published={version,bytes};
+      if (lastSaved!==current.value?.integrity) observed.clear();
+      for (const f of record.value.transition?.facts??[]) {
+        if (f.type==='active') observed.add(f.assignmentId);
+        if (f.type==='gap' || f.type==='end') observed.delete(f.assignmentId);
+        if (f.type==='interrupt') observed.clear();
+      }
+      lastSaved=record.value.integrity;
+    }
     if (isRouted(saved.value)) publish?.({ confirm }, current, saved);
     return saved;
   }
@@ -677,7 +729,8 @@ export function openRun(root, runId, options = undefined) {
 
   checkpointDirectory();
   // Bind readers to the caller's identity independently of legacy checkpoint contents.
-  return Object.defineProperties({ read, save, confirm }, {
+  return Object.defineProperties({ read, save, confirm, transitions }, {
+    checkOpening: { value: checkOpening },
     projectRoot: { value: projectRoot },
     runId: { value: runId },
   });

@@ -1,15 +1,16 @@
 import { isDeepStrictEqual as same } from 'node:util';
 import { align } from './alignment.mjs';
-import { id, hash } from './routing-schema.mjs';
+import { fields, id, hash } from './routing-schema.mjs';
 import { baseAssignment, stages } from './routing-stage.mjs';
 import { validArchivedReceipt } from './routing-decision.mjs';
 import { verifyProjectInventory } from './routing-config.mjs';
 import path from 'node:path';
 import { hasSettledStart, validAbsence } from './routing-absence.mjs';
 import { correlatedProof, executionKey } from './execution-identity.mjs';
-import { decisionHistory, digest, ensure, sha, text } from './factory-config.mjs';
+import { autonomyModes, decisionHistory, digest, ensure, sha, text } from './factory-config.mjs';
 import { instance, active, last } from './factory-scheduler.mjs';
 import { advanceTaskAttempt } from './scheduler.mjs';
+import { controlFact, failureClass, matchesControl, matchesProof, testIncident } from './factory-recovery.mjs';
 import { negativeResult, possibleDiagnostic, rejectionErrors, verifyResponse } from './factory-proof.mjs';
 
 // The task spans both author phases. A proven absence repeats the same
@@ -109,8 +110,9 @@ function verifyStorage(state) {
       /^[a-f0-9-]{36}$/.test(r.batch) && hash(r.baseDigest) &&
       r.name==='.factory/runs/'+state.runId+'/journal/'+r.batch+'/'+seen.size &&
       (r.before===null ? !r.original : hash(r.before) && r.original.hash===r.before) &&
-      hash(r.after) && r.before!==r.after && ['STAGED','BACKED_UP','COMMITTED','RESTORED'].includes(r.status));
-    if (r.status==='COMMITTED') ensure(r.output?.hash===r.after);
+      (hash(r.after) || r.after===null && r.original && tree?.token===r.assignmentId && !r.output) &&
+      r.before!==r.after && ['STAGED','BACKED_UP','COMMITTED','RESTORED'].includes(r.status));
+    if (r.status==='COMMITTED' && r.after!==null) ensure(r.output?.hash===r.after);
     if (r.intent || ['STAGED','BACKED_UP'].includes(r.status))
       ensure(state.pending.some(p=>p.kind==='file' && p.id===r.batch));
     seen.add(r.file);
@@ -124,6 +126,11 @@ function advanceRow(old,row) {
   const next={...old};
   if (old.status==='STAGED') {
     if (old.original && !old.intent) next.intent='backup';
+    else if (old.after===null) {
+      ensure(old.intent==='backup');
+      next.status='COMMITTED';
+      delete next.intent;
+    }
     else Object.assign(next,{status:'BACKED_UP',intent:'create'});
   } else if (old.status==='BACKED_UP') {
     ensure(row.output?.id && row.output.hash===old.after);
@@ -170,6 +177,10 @@ function verifyFailure(old,j,state,shared) {
   const kind=j.diagnostic.failureKind;
   ensure(old && possibleDiagnostic(j) && j.valid===false && !j.proof && !j.proofDigest &&
     !j.receipt && !j.acceptance && hash(j.responseDigest) && hash(j.output) && Array.isArray(j.delta));
+  if (kind==='PROOF_FAILED' && state.routing.rule===2) {
+    const spec=state.routing.graph.find(s=>s.id===j.sliceId);
+    ensure(j.proofFailure && matchesProof(j,j.proofFailure) && same(j.proofFailure.tests,spec.tests));
+  }
   const unexpected=j.delta.some(f=>j.proposalDir || !j.writes.includes(f));
   ensure(!!j.delta.length===(j.output!==j.revision) &&
     (j.processed===undefined || typeof j.processed==='boolean'));
@@ -426,6 +437,234 @@ export function verifyJournalStep(before,state) {
   }
 }
 
+const utc=value=>text(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString()===value;
+const integrated=s=>s.slices.filter(row=>row.state==='integrated').length;
+const bound=({assignmentId,revision})=>({assignmentId,revision});
+const factKey=f=>JSON.stringify([f.type,f.id]);
+
+function humanWait(s) {
+  return !!s && !s.finished && !s.refutation && !s.pending.length && !s.jobs.some(active) &&
+    (s.alignment.status==='BLOCKED' || s.phase==='promotion' || s.slices.some(row=>row.state==='redReview'));
+}
+
+// O núcleo produz os marcos a partir do estado efetivo, inclusive na operação manual.
+// Na releitura, o mesmo cálculo confere o incremento contra a geração anterior.
+function milestones(before,s,at,seen) {
+  const facts=[];
+  const add=(type,id,data={})=>facts.push({type,id,at,source:'local',...data});
+  if (!before) add('open','open');
+  if (!before || before.phase!==s.phase || integrated(before)!==integrated(s))
+    add('phase','phase-'+s.generation,{phase:s.phase,integrated:integrated(s)});
+  const decisions=s.alignment.decisions;
+  const prior=before?.alignment.decisions??[];
+  ensure(same(prior,decisions.slice(0,prior.length)));
+  for (const answer of decisions.slice(prior.length)) add('decision',digest(answer));
+  for (const [i,j] of s.jobs.entries()) {
+    const old=before?.jobs[i];
+    if (j.diagnostic && !old?.diagnostic || j.state==='absent' && old?.state!=='absent') {
+      const classification=failureClass(s,j);
+      const {evidenceDigest}=classification;
+      const incidentId=evidenceDigest??digest(['failure',j.assignmentId,j.revision]);
+      add('failure',incidentId,{...bound(j),incidentId,evidenceDigest,classification});
+    }
+    if (j.valid && !old?.valid && j.previousAssignmentId) {
+      const prior=new Set();
+      for (let n=i-1;n>=0;n--) {
+        const p=s.jobs[n];
+        if (p.routingKey!==j.routingKey || p.sliceId!==j.sliceId) continue;
+        if (p.valid) break;
+        prior.add(p.assignmentId);
+      }
+      const closed=new Set();
+      for (const f of seen.values()) {
+        if (f.type==='restore') closed.add(f.incidentId);
+        if (f.type==='refute') closed.add(f.refId);
+      }
+      for (const f of seen.values()) {
+        if (f.type==='failure' && prior.has(f.assignmentId) && !closed.has(f.incidentId) && !closed.has(f.id))
+          add('restore','restore-'+f.incidentId,{...bound(j),incidentId:f.incidentId});
+      }
+    }
+    if (j.acceptance && !old?.acceptance) add('decision',j.acceptanceDigest,bound(j));
+    if (j.retryReason && !old && j.previousAssignmentId &&
+        s.jobs.find(p=>p.assignmentId===j.previousAssignmentId)?.state!=='absent')
+      add('decision',digest([j.assignmentId,j.retryReason]),bound(j));
+  }
+  if (s.delivery && !before?.delivery) add('decision',digest(s.delivery),bound(last(s,'validate')));
+  const from=humanWait(before), to=humanWait(s);
+  if (from!==to) {
+    const waitId=to ? 'human-'+s.generation :
+      [...seen.values()].findLast(f=>f.type==='wait' && f.kind==='human').waitId;
+    add(to?'wait':'resume',(to?'wait-':'resume-')+waitId,{waitId,kind:'human'});
+  }
+  if (s.finished && !before?.finished) add('finish','finish',{at:s.finished});
+  return facts;
+}
+
+// Um handle de início não comprova atividade. Os horários adicionais da coleta
+// prevalecem sobre a amostra local derivada de uma observação correlacionada.
+export function checkpointTransition(before,s,extra,seen,continuous) {
+  const at=new Date().toISOString();
+  const facts=milestones(before,s,at,seen);
+  ensure(Array.isArray(extra));
+  extra=extra.filter(f=>!same(seen.get(factKey(f)),f))
+    .map(f=>f.type==='failure'?controlFact(f):f);
+  for (const [i,j] of s.jobs.entries()) {
+    const old=before?.jobs[i];
+    if (!j.executionProof) continue;
+    const supplied=type=>extra.some(f=>f.type===type && f.assignmentId===j.assignmentId);
+    const sample=type=>{
+      if (!supplied(type)) facts.push({type,id:digest([type,j.assignmentId,at]),at,source:'local',...bound(j)});
+    };
+    if (j.state==='active' && (j.running?.last===s.generation || old?.state!=='active' ||
+        !old.executionProof || supplied('active'))) {
+      if (!continuous?.has(j.assignmentId) && old?.executionProof && old.state==='active') sample('gap');
+      sample('active');
+    }
+    if (j.state==='unknown' && old?.state==='active' && old.executionProof) sample('gap');
+    if (j.responseDigest && !old?.responseDigest) sample('end');
+    if (j.executionProof.invalidated && !old?.executionProof?.invalidated) {
+      for (const f of seen.values()) {
+        if (f.assignmentId===j.assignmentId && f.type==='active' &&
+            !seen.has(factKey({type:'refute',id:'refute-'+f.id})))
+          facts.push({type:'refute',id:'refute-'+f.id,at,source:'local',refId:f.id,...bound(j)});
+      }
+    }
+  }
+  const unique=new Map();
+  for (const f of [...facts,...extra]) {
+    const key=factKey(f);
+    const previous=unique.get(key)??seen.get(key);
+    if (previous) ensure(same(previous,f));
+    else unique.set(key,f);
+  }
+  return {generation:s.generation,at,facts:[...unique.values()]};
+}
+
+function validateTransition(s) {
+  const row=s.transition;
+  ensure(s.routing.kind===s.routing.plan.routing.kind && (!s.finished || utc(s.finished)) &&
+    s.jobs.every(j=>utc(j.started) && (!Object.hasOwn(j,'ended') || utc(j.ended))));
+  fields(row,{generation:n=>Number.isSafeInteger(n) && n>0 && n===s.generation,at:utc,facts:Array.isArray});
+  const wait={waitId:text,kind:k=>['human','operational'].includes(k)};
+  const attempt={assignmentId:id,revision:hash};
+  const types={
+    open:{},phase:{phase:v=>v===s.phase,integrated:n=>n===integrated(s)},
+    finish:{},interrupt:{},decision:{},active:attempt,gap:attempt,end:attempt,
+    wait,resume:wait,refute:{refId:text},restore:{...attempt,incidentId:text},
+    failure:{...attempt,incidentId:text,evidenceDigest:v=>v===null || hash(v),classification:Boolean}
+  };
+  for (const f of row.facts) {
+    ensure(Object.hasOwn(types,f.type));
+    const optional=f.type==='failure'?{confirmation:Boolean}:attempt;
+    fields(f,{type:text,id:text,at:utc,source:v=>['local','executor'].includes(v),...types[f.type]},optional);
+    if (!f.assignmentId) {
+      ensure(!f.revision && f.source==='local');
+      continue;
+    }
+    const j=s.jobs.find(j=>j.assignmentId===f.assignmentId);
+    ensure(j && j.revision===f.revision);
+    if (['active','gap','end'].includes(f.type)) ensure(j.executionProof && j.executionId);
+    if (f.type==='failure') {
+      if (f.confirmation) {
+        fields(f.confirmation,{control:Boolean},{origin:text});
+        fields(f.confirmation.control,{...attempt,phase:text,sliceId:id,name:text,status:text,
+          origin:text,file:text,evidence:text});
+      }
+      const c=f.classification;
+      fields(c,{...attempt,phase:text,sliceId:id,origin:text,cause:text,owner:text,action:text,
+        pauseReason:v=>v===null || text(v),evidenceDigest:v=>hash(v) || v===null && text(c.pauseReason)});
+      ensure((j.diagnostic || j.proofFailure || j.refuted || ['absent','unknown','failed'].includes(j.state)) &&
+        c.assignmentId===j.assignmentId && c.revision===j.revision && c.phase===j.phase &&
+        c.sliceId===j.sliceId && c.evidenceDigest===f.evidenceDigest &&
+        ['uncertain','absent','transient','assertion','invalid_test','tool','ambiguous','conflict'].includes(c.cause));
+    }
+  }
+}
+
+export function verifyFactStep(before,s,seen) {
+  const {at,facts}=s.transition;
+  const expected=milestones(before,s,at,seen);
+  ensure(same(facts.slice(0,expected.length),expected));
+  if (before) {
+    const reintegrated=before.reopening && !s.reopening && s.waves.at(-1)?.integrated;
+    ensure(s.parentRunId===before.parentRunId && s.maxReviewRounds===before.maxReviewRounds &&
+      (s.reviewRound??1)===(before.reviewRound??1)+Number(!!reintegrated));
+    for (const [i,wave] of s.waves.entries()) {
+      const prior=before.waves[i]?.repairs??[], repairs=wave.repairs??[];
+      ensure(same(prior,repairs.slice(0,prior.length)) && repairs.length<=prior.length+1);
+      if (repairs.length>prior.length) {
+        const repair=repairs.at(-1);
+        const failed=last(before,'GREEN',repair.sliceId);
+        ensure(!before.pending.length && !before.jobs.some(active) && before.waves[i]?.key==='GREEN' &&
+          !before.waves[i].integrated && wave.key==='RED' && failed?.assignmentId===repair.assignmentId &&
+          !failed.stale && failed.processed && failed.diagnostic?.failureKind==='PROOF_FAILED' &&
+          repair.incidentId===testIncident(failed,[...seen.values()]));
+      }
+    }
+    ensure((!before.finished || s.finished===before.finished) && same(before.rootId,s.rootId));
+    for (const [i,j] of before.jobs.entries()) {
+      const next=s.jobs[i];
+      ensure(j.started===next.started && (!j.ended || j.ended===next.ended) &&
+        j.authority===next.authority && j.hostId===next.hostId && j.workspaceId===next.workspaceId &&
+        (!j.proofFailure || same(j.proofFailure,next.proofFailure)) &&
+        (!j.diagnostic || same(j.diagnostic,next.diagnostic)) && same(j.retryReason,next.retryReason) &&
+        (!j.acceptance || same(j.acceptance,next.acceptance)));
+    }
+  }
+  const added=new Map();
+  const priorFacts=()=>[...seen.values(),...added.values()];
+  let references;
+  for (const [i,f] of facts.entries()) {
+    const key=factKey(f);
+    const previous=added.get(key)??seen.get(key);
+    if (previous) {
+      ensure(same(previous,f));
+      continue;
+    }
+    if (i>=expected.length) ensure(!['open','phase','decision','finish'].includes(f.type));
+    if (f.type==='wait' || f.type==='resume') {
+      ensure(f.kind!=='human' || i<expected.length);
+      const pair=priorFacts().filter(p=>p.waitId===f.waitId);
+      if (f.type==='wait') ensure(!pair.length);
+      else ensure(pair.length===1 && pair[0].type==='wait' && pair[0].kind===f.kind);
+    }
+    if (f.type==='refute') {
+      if (!references) {
+        references=new Map();
+        for (const p of seen.values()) references.set(p.id,references.has(p.id)?null:p);
+      }
+      const original=references.get(f.refId);
+      ensure(original && original.type!=='refute' && (!f.assignmentId || original.assignmentId===f.assignmentId));
+    }
+    if (f.type==='failure' || f.type==='restore') {
+      const incident=priorFacts().filter(p=>p.incidentId===f.incidentId);
+      if (f.type==='failure') {
+        if (i>=expected.length) {
+          const job=s.jobs.find(j=>j.assignmentId===f.assignmentId);
+          ensure(job.processed && !job.stale && last(s,'GREEN',job.sliceId)===job &&
+            matchesControl(job,f) && [...seen.values()].some(p=>p.type==='failure' &&
+              p.assignmentId===job.assignmentId && p.classification.cause==='ambiguous'));
+        }
+        ensure(!incident.length && !priorFacts().some(p=>p.type==='failure' &&
+          p.assignmentId===f.assignmentId && p.evidenceDigest===f.evidenceDigest));
+      } else {
+        const j=s.jobs.find(j=>j.assignmentId===f.assignmentId);
+        const failed=s.jobs.find(j=>j.assignmentId===incident[0]?.assignmentId);
+        ensure(incident.length===1 && incident[0].type==='failure' && j.valid &&
+          j.routingKey===failed.routingKey && j.sliceId===failed.sliceId);
+      }
+    }
+    if (f.type==='active' || f.type==='end') {
+      const j=s.jobs.find(j=>j.assignmentId===f.assignmentId);
+      ensure(!j.executionProof.invalidated && (f.type==='end' ? j.responseDigest :
+        j.state==='active' || f.source==='executor' && j.responseDigest));
+    }
+    added.set(key,f);
+  }
+  return added;
+}
+
 export function validateState(state) {
   const {routing:r,jobs} = state;
   const {digest:expected,...body} = r;
@@ -445,7 +684,13 @@ export function validateState(state) {
     verifyProjectInventory(r,snapshot);
   }
   verifyStorage(state);
-  ensure(r.rule===1 && r.minimum===2*r.graph.length+(r.route==='short'?3:6) &&
+  ensure(!Object.hasOwn(r.plan,'autonomy') && !Object.hasOwn(r.plan.routing,'autonomy'));
+  if (r.rule===1) ensure(!Object.hasOwn(r,'autonomy') && !Object.hasOwn(state,'transition'));
+  else {
+    ensure(r.rule===2 && autonomyModes.includes(r.autonomy));
+    validateTransition(state);
+  }
+  ensure(r.minimum===2*r.graph.length+(r.route==='short'?3:6) &&
     same(r.graph,r.plan.slices??[{id:'slice',tests:r.plan.tests,sources:r.plan.sources,
       criteria:r.plan.demand.criteria.map((_,i)=>i+1),dependsOn:[],resources:[],reads:[]}]) &&
     r.limit===r.policy.effective.limit && r.ceiling===r.policy.effective.capacity);

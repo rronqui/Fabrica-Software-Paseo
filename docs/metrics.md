@@ -4,6 +4,19 @@
 
 O comando `balance` lê um JSON local sem consultar os checkpoints. Anonimize o alvo, a fonte, o observador e o ID da demanda. Os quatro identificadores aparecem na saída. Mantenha os registros originais em local privado.
 
+## Ler a geração confirmada e exportar F9
+
+Na regra 2, `node bin/factory.mjs report "ALVO" ID` lê o histórico local sem gravar nem consultar sessões. Confira `result.generation`, `window.cutoff` em UTC e a cobertura de cada medida. A mesma geração conserva o corte após uma interrupção. Sem `window.finished`, `observedMs` cobre o trecho observado e `localMs` continua desconhecido. O painel pode estimar o restante ao vivo. Essa previsão fica fora do relatório e do balanço.
+
+| Medida | Como interpretar |
+|---|---|
+| `activeMs` e `effortMs` | Duas execuções de 10 s com 5 s em comum ocupam 15 s do relógio e somam 20 s de esforço. O pico é 2 e a média divide esforço por `coveredMs` positivo. Reservas e observações isoladas não provam duração. |
+| Esperas | Cada trecho conta uma vez. A atividade prevalece sobre espera humana obrigatória, que prevalece sobre espera operacional comprovada. Lacunas ficam sem classificação. |
+| `firstPass` e retrabalho | Confira as aprovações de primeira sobre os resultados conhecidos e veja as pendentes à parte. Reconectar não cria reentrada. Aceite de RED e promoção obrigatória ficam fora das intervenções imprevistas. |
+| Cobertura | `complete` indica medida completa, `partial` indica evidência parcial, `unknown` indica dado desconhecido, `na` indica que a medida não se aplica e `pending` indica pendência. Não estime custo a partir de tokens nem confunda falha operacional com defeito após aceite. |
+
+Use os [metadados e comandos da CLI](cli.md#conferir-o-relatório-e-exportar-para-o-balanço). `report "ALVO" ID --f9 "METADADOS.json"` exige uma janela que cubra o ciclo e aliases para `target`, `source`, `observer` e `runId`. Confirme o tipo de ciclo se faltar na origem. Preserve `drill` para o ensaio sintético. Só encaminhe a saída de sucesso a `balance`. Cada reentrada recebe identificadores anônimos e um código de causa, como `assertion`. Causa ausente ou contraditória preserva o par com `reason: null` e o balanço informa `rework: null`.
+
 ## Executar um ensaio
 
 Salve como `entrada.json` e rode `node bin/factory.mjs balance entrada.json`.

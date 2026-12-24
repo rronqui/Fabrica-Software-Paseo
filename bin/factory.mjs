@@ -118,10 +118,10 @@ async function retroIssues(argv) {
 }
 
 try {
-  if (command==='config'||command==='wave') {
+  if (['config','wave','run','resume','report'].includes(command)) {
     const result=await factoryCommand(process.argv.slice(2));
     console.log(JSON.stringify(result));
-    process.exitCode=result.error ? 1 : 0;
+    process.exitCode=['run','resume'].includes(command) && result.result?.status==='interrupted' ? 130 : result.error ? 1 : 0;
   } else if (command==='retro-issues') {
     let result;
     try { result=await retroIssues(process.argv.slice(3)); }

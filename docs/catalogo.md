@@ -23,6 +23,15 @@ A [matriz de paridade](../spec.md#matriz-de-paridade) registra cada identificado
 | CAP-038 a CAP-040 | Como preparar o ambiente e orientar agentes? | Controles de release, operação autorizada de host e escrita de instruções. |
 | CAP-041 e CAP-042 | Como tratar defeitos e conflitos? | Reprodução com regressão e reconciliação da intenção das mudanças. |
 
+### Decisões na execução local por fatias
+
+| Necessidade | Ação e responsável |
+|---|---|
+| Abrir ou continuar | A coordenação confere o [modo de autonomia](installation.md#configurar-a-condução-local), abre com `run` e retoma com `resume` pelo ID. O padrão é `manual`. |
+| Corrigir uma falha | O diagnóstico indica o responsável. O [procedimento de TDD](../tdd-orchestrator/SKILL.md#correções) preserva provas independentes e exige outro aceite se o teste mudar. |
+| Acompanhar e conferir | O [Progress](paseo.md#acompanhar-uma-demanda-por-fatias) mostra as fatias. `report` permite conferir a geração local e [exportar para o balanço](metrics.md). |
+| Entregar | Após dois pareceres independentes e validação atual, o responsável decide sobre `promote`. Ship e publicação têm autorização própria. |
+
 ## As dez skills
 
 Quando o harness descobrir uma skill, use a forma de invocação oferecida por ele. Caso contrário, indique o arquivo `SKILL.md` no pedido. O atalho opcional `$fabrica` encaminha o trabalho ao conjunto e não conta como uma décima primeira skill do pacote.

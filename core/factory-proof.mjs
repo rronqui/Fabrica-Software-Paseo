@@ -119,6 +119,20 @@ export function refute(state,job,reason,{invalidateIdentity=true,conflictDigest,
 export function testSlice(state,job,cwd) {
   const s = state.routing.graph.find(s=>s.id===job.sliceId);
   const titles = s.criteria.map(i=>state.alignment.criteria[i-1]);
+  try {
+    verifySlice(state,job,cwd,s,titles);
+  } catch (error) {
+    if (state.routing.rule===2) {
+      // O GREEN escreve só fontes. Vincular também os testes para conferir a origem.
+      const detail=error.proofFailure??{message:error.message,exitCode:error.exitCode??null,assertion:null};
+      const failure={assignmentId:job.assignmentId,revision:job.revision,tests:[...s.tests],...detail};
+      job.proofFailure={...failure,evidenceDigest:digest(failure)};
+    }
+    throw error;
+  }
+}
+
+function verifySlice(state,job,cwd,s,titles) {
   const proof = prove(cwd,s.tests,job.phase,titles);
   if (job.phase==='RED') {
     const expected=new Set(titles.map(t=>t.replaceAll('\\','\\\\').replaceAll('#','\\#')));

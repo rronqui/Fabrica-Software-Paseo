@@ -24,10 +24,27 @@ Paseo manages agent sessions. Fábrica coordinates their work, defines and check
 
 Use a [verified installation](docs/installation.md#manter-uma-cópia-separada) or run the CLI from the distribution root. Run `node bin/factory.mjs --version` to check the version in the [manifest](package.json).
 
+For local v2 plans, follow the [slice drill](#start-and-resume-a-request-in-slices). For `routing: {}`, follow these steps.
+
 1. Run the [offline demo](#first-run) and prepare your first request in the target project.
 2. Open a test run with the [local routing drill](#local-routing-drill). For authorized work, adapt the [distributed plan](examples/plano-roteado.json) with `routing: {}` and prepare the [protected registry](docs/installation.md#proteger-o-perfil-e-a-configuração) at `~/.config/fabrica/routing.json`.
 3. To check selection for an authorized run, prepare an input like the [sample query](examples/consulta.json) and run `node bin/factory.mjs routing simulate "ALVO" ID "CONSULTA.json"` with the run root, ID and query. The simulation shows the hypothetical choice and may query the catalog without reserving or starting work. On exit 1, read `error` in the JSON and follow the [CLI diagnostics](docs/cli.md#simular-e-configurar-o-envio). `modeVerification: "unverified"` means the catalog could not confirm the mode ID. Check the ID before dispatch. [Decision contract](contracts/interface-contract.md#v090-routing-decision)
 4. Before the [first dispatch](docs/cli.md#primeiro-envio), confirm authorization and the workspace. See [how to monitor and resume work](#resume-work).
+
+### Start and resume a request in slices
+
+For a drill without sessions, prepare the [test registry](docs/installation.md#configurar-a-condução-local) and a disposable folder containing `filtro.mjs`. Save the first JSON block in the [guide](docs/propostas/guia-0.11.0.md#cadastro-fictício-para-uma-nova-instalação) as `~/.config/fabrica/factory.json` in a test profile to keep your regular registry intact. The [local v2 plan](examples/plano-012.json) uses synthetic data. From the distribution root, replace `TARGET` with the test folder. Check that the preview shows `manual` before opening the run.
+
+```sh
+node bin/factory.mjs config preview "TARGET" "examples/plano-012.json"
+node bin/factory.mjs run "TARGET" "examples/plano-012.json"
+node bin/factory.mjs resume "TARGET" simples-012
+node bin/factory.mjs report "TARGET" simples-012
+```
+
+Omitting `autonomy` from `factory.json` selects `manual` by default. `run` opens the request once and stops before reserving work. In this mode `resume` only reads local state by ID. Check `result.nextAction` and use `report` to read the last confirmed generation, even after an interruption.
+
+For authorized work, `advance` runs ordinary steps and `recover` also allows corrections backed by evidence within the existing limits. Answering requirements, independently accepting RED and promoting locally require explicit decisions. See the [CLI guide](docs/cli.md), [optional Progress panel](docs/paseo.md#acompanhar-uma-demanda-por-fatias) and [F9 export](docs/metrics.md). Ship and publication require separate authorization after local delivery.
 
 <a id="assignment-preference"></a>
 
@@ -155,7 +172,7 @@ The [catalog of 42 capabilities](docs/catalogo.md) distinguishes procedures led 
 | Delegation | [Paseo](https://paseo.sh/docs) and a configured provider. Supervised trials used Codex and OpenCode on Windows. |
 | GitHub delivery | Git, authenticated GitHub CLI, Actions and protections configured for the target repository. |
 
-The CLI coordinates one behavioral change per request using Node `*.test.mjs` tests. Paseo is the only bundled adapter. [Verified adoption](docs/execucao.md) covers supervised local requests. See [installation](docs/installation.md) and the [compatibility matrix](docs/arquitetura.md#compatibilidade) for other environments.
+The CLI coordinates one or more slices per local request using Node `*.test.mjs` tests. Paseo handles sessions. [Verified adoption](docs/execucao.md) covers supervised local requests. See [installation](docs/installation.md) and the [compatibility matrix](docs/arquitetura.md#compatibilidade) for other environments.
 
 ## Documentation
 
@@ -169,7 +186,7 @@ The CLI coordinates one behavioral change per request using Node `*.test.mjs` te
 
 ### Resume work
 
-Replace `TARGET` with the original project folder and `ID` with the run identifier. For legacy runs, inspect `handoff.nextAction` and `current.status`. For routed runs, follow the [CLI recovery steps](docs/cli.md#revisar-e-retomar).
+Replace `TARGET` with the original project folder and `ID` with the run identifier. For legacy runs, inspect `handoff.nextAction` and `current.status`. For rule 2, use `resume` with the original ID. For `routing: {}`, follow the [CLI recovery steps](docs/cli.md#revisar-e-retomar).
 
 ```sh
 node bin/factory.mjs summary "TARGET" ID

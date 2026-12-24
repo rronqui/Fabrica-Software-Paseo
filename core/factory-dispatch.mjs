@@ -18,6 +18,7 @@ import { livePolicy } from './factory-plan.mjs';
 import { active, fits, last, advanceCapacity } from './factory-scheduler.mjs';
 import { assignmentId, proposalPath, scopeFor, taskAttempt } from './factory-state.mjs';
 import { negativeResult, recordFailure, rejectionErrors, verifyResponse, discardInterval, refute } from './factory-proof.mjs';
+import { checkLocalCorrections, checkReopening, checkReviewRetry, confirmedFailure, recoveryBudget } from './factory-recovery.mjs';
 import { observedPeak, recordTerminal } from './factory-optimization.mjs';
 import { separate, checkBase, verifyBinding, verifyTree, prepareTree } from './factory-worktree.mjs';
 import { candidate, changes, verifyPrefix, verifyProposal, verifySuccession } from './factory-journal.mjs';
@@ -96,7 +97,16 @@ function instruction(state,j) {
       formats.push({...base,findings:[],gates});
     }
   }
-  if (j.retryReason) details.push(JSON.stringify(j.retryReason));
+  if (j.retryReason) {
+    details.push(JSON.stringify(j.retryReason));
+    const incident=state.waves.at(-1)?.repairs?.find(r=>r.sliceId===j.sliceId);
+    const source=state.jobs.find(p=>p.assignmentId===(incident?.assignmentId??j.reentryId));
+    const failure=source?.proofFailure;
+    if (failure?.assertion && source.sliceId===j.sliceId && source.phase===j.phase && !incident)
+      details.push('Asserção da tentativa anterior '+failure.revision,JSON.stringify(failure.assertion));
+    if (incident && j.phase==='RED') details.push('Teste inválido confirmado na revisão '+incident.revision+
+      '. Preserve o mapa de critérios e demonstre novamente a falha.');
+  }
   return [...details,'Escolha um dos formatos exatos.',...formats.map(f=>JSON.stringify(f))].join('\n');
 }
 
@@ -166,7 +176,8 @@ export async function authorizeCorrection(ctx,adapter,tree,job,home=paseoHome())
       origin.cwd===tree.cwd && origin.workspaceId===tree.workspaceId,'ROUTING_IDENTITY_UNVERIFIED');
     if (job) ensure(job.authority===origin.authority && job.adapter===origin.adapter &&
       job.workspaceId===origin.workspaceId && job.cwd===origin.cwd,'ROUTING_IDENTITY_UNVERIFIED');
-    livePolicy(state);
+    if (ctx.beforeEffect) ctx.beforeEffect('recovery');
+    else livePolicy(state);
     return origin;
   }
   const origin=check();
@@ -190,7 +201,14 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
   if (prior?.state==='absent') ctx.durable();
   stable(state);
   if (prior) verifyPrefix(state);
-  livePolicy(state);
+  if (prior && state.routing.rule===2) {
+    const facts=ctx.facts();
+    if (checkRetry) ensure(confirmedFailure(prior,facts)?.classification.cause==='absent','INTEGRATION_CONFLICT');
+    recoveryBudget(state,sliceId,[key],facts);
+  }
+  const effect=prior?'recovery':'ordinary';
+  if (ctx.beforeEffect) ctx.beforeEffect(effect);
+  else livePolicy(state);
   const home=paseoHome();
   const tree=separate(state)?await prepareTree(ctx,adapter,sliceId):null;
   const cwd=tree?.cwd??state.root;
@@ -198,6 +216,7 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
   if (prior) input.boundTarget=prior.routingDecision.selected;
   const {candidates,rule}=routingCandidates(input);
   const catalog=await collectCatalog(adapter,candidates,{providers:0,models:0});
+  ctx.beforeEffect?.(effect);
   const decision=decideRouting({...input,catalog});
   ensure(decision.selected,decision.error);
   ensure(!prior||prior.routingDecision.selected===decision.selected,'ROUTING_STALE');
@@ -220,19 +239,30 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
   j.modeReceipt=modeReceipt(target,hostId,{id:workspaceId,root:cwd},rule.test,j.writes);
   const prompt=instruction(state,j);
   ensure(process.platform!=='win32' || JSON.stringify(prompt).length<30000,'ROUTING_REQUEST_INVALID');
-  const correcting=tree && state.reopening?.sliceId===sliceId;
+  const repair=state.waves.at(-1)?.repairs?.find(r=>r.sliceId===sliceId);
+  const correcting=tree && state.reopening?.sliceId===sliceId && !repair;
   async function guard() {
     if (correcting) await authorizeCorrection(ctx,adapter,tree,j,home);
-    else await verifyRoutingIdentity(adapter,j,cwd,workspaceId,home);
+    else {
+      if (prior && state.routing.rule===2) ensure(prior.workspaceId===workspaceId && prior.cwd===cwd &&
+        prior.authority===authority && prior.adapter===j.adapter && prior.hostId===hostId,'ROUTING_IDENTITY_UNVERIFIED');
+      await verifyRoutingIdentity(adapter,j,cwd,workspaceId,home,false,
+        prior && state.routing.rule===2?{uniqueRoot:true}:undefined);
+    }
     ensure(context(state).hostId===hostId,'ROUTING_CONTEXT_INVALID');
     ensure(stable(state,tree).digest===j.revision,'ROUTING_STALE');
     verifyPrefix(state);
+    checkReopening(ctx);
     checkRetry?.();
-    livePolicy(state);
+    checkLocalCorrections(ctx,[j]);
+    checkReviewRetry(ctx,j,prior);
+    if (ctx.beforeEffect) ctx.beforeEffect(effect);
+    else livePolicy(state);
   }
   const publish=()=>ctx.save(undefined,{dispatch:true});
   await guard();
   ctx.durable();
+  ctx.beforeEffect?.(effect);
   state.jobs.push(j);
   if (sliceId!=='global') {
     const row=state.slices.find(s=>s.id===sliceId);
@@ -243,9 +273,13 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
   }
   publish();
   try {
+    ctx.beforeEffect?.(effect);
     if (j.proposalDir) ensure(!scopedFile(state.root,j.proposalDir+'/manifest.json',true).stat,'PROPOSAL_INVALID');
     await guard();
   } catch (error) {
+    return notInvoked(error);
+  }
+  function notInvoked(error) {
     ctx.durable(j);
     j.state='absent';
     j.absenceProof={kind:'not-invoked',correlation:j.correlation};
@@ -256,6 +290,8 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
   }
   // A failed confirmation is not a veto: leave the intention reserved.
   ctx.durable(j);
+  try { ctx.beforeEffect?.(effect); }
+  catch (error) { return notInvoked(error); }
   let handle;
   try { handle=await adapter.start({...j.choice,runId:j.runId,assignmentId:j.assignmentId,correlation:j.correlation,workspaceId,prompt}); }
   catch { /* Missing acknowledgement never proves absence. */ }
@@ -417,9 +453,11 @@ function decideCollection(ctx,j,initial,original,stable,evidence,responseDigest)
 export async function collect(ctx,adapter,job) {
   const {state,version}=ctx;
   context(state);
+  ctx.beforeEffect?.('collect');
   const original=structuredClone(job);
   const initial={root:state.root,runId:state.runId};
   const evidence=settled(original)?{}:await observeRouting({...state,root:original.cwd},original,adapter);
+  ctx.beforeEffect?.('collect');
   evidence.endedAt=new Date().toISOString();
   const o=evidence.observation;
   const responseDigest=o && terminal(o) && typeof o.text==='string'?sha(o.text):null;
@@ -436,8 +474,16 @@ export async function collect(ctx,adapter,job) {
       if (error.message!==inconclusive) throw error;
       rejection=error;
     }
-    if (changed) {
-      try { ctx.save(j.refuted ? {initial,original,evidence} : undefined); }
+    // Uma sessão global não tem running.last. Conservar a amostra correlacionada
+    // também quando os demais campos da tentativa continuam iguais.
+    const facts=[];
+    if (ctx.beforeEffect && !rejection && !changed && j.sliceId==='global' && j.state==='active' &&
+        j.executionProof && !j.executionProof.invalidated && evidence.observation?.state==='active') {
+      const {assignmentId,revision}=j, at=evidence.endedAt;
+      facts.push({type:'active',id:digest(['active',assignmentId,at]),assignmentId,revision,at,source:'local'});
+    }
+    if (changed || facts.length) {
+      try { ctx.save(j.refuted ? {initial,original,evidence} : undefined,{facts}); }
       catch (error) {
         if (routingErrorCode(error)==='ROUTING_CHECKPOINT_INVALID') throw error;
         // exclusive verified the stale publication. Decide on a fresh read.

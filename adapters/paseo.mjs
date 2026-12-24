@@ -73,10 +73,17 @@ async function cli(...args) {
   return invoke(args);
 }
 
-async function invoke(args, timeout = 30_000, diagnostic = false) {
+async function invoke(args, { timeout = 30_000, diagnostic = false, signal, remaining } = {}) {
   const { file, prefix, env } = command();
   try {
+    signal?.throwIfAborted();
+    if (remaining) {
+      timeout = Math.min(timeout, Math.floor(remaining()));
+      // Em execFile, zero desativa o prazo.
+      if (timeout <= 0) throw Error('Collection expired');
+    }
     const { stdout } = await execute(file, [...prefix, '--json', ...args], {
+      ...(signal && { signal }),
       env, shell: false, windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024,
       ...(diagnostic && { killSignal: 'SIGKILL' }),
     });
@@ -107,8 +114,8 @@ function handle(executionId, cwd, routed = false) {
   return { executionId, cwd };
 }
 
-async function identity(executionId, routed = false) {
-  const info = await cli('inspect', '--', routed ? executionId : required(executionId, 'executionId'));
+async function identity(executionId, routed = false, collection) {
+  const info = await invoke(['inspect', '--', routed ? executionId : required(executionId, 'executionId')], collection);
   if (routed) return info;
   if (info?.Id !== executionId) throw Error('Execution identity mismatch');
   return info;
@@ -123,11 +130,11 @@ export class Paseo {
   }
 
   listProviders(timeout) {
-    return invoke(['provider', 'ls'], timeout, true);
+    return invoke(['provider', 'ls'], { timeout, diagnostic: true });
   }
 
   listModels(provider, timeout) {
-    return invoke(['provider', 'models', '--', provider], timeout, true);
+    return invoke(['provider', 'models', '--', provider], { timeout, diagnostic: true });
   }
 
   async catalog(provider) {
@@ -153,11 +160,11 @@ export class Paseo {
 
   async authority() {
     const home = paseoHome();
-    return projectAuthority(await cli('status'), home);
+    return projectAuthority(await invoke(['status'], this.collection), home);
   }
 
   async lookupWorkspace(root, id, { uniqueRoot = false } = {}) {
-    const rows = await cli('workspace', 'ls', '--background');
+    const rows = await invoke(['workspace', 'ls', '--background'], this.collection);
     const bound = projectWorkspace(rows, root, id);
     // A temporary correction must also have a unique canonical directory
     // in this same listing. Never fall back to the operator's workspace.
@@ -209,7 +216,8 @@ export class Paseo {
   async find({ assignmentId, runId, workspaceId, correlation, cwd, executionId }) {
     required(workspaceId, 'workspaceId');
     const correlationLabel = correlation === undefined ? [] : ['--label', `correlation=${required(correlation, 'correlation')}`];
-    const rows = await cli('ls', '--global', '--all', ...labels({ assignmentId, runId }), ...correlationLabel);
+    const rows = await invoke(['ls', '--global', '--all', ...labels({ assignmentId, runId }), ...correlationLabel],
+      this.collection);
     if (!Array.isArray(rows)) throw Error('Invalid execution list');
     if (rows.length === 0) return null;
     const [row] = rows;
@@ -247,7 +255,7 @@ export class Paseo {
       throw Error('Incomplete execution identity');
     const home = process.env.PASEO_HOME;
     const host = process.env.FABRICA_ROUTING_HOST_ID;
-    const info = await identity(executionId, routed);
+    const info = await identity(executionId, routed, this.collection);
     if (routed) {
       if (process.env.PASEO_HOME !== home || process.env.FABRICA_ROUTING_HOST_ID !== host)
         throw Error('Cannot verify execution');
@@ -267,7 +275,7 @@ export class Paseo {
     // A prova de uma sessão roteada fechada precisa do histórico inteiro.
     const routedClosed = routed && info.Status === 'closed';
     const tail = routedClosed ? [] : ['--tail', '80'];
-    const timeline = await cli('logs', ...tail, '--', executionId);
+    const timeline = await invoke(['logs', ...tail, '--', executionId], this.collection);
     if (routed) {
       if (process.env.PASEO_HOME !== home || process.env.FABRICA_ROUTING_HOST_ID !== host)
         throw Error('Cannot verify execution');

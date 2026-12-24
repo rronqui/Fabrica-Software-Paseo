@@ -27,9 +27,11 @@ function diagnostics(lines, start, indent) {
   if (lines[start] !== `${prefix}---`) return {};
   let failureType;
   let code;
+  let errorLine;
   for (let index = start + 1; lines[index]?.startsWith(prefix); index++) {
     const field = lines[index].slice(prefix.length);
-    if (field === '...') return { failureType, code };
+    if (field === '...') return { failureType, code, errorLine };
+    if (field.startsWith('error: ')) errorLine = index;
     const type = /^failureType: '([a-zA-Z]+)'$/.exec(field);
     if (type) failureType = type[1];
     const errorCode = /^code: '([A-Z_]+)'$/.exec(field);
@@ -38,7 +40,19 @@ function diagnostics(lines, start, indent) {
   return {};
 }
 
-function collectTap(stdout, files, root) {
+// Só o campo error do diagnóstico TAP. Não incluir console, pilha ou outros casos.
+function assertionExcerpt(lines, index, indent) {
+  if (index === undefined) return null;
+  const continuation = indent + '    ';
+  let value = lines[index].slice(indent.length + '  error: '.length);
+  const limit = 2048;
+  while (value.length < limit && lines[++index]?.startsWith(continuation)) {
+    value += '\n' + lines[index].slice(continuation.length);
+  }
+  return value.slice(0, limit);
+}
+
+function collectTap(stdout, files, root, detail) {
   const output = stdout.replaceAll('\r\n', '\n');
   const totals = tapTotals.exec(output);
   if (!output.startsWith('TAP version 13\n') || !totals) throw Error('test execution did not produce complete TAP');
@@ -59,8 +73,9 @@ function collectTap(stdout, files, root) {
     const [, indent, status, title] = result;
     if (!indent && fileLabels.has(title)) fileOnlyResult = true;
     if (status !== 'not ok' || / # TODO(?: |$)/.test(title)) continue;
-    const { failureType, code } = diagnostics(lines, index + 1, indent);
+    const { failureType, code, errorLine } = diagnostics(lines, index + 1, indent);
     if (failureType === 'testCodeFailure' && code === 'ERR_ASSERTION') {
+      detail.assertion ??= assertionExcerpt(lines, errorLine, indent);
       assertionFailures++;
       failures.push(title);
     }
@@ -70,6 +85,19 @@ function collectTap(stdout, files, root) {
 }
 
 export function prove(root, tests, expected, criteria) {
+  const detail = { assertion: null };
+  try {
+    return runProof(root, tests, expected, criteria, detail);
+  } catch (error) {
+    // Manter o erro original e impedir a serialização acidental do recorte privado.
+    Object.defineProperty(error, 'proofFailure', {
+      value: { message: error.message, exitCode: error.exitCode ?? null, assertion: detail.assertion },
+    });
+    throw error;
+  }
+}
+
+function runProof(root, tests, expected, criteria, detail) {
   if (!['RED', 'GREEN'].includes(expected)) throw Error('expected test outcome must be RED or GREEN');
   const files = testPaths(tests);
   if (typeof root !== 'string' || !root.trim()) throw Error('project root required');
@@ -96,7 +124,7 @@ export function prove(root, tests, expected, criteria) {
     throw Error('product revision changed during test execution');
   }
   if (result.error || result.signal || result.status === null) throw Error('test execution failed to finish within runner limits');
-  const tap = collectTap(result.stdout, files, cwd);
+  const tap = collectTap(result.stdout, files, cwd, detail);
   if (expected === 'RED' && (result.status !== 1 || tap.failed === 0 || tap.assertionFailures === 0
     || tap.cancelled || tap.otherFailures || tap.fileOnlyResult || (criteria && (tap.skipped || tap.todo ||
       !criteria.every(title=>tap.failures.includes(title.replaceAll('\\','\\\\').replaceAll('#','\\#'))))))) {

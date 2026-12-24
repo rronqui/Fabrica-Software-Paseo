@@ -117,6 +117,16 @@ export function rejectAssignmentPreferences(plan) {
   }
 }
 
+export function readRunPlan(file, target) {
+  try {
+    const input = readPlanBytes(file, target);
+    requireValid(input.routing && !input.invalidAdapter && !input.oversizedRouting);
+    const plan = parseRoutingJson(input.bytes);
+    requireValid(plan.routing?.version === 2 && id(plan.runId) && plan.demand?.delivery === 'local');
+    return plan;
+  } catch { throw Error('ROUTING_PLAN_INVALID'); }
+}
+
 export function readBeginPlan(file, runId, target) {
   let input;
   try { input = readPlanBytes(file, target); }

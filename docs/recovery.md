@@ -2,15 +2,35 @@
 
 [Início](../README.md) · [Instalação](installation.md) · [Referência da CLI](cli.md) · [Governança](governance.md)
 
+## Retomar pelo ID na regra 2
+
+Use a pasta original e o `runId` do plano. Consulte `node bin/factory.mjs report "ALVO" ID` e confira geração, pendências e próxima ação. `node bin/factory.mjs resume "ALVO" ID` só lê em `manual`. Nos demais modos pode retomar efeitos autorizados. Confira a [matriz da CLI](cli.md) antes de continuar.
+
+| Situação | Próximo passo |
+|---|---|
+| `RUN_NOT_FOUND` ou `OPENING_ABANDONED` sem checkpoint | Confira o ID e o alvo. Para solicitar a abertura, repita `run` com o plano original. O núcleo só assume uma trava íntegra da mesma raiz, ID, host e geração zero, com titular comprovadamente inativo e sem pendências ou publicação inconclusiva. |
+| `OPENING` ou posse incerta | Aguarde o titular e consulte novamente. Preserve a trava e as evidências em `RECOVERY_REQUIRED`. Idade e silêncio não provam abandono. |
+| Checkpoint publicado e cópia da base incompleta | A geração publicada prevalece. Suspenda os envios. Restaure apenas com autorização e originais comprovados pelo inventário inicial. Se faltarem, preserve o ID antigo e replaneje sobre a base reconciliada. |
+| Ctrl+C, queda ou resposta perdida | A sessão externa pode continuar. Reconcilie a mesma intenção com `resume`. A atividade confirmada não tem prazo total. Após 120 s contínuos de incerteza com pendências, `waiting_execution` conserva a vaga. Não reenvie por lista vazia ou silêncio. |
+| Transferência de promoção interrompida | Confira autorização original, lote, revisão, origem e destino. Somente o responsável usa `wave resume ALVO ID` explicitamente para concluir ou desfazer a transferência. |
+
 ## Recuperar uma onda da política 3
 
-Consulte `wave status ALVO ID`. Uma tentativa incerta ocupa vaga. Use `wave resume ALVO ID` para procurar a correlação original e conferir o diário sem reservar sessões. Após falta de espaço, libere espaço fora dos materiais da execução e repita a retomada. Se o destino reaparecer, preserve a versão encontrada, a cópia e os dados preparados. Mesmo conteúdo não comprova a identidade de uma criação. Não apague travas, arquivos ignorados ou workspaces pendentes.
+Consulte `wave status ALVO ID`. Uma tentativa incerta ocupa vaga. Use `wave resume ALVO ID` para procurar a correlação original e conferir o diário sem reservar sessões. Esse comando manual pode aplicar arquivos, integrar ou retomar uma transferência já autorizada. Para apenas ler, use `wave status`. Após falta de espaço, libere espaço fora dos materiais da execução e repita a retomada. Se o destino reaparecer, preserve a versão encontrada, a cópia e os dados preparados. Mesmo conteúdo não comprova a identidade de uma criação. Não apague travas, arquivos ignorados ou workspaces pendentes.
 
 Em caso de ausência comprovada, use `retry-absent ALVO ID ATRIBUIÇÃO`. Para corrigir uma fase elegível, use `request ALVO ID RED FATIA MOTIVO` ou `request ALVO ID GREEN FATIA MOTIVO`. Uma correção autorizada invalida provas dependentes e pareceres globais. Confira a nova revisão e as vagas antes de avançar. Uma edição externa divergente exige reconciliação e não autoriza uma correção automática.
 
+### Correção seletiva na regra 2
+
+Confira `reason`, `owner` e a referência de evidência em privado. O diagnóstico orienta a decisão. Para agir automaticamente, inclusive após queda durante uma correção, é preciso `recover`, prova atual, vínculo e orçamento para toda a sequência. `advance` pausa antes de repetir ou corrigir. Ambiguidade, contradição ou mudança de escopo exige reconciliação ou replanejamento.
+
+- Se o comportamento falhou, preserve o RED aprovado e corrija GREEN. Só um teste comprovadamente inválido permite voltar a RED. Resolva as intenções e o diário da onda, preserve a versão falha e confira a base anterior à tentativa. Uma edição externa impede a restauração automática. Renove o aceite independente apenas da fatia afetada antes de retomar GREEN.
+- Após integração, se A falhou, preserve B independente com provas válidas e revalide os consumidores de A em ordem de dependência. Renove integração, ambos os pareceres e validação na revisão final.
+- Cada reserva durável consome saldo, inclusive após ausência ou veto posterior. Confira separadamente os limites de três tentativas por atribuição, três reentradas por tarefa, três tentativas de integração por onda e duas rodadas de revisão por padrão. Retomar não zera contadores.
+
 ## Localizar o run e a atribuição
 
-Abra a CLI da distribuição compatível. Use a raiz original do projeto e o ID exato usado em `begin`. Consulte `summary` para uma visão local e `status` em privado para localizar o `assignmentId` registrado. No legado, consulte também `handoff.nextAction`, `current.status` e `handoff.jobs`. No roteado, a projeção confirmada mostra os estados das etapas. Os detalhes privados ficam em `status`. Mantenha o alvo original, `.factory/runs/` com checkpoints, histórico e cópias do código sob acesso restrito e fora do Git. [Contrato da CLI roteada](../contracts/interface-contract.md#v090-t15-contrato)
+Abra a CLI da distribuição compatível. Use a raiz original do projeto e o ID exato usado em `begin` ou extraído do plano por `run`. Consulte `summary` para uma visão local e `status` em privado para localizar o `assignmentId` registrado. No legado, consulte também `handoff.nextAction`, `current.status` e `handoff.jobs`. No roteado, a projeção confirmada mostra os estados das etapas. Os detalhes privados ficam em `status`. Mantenha o alvo original, `.factory/runs/` com checkpoints, histórico e cópias do código sob acesso restrito e fora do Git. [Contrato da CLI roteada](../contracts/interface-contract.md#v090-t15-contrato)
 
 Para coletar, passe a raiz e o ID originais, seguidos do `assignmentId` exato, a `collect`. Esse ID é o da atribuição registrada pela Fábrica. Guarde em privado os identificadores, os resultados e os detalhes de conexão. A coleta roteada também serve para uma atribuição terminal e verifica o vínculo da execução.
 
@@ -131,11 +151,15 @@ node "../fabrica-retorno-080/bin/factory.mjs" --version
 
 | Estado preservado | Distribuição |
 | --- | --- |
+| Política 3, regra 2 | Use uma distribuição compatível da série 0.12.x até concluir ou corrigir a demanda. A 0.11.2 recusa a regra 2. |
+| Política 3, regra 1 | Use os comandos manuais compatíveis. A condução por `resume` e a leitura por `report` exigem regra 2. |
 | Run legado compatível e histórico legado | Use a distribuição compatível verificada. Em caso de retorno à 0.8.0, use a cópia aprovada. Retome pelo caminho explícito da CLI de retorno após a leitura bem-sucedida e a conferência das autorizações. |
 | Run roteado com checkpoint v2 | A distribuição que lê e opera o checkpoint original. A 0.8.0 recusa o envelope v2. Reconcilie o trabalho ativo na distribuição compatível e preserve o estado e os backups. |
 | Cadastro ou checkpoint do formato experimental | Preserve os arquivos e a distribuição de origem. A distribuição vigente recusa `modeEvidenceRef` com `ROUTING_REGISTRY_INVALID` no cadastro ou `ROUTING_CHECKPOINT_INVALID` no checkpoint, que também pode sinalizar recibo obrigatório inválido ou ausente. Reconcilie qualquer intenção no ambiente e distribuição originais antes de abrir uma demanda equivalente com cadastro vigente. |
 | Run roteado aberto com `preferByAssignment` | A distribuição que abriu o run. Distribuições anteriores recusam a política `version: 2`. Siga o [retorno da preferência](#retorno-da-preferencia). |
 | Run cuja compatibilidade ainda é incerta | A distribuição original verificada para inspeção. Mantenha envios e promoção suspensos até confirmar a leitura e os vínculos. |
+
+Para retornar à 0.11.2, reduza `autonomy` para `manual`, suspenda novos envios e reconcilie as intenções pela distribuição compatível. Preserve as duas distribuições, as pastas de execução, o diário e as provas. Restaure a cópia anterior de `factory.json` sem o campo novo apenas para trabalhos compatíveis. Mantenha as revogações nos dois cadastros. Não converta checkpoints.
 
 Se o trabalho roteado precisar passar para a 0.8.0, reconcilie primeiro a origem e abra um novo run legado após revalidar a base, o escopo e a autorização. Preserve o run original e evite converter checkpoints ou reutilizar registros como autorização. [Contrato de retorno](../contracts/interface-contract.md#v090-compatibilidade)
 

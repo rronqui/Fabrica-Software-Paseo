@@ -165,11 +165,11 @@ for (const [file, anchor] of [
 
 test('AC16.1–4: o pacote distribui exemplos seguros e funciona localmente sem Paseo', { timeout: 20_000 }, async t => {
   const files = packageFiles(root);
-  const examples = [routed, registry, query];
+  const examples = [routed, registry, query, 'examples/plano-012.json'];
   const missingFromManifest = examples.filter(file => !files.includes(file));
   const missingOnDisk = examples.filter(file => !existsSync(join(root, file)));
   assert.deepEqual({ missingFromManifest, missingOnDisk }, { missingFromManifest: [], missingOnDisk: [] },
-    'AC16.1: os três exemplos devem existir e constar explicitamente no manifesto');
+    'AC16.1: os quatro exemplos devem existir e constar explicitamente no manifesto');
   assert.deepEqual({ manifest: files.includes(assignmentRegistry), disk: existsSync(join(root, assignmentRegistry)) },
     { manifest: true, disk: true }, `${assignmentRegistry} deve constar do manifesto e existir antes do uso (§17)`);
 

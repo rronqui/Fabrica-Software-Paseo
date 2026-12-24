@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import { loadAdapter } from '../adapters/registry.mjs';
-import { openRun } from './store.mjs';
+import { isPortableRunId, openRun } from './store.mjs';
+import { readRunPlan } from './routing-schema.mjs';
+import { conduct, outcome } from './factory-run.mjs';
+import { factoryReport, exportF9 } from './factory-report.mjs';
 import { separate, verifyTree } from './factory-worktree.mjs';
 import { align } from './alignment.mjs';
 import { triage } from './retro.mjs';
@@ -8,17 +11,105 @@ import { routingError, routingErrorCode } from './routing-authority.mjs';
 import { confirmedSummary } from './progress-projection.mjs';
 import { confirmRouting } from './routing-absence.mjs';
 import { decisions, ensure, input, validate } from './factory-config.mjs';
-import { preview } from './factory-plan.mjs';
-import { exclusive, verifyPrefix } from './factory-journal.mjs';
+import { beginFactory, preview } from './factory-plan.mjs';
+import { exclusive, openingStatus, verifyPrefix } from './factory-journal.mjs';
 import { acceptRed } from './factory-proof.mjs';
 import { collect, context, stable } from './factory-dispatch.mjs';
 import { last, active } from './factory-scheduler.mjs';
-import { next, resume, request, retryGlobal, retryAbsent, view, promote } from './factory-wave.mjs';
+import { next, resume, request, retryGlobal, retryAbsent, view, reportView, promote } from './factory-wave.mjs';
 
 const safe=e=>/^(?:CONFIG|ROUTING|WORKTREE|SLICE|PROPOSAL|INTEGRATION|RECOVERY)_[A-Z_]+$/.test(e?.message)
   ?e.message:'ROUTING_REQUEST_INVALID';
 
+const controlled=['run','resume','report'];
+
+async function followUp({root,runId,retro,delivery}) {
+  const ship={status:'authorization_required',nextAction:'Obter autorização própria para o Ship.'};
+  const items=[];
+  const proposals=retro?.analysis?.proposals??[];
+  if (proposals.length) {
+    const {retroIssuesStatus}=await import('./retro-issues.mjs');
+    const status=await retroIssuesStatus({root,runId});
+    for (const {id} of proposals) {
+      const item=status.items.find(entry=>entry.proposal===id);
+      const state=item?.state??'PENDING';
+      items.push({proposal:id,state,nextAction:item?.code==='RETRO_REVIEW_REQUIRED' ?
+        'Revisar em privado.' : retroActions[state]});
+    }
+  }
+  return {revision:delivery.revision,ship,retro:{status:retro?.decision?.decision_status??'pending',items}};
+}
+
+async function control(args) {
+  const [action,dir,arg,flag,file]=args;
+  const warnings=[];
+  const response=(error,result=null)=>({version:1,action,status:error?'blocked':'ok',warnings,error,result});
+  const controller=new AbortController();
+  const cancel=()=>controller.abort();
+  let run;
+  try {
+    ensure((args.length===3 || action==='report' && args.length===5 && flag==='--f9' && file) &&
+      dir && arg && !/^[\\/]{2}/.test(dir));
+    const root=fs.realpathSync(dir);
+    if (action==='run') ensure(!/^[\\/]{2}/.test(arg),'ROUTING_PLAN_INVALID');
+    const plan=action==='run'?readRunPlan(arg,root):null;
+    const runId=plan?plan.runId:arg;
+    ensure(isPortableRunId(runId),plan?'ROUTING_PLAN_INVALID':'ROUTING_REQUEST_INVALID');
+    run=openRun(root,runId);
+    if (action!=='report') process.on('SIGINT',cancel);
+    if (plan) beginFactory(run,root,plan);
+    const snapshot=run.read();
+    if (!snapshot.version) {
+      const status=openingStatus(run);
+      if (status!=='published') {
+        const missing=status==='missing';
+        return response(missing?'ROUTING_RUN_INELIGIBLE':'RECOVERY_REQUIRED',{
+          runId,status:'blocked',reason:missing?'RUN_NOT_FOUND':status==='opening'?'OPENING':'OPENING_ABANDONED',
+          owner:'coordinator',nextAction:status==='opening'?'resume':'run'});
+      }
+      Object.assign(snapshot,run.read());
+    }
+    if (snapshot.value?.routing?.version!==3 || snapshot.value.routing.rule!==2)
+      return response('ROUTING_RUN_INELIGIBLE',{runId,status:'blocked',nextAction:'Usar o fluxo manual da versão compatível.'});
+    if (action==='report') {
+      const report=factoryReport(snapshot,run.transitions(snapshot),reportView(snapshot));
+      const output=flag?exportF9(report,input(file)):response(null,report);
+      confirmRouting(run,snapshot.version);
+      return output;
+    }
+    const result=await conduct(run,snapshot,controller.signal,warnings);
+    if (result.status==='delivered') {
+      const current=run.read();
+      ensure(current.version===result.generation,'ROUTING_RESERVATION_CONFLICT');
+      Object.assign(result,await followUp(current.value));
+    }
+    confirmRouting(run,result.generation);
+    const refused=result.status==='blocked' && ['ROUTING_DISPATCH_LIMIT','INTEGRATION_CONFLICT'].includes(result.reason);
+    return response(refused?result.reason:null,result);
+  } catch (error) {
+    const code=routingErrorCode(error)??safe(error);
+    if (!run || action==='report') return response(code,error.budget);
+    try {
+      const snapshot=run.read();
+      if (!snapshot.version) {
+        if (code==='RECOVERY_REQUIRED' && openingStatus(run)==='opening')
+          return response(code,{runId:run.runId,status:'blocked',reason:'OPENING',nextAction:'resume'});
+        return response(code,error.budget);
+      }
+      if (snapshot.value?.routing?.rule===2) {
+        const result=outcome(snapshot,view(snapshot),'blocked',code,'coordinator','resume');
+        confirmRouting(run,snapshot.version);
+        return response(code,result);
+      }
+    } catch { /* Não expor uma revisão que não foi possível confirmar. */ }
+    return response(code,{runId:run.runId,status:'blocked',reason:code,nextAction:'Reconciliar a demanda.'});
+  } finally {
+    if (action!=='report') process.off('SIGINT',cancel);
+  }
+}
+
 export async function factoryCommand(args) {
+  if (controlled.includes(args[0])) return control(args);
   const [command,verb,dir,arg]=args;
   const action=command+' '+verb;
   let run;

@@ -12,7 +12,7 @@ import { assignments, preferenceChain } from './routing-policy.mjs';
 import { routingCandidates } from './routing-decision.mjs';
 import { initialRows, selectWave } from './factory-scheduler.mjs';
 import { recommendCapacity, history } from './factory-optimization.mjs';
-import { decisions, digest, ensure, loadConfig, positive, text } from './factory-config.mjs';
+import { autonomyModes, decisions, digest, ensure, loadConfig, positive, text } from './factory-config.mjs';
 
 function validatePlan(plan) {
   try {
@@ -78,7 +78,7 @@ export function graphFor(root,plan,documents) {
   } catch { throw Error('SLICE_GRAPH_INVALID'); }
 }
 
-function policyFor(root,plan,registry,project,graph,initial,records) {
+function policyFor(root,plan,registry,project,graph,initial,records,rule=2) {
   const {config,defaults,profiles} = registry;
   const {risk,route} = initial.alignment;
   const {dataClass,kind} = plan.routing;
@@ -110,9 +110,9 @@ function policyFor(root,plan,registry,project,graph,initial,records) {
   const {parallelism} = config;
   const {workspace} = parallelism;
   const ceiling = policy.effective.capacity;
-  const optimization = recommendCapacity({records,root,risk,workspace,rule:1,mode:config.optimization.mode,
+  const optimization = recommendCapacity({records,root,risk,workspace,rule,mode:config.optimization.mode,
     base:parallelism.default,ceiling});
-  const body = {version:3,rule:1,root,plan,route,risk,dataClass,...(kind&&{kind}),graph,parallelism,
+  const body = {version:3,rule,...(rule===2 && {autonomy:config.autonomy??'manual'}),root,plan,route,risk,dataClass,...(kind&&{kind}),graph,parallelism,
     policy,origins,tier,minimum,limit,ceiling,fixed,preferences,assignmentPreferences:profile.preferences,optimization};
   const eligibility = [];
   const authorities = new Set();
@@ -147,7 +147,7 @@ function resolvePlan(root,plan) {
 export function preview(root,plan) {
   const {routing:r} = resolvePlan(root,plan);
   const {mode,sampleCount,recommended,reason,initialCapacity} = r.optimization;
-  return {runId:plan.runId,route:r.route,risk:r.risk,workspace:r.parallelism.workspace,sliceCount:r.graph.length,
+  return {runId:plan.runId,autonomy:r.autonomy,route:r.route,risk:r.risk,workspace:r.parallelism.workspace,sliceCount:r.graph.length,
     minimum:r.minimum,limit:r.limit,theoreticalMaximum:3*r.minimum,margin:r.limit-r.minimum,ceiling:r.ceiling,
     initialCapacity,firstWave:selectWave(r.graph,initialRows(r.graph),initialCapacity).ids,eligibility:r.eligibility,
     optimization:{mode,sampleCount,recommended,reason},policyDigest:r.digest};
@@ -155,12 +155,16 @@ export function preview(root,plan) {
 
 export function beginFactory(run,root,plan) {
   ensure(!run.read().version,'ROUTING_RESERVATION_CONFLICT');
-  const state = resolvePlan(root,plan);
-  return openExclusive(root,plan.runId,()=>captureBase(run,state));
+  if ('projectRoot' in run || 'runId' in run)
+    ensure(run.projectRoot===root && run.runId===plan.runId,'ROUTING_IDENTITY_UNVERIFIED');
+  // Validar antes de tomar uma trava abandonada e congelar a política sob exclusão.
+  resolvePlan(root,plan);
+  return openExclusive(root,plan.runId,(confirm,lockedRun)=>captureBase(lockedRun,resolvePlan(root,plan),confirm));
 }
 
-function captureBase(run,state) {
+function captureBase(run,state,confirm) {
   const {root,routing:{plan}}=state;
+  ensure(run.projectRoot===root && run.runId===plan.runId,'ROUTING_IDENTITY_UNVERIFIED');
   const {routing:r,tests,sources,documents} = state;
   checkNewSliceBase(root,plan.runId,[...tests,...sources,...documents]);
   const baseline = inventory(root);
@@ -169,7 +173,8 @@ function captureBase(run,state) {
     jobs:[],waves:[],journal:[],trees:[],pending:[],slices:initialRows(r.graph),progress:[],
     scheduler:{capacity:r.optimization.initialCapacity,ceiling:r.ceiling,parallelism:r.parallelism,streak:0},
     phase:r.route==='full'?'preparation':'implementation'});
-  const opened = run.save(state,0);
+  confirm();
+  const opened = run.save(state,0,{beforePublish:confirm});
   preserveSliceBase(opened.value);
   return opened;
 }
@@ -184,7 +189,7 @@ export function livePolicy(state) {
     const config = {...registry.config,sizing:{tiers:[r.tier]}};
     const plan = structuredClone(r.plan);
     if (Object.keys(registry.profiles[r.risk].fixed).length) delete plan.routing.prefer;
-    const current = policyFor(root,plan,{...registry,config},project,r.graph,state,[]);
+    const current = policyFor(root,plan,{...registry,config},project,r.graph,state,[],r.rule);
     ensure(current.limit>=r.limit && current.ceiling>=r.ceiling &&
       current.parallelism.workspace===r.parallelism.workspace &&
       current.policy.effective.maxQualityClass>=r.policy.effective.maxQualityClass &&
@@ -192,5 +197,8 @@ export function livePolicy(state) {
       (current.policy.effective.maxCost??Infinity)>=(r.policy.effective.maxCost??Infinity));
     for (const t of r.policy.targets) ensure(isDeepStrictEqual(t,current.policy.targets.find(v=>v.id===t.id)));
     r.eligibility.forEach((e,i)=>ensure(e.targets.every(id=>current.eligibility[i].targets.includes(id))));
+    if (r.rule===1) return 'manual';
+    ensure(r.rule===2 && autonomyModes.includes(r.autonomy));
+    return autonomyModes[Math.min(autonomyModes.indexOf(r.autonomy),autonomyModes.indexOf(current.autonomy))];
   } catch { throw Error('ROUTING_LIVE_VETO'); }
 }
