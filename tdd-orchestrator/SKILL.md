@@ -26,7 +26,7 @@ Preserve as versões em `.factory/runs/<runId>/checkpoints/`. Grave com a versã
 
 ## Encerramento local
 
-Na entrega local, o TDD é o dono da [retrospectiva](../retro/SKILL.md). Depois de `retro` gravar uma análise válida, chame uma única vez `node bin/factory.mjs retro-issues prepare "ALVO" ID` e apresente o resumo dos itens, com estado e próxima ação. O preparo é local, sem rede, e retoma uma preparação interrompida do mesmo run. Não chame `publish`: a criação de issues é do operador humano no canal protegido. Na entrega Git, a triagem e o preparo pertencem ao Ship. [Operações](../docs/cli.md#recomendacoes-da-retrospectiva)
+Na entrega local, o TDD é o dono da [retrospectiva](../retro/SKILL.md). Com propostas, leia `followUp` de `retro` e apresente estado e próxima ação por item. A CLI prepara localmente, sem rede. Use `node bin/factory.mjs retro-issues prepare "ALVO" ID` só para recuperar o preparo. Sem checkpoint, siga o [protocolo portátil](../retro/references/protocol.md) com `followUp` de `validateRetro`. Peça decisão explícita por proposta elegível. Registre no relatório final cada decisão ou pendência e os links confirmados, sem dados privados. Só o operador humano pode chamar `publish` no canal protegido. Na entrega Git, a triagem e o preparo pertencem ao Ship. [Operações](../docs/cli.md#recomendacoes-da-retrospectiva)
 
 ## Correções
 

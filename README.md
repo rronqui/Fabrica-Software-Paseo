@@ -45,7 +45,7 @@ Um run aberto com o mapa grava a política no formato `version: 2`, que uma dist
 
 A [retrospectiva](retro/SKILL.md) avalia somente o produto da demanda. Cada achado usa `category: "product"` e cada proposta usa `target: "product"`. Sugestões sobre agentes, roteamento da equipe, custos da execução ou orquestração ficam fora. Quando o produto é a própria Fábrica, uma melhoria verificável de funcionalidade entregue é elegível.
 
-Depois de uma análise válida, o dono da entrega prepara as prévias. Consulte a situação de cada proposta a qualquer momento, inclusive das já enviadas quando a entrega mudou depois. As duas operações são locais e não usam rede. Para publicar, vale a situação registrada na sua conta de operador.
+Com propostas válidas, `retro` prepara as prévias localmente e devolve `followUp`. Use `prepare` para recuperar uma interrupção ou uma análise anterior. Consulte a situação de cada proposta a qualquer momento, inclusive das já enviadas quando a entrega mudou depois. As duas operações são locais e não usam rede. Para publicar, vale a situação registrada na sua conta de operador.
 
 ```sh
 node bin/factory.mjs retro-issues prepare "ALVO" ID

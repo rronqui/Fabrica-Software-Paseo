@@ -176,6 +176,8 @@ test('Ship legado recusa troca de ponta antes do pedido de merge', t => {
   const stable = { ...stopped, attempts: 1, bound: true, confirmedAfter: true, incerto: false, agendado: true };
   const matrix = [
     ['A → A', pending, stable],
+    ['A já agendada', armed, { ...stopped, incerto: false, agendado: true }],
+    ['A já integrada', merged, { ...stopped, incerto: false, integrado: true }],
     ['A → B', { ...pending, head: changed }, stopped],
     ['B já agendada', { ...armed, head: changed }, stopped],
     ['B já integrada', { ...merged, head: changed }, stopped],

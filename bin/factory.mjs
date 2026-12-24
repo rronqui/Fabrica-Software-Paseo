@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import {readFileSync,realpathSync} from 'node:fs';
-import {factoryCommand, factoryOperation, collectDiagnostic} from '../core/factory-cli.mjs';
+import {factoryCommand, factoryOperation, collectDiagnostic, retroOperation} from '../core/factory-cli.mjs';
 import {loadAdapter} from '../adapters/registry.mjs';
 import {readBeginPlan} from '../core/routing-schema.mjs';
 import {isRouted} from '../core/routing-config.mjs';
@@ -10,7 +10,6 @@ import {publicRoutingError,routedLocalActions,routedPublicAction,routingOperatio
 import {openRun,inventory} from '../core/store.mjs';
 import {importProgress} from '../core/legacy.mjs';
 import {prepare} from '../core/planning.mjs';
-import {triage} from '../core/retro.mjs';
 import {begin,answer,requestChange,acceptChange} from '../core/slice.mjs';
 import {reconcile} from '../core/dispatch.mjs';
 import {integrate,requestReview,requestValidation,promote,status} from '../core/wave.mjs';
@@ -73,6 +72,11 @@ async function main() {
     process.exitCode=result.exitCode;
     return result.body;
   }
+  if (command==='retro') {
+    const {decision,followUp}=await retroOperation(run,json(arg));
+    if (!publicErrors) return followUp ? {...decision,followUp} : decision;
+    return {version:1,operation:command,status:'ok',...(followUp && {followUp})};
+  }
   const result=await localOrLegacy(run,value);
   return publicErrors ? {version:1,operation:command,status:'ok'} : result;
 }
@@ -98,7 +102,6 @@ async function localOrLegacy(run,value) {
     }
     case 'validate': return requestValidation(run,await loadAdapter(value),arg);
     case 'promote': return promote(run);
-    case 'retro': return triage(run,json(arg));
     case 'summary': return {...summary(value),current:status(run)};
     case 'status': return {...value,current:status(run)};
     default: throw Error('Unknown action');

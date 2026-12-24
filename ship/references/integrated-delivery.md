@@ -165,5 +165,14 @@ Nunca derive esses valores do
 em `delivery_proof.target`, e o preparo e a publicação das recomendações exigem
 que o candidato local e o ID remoto coincidam com ela. Uma divergência deixa a
 proposta `PENDING` com `RETRO_TARGET_MISMATCH`, sem consultar outro repositório.
-Depois da análise válida, o Ship chama `retro-issues prepare` uma única vez e
-apresenta o resumo, sem novo fluxo, sem branch e sem a abertura de demanda.
+Com propostas, apresente os itens de `followUp` e a próxima ação antes de
+encerrar. A CLI `retro` prepara localmente. Use `retro-issues prepare` apenas
+para recuperar o preparo. A publicação individual cabe ao operador no canal
+protegido, sem branch ou abertura de demanda.
+
+Na entrega direta sem checkpoint, siga o [protocolo portátil](../../retro/references/protocol.md)
+com `followUp` de `validateRetro`. Confira duplicidades no destino comprovado
+com leitura autorizada. Mantenha o acompanhamento no relatório privado, sem
+criar um run. Em ambos os caminhos, peça decisão explícita por proposta elegível.
+Registre cada decisão ou pendência e apenas os links confirmados no relatório
+final. Preserve a recusa e omita dados privados. Silêncio não autoriza envio.

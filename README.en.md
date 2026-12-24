@@ -45,7 +45,7 @@ A run opened with the map records the policy as `version: 2`, which an earlier d
 
 The [retrospective](retro/SKILL.md) evaluates only the product of the demand. Each finding uses `category: "product"` and each proposal uses `target: "product"`. Suggestions about agents, team routing, execution costs or orchestration stay out. When the product is the Factory itself, a verifiable improvement to a delivered feature is eligible.
 
-After a valid analysis, the delivery owner prepares the previews. Check the situation of each proposal at any time, including those already sent when the delivery changed afterwards. Both operations are local and use no network. For publication, the situation recorded in your operator account is the one that counts.
+With valid proposals, `retro` prepares previews locally and returns `followUp`. Use `prepare` to recover an interrupted operation or an earlier analysis. Check the situation of each proposal at any time, including those already sent when the delivery changed afterwards. Both operations are local and use no network. For publication, the situation recorded in your operator account is the one that counts.
 
 ```sh
 node bin/factory.mjs retro-issues prepare "ALVO" ID
