@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.11.1...v0.11.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* corrigir publicação da retrospectiva e cobrir retomada do ship ([#56](https://github.com/rronqui/Fabrica-Software-Paseo/issues/56)) ([#68](https://github.com/rronqui/Fabrica-Software-Paseo/issues/68)) ([ce9185e](https://github.com/rronqui/Fabrica-Software-Paseo/commit/ce9185ecf0856417cd8fcf4e9f0bd30713d8b1c1))
+
 ## [0.11.1](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.11.0...v0.11.1) (2026-12-23)
 
 
