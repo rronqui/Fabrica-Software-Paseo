@@ -10,6 +10,10 @@ autor de release autorizado, com branch e label canônicos de release. -->
 
 <!-- Descrição objetiva da mudança -->
 
+## Impacto na documentação
+
+<!-- Indique os guias e idiomas atualizados e como os conferiu. Se o uso não mudou, justifique com evidência. Consulte docs/documentation-policy.md. -->
+
 ## Como foi testado
 
 <!-- Comandos rodados e/ou evidência (saída de teste, gate de revisão) -->

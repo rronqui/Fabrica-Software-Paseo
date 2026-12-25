@@ -144,6 +144,7 @@ test('AC16.2 / AC17.3 · instalação aponta ao ensaio distribuído de balance',
 
 for (const [file, anchor] of [
   [cliFile, cliUsage],
+  ['README.md', 'uso-vigente'],
   ['README.en.md', 'current-workflow'],
 ]) {
   test(`AC17.2–3 · marcador, cadastro e contrato no roteiro distribuído de ${file}`, () => {

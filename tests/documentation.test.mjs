@@ -141,6 +141,8 @@ function resolveLink(base, from, target) {
 // Compare the shared examples by purpose. Other examples and translated prose may differ.
 const CLI = 'node bin/factory.mjs ';
 const COMMANDS = [
+  ['abrir-e-retomar-uma-demanda-por-fatias', 'start-and-resume-a-request-in-slices',
+    ['config preview', 'run', 'resume', 'report'].map(action => CLI + action)],
   ['uso-vigente', 'current-workflow', [CLI + '--version', CLI + 'routing simulate']],
   ['primeira-demanda', 'first-run', ['node examples/demo.mjs', 'node --test']],
   ['ensaio-roteado', 'local-routing-drill', [CLI + 'begin', CLI + 'summary']],
@@ -201,6 +203,26 @@ function linkProblems(base, docs) {
 // Reuse the demo installation for all guide cases.
 async function verificarGuias(t, base) {
   const docs = installedGuides(base);
+  await t.test('the portable contributor and agent guides link to the same documentation policy', () => {
+    const policy = 'docs/documentation-policy.md';
+    assert.ok(docs.has(policy), policy);
+    for (const file of ['AGENTS.md', 'CONTRIBUTING.md']) {
+      const guide = parseGuide(read(join(base, file)));
+      assert.ok(localLinks(guide).some(({ target }) => target === policy), file);
+    }
+  });
+
+  await t.test('both introductions link directly to the latest release without a version pin or badge', () => {
+    const release = 'https://github.com/rronqui/Fabrica-Software-Paseo/releases/latest';
+    for (const file of ['README.md', 'README.en.md']) {
+      const { lines, headings } = docs.get(file);
+      const intro = lines.slice(0, headings.find(h => h.level === 2)?.line).join('\n');
+      const links = [...intro.matchAll(/(?<!!)\[([^\]\n]+)\]\(([^)]+)\)/g)];
+      assert.ok(links.some(([, label, url]) => url === release && !label.includes('![')), file);
+      assert.doesNotMatch(intro, /shields\.io\/github\/v\/release\/|\bv?\d+\.\d+\.\d+\b/i, file);
+    }
+  });
+
   await t.test('the installed entry shortcuts lead to the command and entry they promise', () => {
     const promises = [
       ['README.md', 'uso-vigente', ['node bin/factory.mjs']],
@@ -257,6 +279,14 @@ async function verificarGuias(t, base) {
     changed.set(file, parseGuide(text));
     assert.match(commandProblems(changed).join('\n'),
       /README\.en\.md#retrospective-recommendations .*retro-issues publish --unexpected/);
+  });
+
+  await t.test('missing v2 report in one language breaks command parity', () => {
+    const changed = new Map(docs);
+    const file = 'README.en.md';
+    const text = docs.get(file).lines.filter(line => !line.startsWith(CLI + 'report ')).join('\n');
+    changed.set(file, parseGuide(text));
+    assert.match(commandProblems(changed).join('\n'), /start-and-resume-a-request-in-slices/);
   });
 
   await t.test('a broken anchor in a nested installed guide is reported with its source and target', () => {

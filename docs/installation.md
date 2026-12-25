@@ -6,7 +6,7 @@ Use Node.js `^20.19.0`, `^22.12.0` ou `>=24.0.0`. Confira com `node --version`. 
 
 ## Coexistência com a política 3
 
-Para experimentar a árvore de desenvolvimento sem substituir a instalação 0.10.0, use `node bin/factory.mjs` na própria árvore. O [guia de migração](propostas/guia-0.11.0.md) contém exemplos fictícios. Prepare manualmente `~/.config/fabrica/factory.json` fora do alvo, com uma conta comum. Compare os destinos e os limites com o cadastro anterior antes de enviar trabalho. A instalação não cria nem converte cadastros.
+Para usar planos locais v2 sem substituir uma instalação anterior, execute `node bin/factory.mjs` na raiz da distribuição compatível. O [guia de migração](propostas/guia-0.11.0.md) contém exemplos fictícios. Prepare manualmente `~/.config/fabrica/factory.json` fora do alvo, com uma conta comum. Compare os destinos e os limites com o cadastro anterior antes de enviar trabalho. A instalação não cria nem converte cadastros.
 
 Preserve a distribuição anterior e `routing.json`. Para voltar ao fluxo antigo, use o formato anterior nos trabalhos novos. Reconcilie os trabalhos iniciados no leitor compatível com a política gravada. Aplique revogações em ambos os cadastros enquanto coexistirem.
 
