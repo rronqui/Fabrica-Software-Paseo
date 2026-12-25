@@ -7,10 +7,11 @@
 <p align="center"><strong>Tests, independent review and a record of every decision.</strong></p>
 <p align="center"><a href="README.md">Português</a> · <strong>English</strong></p>
 
-**Local slice execution in this development tree.** Use this tree’s CLI for plans with `routing.version = 2`. See the [sample plans](docs/propostas/guia-0.11.0.md) and [command reference](docs/cli.md#execução-local-por-fatias) in Portuguese. Existing 0.10.0 installations keep their original workflow.
+[Latest release](https://github.com/rronqui/Fabrica-Software-Paseo/releases/latest) · [Step-by-step example](#start-and-resume-a-request-in-slices) · [CLI reference in Portuguese](docs/cli.md)
+
+With a local v2 plan, use `run` to open a request, `resume` to continue it and `report` to check progress. The default mode is `manual`. In `recover` mode, the factory can apply targeted fixes when it has sufficient evidence and authorization.
 
 [![CI](https://github.com/rronqui/Fabrica-Software-Paseo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rronqui/Fabrica-Software-Paseo/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/rronqui/Fabrica-Software-Paseo?color=3371b8)](https://github.com/rronqui/Fabrica-Software-Paseo/releases/latest)
 [![Node.js](https://img.shields.io/badge/Node.js-20%20%7C%2022%20%7C%2024%2B-287858)](package.json)
 [![MIT](https://img.shields.io/badge/license-MIT-5e55b5)](LICENSE)
 
