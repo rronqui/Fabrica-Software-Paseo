@@ -43,3 +43,4 @@
 - 2026-12-24 [P1] Vínculo do achado de validate: herdar identificadores ausentes e pausar antes de reabrir a fatia diante de uma atribuição ou revisão contraditória. (arquivo: core/factory-recovery.mjs)
 - 2026-12-24 [P1] Saldo de releituras simultâneas: proteger cada parecer transitório obrigatório e a validação antes de autorizar o primeiro reenvio. (arquivo: core/factory-recovery.mjs)
 - 2026-12-24 [P1] Espera na promoção: preservar o intervalo humano até o término confirmado quando a gravação ocorre depois. (arquivo: core/factory-report.mjs)
+- 2026-12-25 [P1] Roteamento nos guias de entrada: manter o aviso de modo sem confirmação, o cadastro e o contrato nos dois idiomas ao reduzir o roteiro. (arquivo: README.en.md)
