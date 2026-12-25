@@ -20,7 +20,7 @@ Na raiz de um clone confiável, use [Node.js compatível](docs/installation.md).
 
 ```sh
 npm ci --ignore-scripts
-node --test tests/documentation.test.mjs tests/package.test.mjs tests/v012-distribuicao.test.mjs
+node --test tests/documentation.test.mjs tests/package.test.mjs tests/package-routing.test.mjs tests/v012-distribuicao.test.mjs
 npm test
 npm run test:bootstrap
 ```

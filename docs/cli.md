@@ -24,7 +24,9 @@ Em `redReview`, um revisor distinto confere a prova e registra `accept ALVO ID R
 
 O histórico real pode ajustar apenas a capacidade inicial. Em `observe`, a recomendação fica na prévia. Em `auto`, a falta de cinco encerramentos comparáveis e completos ou uma janela adversa mantém a base. O ajuste por saturação depende de indicação booleana explícita do adaptador. Uma falha de teste ou mensagem de erro não comprova saturação.
 
-## Conduzir e retomar uma demanda local na 0.12.0
+<a id="conduzir-e-retomar-uma-demanda-local-na-0120"></a>
+
+## Conduzir e retomar uma demanda local
 
 Use um plano local com `routing.version = 2`, `runId` portátil e `demand.delivery = "local"`. Declare a classe de dados e identifique `routing.kind` como `drill` para ensaio ou `real` para trabalho real autorizado. Confira o alvo, o host e o workspace do Paseo e defina `FABRICA_ROUTING_HOST_ID` e `FABRICA_ROUTING_DATA_CLASS` no processo para operar sessões. O cadastro pessoal `factory.json` aceita `autonomy` na raiz. Deixe o campo de fora para começar em `manual`. Nulo, modo desconhecido e autonomia declarada no plano são recusados.
 

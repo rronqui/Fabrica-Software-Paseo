@@ -10,6 +10,12 @@ A Fábrica coordena agentes de código no Paseo. Você define o pedido, os arqui
 
 [Experimente agora](#primeira-demanda) · [Instalação](#instalação) · [Como funciona](#como-funciona) · [Guias](#documentação)
 
+## Instalação
+
+1. Use Node.js `^20.19.0`, `^22.12.0` ou `>=24.0.0`.
+2. Baixe o pacote `.tgz` da [última release](https://github.com/rronqui/Fabrica-Software-Paseo/releases/latest), confira o SHA-256 e extraia o arquivo. Entre na pasta que contém `package.json`.
+3. Rode a demonstração abaixo ou siga o [guia de instalação e reversão](docs/installation.md#manter-uma-cópia-separada). A CLI usa módulos nativos do Node.js.
+
 <a id="se-você-acabou-de-clonar-o-repositório"></a>
 
 ## Primeira demanda
@@ -22,7 +28,7 @@ node examples/demo.mjs
 
 <img src="docs/assets/demo.svg" alt="Demonstração demo-1 com plano pronto, execução pendente e zero envios." width="620">
 
-**Como ler a saída.** `READY` indica que o pedido está definido. `PENDING` e zero envios indicam que nenhum agente começou a trabalhar. O próximo passo, `Preparar RED`, é escrever um teste que mostre a falha. A demonstração remove a pasta temporária ao terminar.
+**Saída de `demo-1` (rota `short`).** `READY` indica que o pedido está definido. `PENDING` e zero envios indicam que nenhum agente começou a trabalhar. O próximo passo, `Preparar RED`, é escrever um teste que mostre a falha. A demonstração remove a pasta temporária ao terminar.
 
 ### Experimente no Paseo
 
@@ -31,12 +37,6 @@ Com o [Paseo configurado](docs/installation.md#habilitar-o-uso-com-agentes), abr
 > Corrija `ativos(itens)`. Retorne uma nova lista com os itens cujo campo `ativo` seja exatamente `true`, mantendo a ordem e a entrada original. Teste também a lista vazia. Altere apenas `ativos.mjs` e `ativos.test.mjs`. Execute `node --test ativos.test.mjs`. Antes de delegar, apresente modelos, permissões e limite de envios. Entregue localmente.
 
 Confira o projeto e as permissões antes do [primeiro envio](docs/cli.md#primeiro-envio). Sessões reais consomem a cota do provedor.
-
-## Instalação
-
-1. Use Node.js `^20.19.0`, `^22.12.0` ou `>=24.0.0`.
-2. Baixe o pacote `.tgz` da [última release](https://github.com/rronqui/Fabrica-Software-Paseo/releases/latest), confira o SHA-256 e extraia o arquivo. Entre na pasta que contém `package.json`.
-3. Rode a demonstração acima ou siga o [guia de instalação e reversão](docs/installation.md#manter-uma-cópia-separada). A CLI usa módulos nativos do Node.js.
 
 <a id="por-que-usar-a-fábrica"></a>
 
@@ -72,19 +72,21 @@ node bin/factory.mjs resume "ALVO" simples-012
 node bin/factory.mjs report "ALVO" simples-012
 ```
 
-No padrão `manual`, `run` abre uma vez e para antes de reservar trabalho. `resume` consulta o estado e `report` mostra o último registro confirmado. Veja `result.nextAction`. Para avançar nas etapas ordinárias autorizadas com `advance`, consulte [autonomia e limites](docs/cli.md#execução-local-por-fatias).
+No padrão `manual`, `run` abre uma vez e para antes de reservar trabalho. `resume` consulta o estado e `report` mostra o último registro confirmado. Veja `result.nextAction`. Para avançar nas etapas ordinárias autorizadas com `advance`, consulte [autonomia e limites](docs/cli.md#conduzir-e-retomar-uma-demanda-local).
 
 <a id="preferencia-por-atribuicao"></a>
 
 ### Preferência por atribuição
 
-Para planos com `routing: {}`, confira o [cadastro](docs/installation.md#proteger-o-perfil-e-a-configuração) e a [preferência por etapa](docs/cli.md#preferencia-por-atribuicao). Salve a [consulta de exemplo](examples/consulta.json) como `CONSULTA.json` para uma demanda autorizada.
+Para `routing: {}`, configure o [cadastro privado](docs/installation.md#proteger-o-perfil-e-a-configuração) em `~/.config/fabrica/routing.json`. A estratégia padrão é `balanced`. Salve a [consulta de exemplo](examples/consulta.json) como `CONSULTA.json`. Ajuste `assignment` e `dataClass` à etapa e aos dados autorizados.
 
 ```sh
 node bin/factory.mjs routing simulate "ALVO" ID "CONSULTA.json"
 ```
 
-A [simulação](docs/cli.md#simular-e-configurar-o-envio) pode consultar o catálogo. Ela não reserva trabalho. Confira a [compatibilidade](docs/recovery.md#escolher-a-distribuição-para-retomar) antes de alterar `preferByAssignment`.
+A [simulação](docs/cli.md#simular-e-configurar-o-envio) pode consultar o catálogo sem reservar trabalho. Se aparecer `modeVerification: "unverified"`, o catálogo não confirmou o ID do modo. Confira o ID antes do envio. Em caso de bloqueio, leia `error` e consulte o [contrato](contracts/interface-contract.md#v090-routing-decision).
+
+Para indicar preferências por etapa em novos trabalhos, acrescente [`preferByAssignment`](docs/cli.md#preferencia-por-atribuicao) ao cadastro pessoal. A preferência da demanda precede o mapa, seguido do projeto, da preferência global e do padrão. Guarde o cadastro anterior e retome cada trabalho com a [distribuição compatível](docs/recovery.md#escolher-a-distribuição-para-retomar).
 
 ## Ensaio roteado
 
@@ -104,6 +106,7 @@ node bin/factory.mjs summary "ALVO" demo-roteado
 
 - [CLI](docs/cli.md) · [Progress no Paseo](docs/paseo.md#acompanhar-uma-demanda-por-fatias) · [Relatórios e exportação F9](docs/metrics.md)
 - [Catálogo](docs/catalogo.md) · [Arquitetura](docs/arquitetura.md) · [Especificação](spec.md)
+- [Implantação e recuperação](docs/recovery.md#implantação-e-recuperação) · [Histórico de execução](docs/execucao.md)
 - [Roadmap](ROADMAP.md) · [Histórico de versões](https://github.com/rronqui/Fabrica-Software-Paseo/releases)
 
 ### Estado e retomada
@@ -121,14 +124,14 @@ Mantenha `.factory/runs/` fora do Git. Pode conter código e registros privados.
 
 ### Recomendações da retrospectiva
 
-A [retrospectiva](retro/SKILL.md) avalia o produto entregue. Use `prepare` para recuperar uma preparação interrompida e `status` para consultar propostas locais.
+A [retrospectiva](retro/SKILL.md) avalia somente o produto entregue. Use `prepare` para recuperar uma preparação interrompida e `status` para consultar propostas locais.
 
 ```sh
 node bin/factory.mjs retro-issues prepare "ALVO" ID
 node bin/factory.mjs retro-issues status "ALVO" ID
 ```
 
-Somente o operador, em terminal e conta separados dos agentes, pode executar `node bin/factory.mjs retro-issues publish "ALVO" ID PROPOSTA`. Antes disso, confira [destino, permissões e confirmação individual](docs/cli.md#recomendacoes-da-retrospectiva).
+Somente o operador, em terminal e conta separados dos agentes, pode executar `node bin/factory.mjs retro-issues publish "ALVO" ID PROPOSTA`. Antes disso, confira [destino, permissões e confirmação individual](docs/cli.md#recomendacoes-da-retrospectiva). Verifique a etiqueta `factory:retrospective` e digite o ID da proposta somente se aprovar o texto.
 
 <a id="f7--abrir-e-entregar-por-tipo"></a>
 
@@ -140,8 +143,7 @@ Na `main` deste projeto, o [Ship](ship/SKILL.md) exige `quality`, `fabrica/revie
 
 Para `options`, siga o [tutorial legado](docs/paseo.md). Para retomar uma demanda anterior, [escolha uma distribuição compatível](docs/recovery.md#compatibilidade).
 
-<details>
-<summary>Atalhos de versões anteriores</summary>
+### Atalhos de versões anteriores
 
 <a id="v090"></a>
 
@@ -206,8 +208,6 @@ Para `options`, siga o [tutorial legado](docs/paseo.md). Para retomar uma demand
 <a id="v090-t16-uso"></a>
 
 [Executar o ensaio roteado](#ensaio-roteado)
-
-</details>
 
 ## Como contribuir
 

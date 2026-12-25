@@ -10,6 +10,12 @@ Fábrica coordinates coding agents in Paseo. You define the request, the files a
 
 [Try it now](#first-run) · [Installation](#installation) · [How it works](#how-it-works) · [Guides](#documentation)
 
+## Installation
+
+1. Use Node.js `^20.19.0`, `^22.12.0` or `>=24.0.0`.
+2. Download the `.tgz` package from the [latest release](https://github.com/rronqui/Fabrica-Software-Paseo/releases/latest), verify its SHA-256 and extract it. Enter the folder containing `package.json`.
+3. Run the demo below or follow the [installation and rollback guide](docs/installation.md#manter-uma-cópia-separada). The CLI uses built-in Node.js modules.
+
 ## First run
 
 With a [supported Node.js version](#installation), run this command from the root of the extracted distribution or clone. The demo uses synthetic data and works offline without an account or provider.
@@ -20,7 +26,7 @@ node examples/demo.mjs
 
 <img src="docs/assets/demo.svg" alt="Demo demo-1 with a ready plan, pending execution and zero dispatches." width="620">
 
-**Reading the output.** `READY` means the request is defined. `PENDING` and zero dispatches mean no agent has started work. The next step, `Preparar RED`, is to write a test that demonstrates the failure. The demo removes its temporary folder when it finishes.
+**Output for `demo-1` (route `short`).** `READY` means the request is defined. `PENDING` and zero dispatches mean no agent has started work. The next step, `Preparar RED`, is to write a test that demonstrates the failure. The demo removes its temporary folder when it finishes.
 
 ### Try it in Paseo
 
@@ -29,12 +35,6 @@ After [configuring Paseo](docs/installation.md#habilitar-o-uso-com-agentes), ope
 > Fix `ativos(itens)`. Return a new list containing the items whose `ativo` field is exactly `true`, preserving order and the original input. Test the empty list too. Only change `ativos.mjs` and `ativos.test.mjs`. Run `node --test ativos.test.mjs`. Show me the models, permissions and dispatch limit before delegating. Deliver locally.
 
 Check the workspace and permissions before the [first dispatch](docs/cli.md#primeiro-envio). Live sessions use your provider quota.
-
-## Installation
-
-1. Use Node.js `^20.19.0`, `^22.12.0` or `>=24.0.0`.
-2. Download the `.tgz` package from the [latest release](https://github.com/rronqui/Fabrica-Software-Paseo/releases/latest), verify its SHA-256 and extract it. Enter the folder containing `package.json`.
-3. Run the demo above or follow the [installation and rollback guide](docs/installation.md#manter-uma-cópia-separada). The CLI uses built-in Node.js modules.
 
 <a id="why-use-fábrica"></a>
 
@@ -70,19 +70,21 @@ node bin/factory.mjs resume "TARGET" simples-012
 node bin/factory.mjs report "TARGET" simples-012
 ```
 
-In the default `manual` mode, `run` opens the request once and stops before reserving work. `resume` reads the local state and `report` shows the latest confirmed record. Check `result.nextAction`. To advance through authorized routine steps with `advance`, see [autonomy and limits](docs/cli.md#execução-local-por-fatias).
+In the default `manual` mode, `run` opens the request once and stops before reserving work. `resume` reads the local state and `report` shows the latest confirmed record. Check `result.nextAction`. To advance through authorized routine steps with `advance`, see [autonomy and limits](docs/cli.md#conduzir-e-retomar-uma-demanda-local).
 
 <a id="assignment-preference"></a>
 
 ### Assignment preference
 
-For plans with `routing: {}`, check the [registry](docs/installation.md#proteger-o-perfil-e-a-configuração) and [per-step preferences](docs/cli.md#preferencia-por-atribuicao). Save the [sample query](examples/consulta.json) as `CONSULTA.json` for an authorized run.
+For `routing: {}`, configure the [private registry](docs/installation.md#proteger-o-perfil-e-a-configuração) at `~/.config/fabrica/routing.json`. The default strategy is `balanced`. Save the [sample query](examples/consulta.json) as `CONSULTA.json`. Set `assignment` and `dataClass` to the authorized stage and data class.
 
 ```sh
 node bin/factory.mjs routing simulate "TARGET" ID "CONSULTA.json"
 ```
 
-The [simulation](docs/cli.md#simular-e-configurar-o-envio) can query the catalog without reserving work. Check [compatibility](docs/recovery.md#escolher-a-distribuição-para-retomar) before changing `preferByAssignment`.
+The [simulation](docs/cli.md#simular-e-configurar-o-envio) may query the catalog without reserving work. If you see `modeVerification: "unverified"`, the catalog did not confirm the mode ID. Check the ID before dispatch. If blocked, read `error` and check the [contract](contracts/interface-contract.md#v090-routing-decision).
+
+To set per-step preferences for new runs, add [`preferByAssignment`](docs/cli.md#preferencia-por-atribuicao) to the personal registry. The request preference comes first, followed by the map, project, global preference and default. Back up the previous registry and resume each run with a [compatible distribution](docs/recovery.md#escolher-a-distribuição-para-retomar).
 
 ## Local routing drill
 
@@ -101,6 +103,7 @@ Detailed guides are in Portuguese.
 
 - [CLI](docs/cli.md) · [Paseo Progress](docs/paseo.md#acompanhar-uma-demanda-por-fatias) · [Reports and F9 export](docs/metrics.md)
 - [Catalog](docs/catalogo.md) · [Architecture](docs/arquitetura.md) · [Specification](spec.md)
+- [Deployment and recovery](docs/recovery.md#implantação-e-recuperação) · [Execution history](docs/execucao.md)
 - [Roadmap](ROADMAP.md) · [Release history](https://github.com/rronqui/Fabrica-Software-Paseo/releases)
 
 ### Resume work
@@ -118,14 +121,14 @@ Keep `.factory/runs/` out of Git. It can contain source code and private records
 
 ### Retrospective recommendations
 
-The [retrospective](retro/SKILL.md) evaluates the delivered product. Use `prepare` to recover interrupted preparation and `status` to check local proposals.
+The [retrospective](retro/SKILL.md) covers only the delivered product. Use `prepare` to recover interrupted preparation and `status` to check local proposals.
 
 ```sh
 node bin/factory.mjs retro-issues prepare "TARGET" ID
 node bin/factory.mjs retro-issues status "TARGET" ID
 ```
 
-Only the operator, using a terminal and account separate from the agents, may run `node bin/factory.mjs retro-issues publish "TARGET" ID PROPOSTA`. First check the [destination, permissions and per-proposal confirmation](docs/cli.md#recomendacoes-da-retrospectiva).
+Only the operator, using a terminal and account separate from the agents, may run `node bin/factory.mjs retro-issues publish "TARGET" ID PROPOSTA`. First check the [destination, permissions and per-proposal confirmation](docs/cli.md#recomendacoes-da-retrospectiva). Verify the `factory:retrospective` label and type the proposal ID only if you approve the text.
 
 ## Automated pull request governance
 

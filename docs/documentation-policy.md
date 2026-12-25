@@ -35,6 +35,6 @@ A versão da cópia em uso vem de [package.json](../package.json). Confira com `
 
 ## Verificação antes de concluir
 
-Na raiz do projeto, execute `node --test tests/documentation.test.mjs tests/package.test.mjs tests/v012-distribuicao.test.mjs`. O conjunto verifica a cópia instalada, a demonstração, links locais, comandos compartilhados e a presença da política. O CI também executa esses testes. A conferência do sentido dos textos continua sob revisão humana ou de agente independente.
+Na raiz do projeto, execute `node --test tests/documentation.test.mjs tests/package.test.mjs tests/package-routing.test.mjs tests/v012-distribuicao.test.mjs`. O conjunto verifica a cópia instalada, a demonstração, links locais, comandos compartilhados e a presença da política. O CI também executa esses testes. A conferência do sentido dos textos continua sob revisão humana ou de agente independente.
 
 Um registro útil no PR pode dizer “Atualizei a CLI e os exemplos nos dois idiomas. Executei o exemplo com perfil descartável e conferi a saída”. Para uma alteração interna, identifique a prova que confirma a ausência de impacto, como “A ordenação interna mudou. Os testes de contrato confirmam a mesma entrada e a mesma saída”.
