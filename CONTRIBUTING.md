@@ -10,13 +10,17 @@ Procure uma issue existente ou [abra uma](https://github.com/rronqui/Fabrica-Sof
 
 Trabalhe em uma branch própria. Se precisar de um fork, mantenha a referência à issue deste projeto. Combine alterações de contrato com os mantenedores antes de implementar. Os [critérios de aceite](spec.md), o [plano](plan.md) e as [tarefas](tasks.md) registram as decisões de engenharia.
 
+## Impacto na documentação
+
+Siga a [política de documentação](docs/documentation-policy.md) desde o planejamento. Inclua no PR os guias afetados e como verificou a mudança. Se o uso permanecer igual, explique por quê e indique a prova.
+
 ## Teste localmente
 
 Na raiz de um clone confiável, use [Node.js compatível](docs/installation.md). No Windows, o teste de bootstrap exige Git for Windows x64 2.54.0.windows.1. Leia os [requisitos dos hooks](docs/releases.md#preparar-um-clone) antes de instalá-los.
 
 ```sh
 npm ci --ignore-scripts
-node --test tests/documentation.test.mjs tests/package.test.mjs
+node --test tests/documentation.test.mjs tests/package.test.mjs tests/v012-distribuicao.test.mjs
 npm test
 npm run test:bootstrap
 ```

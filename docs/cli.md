@@ -6,7 +6,7 @@ Execute a CLI da raiz da distribuição. Nas sintaxes abaixo, `ALVO` é a pasta 
 
 ## Execução local por fatias
 
-Na árvore de desenvolvimento, use os [exemplos do guia](propostas/guia-0.11.0.md) com o cadastro `factory.json` e o plano com `routing.version = 2`. Planos com `options` ou roteamento anterior mantêm seus leitores. Para o exemplo de três fatias, confira a prévia antes de abrir o trabalho.
+Na raiz da distribuição, use os [exemplos do guia](propostas/guia-0.11.0.md) com o cadastro `factory.json` e o plano com `routing.version = 2`. Planos com `options` ou roteamento anterior mantêm seus leitores. Para o exemplo de três fatias, confira a prévia antes de abrir o trabalho.
 
 ```sh
 node bin/factory.mjs config validate
