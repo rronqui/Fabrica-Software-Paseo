@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.11.2...v0.12.0) (2026-12-25)
+
+
+### Features
+
+* conduzir demandas com recuperação seletiva e relatório por execução ([#57](https://github.com/rronqui/Fabrica-Software-Paseo/issues/57)) ([#70](https://github.com/rronqui/Fabrica-Software-Paseo/issues/70)) ([1814d2c](https://github.com/rronqui/Fabrica-Software-Paseo/commit/1814d2c587a3c608f968aa32e5c2bc9a31376813))
+
 ## [0.11.2](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.11.1...v0.11.2) (2026-12-24)
 
 
