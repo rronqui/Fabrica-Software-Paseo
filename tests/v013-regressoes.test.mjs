@@ -471,3 +471,26 @@ test('Expressão regular depois de import ou declaração sem inicializador não
     }
   }
 });
+
+test('Expressão regular depois de uma instrução não cria provedor nem dependência', t => {
+  const root = project(t, { [form]: "import './api.mjs';" });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  for (const end of [';\n', '\n', ' /* fim\n */']) {
+    write(root, api, 'debugger' + end + "/const Cliente/.test('x');");
+    const missing = mapImpact(root, request);
+    assert.ok(missing.partial && missing.gaps.length);
+    assert.ok(!missing.impacts.some(i => i.certainty === 'confirmed'));
+    for (const statement of ['break', 'continue', 'break loop', 'continue loop']) {
+      write(root, api, 'loop: while (false) { ' + statement + end +
+        "/import(x)/.test('x'); } export const Cliente = 1;");
+      const result = mapImpact(root, request);
+      assert.equal(result.partial, false, statement);
+      assert.deepEqual(result.impacts.map(i => i.via), [api]);
+    }
+  }
+  for (const property of ['debugger', 'break', 'continue']) {
+    write(root, api, 'const cfg = {' + property + ': 8}; export const a = cfg.' +
+      property + '\n / 2, Cliente = 6 / 2;');
+    assert.deepEqual(mapImpact(root, request).impacts.map(i => i.via), [api]);
+  }
+});

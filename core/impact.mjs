@@ -247,6 +247,8 @@ const word = /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u;
 const literalPrefix = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '+', '-', '*', '/', '...',
   '%', '&', '|', '^', '~', '<', '>', 'return', 'throw', 'yield', 'await', 'case', 'void',
   'typeof', 'delete', 'in', 'instanceof', '#forOf', 'default', 'else', 'do']);
+// These statements have no expression operand. A jump may end in a label.
+const statementEnd = new Set(['debugger', 'break', 'continue', '#label']);
 const uncertain = Symbol('uncertain');
 
 function* tokens(source) {
@@ -320,10 +322,12 @@ function* tokens(source) {
         previous = '#template';
         continue;
       }
-      // moduleEdges marks static specifiers and bare bindings before requesting
-      // the next token. Neither can be the dividend across a line break.
+      // Only treat a newline as a new expression when the preceding
+      // statement cannot continue with division. Keep ambiguous lists open
+      // for manual confirmation instead of scanning inside a possible regex.
       if (value === '/' && lineBreak && prior?.declarator === 'uncertain') throw uncertain;
-      if (value === '/' && (literalPrefix.has(previous) || lineBreak && (prior?.specifier || prior?.declarator))) {
+      if (value === '/' && (literalPrefix.has(previous) ||
+          lineBreak && (statementEnd.has(previous) || prior?.specifier || prior?.declarator))) {
         quoted('/');
         while (/[A-Za-z]/.test(src[at] ?? '')) at++;
         value = '#regex';
@@ -357,6 +361,10 @@ function* tokens(source) {
       // A keyword after member access ends an expression, even in cfg?.default / 2.
       if (previous === '.' && word.test(value)) {
         previous = '#property';
+        continue;
+      }
+      if ((previous === 'break' || previous === 'continue') && !prior.breakBefore && word.test(value)) {
+        previous = '#label';
         continue;
       }
       // Only a for (or for await) header can introduce a regex with "of".
