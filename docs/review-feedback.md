@@ -52,3 +52,6 @@
 - 2026-12-26 [P1] Divisão após propriedade: conferir declaradores homônimos quando a propriedade tem o nome de uma palavra reservada. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Total de etapas do painel: recusar a atualização se faltarem linhas na resposta, mesmo quando o ticket esperado estiver visível. (arquivo: adapters/progress.mjs)
 - 2026-12-26 [P1] Responsável pela correção: conferir o papel exibido contra a decisão confirmada da retomada para implementação e teste. (arquivo: core/progress-projection.mjs)
+- 2026-12-26 [P1] Palavra reservada como propriedade: não encerrar uma lista de declarações quando export pertence a um acesso a membro. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Identificador contextual: distinguir o operando of de um prefixo de expressão antes de classificar uma barra. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Linha parcial de ticket: validar estado e nome de cada linha contada antes de confirmar a reserva no painel. (arquivo: adapters/progress.mjs)
