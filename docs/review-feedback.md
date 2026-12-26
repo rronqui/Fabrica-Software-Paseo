@@ -64,3 +64,5 @@
 - 2026-12-26 [P1] Declarações aninhadas: reconhecer o fim de um declarador em cada profundidade sem atribuir nomes locais ao módulo nem ler chaves de uma expressão regular como código. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Início de operando: distinguir regex depois de um prefixo ou extends da divisão após um pós-fixo, sem atribuir nomes de expressões ao módulo. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Fim de declarador: validar a fronteira do nome e encerrar a lista se um pós-fixo for seguido em outra linha de agrupamento ou colchetes. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Expressão de construção: verificar a posição de operando de new antes de atribuir classe, função ou texto de regex ao módulo. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Corpo de seta: separar a expressão da linha seguinte de um declarador após vírgula e preservar continuações de valores que admitem chamada ou índice. (arquivo: core/impact.mjs)
