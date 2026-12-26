@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { delimiter, join } from 'node:path';
+import { test } from 'node:test';
+import { view } from '../core/factory-wave.mjs';
+import { inventory } from '../core/store.mjs';
+import { disposable, worktreeBatch } from './v011-compat.test.mjs';
+import { put } from './v011-config.test.mjs';
+import { coordinator, reader } from './v013-conducao.test.mjs';
+
+test('Origem divergente em worktree impede recomendar avanço automático mesmo com resposta perdida', t => {
+  const history = ['advance', 'recover'].map(mode => {
+    const c = coordinator(t, mode, 2);
+    const { f, invoke, run, binding } = c;
+    f.mock.panel = { runId: f.runId };
+    f.env.PATH = [f.env.PATH, process.env.PATH].join(delimiter);
+    f.config.autonomy = mode;
+    disposable(f);
+    f.begin();
+    worktreeBatch(f, 'RED', ['filtro', 'ordem']);
+    c.pin();
+
+    const before = reader(f).read();
+    const { routing, trees, baseline, current } = before.value;
+    const candidate = trees.find(tree => tree.id === 'global');
+    assert.deepEqual([routing.autonomy, routing.parallelism.workspace], [mode, 'worktree']);
+    assert.ok(candidate && candidate.cwd !== f.root);
+    assert.equal(view(before).nextAction, 'wave next');
+    const starts = f.starts();
+    assert.equal(starts.length, 2);
+
+    // Só a origem muda depois do aceite RED. A candidata ainda permite wave next.
+    assert.equal(inventory(f.root).digest, baseline.digest);
+    put(join(f.root, 'divergencia-privada.mjs'), 'export const externo = true;\n');
+    assert.notEqual(inventory(f.root).digest, baseline.digest);
+    assert.equal(inventory(candidate.cwd).digest, current.digest);
+
+    const { result, commands, writes } = invoke(run('resume'), binding, 'lost');
+    const { status, reason, owner, nextAction, generation } = result.body.result;
+    assert.deepEqual([result.code, result.body.error, status, reason, owner, nextAction, generation],
+      [1, 'WORKTREE_BASE_MISMATCH', 'blocked', 'WORKTREE_BASE_MISMATCH', 'coordinator', 'resume', before.version], mode);
+    assert.deepEqual(reader(f).read(), before, mode);
+    assert.equal(inventory(candidate.cwd).digest, current.digest, mode);
+    assert.deepEqual(f.starts(), starts, mode);
+    assert.deepEqual(commands, ['show', 'ticket'], mode);
+    return writes;
+  });
+
+  // O painel simulado registra a escrita antes de perder a resposta nos dois modos.
+  const lines = history.flat();
+  assert.doesNotMatch(lines.join('\n'), /wave next|avan[cç]|promov|promote|autorizar promo|divergencia-privada/i);
+  for (const line of lines) {
+    assert.match(line, /coord/i);
+    assert.match(line, /reconcili|resolver.*(?:conflito|diverg)/i);
+    assert.match(line, /retom|resume/i);
+  }
+});

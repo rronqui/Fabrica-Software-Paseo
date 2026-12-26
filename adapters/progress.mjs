@@ -4,23 +4,62 @@ import { once } from 'node:events';
 import { realpathSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, isAbsolute, join, relative, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { promisify } from 'node:util';
-import { fields, id } from '../core/routing-schema.mjs';
-import { projectionGuard } from '../core/progress-projection.mjs';
+import { isPortableRunId } from '../core/store.mjs';
+import { fields, hash, id } from '../core/routing-schema.mjs';
+import { confirmProgressDirectory, projectionGuard } from '../core/progress-projection.mjs';
 
-const executeFile = promisify(execFile);
 const unavailable = 'PROGRESS_UNAVAILABLE';
 const transports = new WeakMap();
 const normalize = text => text.trim().replace(/\s+/gu, ' ');
 
-function execute(file, args, options) {
-  if (process.platform === 'win32') {
-    const launcher = join(homedir(), '.local', 'bin', file);
-    return executeFile(process.execPath, [launcher, ...args], options);
+// Não resolver PATH relativo ao cwd do painel nem executar um lançador do alvo.
+function launcher(file, root) {
+  const dirs = process.platform === 'win32' ? [join(homedir(), '.local', 'bin')] :
+    (process.env.PATH ?? '').split(delimiter);
+  for (const dir of dirs) {
+    if (!isAbsolute(dir)) continue;
+    const candidate = join(dir, file);
+    let resolved;
+    try { resolved = realpathSync(candidate); }
+    catch { continue; }
+    for (const path of [candidate, resolved]) {
+      const rel = relative(root, path);
+      if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) throw Error(unavailable);
+    }
+    return resolved;
   }
-  return executeFile(file, args, options);
+  throw Error(unavailable);
+}
+
+function execute(file, args, options, root) {
+  const command = launcher(file, root);
+  const windows = process.platform === 'win32';
+  // execFile pode avisar do aborto antes de o filho terminar. Reter o nome IPC
+  // até close, mesmo quando o chamador já recebeu o aviso de indisponibilidade.
+  return new Promise((resolve, reject) => {
+    let failure, output;
+    const child = execFile(windows ? process.execPath : command, windows ? [command, ...args] : args,
+      options, (error, stdout) => { failure = error; output = stdout; });
+    // killed só indica que o sinal foi enviado. Um lançador pode ignorar SIGTERM.
+    let escalation;
+    const cancel = () => {
+      escalation = setTimeout(() => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        try { child.kill('SIGKILL'); }
+        catch { failure = Error(unavailable); }
+      }, 150);
+    };
+    child.once('close', () => {
+      clearTimeout(escalation);
+      options.signal.removeEventListener('abort', cancel);
+      if (failure) reject(failure);
+      else resolve({ stdout: output });
+    });
+    if (options.signal.aborted) cancel();
+    else options.signal.addEventListener('abort', cancel, { once: true });
+  });
 }
 
 // A posse do nome IPC é exclusiva e termina com o processo, inclusive em queda.
@@ -71,68 +110,152 @@ function visibleDetail(stdout, { root, title, ticket }) {
 }
 
 const singleLine = s => typeof s === 'string' && s.length > 0 && s === s.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(s);
+const identity = pair => Array.isArray(pair) && pair.length === 2 &&
+  [pair[0], pair[1]].every(v => typeof v === 'string' && /^\d+$/.test(v));
+const explicit = { root: singleLine, runId: id, title: singleLine,
+  ticket: s => typeof s === 'string' && /^T\d+$/.test(s) };
+const automatic = { ...explicit, version: n => n === 2, rootId: identity, panelRoot: singleLine,
+  panelRootId: identity, marker: s => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s), edition: hash };
 
-export function progressDestination(binding, transport = execute) {
+function reservationDetail(stdout, { panelRoot, title, ticket, marker }) {
+  const lines = stdout.split(/\r?\n/).filter(line => line.trim());
+  if (lines[0] !== 'Worktree: ' + panelRoot ||
+      lines.filter(line => line.trimStart().startsWith('Worktree:')).length !== 1 ||
+      stdout.split(marker).length !== 2 || lines.some(line => /[\p{Cc}\p{Zl}\p{Zp}]/u.test(line)))
+    throw Error(unavailable);
+  const index = /^Question mode: \S/.test(lines[1]) ? 2 : 1;
+  if (lines[index] !== title || lines.filter(line => line.trim() === title).length !== 1)
+    throw Error(unavailable);
+
+  const ids = new Set();
+  let current, indent, detail, total;
+  for (const raw of lines.slice(index + 1)) {
+    const line = raw.trimStart();
+    const spaces = raw.length - line.length;
+    const count = /^(\d+) of (\d+) tickets? done$/.exec(line);
+    if (count) {
+      if (ids.size || total !== undefined || Number(count[1]) >= Number(count[2])) throw Error(unavailable);
+      total = Number(count[2]);
+      continue;
+    }
+    if (/^(?:All tickets done|(?:Panel |Progress )?(?:closed|finished|ended|cancelled|canceled))\b/i.test(line))
+      throw Error(unavailable);
+    if (/^T\d/.test(line)) {
+      const row = /^(T\d+) {2,}\S/.exec(line);
+      if (!row || ids.has(row[1])) throw Error(unavailable);
+      ids.add(row[1]);
+      current = row[1];
+      indent = spaces;
+      if (current !== ticket) continue;
+      // Separadores de coluna têm dois ou mais espaços. A etapa nunca é o nome.
+      const columns = line.split(/ {2,}/);
+      if (columns.length !== 4 || !/^Working(?:, \S+(?: \S+)* stage)?$/.test(columns[1]) ||
+          !/^\d+(?:[smhd]\d+)*[smhd]$/.test(columns[2]) || columns[3] !== 'Fábrica [' + marker + ']')
+        throw Error(unavailable);
+    } else if (line.startsWith('Progress:')) {
+      if (!current || spaces <= indent) throw Error(unavailable);
+      if (current !== ticket) continue;
+      if (detail !== undefined) throw Error(unavailable);
+      detail = normalize(line.slice('Progress:'.length))
+        .replace(/, reported (?:just now|\d+ ?(?:s|m|h|d|seconds?|minutes?|hours?|days?) ago)$/u, '');
+      if (!detail || /(?:…|\.\.\.)$/u.test(detail)) throw Error(unavailable);
+    } else if (/^(?:Question mode:|Progress\b|…|\.\.\.)/.test(line)) {
+      throw Error(unavailable);
+    } else if (current && spaces <= indent) {
+      current = undefined;
+    }
+  }
+  if (!ids.has(ticket) || total !== undefined && ids.size !== total) throw Error(unavailable);
+  return detail;
+}
+
+export function progressDestination(input, transport = execute) {
+  let binding;
   try {
-    fields(binding, { root: singleLine, runId: id, title: singleLine,
-      ticket: s => typeof s === 'string' && /^T\d+$/.test(s) });
+    binding = structuredClone(input);
+    fields(binding, Object.hasOwn(binding, 'version') ? automatic : explicit);
+    if (binding.version && !isPortableRunId(binding.runId)) throw Error(unavailable);
+    if (typeof transport !== 'function') throw Error(unavailable);
   } catch {
     return { async upsert() { return unavailable; } };
   }
-  const { root, runId, title, ticket } = binding;
+  const { root, runId, ticket, panelRoot = root, rootId, panelRootId, edition } = binding;
+  const folder = process.platform === 'win32' ? panelRoot.toLowerCase() : panelRoot;
+  const key = JSON.stringify([folder, ticket]);
+  const source = JSON.stringify([root, runId, edition]);
   if (!transports.has(transport)) transports.set(transport, new Map());
   const streams = transports.get(transport);
-  const key = JSON.stringify([root, runId, title, ticket]);
-  if (!streams.has(key)) streams.set(key, { latest: 0, tail: Promise.resolve() });
+  if (!streams.has(key)) streams.set(key, { latest: new Map(), tail: Promise.resolve() });
   const stream = streams.get(key);
+  const stale = generation => generation < (stream.latest.get(source) ?? 0);
 
-  async function publish(view, confirm, controller) {
+  async function publish({ generation, detail }, confirm, controller, deadline) {
     const { signal } = controller;
-    const { generation, detail } = view;
-    if (signal.aborted || generation < stream.latest) return;
-    function call(args) {
+    if (signal.aborted || stale(generation)) return;
+    async function call(args) {
       signal.throwIfAborted();
-      if (realpathSync(root) !== root) throw Error(unavailable);
-      return transport('paseo-progress', args, {
-        cwd: root, shell: false, windowsHide: true, timeout: 3000, signal, encoding: 'utf8',
-      });
+      if (edition) {
+        confirmProgressDirectory(root, rootId);
+        confirmProgressDirectory(panelRoot, panelRootId);
+      } else if (realpathSync(root) !== root) throw Error(unavailable);
+      const timeout = Math.min(3000, Math.floor(deadline - performance.now()));
+      if (timeout <= 0) throw Error(unavailable);
+      const env = { ...process.env };
+      for (const name of Object.keys(env))
+        if (name.toUpperCase() === 'FABRICA_PROGRESS') delete env[name];
+      const options = { cwd: panelRoot, shell: false, windowsHide: true, timeout, signal, encoding: 'utf8', env };
+      const timer = setTimeout(() => controller.abort(), timeout);
+      try {
+        const reply = transport === execute ? await execute('paseo-progress', args, options, root) :
+          await transport('paseo-progress', args, options);
+        signal.throwIfAborted();
+        if (typeof reply?.stdout !== 'string') throw Error(unavailable);
+        return reply.stdout;
+      } finally {
+        clearTimeout(timer);
+      }
     }
     const lock = await acquireDestination(key, controller);
     try {
-      if (generation < stream.latest) return;
-      const { stdout } = await call(['show']);
-      signal.throwIfAborted();
-      const visible = visibleDetail(stdout, { root, title, ticket });
-      if (generation < stream.latest || visible === normalize(detail)) return;
+      if (stale(generation)) return;
+      if (edition) confirm();
+      const stdout = await call(['show']);
+      const visible = edition ? reservationDetail(stdout, binding) : visibleDetail(stdout, binding);
+      if (stale(generation) || visible === normalize(detail)) return;
       confirm();
       await call(['ticket', 'update', ticket, '--detail', detail]);
-      signal.throwIfAborted();
+    } catch (error) {
+      if (error?.code !== 'CHECKPOINT_STALE_VERSION') throw error;
     } finally {
       lock.close();
     }
   }
 
-  // Mesmo se o transporte ignorar o cancelamento, a fila só libera outra
-  // substituição quando a anterior terminar. O motor não precisa esperar por ela.
-  async function upsert(view) {
+  // Resolver o prazo do chamador não libera a fila do transporte em curso.
+  async function upsert(view, { signal, timeout = 6000 } = {}) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
     let timer;
     try {
-      const confirm = projectionGuard(view, root, runId);
-      if (view.generation < stream.latest) return;
-      stream.latest = view.generation;
-      const controller = new AbortController();
-      const deadline = new Promise(resolve => {
-        timer = setTimeout(() => {
-          controller.abort();
-          resolve(unavailable);
-        }, 6000);
+      signal?.throwIfAborted();
+      const budget = Math.min(6000, timeout);
+      if (!(budget > 0)) throw Error(unavailable);
+      const deadline = performance.now() + budget;
+      const confirm = edition ? projectionGuard(view, root, runId, edition) : projectionGuard(view, root, runId);
+      if (stale(view.generation)) return;
+      stream.latest.set(source, view.generation);
+      const canceled = new Promise(resolve => {
+        controller.signal.addEventListener('abort', () => resolve(unavailable), { once: true });
       });
-      stream.tail = stream.tail.then(() => publish(view, confirm, controller)).catch(() => unavailable);
-      return await Promise.race([stream.tail, deadline]);
+      signal?.addEventListener('abort', abort, { once: true });
+      timer = setTimeout(abort, budget);
+      stream.tail = stream.tail.then(() => publish(view, confirm, controller, deadline)).catch(() => unavailable);
+      return await Promise.race([stream.tail, canceled]);
     } catch {
       return unavailable;
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
     }
   }
   return { upsert };

@@ -9,7 +9,7 @@ Siga o [contrato de execução](../contracts/interface-contract.md) e a [políti
 
 ## Entrada e retomada
 
-Para planos locais v2, siga a [CLI por fatias](../docs/cli.md). Confira `autonomy` na prévia e abra uma vez com `run`. Use `report` para conferir o corte e `resume` para retomar pelo ID. Em `manual`, a retomada só consulta. Confira fase, responsável e próxima ação. Não confunda ausência de atualização do painel com ausência de sessão.
+Para planos locais v2, siga a [CLI por fatias](../docs/cli.md). Confira `autonomy` na prévia e abra uma vez com `run`. Use `report` para conferir o corte e `resume` para retomar pelo ID. Em `manual`, a retomada preserva o estado local e pode atualizar o detalhe vinculado. Confira fase, responsável e próxima ação. Não confunda ausência de atualização do painel com ausência de sessão.
 
 1. Consulte a demanda com `openRun(root, runId).read()` em [store.mjs](../core/store.mjs). A versão zero indica ausência de checkpoint. Se houver histórico, confira a revisão do produto e reconcilie as atribuições pendentes antes de planejar novos envios.
 2. Em uma demanda nova, confirme objetivo, critérios, risco, limites, modo local ou Git e decisões já tomadas. Capture o inventário inicial. Planeje fatias de comportamento verificáveis, dependências e recursos de escrita. Valide o plano antes de iniciar. No modo local, preserve o estado Git.
@@ -17,6 +17,16 @@ Para planos locais v2, siga a [CLI por fatias](../docs/cli.md). Confira `autonom
 4. Na reconciliação, acompanhe a execução ativa e conserve a reserva. Colete o término uma vez, inclusive em caso de falha. Só autorize novo envio após ausência comprovada e revalidação dos limites. Na dúvida, preserve a reserva e bloqueie o reenvio. Tempo esgotado e listagem vazia são inconclusivos.
 
 Preserve as versões em `.factory/runs/<runId>/checkpoints/`. Grave com a versão que leu. Se outro escritor avançou, releia e reconcilie. Se houver corrupção, interrompa o avanço e preserve as provas. O checksum protege a integridade do registro. Confira separadamente a revisão do produto, a origem do retorno e os arquivos alterados.
+
+## Acompanhamento automático no Paseo
+
+Ao coordenar uma demanda local v2 da regra 2, prepare o [vínculo do Progress](../contracts/interface-contract.md#progress-automatico) sem pedir configurações ao usuário. Só a coordenação da sessão pode fazer a reserva. As atribuições de execução, revisão e validação não recebem esse contexto.
+
+1. Antes de mudar para a distribuição ou para o alvo, obtenha da própria sessão de coordenação a pasta do painel. Use `realpathSync` para obter `panelRoot` e, separadamente, a raiz `root` do alvo aprovado. Em cada pasta, use `lstatSync(pasta,{bigint:true})` de `node:fs` e guarde `[String(stat.dev),String(stat.ino)]` como `panelRootId` e `rootId`, respectivamente. Com o lançador confiável, confira em `paseo-progress show` nessa primeira pasta o único Worktree e o título integral do seu painel.
+2. Para uma nova abertura, gere uma única vez `marker = randomBytes(16).toString('hex')` com `node:crypto`. Ao organizar o painel pelas ferramentas normais de coordenação, reserve um ticket de nome exato `Fábrica [MARCA]`, substituindo MARCA por `marker`. Guarde o número devolvido como `ticket`. Confirme com novo `show` o número, o nome único e o estado Working. Associe em privado na sessão esses dados, o título `title`, as pastas e suas identidades ao `runId` original. Nunca deduza uma reserva de um nome visível, do primeiro ticket ativo ou de dados do projeto, agentes ou ambiente herdado.
+3. Lance a CLI da distribuição confiável com argumentos separados e sem shell. Remova qualquer `FABRICA_PROGRESS` herdada. Somente no ambiente do processo vinculado, forneça `FABRICA_PROGRESS` com o resultado de `JSON.stringify({version:2,root,rootId,runId,panelRoot,panelRootId,title,ticket,marker,edition})`. Use `edition = 'open'` exclusivamente na abertura por `run` ou `begin`. Não grave o vínculo em arquivo, perfil, plano ou log.
+4. Após confirmar o sucesso da abertura correspondente, use `const run = openRun(root,runId)` do [leitor local](../core/store.mjs) e conserve na sessão `edition = progressEdition(run,run.read())` da [projeção](../core/progress-projection.mjs). Em conflito ou dúvida sobre a abertura, descarte a reserva. Para retomar, exija a associação original e reconfirme pastas, edição, título e ticket. Nunca renove uma edição divergente ou recrie o vínculo a partir do painel.
+5. Forneça o mesmo contexto confirmado a `resume`, `wave next`, `wave resume`, `collect`, `answer`, `accept` de RED, `request`, `retry-absent`, repetição de revisão ou validação e `promote`. Respeite os limites de cada operação. Sem reserva segura ou se o painel falhar, prossiga localmente. Use `report` para conferir o estado. Não repita um despacho para atualizar o detalhe.
 
 ## Ciclo por comportamento
 

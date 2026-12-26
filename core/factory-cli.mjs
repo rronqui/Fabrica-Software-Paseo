@@ -1,8 +1,11 @@
 import fs from 'node:fs';
 import { loadAdapter } from '../adapters/registry.mjs';
-import { isPortableRunId, openRun } from './store.mjs';
-import { readRunPlan } from './routing-schema.mjs';
-import { conduct, outcome } from './factory-run.mjs';
+import { inventory, isPortableRunId, openRun } from './store.mjs';
+import { parseRoutingJson, readRunPlan } from './routing-schema.mjs';
+import { compareImpact, prepareImpact, verifyImpactDecisions } from './impact-coverage.mjs';
+import { queryMemory, rebuildMemory, removeMemory } from './memory.mjs';
+import { projectId } from './references.mjs';
+import { conduct, outcome, progressObserver } from './factory-run.mjs';
 import { factoryReport, exportF9 } from './factory-report.mjs';
 import { separate, verifyTree } from './factory-worktree.mjs';
 import { align } from './alignment.mjs';
@@ -10,16 +13,107 @@ import { triage } from './retro.mjs';
 import { routingError, routingErrorCode } from './routing-authority.mjs';
 import { confirmedSummary } from './progress-projection.mjs';
 import { confirmRouting } from './routing-absence.mjs';
-import { decisions, ensure, input, validate } from './factory-config.mjs';
+import { decisions, digest, ensure, input, validate } from './factory-config.mjs';
 import { beginFactory, preview } from './factory-plan.mjs';
-import { exclusive, openingStatus, verifyPrefix } from './factory-journal.mjs';
+import { candidate, exclusive, openingStatus, verifyPrefix } from './factory-journal.mjs';
 import { acceptRed } from './factory-proof.mjs';
 import { collect, context, stable } from './factory-dispatch.mjs';
 import { last, active } from './factory-scheduler.mjs';
 import { next, resume, request, retryGlobal, retryAbsent, view, reportView, promote } from './factory-wave.mjs';
 
-const safe=e=>/^(?:CONFIG|ROUTING|WORKTREE|SLICE|PROPOSAL|INTEGRATION|RECOVERY)_[A-Z_]+$/.test(e?.message)
+const analysisErrors=new Set([
+  'IMPACT_INVALID','IMPACT_LIMIT','IMPACT_STALE','IMPACT_NOT_AVAILABLE',
+  'MEMORY_INVALID','MEMORY_LIMIT','MEMORY_BUSY','MEMORY_UNAUTHORIZED','MEMORY_UNAVAILABLE','MEMORY_STALE',
+  'REFERENCE_INVALID','REFERENCE_LIMIT','REFERENCE_DENIED','REFERENCE_STALE'
+]);
+const safe=e=>analysisErrors.has(e?.message) || /^(?:CONFIG|ROUTING|WORKTREE|SLICE|PROPOSAL|INTEGRATION|RECOVERY)_[A-Z_]+$/.test(e?.message)
   ?e.message:'ROUTING_REQUEST_INVALID';
+
+const localErrors=new Set([...analysisErrors,'SLICE_GRAPH_INVALID','WORKTREE_BASE_MISMATCH',
+  'RECOVERY_REQUIRED','INTEGRATION_CONFLICT','ROUTING_PLAN_INVALID','ROUTING_CHECKPOINT_INVALID',
+  'ROUTING_RESERVATION_CONFLICT','ROUTING_RUN_INELIGIBLE']);
+const localActions=['impact map','impact compare','memory rebuild','memory query','memory remove'];
+
+function comparisonInventory(snapshot) {
+  const {value:s}=snapshot;
+  ensure(!s.pending.length && !s.jobs.some(j=>j.state==='intent' || j.state==='unknown'),'RECOVERY_REQUIRED');
+  ensure(!s.refutation && s.waves.at(-1)?.integrated && s.slices.every(row=>row.state==='integrated') &&
+    s.waves.at(-1).proof.revision===s.current.digest,'INTEGRATION_CONFLICT');
+  if (s.delivery) {
+    // reportView verifies the receipt without reopening auxiliary workspaces.
+    reportView(snapshot);
+    const current=inventory(s.root);
+    ensure(current.digest===s.delivery.revision && current.digest===s.current.digest,'INTEGRATION_CONFLICT');
+    return current;
+  }
+  if (!separate(s)) {
+    ensure(candidate(s)===s.root,'INTEGRATION_CONFLICT');
+    return stable(s);
+  }
+  try {
+    const tree=s.trees.find(t=>t.id==='global');
+    ensure(s.origin && tree?.owned && tree.workspaceId && !tree.removed && !tree.archived &&
+      tree.cwd===candidate(s) && tree.current.digest===s.current.digest &&
+      tree.binding.head===s.origin.head && tree.binding.index===s.origin.index && tree.binding.branch==='HEAD');
+    // checkBase refreshes origin on its argument. Keep the checkpoint untouched.
+    return stable({...s},tree);
+  } catch { throw Error('WORKTREE_BASE_MISMATCH'); }
+}
+
+function compareRun(dir,runId) {
+  ensure(isPortableRunId(runId),'IMPACT_INVALID');
+  const project=projectId(dir);
+  const run=openRun(dir,runId);
+  const snapshot=run.read();
+  if (!snapshot.version)
+    throw Error(openingStatus(run)==='missing'?'ROUTING_RUN_INELIGIBLE':'RECOVERY_REQUIRED');
+  const {value:s,version}=snapshot;
+  ensure(s.root===run.projectRoot && s.runId===runId,'ROUTING_RUN_INELIGIBLE');
+  ensure(s.routing?.version===3 && Object.hasOwn(s.routing.plan,'impact'),'IMPACT_NOT_AVAILABLE');
+  ensure(s.generation===version && project===s.routing.plan.impact?.project &&
+    project===digest({root:s.root,rootId:s.rootId}),'IMPACT_STALE');
+  const current=comparisonInventory(snapshot);
+  try {
+    return compareImpact({...s,mode:s.routing.parallelism.workspace,slices:s.routing.graph},current);
+  } finally {
+    // A lost tree binding also invalidates a read that failed partway through.
+    ensure(comparisonInventory(snapshot).digest===current.digest && projectId(dir)===project,'IMPACT_STALE');
+    const latest=run.read();
+    ensure(latest.version===version && latest.value.integrity===s.integrity,'ROUTING_RESERVATION_CONFLICT');
+  }
+}
+
+function confirmation() {
+  const raw=process.env.FABRICA_MEMORY_CONFIRMATION;
+  delete process.env.FABRICA_MEMORY_CONFIRMATION;
+  try { return parseRoutingJson(Buffer.from(raw)); }
+  catch { throw Error('MEMORY_UNAUTHORIZED'); }
+}
+
+function localCommand(args) {
+  const [family,verb,dir,arg]=args;
+  const action=localActions.find(name=>name===family+' '+verb)??null;
+  const invalid=family==='memory'?'MEMORY_INVALID':'IMPACT_INVALID';
+  try {
+    ensure(action && args.length===4 && dir?.trim() && arg?.trim() && !/^[\\/]{2}/.test(dir),invalid);
+    let output;
+    if (action==='impact compare') output=compareRun(dir,arg);
+    else if (action==='memory remove') output=removeMemory(dir,arg);
+    else {
+      let request;
+      try { request=input(arg); } catch { throw Error(invalid); }
+      if (action==='impact map') output=prepareImpact(dir,request);
+      else if (action==='memory query') output=queryMemory(dir,request,confirmation());
+      else output=rebuildMemory(dir,request,confirmation());
+    }
+    const {warnings=[],...result}=output;
+    return {version:1,action,status:'ok',warnings,error:null,result};
+  } catch (e) {
+    const code=routingErrorCode(e)??e?.message;
+    const error=localErrors.has(code)?code:invalid;
+    return {version:1,action,status:'blocked',warnings:[],error,result:null};
+  }
+}
 
 const controlled=['run','resume','report'];
 
@@ -40,13 +134,13 @@ async function followUp({root,runId,retro,delivery}) {
   return {revision:delivery.revision,ship,retro:{status:retro?.decision?.decision_status??'pending',items}};
 }
 
-async function control(args) {
+async function control(args,binding) {
   const [action,dir,arg,flag,file]=args;
   const warnings=[];
   const response=(error,result=null)=>({version:1,action,status:error?'blocked':'ok',warnings,error,result});
   const controller=new AbortController();
   const cancel=()=>controller.abort();
-  let run;
+  let run,observer;
   try {
     ensure((args.length===3 || action==='report' && args.length===5 && flag==='--f9' && file) &&
       dir && arg && !/^[\\/]{2}/.test(dir));
@@ -57,7 +151,7 @@ async function control(args) {
     ensure(isPortableRunId(runId),plan?'ROUTING_PLAN_INVALID':'ROUTING_REQUEST_INVALID');
     run=openRun(root,runId);
     if (action!=='report') process.on('SIGINT',cancel);
-    if (plan) beginFactory(run,root,plan);
+    const opening=plan?beginFactory(run,root,plan):undefined;
     const snapshot=run.read();
     if (!snapshot.version) {
       const status=openingStatus(run);
@@ -77,7 +171,11 @@ async function control(args) {
       confirmRouting(run,snapshot.version);
       return output;
     }
-    const result=await conduct(run,snapshot,controller.signal,warnings);
+    observer=progressObserver(run,binding,{opening,warnings,signal:controller.signal});
+    const state=snapshot.value;
+    if (!state.delivery && !state.pending.length && !state.jobs.some(active))
+      verifyImpactDecisions(state.routing.plan,state.alignment);
+    const result=await conduct(run,snapshot,controller.signal,observer);
     if (result.status==='delivered') {
       const current=run.read();
       ensure(current.version===result.generation,'ROUTING_RESERVATION_CONFLICT');
@@ -97,8 +195,12 @@ async function control(args) {
         return response(code,error.budget);
       }
       if (snapshot.value?.routing?.rule===2) {
-        const result=outcome(snapshot,view(snapshot),'blocked',code,'coordinator','resume');
+        const current=view(snapshot);
+        const result=outcome(snapshot,current,'blocked',code,'coordinator','resume');
         confirmRouting(run,snapshot.version);
+        // A geração vencedora serve à resposta local, sem herdar o bloqueio desta operação.
+        if (observer?.automatic && code!==reservationConflict && error.code!=='CHECKPOINT_STALE_VERSION')
+          await observer.publish(snapshot,current,{blocked:result});
         return response(code,result);
       }
     } catch { /* Não expor uma revisão que não foi possível confirmar. */ }
@@ -108,11 +210,12 @@ async function control(args) {
   }
 }
 
-export async function factoryCommand(args) {
-  if (controlled.includes(args[0])) return control(args);
+export async function factoryCommand(args,binding) {
+  if (args[0]==='impact' || args[0]==='memory') return localCommand(args);
+  if (controlled.includes(args[0])) return control(args,binding);
   const [command,verb,dir,arg]=args;
   const action=command+' '+verb;
-  let run;
+  let run,observer,initial;
   const response=(error,result=null)=>({version:1,action,status:error?'blocked':'ok',
     warnings:result?.optimization?.reason==='OPTIMIZATION_BASELINE'?['OPTIMIZATION_BASELINE']:[],error,result});
   try {
@@ -130,7 +233,9 @@ export async function factoryCommand(args) {
       ensure(snapshot.value?.routing?.version===3,'ROUTING_RUN_INELIGIBLE');
       return response(null,view(snapshot));
     }
+    observer=progressObserver(run,binding);
     const decided=await exclusive(run,async ctx=>{
+      initial=ctx.version;
       const adapter=await loadAdapter(ctx.state);
       if (verb==='next') await next(ctx,adapter);
       else await resume(ctx,adapter);
@@ -142,12 +247,16 @@ export async function factoryCommand(args) {
       ensure(snapshot.version===decided,'ROUTING_RESERVATION_CONFLICT');
       confirmRouting(run,decided);
     }
+    await observer?.publish(snapshot,result);
     return response(null,result);
   } catch (e) {
     let result=e.budget??null;
     try {
       const snapshot=run?.read();
-      if (snapshot?.value?.routing?.version===3) result=view(snapshot);
+      if (snapshot?.value?.routing?.version===3) {
+        result=view(snapshot);
+        if (snapshot.version>initial) await observer?.publish(snapshot,result);
+      }
     } catch {}
     return response(safe(e),result);
   }
@@ -230,7 +339,11 @@ export async function retroOperation(run,request) {
   return {decision,followUp:{status:prepared.status,error:prepared.error,items}};
 }
 
-export async function factoryOperation(run,command,args,snapshot=run.read()) {
+const observedOperations=new Set(['collect','answer','accept','request','review','validate','retry-absent','promote']);
+
+export async function factoryOperation(run,command,args,snapshot=run.read(),binding) {
+  const observer=observedOperations.has(command) && progressObserver(run,binding);
+  let failed=false;
   const [arg,second,third]=args;
   const result={version:1,operation:command,status:'ok'};
   try {
@@ -251,11 +364,20 @@ export async function factoryOperation(run,command,args,snapshot=run.read()) {
       const {state}=ctx;
       if (command==='answer'&&args.length===1) {
         ensure(!state.jobs.length);
+        let answers;
         try {
-          const answers=input(arg);
+          answers=input(arg);
           ensure(decisions(answers));
-          state.alignment=align({...state.alignment,decisions:answers},state.alignment);
         } catch { throw Error('ROUTING_PLAN_INVALID'); }
+        // Check the union before align can turn a conflicting answer into a generic error.
+        const {plan}=state.routing;
+        if (Object.hasOwn(plan,'impact'))
+          verifyImpactDecisions(plan,{...state.alignment,decisions:[...state.alignment.decisions,...answers]});
+        let merged;
+        try { merged=align({...state.alignment,decisions:answers},state.alignment); }
+        catch { throw Error('ROUTING_PLAN_INVALID'); }
+        verifyImpactDecisions(plan,merged);
+        state.alignment=merged;
         ctx.save();
       } else if (command==='accept'&&args.length===3&&arg==='RED') {
         const product=stable(state);
@@ -292,5 +414,17 @@ export async function factoryOperation(run,command,args,snapshot=run.read()) {
       }
       return result;
     },false,snapshot);
-  } catch (e) { throw routingError(safe(e)); }
+  } catch (e) {
+    failed=true;
+    throw routingError(safe(e));
+  } finally {
+    // A operação pode ter publicado parte do trabalho antes de falhar.
+    // Uma nova leitura após a liberação nunca usa o candidato em memória.
+    if (observer) {
+      try {
+        const saved=run.read();
+        if (!failed || saved.version>snapshot.version) await observer.publish(saved);
+      } catch { /* Preservar o recibo ou erro da operação. */ }
+    }
+  }
 }

@@ -4,15 +4,31 @@
 
 Para escolher o fluxo, consulte o [roteiro vigente](../README.md#uso-vigente) e a [referência da CLI](cli.md#matriz-de-comandos).
 
+## Descobrir quem usa um campo
+
+> Adicione uma classificação ao cadastro de clientes. Preserve os clientes antigos e mostre o que pode quebrar antes de dividir o trabalho.
+
+O coordenador prepara o [pedido e o plano](cli.md#v013-analise-local) a partir do objetivo e dos arquivos permitidos. Você pode inspecionar as entradas privadas sem precisar escrever JSON. Se houver dois cadastros possíveis, indique qual deles pelo nome ou por um exemplo.
+
+1. **Recupere decisões vigentes.** A memória é opcional. O coordenador prepara `FONTES.json` apenas na adesão ou revisão das fontes. O responsável confere a autorização por canal independente em cada sessão. Com essa confirmação, o coordenador prepara `CONSULTA.json` e verifica a decisão de preservar o campo antigo. Sem índice ou confirmação, investiga diretamente as fontes permitidas.
+2. **Confira o mapa de impacto.** O coordenador prepara `PEDIDO.json` e executa `impact map`. Se o formulário importa a API e o exportador reexporta o formulário, a API tem dois consumidores, um direto e outro indireto. O destino dinâmico de um plugin continua em aberto. Confira como demonstrar que a exportação aceita clientes antigos.
+3. **Decida o escopo.** Se for preciso alterar o exportador, avalie o custo de incluí-lo e o risco de deixá-lo de fora. A coordenação registra a resposta e confere separadamente a permissão de escrita. Sem autorização, mantém o limite e explica o que falta para entregar. Comprove dependências antes de ordenar as fatias.
+4. **Confira a prévia.** Com decisões resolvidas, o coordenador vincula o resultado ao plano aprovado em cópia privada. Confira saldo, primeira onda e autonomia. Preparar as entradas não autoriza abrir a demanda. Em `manual` a abertura para antes da reserva. `advance` e `recover` preservam as intervenções obrigatórias.
+5. **Confira a entrega.** Depois da integração, compare a cobertura com os pareceres da mesma revisão. Uma lacuna material exige prova ou novo planejamento antes de promover.
+
+O mapa também funciona sozinho. Para uma consulta de memória sem mapa, restrinja o uso ao levantamento inicial. Mantenha manifesto, consultas, índice e trechos fora das sessões delegadas, do Progress e do balanço. Antes de retomar, confira o [executável compatível](recovery.md#escolher-a-distribuição-para-retomar).
+
 ## Acompanhar uma demanda por fatias
 
-No [ensaio manual](../README.md#abrir-e-retomar-uma-demanda-por-fatias), consulte `report` localmente. Para acompanhar sessões autorizadas em `advance` ou `recover`, confirme o host, a classe de dados e o workspace conforme a [CLI](cli.md). O Progress é opcional.
+Ao abrir um plano local v2 no Paseo, a Fábrica reserva um ticket no painel da sessão de coordenação, que pode estar em outra pasta. Você não precisa abrir um terminal, configurar variáveis ou copiar identificadores. Fora do Paseo, o [ensaio manual](../README.md#abrir-e-retomar-uma-demanda-por-fatias) continua disponível sem painel.
 
-1. Na pasta do alvo, confira em `paseo-progress show` a raiz, o título exato e o ticket já reservado para a demanda. Sem identificação inequívoca, mantenha o acompanhamento local.
-2. Somente no processo de `run` ou `resume` autorizado, defina `FABRICA_PROGRESS` como [JSON de vínculo](cli.md#acompanhar-pelo-progress) com `root` canônica, `runId` original, `title` e `ticket`. A CLI confere o destino e substitui apenas o detalhe do ticket. Não cria nem encerra o painel.
-3. Confira fase, fatias ativas, dependências, vagas, saldo e próxima decisão. Uma atualização repetida ou atrasada é descartada. Com pelo menos cinco ciclos reais completos comparáveis, a visão ao vivo pode incluir mediana, faixa e tamanho da amostra do tempo restante.
+Mesmo em `manual`, a abertura e a retomada podem atualizar o detalhe. O avanço e a coleta por ondas, as decisões e a promoção explícita também refletem o último estado confirmado. A atualização conserva a autonomia, as vagas e o saldo. Para sessões autorizadas em `advance` ou `recover`, continuam valendo os requisitos de host, classe de dados e workspace da [CLI](cli.md).
 
-Se aparecer `PROGRESS_UNAVAILABLE`, confira o vínculo e consulte `report`. A falha do painel preserva o resultado e o orçamento. Na próxima retomada autorizada, a CLI reconstrói a última visão confirmada. Não repita um envio para atualizar o painel. Mantenha mensagens, caminhos, credenciais e provas fora do detalhe.
+Por exemplo, se A executa GREEN e B aguarda A, confira a fase, as vagas ocupadas sobre a capacidade, o teto, o saldo e quem deve agir em seguida. O detalhe usa letras no lugar dos nomes das fatias e contagens para listas longas. Na pausa de RED, procure a indicação de revisão independente. A [estimativa](metrics.md#ler-a-geração-confirmada-e-exportar-f9) só aparece com histórico suficiente.
+
+Se a reserva estiver ambígua, a sessão perder o vínculo ou o painel falhar, acompanhe pelo relatório local. O detalhe pode ficar desatualizado. A próxima operação vinculada confere o que já está visível antes de substituir o texto. Evite repetir qualquer envio. Confirme a entrega pelo recibo local.
+
+O [vínculo explícito da 0.12.0](cli.md#acompanhar-pelo-progress) continua disponível em `run` e `resume` com avanço autorizado e painel na raiz do alvo. Nesse caminho, o aviso `PROGRESS_UNAVAILABLE` orienta a conferir o destino e consultar `report`.
 
 ## Tutorial legado com planos que usam `options`
 

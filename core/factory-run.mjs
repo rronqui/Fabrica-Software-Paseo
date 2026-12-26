@@ -1,17 +1,19 @@
 import fs from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { loadAdapter } from '../adapters/registry.mjs';
-import { parseRoutingJson } from './routing-schema.mjs';
+import { hash, parseRoutingJson } from './routing-schema.mjs';
 import { paseoHome, verifyRoutingIdentity } from './routing-authority.mjs';
 import { inventory, openRun, verifySliceBase } from './store.mjs';
-import { confirmedSummary, factoryProjection } from './progress-projection.mjs';
+import { confirmedSummary, factoryProjection, progressEdition } from './progress-projection.mjs';
 import { estimateRemaining } from './factory-report.mjs';
 import { autonomyModes, ensure } from './factory-config.mjs';
 import { context } from './factory-dispatch.mjs';
 import { candidate, exclusive, verifyPrefix } from './factory-journal.mjs';
 import { livePolicy } from './factory-plan.mjs';
 import { active, last } from './factory-scheduler.mjs';
+import { checkBase, separate } from './factory-worktree.mjs';
 import { blockingTarget, confirmedFailure, failureClass } from './factory-recovery.mjs';
 import { collectWave, next, request, resume, retryAbsent, retryGlobal, view } from './factory-wave.mjs';
 
@@ -44,31 +46,108 @@ function* cycles({projectRoot,runId}) {
   }
 }
 
-function panel(run,warnings) {
+const invalidExplicit=Symbol('invalidExplicit');
+const explicitKeys=['root','runId','ticket','title'];
+const reservationKeys=['version','rootId','panelRoot','panelRootId','marker','edition'];
+
+// Consumir uma única vez na entrada da CLI, antes de qualquer processo filho.
+export function takeProgress() {
   const raw=process.env.FABRICA_PROGRESS;
-  let destination,previous;
-  return async (snapshot,current,allowed)=>{
-    if (raw===undefined || warnings.includes('PROGRESS_UNAVAILABLE')) return;
+  for (const name of Object.keys(process.env))
+    if (name.toUpperCase()==='FABRICA_PROGRESS') delete process.env[name];
+  if (raw===undefined) return;
+  let binding;
+  try { binding=parseRoutingJson(Buffer.from(raw)); }
+  catch {
+    // Mesmo com chaves duplicadas, uma reserva inválida é silenciosa.
+    // Ler só nomes de membros para decidir o aviso, nunca para obter vínculo.
+    for (const [,key,colon] of raw.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?/g)) {
+      if (!colon) continue;
+      try { if (reservationKeys.includes(JSON.parse(key))) return; }
+      catch { return; }
+    }
+    return invalidExplicit;
+  }
+  const keys=Object.keys(binding??{}).sort();
+  if (keys.some(key=>reservationKeys.includes(key))) {
+    if (binding.version===2 && isDeepStrictEqual(keys,[...explicitKeys,...reservationKeys].sort())) return binding;
+    return;
+  }
+  return isDeepStrictEqual(keys,explicitKeys)?binding:invalidExplicit;
+}
+
+// Uma instância por operação. Somente run/resume fornecem o canal legado de avisos.
+export function progressObserver(run,binding,{opening,warnings,signal}={}) {
+  if (!binding) return;
+  const automatic=binding.version===2;
+  if (!automatic && !warnings) return;
+  let options,destination,previous,confirmed,decisionIntegrity,unavailable=false;
+  if (automatic) {
     try {
+      ensure(binding.root===run.projectRoot && binding.runId===run.runId);
+      let {edition}=binding;
+      if (opening) {
+        const saved=run.read();
+        ensure(edition==='open' && saved.version===1 && opening.version===1 &&
+          opening.value.integrity===saved.value.integrity);
+        edition=progressEdition(run,saved);
+      }
+      ensure(hash(edition));
+      options={edition};
+      binding={...binding,edition};
+    } catch { return; }
+  }
+
+  async function publish(snapshot,current,{allowed=()=>true,remaining=()=>Infinity,blocked}={}) {
+    if (unavailable || signal?.aborted) return;
+    try {
+      ensure(binding!==invalidExplicit);
+      snapshot??=run.read();
+      let projectionOptions=options;
+      if (blocked) {
+        if (snapshot.value.integrity!==decisionIntegrity) return;
+        ensure(automatic && blocked.status==='blocked' && blocked.owner===coordinator &&
+          blocked.nextAction==='resume' && blocked.runId===snapshot.value.runId &&
+          blocked.generation===snapshot.version && blocked.phase===snapshot.value.phase);
+        // A recusa pode ocorrer sem transição. Não transmitir o erro nem o recibo.
+        projectionOptions={...options,block:blocked.reason==='INTEGRATION_CONFLICT'?'conflict':'resume'};
+      }
+      if (automatic) {
+        if (!blocked && confirmed===snapshot.value.integrity) return;
+        ensure(isDeepStrictEqual(binding.rootId,snapshot.value.rootId));
+      }
       if (!destination) {
-        const binding=parseRoutingJson(Buffer.from(raw));
         ensure(binding.root===run.projectRoot && binding.runId===run.runId);
         const {progressDestination}=await import('../adapters/progress.mjs');
         destination=progressDestination(binding);
       }
       const summary=confirmedSummary({
         projectRoot:run.projectRoot,runId:run.runId,
-        confirm(version) { ensure(allowed()); return run.confirm(version); }
+        transitions:cut=>run.transitions(cut),
+        confirm(version) {
+          ensure(!signal?.aborted && remaining()>0 && (automatic || allowed()));
+          return run.confirm(version);
+        }
       },snapshot);
-      const projection=factoryProjection(snapshot,summary,current);
+      current??=view(snapshot);
+      const project=estimate=>factoryProjection(snapshot,summary,current,estimate,projectionOptions);
+      const projection=project();
+      if (automatic) confirmed=snapshot.value.integrity;
       if (projection.detail===previous) return;
       const estimate=estimateRemaining(snapshot,cycles(run));
-      if (!allowed()) return;
-      const update=estimate?factoryProjection(snapshot,summary,current,estimate):projection;
-      ensure(!await destination.upsert(update));
+      if (!automatic && !allowed()) return;
+      const update=estimate?project(estimate):projection;
+      ensure(!await destination.upsert(update,{signal,timeout:remaining()}));
       previous=projection.detail;
-    } catch { warnings.push('PROGRESS_UNAVAILABLE'); }
-  };
+    } catch {
+      unavailable=true;
+      if (!automatic) warnings.push('PROGRESS_UNAVAILABLE');
+    }
+  }
+  function track(snapshot) {
+    decisionIntegrity=snapshot.value.integrity;
+  }
+  return {automatic,publish,track};
 }
 
 // A queda não transforma o restante de uma correção em trabalho ordinário.
@@ -240,13 +319,23 @@ async function interrupt(run,snapshot,policy) {
   return outcome(snapshot,view(snapshot),'interrupted','INTERRUPTED',coordinator,'resume');
 }
 
-export async function conduct(run,snapshot,signal,warnings) {
-  const policy=authority(signal), publish=panel(run,warnings);
+function verifyIdle(s) {
+  verifyPrefix(s);
+  const draft=last(s,'draft');
+  if (draft?.state==='completed' && !draft.processed) return false;
+  ensure(inventory(candidate(s)).digest===s.current.digest,'INTEGRATION_CONFLICT');
+  return true;
+}
+
+export async function conduct(run,snapshot,signal,observer) {
+  const policy=authority(signal);
   try { verifySliceBase(snapshot.value); }
   catch { throw Error('RECOVERY_REQUIRED'); }
   let poll,wait=waitState(signal);
   for (;;) {
     const {value:s,version}=snapshot;
+    // Vincular a decisão à leitura desta iteração, inclusive se a conferência do inventário falhar.
+    observer?.track?.(snapshot);
     const current=view(snapshot);
     const action=current.nextAction;
     const polling=s.jobs.some(active);
@@ -255,15 +344,22 @@ export async function conduct(run,snapshot,signal,warnings) {
     if (polling && wait.remaining()<=0)
       return outcome(snapshot,current,'waiting_execution','EXECUTION_UNCERTAIN',coordinator,'resume');
     let mode=s.routing.autonomy==='manual'?'manual':policy.mode(s);
-    if (!s.delivery && !s.pending.length && !polling && (mode==='manual' || Object.hasOwn(decisions,action))) {
-      verifyPrefix(s);
-      const draft=last(s,'draft');
-      if (!draft || draft.processed || draft.state!=='completed')
-        ensure(inventory(candidate(s)).digest===s.current.digest,'INTEGRATION_CONFLICT');
-    }
-    if (mode!=='manual' && process.env.FABRICA_PROGRESS!==undefined) {
-      await publish(snapshot,current,()=>!signal.aborted && policy.mode(s)!=='manual');
-      mode=policy.mode(s);
+    if (!s.delivery && !s.pending.length && !polling && (mode==='manual' || Object.hasOwn(decisions,action)))
+      verifyIdle(s);
+    if (observer && (observer.automatic || mode!=='manual')) {
+      let publish=true;
+      if (observer.automatic && mode!=='manual' && action==='wave next') {
+        // Só antecipar o avanço ordinário em base conferida. A operação sob
+        // exclusão continua responsável pela decisão e pelo diagnóstico.
+        try {
+          publish=!correcting(s) && verifyIdle(s);
+          // checkBase atribui origin. Preservar o snapshot confirmado.
+          if (publish && separate(s)) checkBase({...s});
+        }
+        catch { publish=false; }
+      }
+      if (publish) await observer.publish(snapshot,current,{allowed:()=>policy.mode(s)!=='manual',remaining:wait.remaining});
+      if (mode!=='manual') mode=policy.mode(s);
     }
     if (signal.aborted) return interrupt(run,snapshot,policy);
     if (s.delivery) return outcome(snapshot,current,'delivered',null,null);

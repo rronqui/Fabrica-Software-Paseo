@@ -10,6 +10,8 @@ Para a demonstração offline, execute `node examples/demo.mjs` na raiz com o No
 
 Para conferir a distribuição, execute o [ensaio local por fatias](../README.md#abrir-e-retomar-uma-demanda-por-fatias) da raiz da cópia em uso. Com o [plano v2](../examples/plano-012.json) e cadastro em `manual`, `run` deve abrir `simples-012` na geração 1 com `waiting_decision`. Sem outra operação, `resume` deve devolver o mesmo resultado e `report` deve indicar `drill`, a mesma fase e próxima ação e `window.finished` nulo. A conferência dispensa sessões e painel. Para conferir a exportação, use o [balanço F9](metrics.md).
 
+Para conferir o [Progress automático](paseo.md#acompanhar-uma-demanda-por-fatias) na distribuição, use a [instrução da coordenação](../tdd-orchestrator/SKILL.md) com dados fictícios e um ticket autorizado. Repita o ensaio em alvo novo com o painel em outra pasta. Confira a próxima ação no detalhe, a mesma geração na retomada manual e a ausência de novas sessões. Compare com o ensaio sem painel. Nas ondas autorizadas, confira vagas, saldo e a pausa para revisão de RED. `report` e a exportação F9 devem funcionar mesmo com o painel indisponível, sem consultá-lo.
+
 Em trabalho autorizado, confira `result.owner` e `result.nextAction` a cada pausa. Para atestar a entrega local, confira o recibo de promoção e a revisão em `delivered`. Registre separadamente a autorização do Ship e as pendências de cada proposta da retrospectiva.
 
 Nos fluxos anteriores, o plano roteado usa `"routing": {}` e o cadastro pessoal do operador. O plano legado usa `options` e continua disponível. A referência da CLI descreve os comandos gerais e a visão legada de `summary`. Na operação roteada, use o contrato da CLI para a sintaxe exata dos comandos, a revisão dupla, a retomada e os códigos de saída. O `summary` roteado mostra a geração confirmada, os estados das oito etapas e o registro de promoção. `status` e o alinhamento retornado por `begin` são privados. A CLI padrão opera sem publicar eventos de progresso. [Referência da CLI](cli.md) · [Projeção do resumo](../contracts/interface-contract.md#resumo-e-publicação-do-núcleo)
@@ -17,6 +19,17 @@ Nos fluxos anteriores, o plano roteado usa `"routing": {}` e o cadastro pessoal 
 O [ensaio local](../README.md#ensaio-roteado) abre e lê com arquivos fictícios distribuídos. Ele verifica alinhamento `READY`, rota `short`, ausência de jobs, resumo mínimo e balanço com observação em `drills`. A consulta fictícia é validada como entrada e o ensaio termina antes da coleta de catálogo ou do envio de sessões. O plano legado continua disponível para o percurso com `options`. [Contrato dos exemplos](../contracts/interface-contract.md#v090-t16-contrato) · [Guia legado](paseo.md)
 
 [Instalação](installation.md) e [recuperação](recovery.md) cobrem atualização, backup, migração e retorno. A coordenação comprova instalação, atualização e retorno isolados em Windows e Ubuntu antes de homologar uma distribuição. Os registros abaixo descrevem os ambientes e as versões de cada prova histórica. [Retorno de versão](../contracts/interface-contract.md#v090-compatibilidade) · [Entrega e releases](releases.md)
+
+### Conferir impacto e memória na cópia extraída
+
+Use uma pasta limpa com espaços no nome, sem dependências instaladas. Confira a [lista explícita](../package.json) e a origem da cópia. Verifique os módulos `core/references.mjs`, `core/impact.mjs`, `core/impact-coverage.mjs` e `core/memory.mjs`, os guias e os dois READMEs. Exclua do pacote índices, entradas privadas, checkpoints, propostas de execução e dados de piloto.
+
+1. Reproduza o [cadastro fictício da CLI](cli.md#v013-analise-local) fora da distribuição. Sem índice, confira em `impact map` o consumidor `form.mjs` uma vez na linha 1. Repita com o plano proposto e confira `result.impact`. O levantamento não abre a demanda.
+2. Com fontes sintéticas e autorização independente, confira a contagem de `memory rebuild` e procure D1 em `memory query` em outra sessão confirmada. Repita `memory remove` com o mesmo ID e confira a preservação da fonte. Não registre o trecho nem a confirmação nas provas de distribuição.
+3. Para uma demanda autorizada com mapa e candidata integrada, confira `result.revision`, `delta` e `items` de `impact compare`. Confronte origem e evidência atual inclusive para consumidores removidos. Refaça a comparação após cada nova integração.
+4. Em cópias distintas, confira a retomada sem mapa e a [seleção da CLI para retorno](recovery.md#escolher-a-distribuição-para-retomar). Preserve a demonstração inicial, o relatório e F9. Os comandos de impacto e memória não iniciam sessões nem geram eventos de progresso.
+
+Na revisão, registre em `evidence` as lacunas de cobertura e a revisão. Para quebra comprovada, aponte as linhas causais no delta e cite o consumidor. A validação reconfere `traceability` e `contract`. Se faltar prova material, devolva `BLOCKED` com os dez controles, `traceability` em `FAIL`, origem `SPEC-CONTRATO` e a evidência da lacuna. A coordenação suspende a entrega até obter prova ou replanejar. Uma lacuna isolada não identifica uma fatia culpada nem autoriza reenvio.
 
 ## Histórico de execução
 

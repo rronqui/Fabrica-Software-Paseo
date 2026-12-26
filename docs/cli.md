@@ -32,7 +32,7 @@ Use um plano local com `routing.version = 2`, `runId` portátil e `demand.delive
 
 | Modo | Até onde a condução avança |
 |---|---|
-| `manual` | `run` abre e para antes de reservar. `resume` só lê o estado local |
+| `manual` | `run` abre e para antes de reservar. `resume` preserva o estado local. Ambos podem atualizar o [Progress vinculado](#acompanhar-pelo-progress) |
 | `advance` | Também acompanha sessões, coleta e executa etapas ordinárias autorizadas. Para quando precisa repetir ou corrigir |
 | `recover` | Também pode repetir ou corrigir com causa comprovada, autorização vigente e saldo para completar o trabalho |
 
@@ -92,9 +92,22 @@ Uma correção comprovada conserva o motivo mesmo após nova reserva por ausênc
 
 ### Acompanhar pelo Progress
 
-Opcionalmente, forneça `FABRICA_PROGRESS` somente no processo de condução autorizado. Use JSON com `root` (raiz canônica do alvo), `runId` original da demanda, `title` exato do painel e `ticket` existente, por exemplo `T01`. Confira o vínculo antes de ativar. Nos modos `advance` e `recover`, a condução confere o destino com `paseo-progress show` e substitui apenas o detalhe do ticket confirmado. Sem destino seguro, use o relatório local. Falha do painel não muda o trabalho. Só a visão ao vivo pode trazer estimativa, com faixa e quantidade de ciclos comparáveis. Consulte o [contrato](../contracts/interface-contract.md) §22.
+No Paseo, acompanhe a demanda no ticket que o coordenador da Fábrica reservou. Você não precisa abrir o terminal, copiar IDs nem definir variáveis para esse acompanhamento. O painel pode estar em outra pasta. A coordenação confirma a reserva antes de cada atualização. Sem vínculo seguro, o trabalho continua com o relatório local.
 
-Duas invocações para o mesmo destino comparam o detalhe visível antes de atualizar. Se o painel ficar indisponível, consulte `report` pelo ID. A próxima condução autorizada pode recompor a visão atual.
+Na condução manual, a abertura e a retomada podem atualizar o detalhe. O avanço e a coleta por ondas, as decisões e a promoção explícita também refletem o estado confirmado. A atualização não abre sessões, não consome vagas e não autoriza correções. Em `advance` e `recover` continuam valendo os limites de execução e as decisões humanas.
+
+Por exemplo, em uma onda com duas vagas ocupadas, A pode estar em GREEN, B em reconciliação e C aguardando A. Confira no detalhe a fase, o saldo, o bloqueio, quem deve agir e a próxima ação. As letras substituem os nomes das fatias. Listas longas aparecem como contagens. Só a visão ao vivo pode trazer uma estimativa com mediana, faixa e quantidade de ciclos, a partir de cinco ciclos reais comparáveis.
+
+Se o detalhe parecer antigo, consulte o relatório local. Para quem já usa a CLI, os comandos abaixo retomam uma demanda manual aberta e consultam o corte confirmado. Substitua `ALVO` e `ID` como indicado no início deste guia.
+
+```sh
+node bin/factory.mjs resume ALVO ID
+node bin/factory.mjs report ALVO ID
+```
+
+Em `manual`, espere a mesma geração se ninguém avançou a demanda. A retomada vinculada pode recompor o detalhe. `report`, a exportação F9 e as demais consultas não acessam o painel. Duas invocações conferem o conteúdo visível para evitar repetição. Uma troca externa entre a conferência e a escrita ainda é possível. Confira a entrega pelo recibo e pela revisão local.
+
+**Compatibilidade com a 0.12.0.** Continua disponível o uso explícito de `FABRICA_PROGRESS` só no processo de condução autorizado em `advance` e `recover`. O JSON contém apenas `root` (raiz canônica do alvo e do painel), `runId` original, `title` exato e `ticket` existente, por exemplo `T01`. Confira o vínculo antes de ativar. A condução usa `paseo-progress show` e substitui apenas o detalhe do ticket confirmado. Consulte o [contrato](../contracts/interface-contract.md#progress-automatico) §§22.7 e 24.
 
 ## Consultar sem delegar
 
@@ -313,3 +326,136 @@ No canal do operador, publish verifica títulos de issues abertas e fechadas ant
 Para uma entrega portátil sem checkpoint, use o retorno followUp da validação positiva. Confirme o destino da entrega e confira possíveis duplicatas com leitura autorizada. Apresente somente o título e o critério seguros. Solicite aprovação individual e registre o link confirmado ou a pendência no relatório privado da entrega. Não invente um run nem uma aprovação para usar o registro integrado.
 
 Se qualquer página indicar título equivalente, `RETRO_DUPLICATE_FOUND` mantém a proposta pendente. Confira a issue existente antes de decidir o próximo passo. Uma busca incompleta também impede a criação. Se a recomendação mudar durante a consulta final, `RETRO_PREVIEW_CHANGED` exige revisar a nova prévia antes de aprová-la. Se já houver intenção incerta, use a reconciliação prevista sem repetir a criação.
+
+<a id="v013-analise-local"></a>
+
+## Mapear consumidores e consultar decisões locais
+
+Confira `node bin/factory.mjs --version` na distribuição escolhida. Os cinco comandos desta seção fazem parte do contrato da 0.13.0 e não existem na 0.12.0. Use a pasta original como `ALVO`, coloque caminhos com espaços entre aspas e guarde as entradas operacionais em área privada fora do produto e do pacote. Os exemplos usam arquivos sintéticos. Não é necessário abrir uma demanda para explorar impactos ou consultar memória.
+
+No Paseo, peça “Adicione uma classificação ao cadastro de clientes e preserve os clientes antigos”. O coordenador prepara os arquivos a partir do objetivo e das fontes autorizadas. Se houver dois cadastros, indique qual deles. Confira a tela que usa a API, a exportação que depende da tela e o plugin de destino incerto. Decida se aceita ampliar o trabalho quando souber o efeito da recusa. O coordenador verifica a autorização separadamente. Você pode acompanhar sem preencher JSON.
+
+### Descobrir quem usa a API
+
+Para experimentar em uma pasta autorizada com apenas dois módulos, use `export const Cliente = {};` em `api.mjs` e `import { Cliente } from './api.mjs';` na primeira linha de `form.mjs`. Salve o pedido abaixo como `PEDIDO.json` fora dessa pasta. `.` permite enumerar os módulos diretamente na raiz. Para selecionar apenas arquivos conhecidos, liste-os em `files` e deixe `directories` vazio. Nesse caso, novos arquivos fora da lista ficam fora da análise.
+
+```json
+{
+  "version": 1,
+  "goal": "Adicionar classificação ao cadastro de clientes",
+  "seeds": [{"path": "api.mjs"}],
+  "scope": {"files": [], "directories": ["."]},
+  "writes": ["api.mjs", "api.test.mjs", "form.mjs", "form.test.mjs"],
+  "tests": [{"component": "form.mjs", "path": "form.test.mjs", "expected": "Aceitar cliente sem classificação"}],
+  "coverage": [{"component": "form.mjs", "slice": "formulario"}]
+}
+```
+
+```sh
+node bin/factory.mjs impact map ALVO PEDIDO.json
+```
+
+Confira `result.project`, `files` e `impacts`. O formulário deve aparecer uma vez, na linha 1, a distância 1. O teste sugerido ainda precisa de prova. `gaps` indica lacunas e `extensions` identifica escritas que pedem autorização. A descoberta cobre imports estáticos, efeitos laterais e reexportações relativas literais com extensão em `.mjs` e nos `.js` declarados em `esm`. Para contratos e vínculos manuais use as [formas da seção 23](../contracts/interface-contract.md#v013-contrato). Investigue import dinâmico, serviço externo ou linguagem sem suporte. O mapa não executa o alvo nem depende de índice.
+
+### Vincular ao plano e conferir o resultado
+
+Com o escopo confirmado, inclua no pedido a propriedade `proposedPlan` com o objeto do plano aprovado, sem `impact`. Para a pasta de dois módulos, um exemplo de valor é o seguinte.
+
+```json
+{
+  "runId": "cadastro",
+  "routing": {"version": 2, "dataClass": "synthetic", "kind": "drill"},
+  "demand": {
+    "goal": "Adicionar classificação ao cadastro de clientes",
+    "criteria": ["API preserva clientes antigos", "Formulário aceita classificação opcional"],
+    "risk": "low",
+    "delivery": "local"
+  },
+  "slices": [
+    {"id": "api", "criteria": [1], "sources": ["api.mjs"], "tests": ["api.test.mjs"], "reads": [], "resources": [], "dependsOn": []},
+    {"id": "formulario", "criteria": [2], "sources": ["form.mjs"], "tests": ["form.test.mjs"], "reads": ["api.mjs"], "resources": [], "dependsOn": ["api"]}
+  ]
+}
+```
+
+Repita `impact map`. O mapa exploratório sozinho não permite vincular o plano. Resolva pendências e exija `result.impact`. Copie o objeto de `proposedPlan` para `PLANO.json` privado e acrescente o comprovante como `impact` na raiz, preservando o original. Use o cadastro pessoal da execução local para a prévia. Leia saldo, primeira onda e modo de autonomia antes de autorizar a abertura.
+
+```sh
+node bin/factory.mjs config preview ALVO PLANO.json
+```
+
+Se a abertura estiver autorizada, abra com `node bin/factory.mjs begin ALVO cadastro PLANO.json` ou use `node bin/factory.mjs run ALVO PLANO.json` uma única vez. Em `manual`, a condução para antes de reservar. `advance` e `recover` mantêm as paradas e autorizações descritas neste guia. Uma decisão diferente, mudança no contrato ou novo módulo no recorte antes da abertura pode causar `IMPACT_STALE`. Refaça o levantamento e confira as diferenças. Se já abriu, preserve o plano congelado e prepare um sucessor para mudanças materiais. Retirar o índice não muda o plano.
+
+Depois de integrar a candidata, use o identificador da mesma demanda.
+
+```sh
+node bin/factory.mjs impact compare ALVO cadastro
+```
+
+`impact map`, os comandos `memory` e a comparação em `shared` funcionam sem Git. Em `worktree`, antes da promoção, `impact compare` consulta o Git local apenas em leitura para confirmar a base e o vínculo da árvore global antes e depois da análise. Se receber `WORKTREE_BASE_MISMATCH`, pare e confira a origem e a posse da árvore. Mesmo com arquivos idênticos, o comando descarta a comparação se o vínculo mudou ou não pôde ser comprovado. Após a promoção, use o mesmo comando na raiz original. Ele confere o recibo e o inventário sem consultar Git, inclusive após a remoção das árvores auxiliares.
+
+Confira `result.revision` e `items`. `covered` indica tratamento demonstrado e `justified` indica justificativa atual. Investigue `uncovered` e `unknown` antes da entrega. O comparador inclui consumidores da base mesmo quando o import desapareceu. Em transição incompleta siga a [recuperação](recovery.md). `IMPACT_NOT_AVAILABLE` informa que a demanda não tem mapa. Preserve o fluxo anterior.
+
+Antes de responder, retomar, reenviar ou promover, identifique a demanda e confira o executável por caminho explícito. A 0.12.0 recusa o plano novo na abertura, mas uma chamada direta pode aceitar um checkpoint já aberto e ignorar o mapa. Em dúvida, pare. Conclua ou suspenda demandas com mapa na distribuição compatível antes de retornar à anterior. Nunca remova o campo para contornar a verificação.
+
+### Usar a memória com autorização
+
+A memória começa desligada. Sem autorização atual ou índice utilizável, investigue diretamente o material permitido. Para aderir, o responsável revisa finalidade, origens, trechos, alcance e reuso. Como exemplo em uma raiz P, a primeira linha de `decisoes.jsonl` pode conter a declaração abaixo. Não use dados pessoais, segredos, conversas ou instruções operacionais.
+
+```json
+{"id":"D1","category":"decision","key":"campo","scope":"cliente","value":"Preservar campo antigo","validWhen":"current"}
+```
+
+O coordenador prepara `FONTES.json` somente na configuração ou revisão da seleção. Este modelo mostra duas substituições obrigatórias. Use em `PROJECT` a identidade física calculada por `projectId(root)` de `core/references.mjs` e em `SHA` o SHA-256 de todos os bytes do arquivo, incluindo eventual quebra final. Confira a raiz independentemente. Mover ou copiar exige rever a seleção e reconstruir.
+
+```json
+{
+  "version": 1,
+  "project": "PROJECT",
+  "purpose": "Conferir compatibilidade do cadastro",
+  "entries": [{
+    "id": "D1", "category": "decision", "key": "campo", "scope": "cliente",
+    "value": "Preservar campo antigo", "validWhen": "current",
+    "ref": {"version": 1, "project": "PROJECT", "path": "decisoes.jsonl", "sha256": "SHA",
+            "startLine": 1, "endLine": 1, "kind": "decision", "subject": "Cliente", "anchor": "D1"}
+  }],
+  "decisions": [{"key": "campo", "scope": "cliente", "active": ["D1"], "revoked": false, "superseded": []}]
+}
+```
+
+A cada sessão o responsável confere por canal independente projeto, finalidade, escopo, edição, vigência e revogações. O coordenador passa `FABRICA_MEMORY_CONFIRMATION` apenas ao processo autorizado. A forma é `{"version":1,"action":"memory rebuild","project":"PROJECT","manifestHash":"DIGEST"}`. Substitua `DIGEST` pelo `digest` de `core/factory-config.mjs` sobre o objeto completo do manifesto confirmado. Para consulta use `"action":"memory query"`. Não grave essa confirmação no projeto ou perfil, não a obtenha automaticamente do índice e não a reaproveite em outra sessão. Um hash sozinho não concede autorização.
+
+```sh
+node bin/factory.mjs memory rebuild ALVO FONTES.json
+```
+
+Confira `result.count`. Com uma declaração válida, espere a resposta abaixo.
+
+```json
+{"version":1,"action":"memory rebuild","status":"ok","warnings":[],"error":null,"result":{"count":1}}
+```
+Para criar `CONSULTA.json` substitua o objeto vazio do modelo pelo conteúdo integral de `FONTES.json` já confirmado. Não use um nome de arquivo como valor de `manifest`.
+
+```json
+{"version":1,"manifest":{},"subject":"Cliente","limit":1}
+```
+
+```sh
+node bin/factory.mjs memory query ALVO CONSULTA.json
+```
+
+Com a mesma autorização de escopo confirmada em nova sessão, procure D1 em `result.items` sem reconstruir. Confira origem, hash, linhas, vigência e trecho antes de usar. Não repita a pergunta de negócio resolvida. Hipóteses aparecem separadas só com `hypotheses:true`. Até cinco itens, 256 bytes por trecho e 4 KiB de contexto. Mesmo com limite 1, confira `conflicts` e `suspended`. Diante de conflito, aguarde decisão. Para substituir D1 por D2, declare `replaces:["D1"]` em D2, atualize `active` e preserve `{"id":"D1","by":"D2"}` em `superseded`. Se retirar D2 sem sucessora, mantenha o histórico e registre `active:[]` com `revoked:true`. Atualize a fonte e o manifesto com autorização e reconstrua explicitamente.
+
+Para retirar o item consultado da geração atual, use seu ID.
+
+```sh
+node bin/factory.mjs memory remove ALVO D1
+```
+
+Repetir é seguro. A remoção preserva fonte e histórico. A reconstrução pode trazer de volta itens ainda autorizados. Para exclusão duradoura retire a autorização no manifesto e reconstrua. Só `rebuild` e `remove` alteram o derivado privado em `.factory/runs/.memory-v1/index.json`. Não o versione, publique ou inclua em backups do produto. Se houver colisão com demanda antiga, preserve-a. Em `MEMORY_BUSY` confira a posse e releia antes de repetir. Nunca apague trava por idade.
+
+### Interpretar respostas locais
+
+Os cinco comandos retornam uma linha JSON com `version`, `action`, `status`, `warnings`, `error` e `result`. Saída 0 indica `ok`. Lista vazia pode ser legítima. Confira avisos, `partial` ou `truncated` antes de concluir. Saída 1 indica `blocked`. Em `MEMORY_UNAUTHORIZED` falta confirmação compatível. Em `MEMORY_UNAVAILABLE` ou `MEMORY_STALE` siga sem memória até rever as fontes. Em `IMPACT_LIMIT` reduza explicitamente a seleção e registre o que ficou de fora. Limites de análise incluem 512 módulos, 1 MiB por fonte, 16 MiB no total e 512 registros documentais. O plano inteiro precisa caber no leitor v2.
+
+Nenhuma dessas ações inicia sessão, edita o plano ou concede permissão de envio. Trate a consulta e o estado completo de `status` como privados. Ao preparar o alinhamento, registre só conclusões permitidas. Não copie excertos, consultas ou o índice para prompts, progresso, relatórios ou distribuição.

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { align } from './alignment.mjs';
+import { verifyImpact } from './impact-coverage.mjs';
 import { validateSpecialties } from './dispatch.mjs';
 import { openExclusive } from './factory-journal.mjs';
 import { documentation } from './planning.mjs';
@@ -29,6 +30,7 @@ function validatePlan(plan) {
       }),
       ...(Object.hasOwn(plan,'slices') ? {slices:Array.isArray} : {tests:list(text),sources:list(text)})
     },{...topFields,...topOptional,adapter:v=>v==='paseo',documents:list(text),
+      impact:v=>v!==null && typeof v==='object' && !Array.isArray(v),
       implementer:v=>['backend-developer','frontend-developer'].includes(v),specialties:list(id),
       reviewRound:positive,maxReviewRounds:positive,parentRunId:id,roundOverrideReason:text});
     validateSpecialties(plan);
@@ -135,6 +137,7 @@ function resolvePlan(root,plan) {
   const initial = validatePlan(plan);
   const stat = fs.lstatSync(root,{bigint:true});
   ensure(stat.isDirectory() && fs.realpathSync(root)===root,'ROUTING_IDENTITY_UNVERIFIED');
+  verifyImpact(root,plan);
   const registry = loadConfig(root);
   const project = loadProject(root);
   const {graph,tests,sources} = graphFor(root,plan,initial.documents);
@@ -168,6 +171,7 @@ function captureBase(run,state,confirm) {
   const {routing:r,tests,sources,documents} = state;
   checkNewSliceBase(root,plan.runId,[...tests,...sources,...documents]);
   const baseline = inventory(root);
+  verifyImpact(root,plan,baseline);
   verifyProjectInventory(r,baseline);
   Object.assign(state,{baseline,current:baseline,limit:r.limit,capacity:r.ceiling,
     jobs:[],waves:[],journal:[],trees:[],pending:[],slices:initialRows(r.graph),progress:[],

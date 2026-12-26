@@ -1,0 +1,362 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { digest, sha } from '../core/factory-config.mjs';
+import { mapImpact } from '../core/impact.mjs';
+import { compareImpact, prepareImpact, verifyImpact } from '../core/impact-coverage.mjs';
+import { queryMemory, rebuildMemory } from '../core/memory.mjs';
+import { makeReference, projectId, readSourceFile, verifyReference } from '../core/references.mjs';
+
+const goal = 'Adicionar classificação ao cadastro de clientes';
+const api = 'api.mjs';
+const form = 'form.mjs';
+const scope = { files: [], directories: ['.'] };
+const write = (root, path, data) => fs.writeFileSync(join(root, path), data);
+
+function project(t, contents = {}) {
+  const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'regressoes-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [path, data] of Object.entries(contents)) write(root, path, data);
+  return root;
+}
+
+function reference(root, path, kind, subject, anchor, endLine = 1) {
+  return makeReference(readSourceFile(root, path, [path]), {
+    kind, subject, anchor, startLine: 1, endLine
+  });
+}
+
+test('Homônimos em múltiplos declaradores impedem confirmar um provedor único', t => {
+  const root = project(t, {
+    [api]: 'export const Cliente = {};\n',
+    [form]: "import { Cliente } from './api.mjs';\n"
+  });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  const unique = mapImpact(root, request);
+  assert.equal(unique.partial, false);
+  assert.deepEqual(unique.impacts.map(i => [i.component, i.via, i.certainty]), [[form, api, 'confirmed']]);
+
+  write(root, 'lista.mjs', "import { Cliente } from './outro.mjs';\n");
+  for (const kind of ['const', 'let', 'var']) {
+    write(root, 'outro.mjs', 'export ' + kind + ' auxiliar = 0, Cliente = {};\n');
+    const result = mapImpact(root, request);
+    assert.equal(result.partial, true, kind);
+    assert.ok(result.gaps.some(g => g.reason && g.action), kind);
+    assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'), kind);
+  }
+});
+
+function inventory(root) {
+  const files = Object.fromEntries(fs.readdirSync(root).sort().map(path =>
+    [path, sha(fs.readFileSync(join(root, path)))]));
+  return { files, digest: digest(files) };
+}
+
+// Uma única fatia em shared. A decisão vincula a obrigação que não exige edição.
+function freeze(root, { sources, tests, criterion, decision, contracts = [], behaviors = [] }) {
+  const { component, question, answer } = decision;
+  const path = 'decisao.md';
+  write(root, path, question + '\n' + answer);
+  const ref = reference(root, path, 'decision', component, question, 2);
+  const slice = { id: 'cadastro', criteria: [1], sources, tests,
+    reads: sources.includes(api) ? [] : [api], resources: [], dependsOn: [] };
+  const demand = { goal, criteria: [criterion], risk: 'low', delivery: 'local',
+    questions: [question], decisions: [{ question, answer }] };
+  const proposedPlan = {
+    runId: 'cadastro', routing: { version: 2, dataClass: 'synthetic', kind: 'drill' },
+    demand, slices: [slice]
+  };
+  const { impact } = prepareImpact(root, {
+    version: 1, goal, seeds: [{ path: api }], proposedPlan,
+    scope: { ...scope, files: [path, ...contracts.map(c => c.ref.path)] },
+    writes: [...sources, ...tests], contracts, tests: behaviors,
+    coverage: [...behaviors.map(b => ({ component: b.component, slice: slice.id, test: b.path })),
+      { component, ref, question },
+      ...(decision.also ?? []).map(subject => ({ component: subject, ref: { ...ref, subject }, question }))]
+  });
+  assert.ok(impact);
+  const plan = { ...proposedPlan, impact };
+  const baseline = inventory(root);
+  assert.equal(verifyImpact(root, plan, baseline), true);
+  return {
+    root, baseline, runId: plan.runId, phase: 'review', mode: 'shared', routing: { version: 3, plan },
+    alignment: { ...demand, questions: [], status: 'READY', route: 'short' },
+    slices: plan.slices, sources, tests, delivery: null, documents: [], trees: [], waves: [], jobs: []
+  };
+}
+
+function candidate(base) {
+  const current = inventory(base.root);
+  const files = Object.keys(current.files).filter(path => current.files[path] !== base.baseline.files[path]);
+  return { ...base, current, files };
+}
+
+function item(report, component) {
+  const matches = report.items.filter(i => i.component === component);
+  assert.equal(matches.length, 1, component);
+  assert.ok(matches[0].evidence && matches[0].action);
+  return matches[0];
+}
+
+test('Comparação mantém o consumidor anterior e identifica o novo em contrato editado', t => {
+  const path = 'cliente.json';
+  const contract = { id: 'Cliente', provider: api, consumers: ['relatorio'] };
+  const root = project(t, { [api]: 'export const Cliente = { id: 1 };\n', [path]: JSON.stringify(contract) });
+  const ref = reference(root, path, 'contract', contract.id, contract.id);
+  const base = freeze(root, {
+    sources: [api, path], tests: ['api.test.mjs'], criterion: 'API preserva clientes antigos',
+    contracts: [{ ...contract, ref }],
+    decision: { component: 'relatorio', question: 'Relatório permanece compatível?',
+      answer: 'Sim, só usa o identificador preservado.' }
+  });
+  write(root, api, 'export const Cliente = { id: 1, classe: null };\n');
+  const first = candidate(base);
+  const valid = item(compareImpact(first, first.current), 'relatorio');
+  assert.equal(valid.status, 'justified');
+  assert.equal(valid.origin.sha256, ref.sha256);
+
+  const edited = JSON.stringify({ ...contract, consumers: ['outro'] });
+  write(root, path, edited);
+  const state = candidate(base);
+  const report = compareImpact(state, state.current);
+  assert.equal(report.partial, true);
+  const previous = item(report, 'relatorio');
+  assert.equal(previous.status, 'unknown');
+  assert.deepEqual(previous.origin, { component: 'relatorio', via: api, relation: 'contract',
+    path, startLine: 1, endLine: 1, sha256: ref.sha256 });
+  const added = item(report, 'outro');
+  assert.equal(added.status, 'unknown');
+  assert.equal(added.origin, undefined);
+  assert.equal(added.ref?.path, path);
+  assert.equal(added.ref.sha256, state.current.files[path]);
+  assert.equal(verifyReference(readSourceFile(root, path, [path]), added.ref), edited);
+});
+
+// Projeção da prova consumida por compareImpact. As duas fases e a onda
+// usam os mesmos bytes de testes, com revisões capturadas nas respectivas etapas.
+function integrated(state, red) {
+  const sliceId = state.slices[0].id;
+  const tests = Object.fromEntries(state.tests.map(path => {
+    assert.equal(red.files[path], state.current.files[path]);
+    return [path, red.files[path]];
+  }));
+  const before = { revision: red.digest, tests };
+  const after = { revision: state.current.digest, tests };
+  const acceptance = { reviewer: 'revisor', reason: 'Falha na exibição da classe' };
+  return {
+    ...state,
+    jobs: [
+      { phase: 'RED', sliceId, valid: true, proof: before, acceptance },
+      { phase: 'GREEN', sliceId, valid: true, proof: after }
+    ],
+    waves: [{ integrated: true, proof: after }]
+  };
+}
+
+test('Cobertura exige prova específica do comportamento esperado do consumidor', t => {
+  const exporter = 'export.mjs';
+  const known = 'form.test.mjs';
+  const incidental = 'export.test.mjs';
+  const expected = 'Exibir classe do cliente no formulário';
+  const imports = "import { Cliente } from './api.mjs';\n";
+  const checks = "const check = process.getBuiltinModule('node:test');\n" +
+    "const assert = process.getBuiltinModule('node:assert/strict');\n";
+  const root = project(t, {
+    [api]: 'export const Cliente = { id: 1, classe: "A" };\n',
+    [form]: imports + 'export const mostrar = () => String(Cliente.id);\n',
+    [exporter]: imports + 'export const exportar = () => String(Cliente.id);\n',
+    [known]: "import { mostrar } from './form.mjs';\n" + checks +
+      "check('" + expected + "', () => assert.equal(mostrar(), 'A'));\n"
+  });
+  const ref = reference(root, known, 'test', form, expected, 4);
+  const base = freeze(root, {
+    sources: [form, exporter], tests: [known, incidental], criterion: expected,
+    behaviors: [
+      { component: form, path: known, expected, ref },
+      { component: exporter, path: incidental, expected: 'Exportar a classe do cliente' }
+    ],
+    decision: { component: known, question: 'Manter a verificação existente do formulário?',
+      answer: 'Sim, o teste já exige a classe do cliente.' }
+  });
+
+  // A falha de mostrar() pertence ao teste conhecido. O outro arquivo importa
+  // o exportador mas sua única asserção verifica o identificador na API.
+  write(root, incidental, "import './export.mjs';\n" + imports + checks +
+    "check('Preservar identificador', () => assert.equal(Cliente.id, 1));\n");
+  const red = inventory(root);
+  write(root, form, imports + 'export const mostrar = () => Cliente.classe;\n');
+  write(root, exporter, imports + 'export const exportar = () => JSON.stringify({ id: Cliente.id });\n');
+  const snapshot = candidate(base);
+  const unproven = item(compareImpact(snapshot, snapshot.current), form);
+  assert.ok(['uncovered', 'unknown'].includes(unproven.status));
+  const state = integrated(snapshot, red);
+  const report = compareImpact(state, state.current);
+  assert.equal(report.revision, state.waves[0].proof.revision);
+  assert.ok(report.delta.includes(form) && report.delta.includes(exporter) && report.delta.includes(incidental));
+  assert.equal(item(report, form).status, 'covered');
+  const pending = item(report, exporter);
+  assert.ok(['uncovered', 'unknown'].includes(pending.status), pending.status);
+});
+
+test('O teto agregado de leitura vale também para fontes que se tornaram inválidas', t => {
+  const root = project(t);
+  const subject = 'Cliente';
+  const entries = Array.from({ length: 17 }, (_, i) => {
+    const path = 'fonte-' + i + '.json';
+    const row = { id: 'F' + i, category: 'fact', key: 'campo' + i, scope: 'cliente',
+      value: 'Campo opcional', validWhen: 'current' };
+    write(root, path, JSON.stringify(row));
+    return { ...row, ref: reference(root, path, 'test', subject, row.id) };
+  });
+  const projectKey = projectId(root);
+  const manifest = { version: 1, project: projectKey, purpose: 'Conferir cadastro', entries, decisions: [] };
+  const confirmation = action => ({ version: 1, action, project: projectKey, manifestHash: digest(manifest) });
+  const query = () => queryMemory(root, { version: 1, manifest, subject }, confirmation('memory query'));
+  assert.deepEqual(rebuildMemory(root, manifest, confirmation('memory rebuild')), { count: 17 });
+
+  const mib = 1024 * 1024;
+  const invalid = Buffer.alloc(mib, 0xff);
+  const identity = stat => String(stat.dev) + '/' + String(stat.ino);
+  const bytes = new Map();
+  for (const { ref } of entries) {
+    bytes.set(identity(fs.statSync(join(root, ref.path), { bigint: true })), 0);
+  }
+  // Contar retornos reais, inclusive leituras parciais, sem cobrar o índice.
+  const read = fs.readSync;
+  let result;
+  try {
+    fs.readSync = (fd, ...args) => {
+      const count = read(fd, ...args);
+      const id = identity(fs.fstatSync(fd, { bigint: true }));
+      if (bytes.has(id)) bytes.set(id, bytes.get(id) + count);
+      return count;
+    };
+    assert.ok(query().items.length > 0);
+    assert.equal(bytes.size, entries.length);
+    for (const { ref } of entries) {
+      const stat = fs.statSync(join(root, ref.path), { bigint: true });
+      const id = identity(stat);
+      assert.equal(bytes.get(id), Number(stat.size));
+      bytes.set(id, 0);
+      write(root, ref.path, invalid);
+    }
+    result = query();
+  } finally {
+    fs.readSync = read;
+  }
+  const total = [...bytes.values()].reduce((sum, count) => sum + count, 0);
+  assert.ok(total <= 16 * mib, 'Bytes lidos das fontes inválidas: ' + total);
+  assert.ok([...bytes.values()].every(count => count <= mib));
+  assert.deepEqual(result.items, []);
+  assert.ok(result.truncated && result.warnings.includes('MEMORY_LIMIT') ||
+    result.warnings.includes('MEMORY_STALE') && result.suspended.length === entries.length);
+});
+
+test('Literal decimal terminado em ponto não oculta um declarador homônimo', t => {
+  const root = project(t, {
+    [api]: 'export const Cliente = {};\n',
+    [form]: "import { Cliente } from './api.mjs';\n",
+    'outro.mjs': 'export const auxiliar = 0., Cliente = {};\n',
+    'lista.mjs': "import { Cliente } from './outro.mjs';\n"
+  });
+  const result = mapImpact(root, { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] });
+  assert.equal(result.partial, true);
+  assert.ok(result.gaps.some(g => g.reason && g.action));
+  assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
+});
+
+function compareKnownTests(t, { shared }) {
+  const exporter = 'export.mjs';
+  const known = 'form.test.mjs';
+  const other = shared ? known : 'export.test.mjs';
+  const expected = 'Preservar a classe do cliente';
+  const imports = "import { Cliente } from './api.mjs';\n";
+  const importExporter = "import { exportar } from './export.mjs';\n";
+  const checks = "const check = process.getBuiltinModule('node:test');\n" +
+    "const assert = process.getBuiltinModule('node:assert/strict');\n";
+  const root = project(t, {
+    [api]: 'export const Cliente = { id: 1, classe: "A" };\n',
+    [form]: imports + 'export const mostrar = () => String(Cliente.id);\n',
+    [exporter]: imports + 'export const exportar = () => String(Cliente.id);\n',
+    [known]: (shared ? importExporter : '') + "import { mostrar } from './form.mjs';\n" + checks +
+      "check('" + expected + "', () => assert.equal(mostrar(), 'A'));\n"
+  });
+  if (!shared) {
+    write(root, other, importExporter + imports + checks + '// ' + expected + '\n' +
+      "check('Preservar identificador', () => assert.equal(Cliente.id, 1));\n");
+  }
+  const ref = reference(root, known, 'test', form, expected, shared ? 5 : 4);
+  const exportRef = shared ? { ...ref, subject: exporter } :
+    reference(root, other, 'test', exporter, expected, 6);
+  const tests = shared ? [known] : [known, other];
+  const base = freeze(root, {
+    sources: [form, exporter], tests, criterion: expected,
+    behaviors: [
+      { component: form, path: known, expected, ref },
+      { component: exporter, path: other, expected, ref: exportRef }
+    ],
+    decision: { component: known, also: tests.slice(1), question: 'Manter os testes existentes?',
+      answer: 'Sim, as verificações existentes continuam válidas.' }
+  });
+
+  // Só mostrar() é exercitado pela asserção que passa após a mudança.
+  const red = inventory(root);
+  write(root, form, imports + 'export const mostrar = () => Cliente.classe;\n');
+  write(root, exporter, imports + 'export const exportar = () => JSON.stringify({ id: Cliente.id });\n');
+  const state = integrated(candidate(base), red);
+  const report = compareImpact(state, state.current);
+  assert.equal(report.revision, state.waves[0].proof.revision);
+  assert.ok(report.delta.includes(form) && report.delta.includes(exporter));
+  assert.equal(item(report, form).status, 'covered');
+  return item(report, exporter);
+}
+
+test('Comentário com a expectativa e import nominal não provam o comportamento do consumidor', t => {
+  const pending = compareKnownTests(t, { shared: false });
+  assert.ok(['uncovered', 'unknown'].includes(pending.status), pending.status);
+});
+
+test('Prova compartilhada não concede cobertura a um segundo consumidor sem asserção', t => {
+  const pending = compareKnownTests(t, { shared: true });
+  assert.ok(['uncovered', 'unknown'].includes(pending.status), pending.status);
+});
+
+test('Ponto decimal não oculta o provedor da declaração seguinte sem ponto e vírgula', t => {
+  const root = project(t, {
+    [api]: 'export const Cliente = {};\n',
+    [form]: "import { Cliente } from './api.mjs';\n",
+    'outro.mjs': 'const objeto1 = { import: () => 1..toString() }\nobjeto1.\nimport()\n'
+  });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  // O ponto após o identificador pertence ao acesso, mesmo com a quebra de linha.
+  const unique = mapImpact(root, request);
+  assert.equal(unique.partial, false);
+  assert.deepEqual(unique.gaps, []);
+  assert.deepEqual(unique.impacts.map(i => [i.component, i.via, i.certainty]), [[form, api, 'confirmed']]);
+
+  write(root, 'lista.mjs', "import { Cliente } from './outro.mjs';\n");
+  for (const [value, declaration] of [
+    ['0.;', 'const Cliente = {}'],
+    ['0.', 'const Cliente = {}'],
+    ['42.', 'let Cliente = {}'],
+    ['1_000.', 'class Cliente {}'],
+    ['1.e+3', 'const Cliente = {}'],
+    ['1..toString()', 'const Cliente = {}']
+  ]) {
+    write(root, 'outro.mjs', 'export const auxiliar = ' + value + '\n' + declaration + '\nexport { Cliente }\n');
+    const result = mapImpact(root, request);
+    assert.equal(result.partial, true, value);
+    assert.ok(result.gaps.some(g => g.component === 'Cliente' && g.reason && g.action), value);
+    assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'), value);
+  }
+
+  // Sem homônimo, o decimal também deve permitir confirmar a definição local.
+  write(root, 'outro.mjs', 'export const auxiliar = 0.\nconst Cliente = {}\nexport { Cliente }\n');
+  write(root, api, 'export { Cliente } from "./outro.mjs";\n');
+  const local = mapImpact(root, request);
+  assert.equal(local.partial, false);
+  assert.ok(local.impacts.some(i => i.component === 'lista.mjs' && i.via === 'outro.mjs' &&
+    i.certainty === 'confirmed'));
+});

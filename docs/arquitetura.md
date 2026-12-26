@@ -56,11 +56,27 @@ As duas sessões são um exemplo. O fluxo pode usar o mesmo provedor em instânc
 | Persistência | Mantém checkpoints versionados, sintetiza resultados e permite consultar o histórico importado. | [Armazenamento](../core/store.mjs) · [Síntese](../core/summary.mjs) · [Importação](../core/legacy.mjs) |
 | Entrega | Verifica a passagem para Git e a triagem pós-entrega. | [Passagem](../core/handoff.mjs) · [Ship](../ship/SKILL.md) · [Retrospectiva](../core/retro.mjs) |
 
+### Da fonte autorizada à revisão integrada
+
+A [referência local](../core/references.mjs) liga a raiz física do projeto ao caminho relativo, ao SHA-256 dos bytes e às linhas inclusivas da evidência. A leitura confere o escopo antes de abrir o arquivo e verifica a identidade durante a captura. Rejeita links, junções e caminhos privados. Uma captura pode servir à mesma verificação. Após uma espera ou troca de origem, confira de novo. Um hash identifica conteúdo e a autorização vem do responsável.
+
+- O [mapa de impacto](../core/impact.mjs) percorre as dependências no sentido inverso para localizar consumidores diretos e transitivos. Enumera os módulos diretamente em cada pasta permitida. Declare subpastas separadamente. A lista de arquivos exatos não detecta adições fora dela. O leitor de ESM estático e contratos declarados nunca executa o alvo. Relações incertas ficam em `gaps`.
+- A [memória local](../core/memory.mjs) é opcional e independente do mapa. O responsável confere o manifesto e as revogações por canal independente em cada sessão. O índice privado e reconstruível fica fora do inventário em `.factory/runs/.memory-v1/index.json`. A escrita usa exclusão própria e troca de arquivo. A consulta revalida a origem e resolve substituições, revogações e conflitos antes de limitar resultados. Texto recuperado é evidência e nunca comanda ferramentas.
+- A [cobertura](../core/impact-coverage.mjs) vincula o campo opcional `impact` ao plano local v2, ao recorte, às relações e às decisões. A abertura reconfere a base sob exclusão antes de salvar. Após a abertura, o plano fica congelado. A retomada preserva as decisões vinculadas e dispensa o índice. A comparação mantém as obrigações originais mesmo quando uma importação desaparece.
+
+O mapa, a memória e a comparação em `shared` dispensam Git. Em `worktree`, antes da promoção, a comparação consulta o Git local em leitura para conferir base e posse da árvore global antes e depois da análise. Inventários idênticos não bastam. Após a promoção, valem a raiz original, o recibo e o inventário confirmado, sem exigir Git ou árvores auxiliares.
+
+Permissões comuns permitem operar offline. Outro processo sob a mesma conta pode interferir nos arquivos ou no ambiente. A CLI não autentica a decisão externa nem detecta sozinha uma revogação. Sem prova atual, prossiga sem memória. Preserve consultas, manifesto, índice e excertos fora do plano, dos envios e da distribuição. Consulte os [limites e formatos](../contracts/interface-contract.md#v013-contrato) e a [análise de ameaças](../plan.md#v013-ameacas).
+
 ### Condução local por geração
 
 Na abertura de um plano local v2 por `run` ou `begin`, a política v3 registra a regra 2 e o teto de autonomia. O [condutor](../core/factory-run.mjs) consulta a fase, as pendências e a próxima ação. O [agendador](../core/factory-scheduler.mjs) conserva a seleção por dependências, recursos e vagas. Sob exclusão, o núcleo reconfirma a geração, os vínculos, a revisão e a política vigente antes de produzir efeitos. Se outro processo avançou, relê a geração vencedora. O diário protege a aplicação dos lotes.
 
 A [recuperação](../core/factory-recovery.mjs) separa a causa comprovada da permissão para agir. A intenção durável mantém a vaga enquanto houver incerteza. O condutor libera a exclusão durante a espera e antes de atualizar o [Progress](../adapters/progress.mjs). O [relatório](../core/factory-report.mjs) usa as transições confirmadas até o corte da leitura. A projeção não cria checkpoints e o histórico de capacidade continua separado por regra.
+
+Na regra 2, a [coordenação](../tdd-orchestrator/SKILL.md) reserva um ticket por abertura e fornece o vínculo só ao processo da operação. A CLI retira esse contexto do ambiente antes de iniciar filhos. A [projeção](../core/progress-projection.mjs) usa o resumo e a onda da mesma geração confirmada. Mesmo em modo manual, a observação pode substituir o detalhe sem conceder permissão para executar trabalho.
+
+O [contrato §24](../contracts/interface-contract.md#progress-automatico) separa a raiz do alvo da pasta do painel. A edição identifica a abertura. Sob exclusão por pasta e ticket, o adaptador confere identidades físicas, título, número e marca única no nome do ticket ativo. Reconfirma a origem antes da escrita. A fila e a exclusão entre processos limitam conflitos entre escritores da Fábrica. A leitura e a atualização do Paseo são operações separadas. Uma troca externa nesse intervalo pode passar despercebida. A marca pública pressupõe coordenação e lançador confiáveis.
 
 Em `shared`, os autores entregam propostas e o núcleo confere as escritas com permissões comuns. `worktree` é opcional. Esse controle detecta divergências observáveis e pressupõe máquina e operador confiáveis. Um processo com os mesmos direitos pode ler provas locais ou alterar o ambiente. Consulte as [fronteiras de confiança](../plan.md) e o [contrato](../contracts/interface-contract.md) §22.
 

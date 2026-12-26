@@ -2488,3 +2488,73 @@ Usar na ordem os títulos literais dos [casos de regressão](spec.md#casos-de-re
 | `retomada` · contrato revisado | 8 · T09. Em `tests/v012-vinculo.test.mjs`, usar rota curta, teto 9 e dois GREEN independentes com `PROOF_FAILED`. Confirmar `invalid_test` em A e pedir RED de A. Restam 5 intenções e são necessárias 6 (RED e GREEN de A, GREEN de B e três controles globais). Exigir recusa com aceite intacto e quatro intenções. Preservar a disputa entre dois RED `BLOCKED` em `v011-waves`. |
 
 Em RED de `vinculo`, preservar em `tests/v011-reconciliation-effects.test.mjs` o diagnóstico impossível e a refutação de B em alvo descartável da regra 1, com nova CLI. Provar que a regra 2 recusa substituir o diagnóstico sem alterar a geração. Em RED de `limites`, incluir `examples/plano-012.json` entre os exemplos obrigatórios em disco e no manifesto de distribuição conferidos por `tests/package-routing.test.mjs`, ajustando a mensagem. Preservar a prova offline e a distribuição mínima de `routing-config` sem painel. Renovar as duas revisões e a validação na mesma revisão integrada.
+
+<a id="v013-provas"></a>
+
+## 0.13.0 · Sequência e provas de #60 e #61
+
+Usar a numeração da [especificação](spec.md#v013-impacto-memoria), o [contrato comum](contracts/interface-contract.md#v013-contrato) e as [decisões de E0](plan.md#v013-plano). Conferir a lista esperada do cadastro em leituras independentes de requisitos e arquitetura antes do RED. A revisão do desenho não substitui a prova da implementação.
+
+| Dono | Depende de | Critérios | Fontes e provas principais |
+|---|---|---|---|
+| E1 · `referencias` | SDD revisado | 1 | `core/references.mjs` · T04, T08, T12, T14 |
+| E2 · `mapa` | referencias | 2 e 3 | `core/impact.mjs` · T01–T05, T14 |
+| E3 · `memoria` | referencias | 4 e 5 | `core/memory.mjs` · T06–T10, T12–T14 |
+| E4 · `cobertura` | mapa | 6 e 7 | `core/impact-coverage.mjs` · T02, T04, T11, T14 |
+| E4 · `operacao` | cobertura e memoria | 8 a 10 | `bin/factory.mjs`, `core/factory-cli.mjs`, `core/factory-plan.mjs`, `core/factory-dispatch.mjs` e `core/routing-operation.mjs` · T02, T04, T08, T11, T15, T17 |
+| E4 · `distribuicao` | operacao | 11 | `package.json`, dois READMEs, seis guias e duas skills listados em `plan.documentation` · T15–T17 |
+
+Para cada dono usar `tests/v013-NOME.test.mjs`, substituindo NOME pelo identificador literal da fatia. Em RED usar `node:test`, título exato de cada critério e falha `ERR_ASSERTION` observável. Antes do import dinâmico de módulo novo, afirmar sua existência dentro de cada caso e em seguida conferir comportamento real. Aceite independente da prova antes de GREEN. Manter testes aprovados e restringir a implementação aos fontes da linha. Em `shared` o núcleo aplica e testa as propostas. A prova conjunta das fatias deve caber em 30 s, cada caso em 25 s. Evitar processos redundantes, esperas frágeis e testes ignorados. Reutilizar regressões existentes e separar qualificação externa da prova rápida.
+
+### Matriz de aceite
+
+| Caso | Estímulo | Evidência exigida |
+|---|---|---|
+| T01 · 60.1 | Cadastro, multilinha, import de efeito lateral, reexportação e dois caminhos até o mesmo consumidor | Conferir conjunto, distância, linha, hash, risco, mudança, teste e certeza. Uma entrada por componente, prova reconstruível e nenhum efeito do módulo. |
+| T02 · 60.2 | Dinâmico, homônimos, comentário, string, template, regex e expansão de escopo | Sem falsos fatos. Lacunas localizadas. Recusa e resposta favorável sem nova autorização mantêm perímetro. Com mapa repetir resposta idêntica e rejeitar divergência em `answer` e antes do despacho. Sem mapa conservar resposta permitida. |
+| T03 · 60.3 | A/B/C, leitura comum, recurso exclusivo, fonte duplicada, teste com dois donos e ciclos | A+C com capacidade dois, B após A. Serializar recurso comum. Recusar grafo inválido antes de reserva, envio ou gasto. Ciclo só de imports termina com diagnóstico. |
+| T04 · 60.4 | Editar contrato, trocar arquivo sob abertura, excluir consumidor, incluir importador e mudar decisão | `IMPACT_STALE` na prévia, `begin`, `run` e resposta divergente, sem detalhe privado, débito ou geração indevida. Exibir alcance antigo e novo. Reconfirmar e abrir plano atualizado. Alteração alheia ao recorte sozinha não vence o mapa. |
+| T05 · 60.5 | Tecnologia não suportada e serviço externo | Sem índice nem Git, mostrar local e ação. Exigir prova para confirmar vínculo manual. |
+| T06 · 61.1 | Construir em P e consultar em outro processo com confirmação atual | Recuperar D1, origem, trecho e vigência sem reconstruir. Conferir ordem, limites UTF-8 e H1 separada só a pedido. |
+| T07 · 61.2 | Editar ou apagar D1, substituir por D2, retirar D2, reconstruir e revogar autorização sem editar bytes | Descartar prova vencida. Somente D2 enquanto vigente. Nunca ressuscitar D1 nem usar aprovação de outra edição. |
+| T08 · 61.3 | P e Q, índice copiado, consentimento vencido, de sessão anterior ou ausente e instrução disfarçada | Nenhuma mistura ou mudança em permissões, configuração, envios ou saldo. Seguir diretamente. Conferir ausência de excerto em estado, alinhamento enviado, progresso e F9. |
+| T09 · 61.4 | D2 e D3 incompatíveis com limite 1, índice corrompido ou ausente | Conflito antes do corte. Sem derivado íntegro, aviso e resultado vazio. Reconstruir sem apagar dúvida nem mudar produto. |
+| T10 · 61.5 | Remover ID consultado duas vezes e reconstruir com e sem autorização | Remoção idempotente na geração. Origem e história intactas. Reentrada apenas quando novamente autorizada. |
+| T11 · Delta | Omitir exportador, remover import ou acrescentar dependência em GREEN, em `shared` e `worktree` | Confrontar as duas revisões. Quebra aponta linha causal. Lacuna isolada fica em REVIEW e bloqueia VALIDATE sem falsa falta de acesso ou reenvio. Com prova suficiente demonstrar aprovação. Em `shared` provar comparação sem Git. Antes da promoção em `worktree`, provar sucesso de `impact compare` com vínculo íntegro e Git local apenas em leitura. Trocar o vínculo da base ou da árvore global mantendo o inventário idêntico, antes ou durante a comparação. Exigir `WORKTREE_BASE_MISMATCH` e `result:null` tanto na troca quanto na ausência de prova de posse. Repetir após reentrada. Após promoção e limpeza das árvores, provar sucesso pela raiz e pelo recibo sem Git. |
+| T12 · Confiança | Fonte proibida, link, junção, troca durante leitura, manifesto adulterado, credencial sintética, dado pessoal fictício e comando como decisão | Nenhuma leitura externa dirigida pelo índice, execução, exposição ou escrita no produto. |
+| T13 · Persistência | Dois escritores, remoção durante leitura, queda antes da troca, truncamento, permissão insuficiente e diretório de run preexistente | Versão íntegra ou indisponibilidade segura. Inventário, histórico, checkpoints e trava do integrador intactos. |
+| T14 · Custo | Abaixo, no limite e acima de cada teto. Enumerar 511, 512 e 513 módulos. Grafo largo, diamante e ciclo | 512 itens por coleção v2 se couberem. Excesso de análise dá `IMPACT_LIMIT` sem comprovante. Preservar erro de plano inválido. Uma extração por fonte por guarda, nova prova após troca. Conferir externamente leituras, tempo, bytes, prompt e crescimento do checkpoint. |
+| T15 · Base | Planos sem mapa, regras 1 e 2 nas rotas suportadas, falha, cancelamento, sessão longa, prova refutada, saldo e `retry-absent` | Comparar saídas, decisões, ordem, contagens e efeitos com a base, normalizando apenas IDs variáveis e horários. Preservar relatório, F9 e autorizações. |
+| T16 · Pacote | Extrair em local limpo com espaços e sem dependências instaladas. Ensaiar leitores em cópias distintas | Conferir versão, demo, comandos, idiomas, módulos, guias e ausência de dados privados. 0.12.0 recusa plano novo antes da reserva. Candidata lê execução antiga. Provar seleção do executável no retorno e documentar separadamente risco da chamada direta antiga. |
+| T17 · Jornada | Pedido em português com mapa, memória, ambos ou nenhum. Expansão, edição antes do uso e remoção do índice após congelar | Sem JSON manual ou perguntas técnicas repetidas. Decidir ampliação antes de incorporá-la. Invalidar conclusão vencida, preservar mapa congelado e respeitar paradas em `manual`, `advance` e `recover` sem envio duplicado. |
+
+### Qualificação e decisões de entrega
+
+E5 exige regressão de alinhamento, armazenamento, grafo, ondas e série `v012`. Na candidata integrada conferir os exemplos da CLI e executar `node --test tests/documentation.test.mjs tests/package.test.mjs tests/package-routing.test.mjs tests/v012-distribuicao.test.mjs`. Conferir links, renderização, significado nos dois idiomas e arquivo distribuído. Registrar falhas de ambiente e limites. Comparar pareceres técnico e de requisitos e validação dos dez controles na mesma revisão. Repetir provas afetadas após mudança.
+
+O coordenador cuida da suíte completa, ensaios de instalação e retorno, qualificação do pacote e piloto externo, inclusive resultado inconclusivo. Sem alegar ganhos antecipados. Aceite exige os dez casos das issues e T11–T17 sem regressão ou bloqueio pendente. E6 depende de decisões próprias para integração, versão, publicação e ativação. Esta entrega local não as concede.
+
+<a id="progress-provas"></a>
+
+## 0.13.0 · Provas do Progress automático (#78)
+
+Trabalho local de risco alto. Antes de RED, os leitores independentes de requisitos e arquitetura conferem [critérios 1–4](spec.md), [plano e ameaças](plan.md), esta matriz, [§24](contracts/interface-contract.md#progress-automatico) e [uso pela CLI](docs/cli.md#acompanhar-pelo-progress) contra os produtores e consumidores. Preservar os controles anteriores. As linhas abaixo são provas a realizar.
+
+| Caso e responsável | Aceite e verificação |
+|---|---|
+| T18 · `painel` | 2 · Simular pastas iguais e distintas, título e número iguais em outro painel, com e sem etapa e `Question mode`. Conferir pasta, argumentos e detalhe. Trocar pasta física, edição, marca, título e ticket. Duplicar a marca ou número, deslocar a marca para o detalhe, fechar o painel e truncar a resposta. Exigir zero substituições indevidas. Disputar o destino entre processos e repetir com o sufixo temporal |
+| T19 · `painel` | 1 · Projetar a onda mista A/B/C da especificação e uma lista extensa. Inspecionar estados, papéis, ações, contagens, limite de tamanho, bloqueios, dependências, vagas e saldo. Injetar marcadores privados nos campos livres. Variar quatro e cinco ciclos comparáveis, duplicata, refutação e ensaio. Conferir mediana, extremos, unidade e tamanho da amostra |
+| T20 · `conducao`, após `painel` | 3 · Exercitar a instrução do coordenador com CLI simulada, reserva automática, pastas distintas, abertura `run` e `begin`, `resume` manual, avanço e coleta por ondas, decisões, bloqueio, correção e promoção. Conferir também avanço autorizado, redução de autonomia e caminho explícito anterior. Comparar sessões, decisões, orçamento e vagas com a condução sem painel |
+| T21 · `conducao`, após `painel` | 4 · Variar vínculo ausente, parcial ou antigo, lançador ausente, demora, resposta incompleta ou perdida e substituição da geração durante `show`. Verificar que não há despacho ou recuperação por efeito do painel. Comparar saídas, códigos, recibos e relatório local. Provar zero chamadas em consultas, inclusive `report --f9`. Retomar sem repetir detalhe já visível |
+| T22 · coordenação e revisores, após integração | 1–4 · Conferir instrução distribuída, exemplos, guias, duas línguas e CLI do pacote em perfil fictício. Coordenação demonstra em ticket autorizado a atualização com pastas distintas. Na candidata conjunta, reconciliar interfaces da CLI, rodar os controles das três issues e obter os dois pareceres independentes e a validação na mesma revisão |
+
+Em `tests/v013-painel.test.mjs` agrupar T19 no critério 1 e T18 no 2. Manter a prova de T20 (critério 3) em `tests/v013-conducao.test.mjs` e a de T21 (critério 4) em `tests/v013-retomada.test.mjs`. Preservar o corpo e o título dos casos originais. Executar os dois arquivos de forma independente e em paralelo, sem registro duplo, com duas regressões por arquivo e o cancelamento junto de T21. Usar um `test` por critério de cada rodada com o título literal, sem subtestes. O autor RED prova `ERR_ASSERTION` pelo comportamento ausente, inclusive conferindo export antes do uso. Revisor distinto aceita RED. GREEN preserva os testes. Usar somente dados fictícios, transporte injetado ou CLI simulada em pasta temporária. Nenhum agente de implementação ou teste acessa o painel real. O núcleo aplica e executa as propostas em `shared`.
+
+Na segunda rodada, conferir as quatro regressões do [§24](contracts/interface-contract.md#progress-automatico) com resultados esperados independentes da projeção.
+
+- **T19 e T20.** Com `TOOLING` confirmado, conferir a orientação de reparo pelo operador do ambiente e a ausência de `request` e de texto privado.
+- **T20.** Provocar divergência de inventário na retomada manual. Comparar o detalhe com a recusa da CLI na mesma geração. Exigir reconciliação pela coordenação seguida de retomada, sem sugerir avanço ou promoção.
+- **T21.** Simular um filho que ignora o primeiro cancelamento. Conferir o encerramento forçado, o término da CLI e a preservação do resultado local.
+- **T18, T20 e T21.** Comparar vínculo explícito sem ticket ou com chave duplicada, reserva automática parcial e contexto ausente. Exigir zero chamadas ao painel e aviso somente no caminho explícito elegível.
+
+Em T22, o núcleo também executa `node --test tests/documentation.test.mjs tests/package.test.mjs tests/package-routing.test.mjs tests/v012-distribuicao.test.mjs` e reproduz os exemplos da CLI com o pacote. Requisitos confere a orientação e os limites nos dois idiomas. Revisão técnica confere exemplos, links, permissões comuns, Windows e Linux, privacidade e compatibilidade. Registrar evidência, limitações e impacto por caminho no relatório de qualidade. A coordenação responde pela validação conjunta e pela demonstração autorizada.

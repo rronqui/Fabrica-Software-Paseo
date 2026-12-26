@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import {readFileSync,realpathSync} from 'node:fs';
 import {factoryCommand, factoryOperation, collectDiagnostic, retroOperation} from '../core/factory-cli.mjs';
+import {progressObserver, takeProgress} from '../core/factory-run.mjs';
 import {loadAdapter} from '../adapters/registry.mjs';
 import {readBeginPlan} from '../core/routing-schema.mjs';
 import {isRouted} from '../core/routing-config.mjs';
@@ -15,9 +16,20 @@ import {reconcile} from '../core/dispatch.mjs';
 import {integrate,requestReview,requestValidation,promote,status} from '../core/wave.mjs';
 import {balance,summary} from '../core/summary.mjs';
 
+const progress=takeProgress();
 const [command,directory,runId,arg,...extra]=process.argv.slice(2);
 const json=file=>JSON.parse(readFileSync(file,'utf8'));
 let publicErrors=routedPublicAction(command);
+if (command!=='memory') delete process.env.FABRICA_MEMORY_CONFIRMATION;
+
+// begin has its own stderr protocol. Never forward filesystem details for a bound plan.
+const openingErrors=new Set([
+  'IMPACT_STALE','IMPACT_INVALID','IMPACT_LIMIT','ROUTING_PLAN_INVALID','SLICE_GRAPH_INVALID',
+  'CONFIG_INVALID','CONFIG_LIMIT_INSUFFICIENT','CONFIG_REQUIRED','CONFIG_SIZE_UNCOVERED','CONFIG_UNREADABLE',
+  'ROUTING_CHECKPOINT_INVALID','ROUTING_COST_BASIS','ROUTING_DEFAULTS_INVALID','ROUTING_EXACT_UNSATISFIED',
+  'ROUTING_IDENTITY_UNVERIFIED','ROUTING_POLICY_EMPTY','ROUTING_PROJECT_INVALID','ROUTING_REFERENCE_INVALID',
+  'ROUTING_RESERVATION_CONFLICT','RECOVERY_REQUIRED'
+]);
 
 async function main() {
   if (command==='balance') {
@@ -30,6 +42,10 @@ async function main() {
   }
   if (!directory || !runId) throw Error('Uso: factory <ação> <pasta> <runId> [argumentos]');
   const plan=command==='begin' ? readBeginPlan(arg,runId,directory) : null;
+  if (plan && Object.hasOwn(plan,'impact')) {
+    if (plan.routing?.version!==2) throw Error('ROUTING_PLAN_INVALID');
+    publicErrors='mapped-begin';
+  }
   const root=realpathSync(directory);
   // Check the routed inputs before touching the run directory.
   let opened;
@@ -42,7 +58,10 @@ async function main() {
   if (command==='begin') {
     if (plan.runId!==runId) throw Error('Run id mismatch');
     if (plan.routing?.version===2 && extra.length) throw Error('ROUTING_PLAN_INVALID');
-    const {alignment,routing}=begin(run,root,plan).value;
+    const opening=begin(run,root,plan);
+    const {alignment,routing}=opening.value;
+    if (routing?.version===3 && routing.rule===2 && progress?.version===2)
+      await progressObserver(open(),progress,{opening})?.publish();
     return routing?.version===3 ? {version:2,runId,alignment,policyDigest:routing.digest} : alignment;
   }
   const snapshot=run.read();
@@ -56,7 +75,7 @@ async function main() {
   const routed=isRouted(value);
   if (value.routing?.version===3) {
     publicErrors='factory';
-    const result=await factoryOperation(run,command,arg===undefined?[]:[arg,...extra],snapshot);
+    const result=await factoryOperation(run,command,arg===undefined?[]:[arg,...extra],snapshot,progress);
     if (command==='collect' && result.error) {
       const diagnostic=collectDiagnostic(result);
       if (diagnostic) console.error(diagnostic);
@@ -118,8 +137,8 @@ async function retroIssues(argv) {
 }
 
 try {
-  if (['config','wave','run','resume','report'].includes(command)) {
-    const result=await factoryCommand(process.argv.slice(2));
+  if (['impact','memory','config','wave','run','resume','report'].includes(command)) {
+    const result=await factoryCommand(process.argv.slice(2),progress);
     console.log(JSON.stringify(result));
     process.exitCode=['run','resume'].includes(command) && result.result?.status==='interrupted' ? 130 : result.error ? 1 : 0;
   } else if (command==='retro-issues') {
@@ -149,6 +168,8 @@ catch(error) {
   const code=routingErrorCode(error);
   const integration=publicErrors==='factory' && (code==='INTEGRATION_CONFLICT' ||
     code==='RECOVERY_REQUIRED' || command==='promote' && code==='PROPOSAL_INVALID');
-  console.error(integration ? code : publicErrors ? publicRoutingError(error) : error.message);
+  if (publicErrors==='mapped-begin')
+    console.error(openingErrors.has(error.message)?error.message:'ROUTING_PLAN_INVALID');
+  else console.error(integration ? code : publicErrors ? publicRoutingError(error) : error.message);
   process.exitCode=1;
 }

@@ -2,6 +2,12 @@
 
 [Início](../README.md) · [Instalação](installation.md) · [Referência da CLI](cli.md) · [Governança](governance.md)
 
+## Antes de escolher a CLI
+
+Identifique a raiz, o ID e a presença de `impact` no plano aceito. Confira a origem da cópia e execute `node bin/factory.mjs --version` na pasta dessa distribuição. Para responder, retomar, reenviar ou promover, use o caminho explícito da [distribuição compatível](#escolher-a-distribuição-para-retomar). Se não puder comprovar a compatibilidade, pare antes de operar a demanda.
+
+A 0.12.0 recusa o plano com mapa na abertura. Uma chamada direta antiga pode, porém, aceitar um checkpoint da regra 2 e ignorar o mapa. Preserve o campo, o estado e as provas. Nunca use duas distribuições sobre a mesma demanda.
+
 ## Retomar pelo ID na regra 2
 
 Use a pasta original e o `runId` do plano. Consulte `node bin/factory.mjs report "ALVO" ID` e confira geração, pendências e próxima ação. `node bin/factory.mjs resume "ALVO" ID` só lê em `manual`. Nos demais modos pode retomar efeitos autorizados. Confira a [matriz da CLI](cli.md) antes de continuar.
@@ -13,6 +19,19 @@ Use a pasta original e o `runId` do plano. Consulte `node bin/factory.mjs report
 | Checkpoint publicado e cópia da base incompleta | A geração publicada prevalece. Suspenda os envios. Restaure apenas com autorização e originais comprovados pelo inventário inicial. Se faltarem, preserve o ID antigo e replaneje sobre a base reconciliada. |
 | Ctrl+C, queda ou resposta perdida | A sessão externa pode continuar. Reconcilie a mesma intenção com `resume`. A atividade confirmada não tem prazo total. Após 120 s contínuos de incerteza com pendências, `waiting_execution` conserva a vaga. Não reenvie por lista vazia ou silêncio. |
 | Transferência de promoção interrompida | Confira autorização original, lote, revisão, origem e destino. Somente o responsável usa `wave resume ALVO ID` explicitamente para concluir ou desfazer a transferência. |
+
+## Recuperar a análise local
+
+| Sinal | Como prosseguir |
+|---|---|
+| `IMPACT_STALE` antes de abrir | Refaça o mapa no recorte autorizado. Compare os consumidores antigos e novos, reconfirme as decisões afetadas e faça a prévia de uma nova cópia do plano com o comprovante atualizado. |
+| `IMPACT_STALE` em demanda aberta | Preserve o plano e confira as decisões vinculadas. Uma mudança material exige plano sucessor. Não force o reenvio. |
+| `IMPACT_NOT_AVAILABLE` | A demanda foi aberta sem mapa. Siga o fluxo original, sem inserir um comprovante no checkpoint. |
+| `WORKTREE_BASE_MISMATCH` na comparação | Suspenda o uso do resultado e confira a base e a posse da árvore global. Após promoção, compare na raiz original com o recibo confirmado. |
+| `MEMORY_UNAUTHORIZED`, `MEMORY_UNAVAILABLE` ou `MEMORY_STALE` | Suspenda o uso da memória afetada. Consulte diretamente fontes permitidas. Confira identidade, autorização, vigência e revogações em canal independente. Corrija a fonte e o manifesto quando necessário e reconstrua somente com autorização atual. |
+| `MEMORY_BUSY` ou conteúdo desconhecido na pasta do índice | Preserve arquivos e travas. Confirme a titularidade e a ausência de escritor antes de recuperar. Releia o estado antes de repetir. Nunca apague uma trava por idade ou sobrescreva uma demanda antiga. |
+
+Em [memória local](cli.md#v013-analise-local), `memory remove` retira o ID apenas da geração atual. Para impedir o retorno após reconstrução, retire a autorização no manifesto e conserve o histórico de substituições. Revogar uma sucessora não reativa a decisão anterior. Perder o índice preserva as pendências materiais e o plano congelado.
 
 ## Recuperar uma onda da política 3
 
@@ -151,13 +170,16 @@ node "../fabrica-retorno-080/bin/factory.mjs" --version
 
 | Estado preservado | Distribuição |
 | --- | --- |
-| Política 3, regra 2 | Use uma distribuição compatível da série 0.12.x até concluir ou corrigir a demanda. A 0.11.2 recusa a regra 2. |
+| Política 3, regra 2 com `impact` | Use a distribuição verificada que implementa o [contrato de impacto](../contracts/interface-contract.md#v013-contrato). Separe essas demandas das abertas sem mapa. |
+| Política 3, regra 2 sem mapa | Para trabalhos da série 0.12.x, use a cópia original ou uma distribuição compatível verificada. A 0.11.2 recusa a regra 2. |
 | Política 3, regra 1 | Use os comandos manuais compatíveis. A condução por `resume` e a leitura por `report` exigem regra 2. |
 | Run legado compatível e histórico legado | Use a distribuição compatível verificada. Em caso de retorno à 0.8.0, use a cópia aprovada. Retome pelo caminho explícito da CLI de retorno após a leitura bem-sucedida e a conferência das autorizações. |
 | Run roteado com checkpoint v2 | A distribuição que lê e opera o checkpoint original. A 0.8.0 recusa o envelope v2. Reconcilie o trabalho ativo na distribuição compatível e preserve o estado e os backups. |
 | Cadastro ou checkpoint do formato experimental | Preserve os arquivos e a distribuição de origem. A distribuição vigente recusa `modeEvidenceRef` com `ROUTING_REGISTRY_INVALID` no cadastro ou `ROUTING_CHECKPOINT_INVALID` no checkpoint, que também pode sinalizar recibo obrigatório inválido ou ausente. Reconcilie qualquer intenção no ambiente e distribuição originais antes de abrir uma demanda equivalente com cadastro vigente. |
 | Run roteado aberto com `preferByAssignment` | A distribuição que abriu o run. Distribuições anteriores recusam a política `version: 2`. Siga o [retorno da preferência](#retorno-da-preferencia). |
 | Run cuja compatibilidade ainda é incerta | A distribuição original verificada para inspeção. Mantenha envios e promoção suspensos até confirmar a leitura e os vínculos. |
+
+Para retornar à 0.12.0, suspenda novos envios e reconcilie as intenções ativas. Conclua ou suspenda as demandas com mapa na cópia compatível e preserve essa cópia para elas. Restaure os apontamentos, o manifesto e os arquivos gerenciados da instalação anterior somente para trabalhos compatíveis. Confira versão, skills, demonstração offline e retomada sem mapa. Preserve o histórico e as revogações. Uma falha restrita ao índice permite seguir sem memória.
 
 Para retornar à 0.11.2, reduza `autonomy` para `manual`, suspenda novos envios e reconcilie as intenções pela distribuição compatível. Preserve as duas distribuições, as pastas de execução, o diário e as provas. Restaure a cópia anterior de `factory.json` sem o campo novo apenas para trabalhos compatíveis. Mantenha as revogações nos dois cadastros. Não converta checkpoints.
 

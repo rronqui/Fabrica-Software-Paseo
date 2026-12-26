@@ -29,6 +29,18 @@ node examples/demo.mjs
 
 A demonstração usa o [plano legado](../examples/plano.json), chega a `Preparar RED` e remove o próprio alvo temporário. Para manter uma demanda, use [outro diretório como alvo](paseo.md#1-escolha-onde-trabalhar).
 
+## Preparar a análise local
+
+A instalação começa com a memória desligada. Para conferir a cópia sem abrir uma demanda, siga o [exemplo de impacto](cli.md#v013-analise-local) com uma pasta descartável e o pedido fora dela. Confira se o mapa identifica o formulário na linha 1. O levantamento funciona offline com permissões comuns, sem Git, cadastro de roteamento, sessão ou índice.
+
+Para ativar a memória em um projeto, o responsável revisa a finalidade, os trechos, a edição das fontes, o alcance e o reuso entre sessões. Exclua credenciais, dados pessoais, conversas e registros privados. Guarde manifesto e consultas em área privada fora do produto e da instalação. Confira se a área operacional `.factory/runs` do alvo fica fora do controle de versão e da distribuição. Preserve qualquer demanda antiga que já ocupe `.memory-v1`.
+
+1. Confirme por canal independente a raiz física, o manifesto aprovado, sua vigência e eventuais revogações. Repita essa conferência a cada sessão.
+2. Siga o [modelo da CLI](cli.md#v013-analise-local) para fornecer `FABRICA_MEMORY_CONFIRMATION` somente ao processo de `memory rebuild` autorizado. Para `memory query`, use confirmação específica dessa ação. Nunca salve o valor no perfil ou no projeto.
+3. Em outra sessão confirmada, consulte sem reconstruir. Se mover ou copiar o projeto, reveja a autorização e reconstrua para a nova raiz. Sem confirmação, continue com a leitura direta autorizada.
+
+Antes de atualizar ou desfazer uma instalação, identifique as demandas com mapa e preserve uma cópia compatível para [retomada e retorno](recovery.md#escolher-a-distribuição-para-retomar). Confira a origem da distribuição, o caminho explícito do executável e a versão. Em uma revisão anterior à publicação, o número do pacote sozinho pode não distinguir as funcionalidades presentes.
+
 ## Manter uma cópia separada
 
 Na raiz da distribuição de origem, crie um destino vazio, dedicado e sem redirecionamentos. O destino precisa existir e ficar fora da árvore de origem, do alvo da demanda e do perfil pessoal. Use o exemplo abaixo apenas onde `../fabrica-local` ainda estiver livre. Execute uma linha por vez e interrompa se a anterior falhar.
