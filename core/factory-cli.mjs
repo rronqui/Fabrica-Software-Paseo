@@ -236,6 +236,15 @@ export async function factoryCommand(args,binding) {
     observer=progressObserver(run,binding);
     const decided=await exclusive(run,async ctx=>{
       initial=ctx.version;
+      if (observer?.automatic) {
+        // Um refresh pode adotar outra geração. Só o save próprio vincula a recusa.
+        const save=ctx.save;
+        ctx.save=(...args)=>{
+          const result=save.apply(ctx,args);
+          observer.track({version:ctx.version,value:{integrity:ctx.state.integrity}});
+          return result;
+        };
+      }
       const adapter=await loadAdapter(ctx.state);
       if (verb==='next') await next(ctx,adapter);
       else await resume(ctx,adapter);
@@ -255,7 +264,11 @@ export async function factoryCommand(args,binding) {
       const snapshot=run?.read();
       if (snapshot?.value?.routing?.version===3) {
         result=view(snapshot);
-        if (snapshot.version>initial) await observer?.publish(snapshot,result);
+        if (observer?.automatic && snapshot.version>initial) {
+          const blocked=e.message==='WORKTREE_BASE_MISMATCH'
+            ?outcome(snapshot,result,'blocked',e.message,'coordinator','resume'):undefined;
+          await observer.publish(snapshot,result,{blocked});
+        }
       }
     } catch {}
     return response(safe(e),result);
