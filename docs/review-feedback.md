@@ -67,3 +67,4 @@
 - 2026-12-26 [P1] Expressão de construção: verificar a posição de operando de new antes de atribuir classe, função ou texto de regex ao módulo. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Corpo de seta: separar a expressão da linha seguinte de um declarador após vírgula e preservar continuações de valores que admitem chamada ou índice. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Fronteira de declaração implícita: só descartar outro nome com prova de posição de operando e sinalizar dúvida sobre declarações sem separador explícito, inclusive após do…while. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Vínculo da candidata no Progress: antes de antecipar avanço, conferir a árvore global além da origem, inclusive quando só o metadado Git desaparece. (arquivo: core/factory-run.mjs)
