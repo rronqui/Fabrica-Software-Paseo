@@ -60,3 +60,4 @@
 - 2026-12-26 [P1] Declaração sem inicializador: conferir a continuação válida do nome antes de tratar uma vírgula posterior como declarador. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Expressão regular após importação: impedir que o conteúdo do literal após um especificador sem ponto e vírgula declare símbolos. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Projeção após veto: vincular a recusa à última gravação própria e conferir saldo e orientação sem publicar a decisão sobre um vencedor concorrente. (arquivo: core/factory-run.mjs)
+- 2026-12-26 [P1] Fronteira de expressão regular: separar instruções sem operando de acessos a propriedades e conferir saltos rotulados após uma quebra de linha. (arquivo: core/impact.mjs)
