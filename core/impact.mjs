@@ -246,7 +246,7 @@ function evidence(r, sources, edge, gap) {
 const word = /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u;
 const literalPrefix = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '+', '-', '*', '/', '...',
   '%', '&', '|', '^', '~', '<', '>', 'return', 'throw', 'yield', 'await', 'case', 'void',
-  'typeof', 'delete', 'in', 'instanceof', 'of', 'default', 'else', 'do']);
+  'typeof', 'delete', 'in', 'instanceof', '#forOf', 'default', 'else', 'do']);
 const uncertain = Symbol('uncertain');
 
 function* tokens(source) {
@@ -279,7 +279,8 @@ function* tokens(source) {
     throw uncertain;
   }
   function* scan(depth) {
-    let previous = '', braces = 0;
+    let previous = '', braces = 0, nesting = 0;
+    const forHeaders = new Set();
     while (at < src.length) {
       const start = at, row = line;
       let value = take();
@@ -343,7 +344,20 @@ function* tokens(source) {
       }
       yield { value, row };
       // A keyword after member access ends an expression, even in cfg?.default / 2.
-      previous = previous === '.' && word.test(value) ? '#property' : value;
+      if (previous === '.' && word.test(value)) {
+        previous = '#property';
+        continue;
+      }
+      // Only a for (or for await) header can introduce a regex with "of".
+      if (previous === 'for' && value === 'await') continue;
+      if (value === '(' || value === '[' || value === '{') {
+        nesting++;
+        if (value === '(' && previous === 'for') forHeaders.add(nesting);
+      } else if (value === ')' || value === ']' || value === '}') forHeaders.delete(nesting--);
+      else if (value === ';' || value === '=' || value === 'in') forHeaders.delete(nesting);
+      else if (value === 'of' && !literalPrefix.has(previous) &&
+          !['const', 'let', 'var'].includes(previous) && forHeaders.delete(nesting)) value = '#forOf';
+      previous = value;
     }
     if (depth) throw uncertain;
   }
@@ -436,7 +450,7 @@ function moduleEdges(source, modules, symbols, edge, gap) {
     // case we cannot prove uniqueness, even if another module defines it.
     const depth = stack.length;
     if (patternDepth !== undefined && depth > patternDepth) symbols.delete(value);
-    if (value === ';' || value === 'export') declarations.delete(depth);
+    if (value === ';' || !depth && previous !== '.' && value === 'export') declarations.delete(depth);
     const pattern = current?.value === '{' || current?.value === '[';
     const declaration = depth
       ? value === 'var' && (pattern || word.test(current?.value ?? ''))

@@ -384,7 +384,7 @@ test('Divisão após propriedade não oculta homônimo em outro declarador', t =
     'lista.mjs': "import { Cliente } from './outro.mjs';"
   });
   const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
-  for (const property of ['default', 'return']) {
+  for (const property of ['default', 'return', 'export', 'of']) {
     write(root, 'outro.mjs', 'const cfg = {' + property + ': 8}; export const taxa = cfg.' +
       property + ' / 2, Cliente = 6 / 2;');
     const result = mapImpact(root, request);
@@ -392,4 +392,17 @@ test('Divisão após propriedade não oculta homônimo em outro declarador', t =
     assert.ok(result.gaps.some(g => g.reason && g.action));
     assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
   }
+});
+
+test('Divisão por identificador contextual não permite confirmar provedor ambíguo', t => {
+  const root = project(t, {
+    [api]: 'export const Cliente = {};',
+    [form]: "import { Cliente } from './api.mjs';",
+    'lista.mjs': "import { Cliente } from './outro.mjs';",
+    'outro.mjs': 'const of = 8; export const taxa = of / 2, Cliente = 6 / 2;'
+  });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  const result = mapImpact(root, request);
+  assert.ok(result.partial && result.gaps.some(g => g.reason && g.action));
+  assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
 });

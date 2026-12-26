@@ -128,6 +128,7 @@ function reservationDetail(stdout, { panelRoot, title, ticket, marker }) {
     throw Error(unavailable);
 
   const ids = new Set();
+  const duration = /^\d+(?:[smhd]\d+)*[smhd]$/;
   let current, indent, detail, total;
   for (const raw of lines.slice(index + 1)) {
     const line = raw.trimStart();
@@ -141,18 +142,19 @@ function reservationDetail(stdout, { panelRoot, title, ticket, marker }) {
     if (/^(?:All tickets done|(?:Panel |Progress )?(?:closed|finished|ended|cancelled|canceled))\b/i.test(line))
       throw Error(unavailable);
     if (/^T\d/.test(line)) {
-      const row = /^(T\d+) {2,}\S/.exec(line);
-      if (!row || ids.has(row[1])) throw Error(unavailable);
-      ids.add(row[1]);
-      current = row[1];
-      indent = spaces;
-      if (current !== ticket) continue;
-      // Separadores de coluna têm dois ou mais espaços. A etapa nunca é o nome.
+      // Só contar linhas completas. Uma duração sem nome pode indicar truncagem.
       const columns = line.split(/ {2,}/);
-      if (![3, 4].includes(columns.length) || !/^Working(?:, \S+(?: \S+)* stage)?$/.test(columns[1]) ||
-          (columns.length === 4 && !/^\d+(?:[smhd]\d+)*[smhd]$/.test(columns[2])) ||
-          columns.at(-1) !== 'Fábrica [' + marker + ']')
+      const [number, state] = columns;
+      const name = columns.at(-1);
+      const status = /^(Working|Done|Blocked|Not started|Skipped)(?:, \S+(?: \S+)* stage)?$/.exec(state);
+      if (!/^T\d+$/.test(number) || ids.has(number) || ![3, 4].includes(columns.length) ||
+          !status || (columns.length === 4 && !duration.test(columns[2])) ||
+          !singleLine(name) || duration.test(name) || /(?:…|\.\.\.)$/u.test(name) ||
+          (number === ticket && (status[1] !== 'Working' || name !== 'Fábrica [' + marker + ']')))
         throw Error(unavailable);
+      ids.add(number);
+      current = number;
+      indent = spaces;
     } else if (line.startsWith('Progress:')) {
       if (!current || spaces <= indent) throw Error(unavailable);
       if (current !== ticket) continue;

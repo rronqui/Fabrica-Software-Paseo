@@ -482,8 +482,13 @@ test('Contagem de etapas impede atualizar uma reserva em resposta truncada', asy
   const binding = reserve(source, home);
   for (const state of ['Working', 'Working, Etapa stage']) {
     const partial = header(home) + '0 of 2 etapas done\n  T01  ' + state + '  ' + name;
-    const mock = transport(() => partial);
-    await progressDestination(binding, mock.send).upsert(result);
-    assert.deepEqual(mock.args(), [['show']], state);
+    for (const tail of ['', '\n  T02  W', '\n  T02  Working', '\n  T02  Working  15m  ', '\n  T02  Done  ']) {
+      const mock = transport(() => partial + tail);
+      await progressDestination(binding, mock.send).upsert(result);
+      assert.deepEqual(mock.args(), [['show']], state + tail);
+    }
+    const complete = transport(() => partial + '\n  T02  Working  Outra demanda');
+    await progressDestination(binding, complete.send).upsert(result);
+    assert.deepEqual(complete.args(), [['show'], update(binding, result)]);
   }
 });
