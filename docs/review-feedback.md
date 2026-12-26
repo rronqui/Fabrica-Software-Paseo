@@ -49,3 +49,6 @@
 - 2026-12-26 [P1] Orientação de esclarecimento: priorizar o responsável e a ação da classificação confirmada diante de uma lacuna de requisitos na validação. (arquivo: core/progress-projection.mjs)
 - 2026-12-26 [P1] Declaração contratual alterada: conferir origem e alcance transitivo quando apenas o arquivo que declara o vínculo muda. (arquivo: core/impact-coverage.mjs)
 - 2026-12-26 [P1] Duração opcional do ticket: conferir com e sem etapa os formatos reais do Progress que omitem a duração, preservando a reserva exata. (arquivo: adapters/progress.mjs)
+- 2026-12-26 [P1] Divisão após propriedade: conferir declaradores homônimos quando a propriedade tem o nome de uma palavra reservada. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Total de etapas do painel: recusar a atualização se faltarem linhas na resposta, mesmo quando o ticket esperado estiver visível. (arquivo: adapters/progress.mjs)
+- 2026-12-26 [P1] Responsável pela correção: conferir o papel exibido contra a decisão confirmada da retomada para implementação e teste. (arquivo: core/progress-projection.mjs)
