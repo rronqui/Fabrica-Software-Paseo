@@ -246,7 +246,7 @@ function evidence(r, sources, edge, gap) {
 const word = /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u;
 const literalPrefix = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '+', '-', '*', '/', '...',
   '%', '&', '|', '^', '~', '<', '>', 'return', 'throw', 'yield', 'await', 'case', 'void',
-  'typeof', 'delete', 'in', 'instanceof', '#forOf', 'default', 'else', 'do']);
+  'typeof', 'delete', 'in', 'instanceof', 'extends', '#forOf', '#prefixUpdate', 'default', 'else', 'do']);
 // These statements have no expression operand. A jump may end in a label.
 const statementEnd = new Set(['debugger', 'break', 'continue', '#label']);
 const uncertain = Symbol('uncertain');
@@ -325,7 +325,8 @@ function* tokens(source) {
       // Only treat a newline as a new expression when the preceding
       // statement cannot continue with division. Keep ambiguous lists open
       // for manual confirmation instead of scanning inside a possible regex.
-      if (value === '/' && lineBreak && prior?.declarator === 'uncertain') throw uncertain;
+      if (value === '/' && (previous === '#ambiguousUpdate' ||
+          lineBreak && prior?.declarator === 'uncertain')) throw uncertain;
       if (value === '/' && (literalPrefix.has(previous) ||
           lineBreak && (statementEnd.has(previous) || prior?.specifier || prior?.declarator))) {
         quoted('/');
@@ -356,6 +357,15 @@ function* tokens(source) {
           value = '#number';
           at = decimal.lastIndex;
         } else if ((value === '+' || value === '-') && src[at] === value) value += take();
+      }
+      // A prefix update expects an operand. A postfix update requires a
+      // reference on the same line. A closing parenthesis could also end
+      // a control header, so leave any following slash unresolved there.
+      if (value === '++' || value === '--') {
+        if (!lineBreak && previous === ')') value = '#ambiguousUpdate';
+        else if (lineBreak || literalPrefix.has(previous) ||
+            !(word.test(previous) || [']', '#property', '#private'].includes(previous)))
+          value = '#prefixUpdate';
       }
       yield { value, row };
       // A keyword after member access ends an expression, even in cfg?.default / 2.
@@ -463,7 +473,7 @@ function moduleEdges(source, modules, symbols, edge, gap) {
   const stack = [];
   const close = new Map([['(', ')'], ['[', ']'], ['{', '}']]);
   const declarations = new Map();
-  let previous, patternDepth;
+  let previous, patternDepth, asyncDeclaration;
   while (current) {
     const token = next();
     const { value, row } = token;
@@ -476,8 +486,21 @@ function moduleEdges(source, modules, symbols, edge, gap) {
     const depth = stack.length;
     if (patternDepth !== undefined && depth > patternDepth) symbols.delete(value);
     // Only an initializer or another declarator can continue a bare binding.
-    if (token.declarator && !['=', ','].includes(current?.value)) declarations.delete(depth);
+    if (token.declarator) {
+      // Wait for the binding's right boundary before crediting a name.
+      // A use such as Math.round(...) cannot be a declarator.
+      const nextValue = current?.value;
+      const bare = !current || current.breakBefore || nextValue === ';' || nextValue === ',';
+      if (!depth && token.declarator === 'binding' &&
+          (nextValue === '=' || bare && declarations.get(depth) !== 'const'))
+        symbols.get(value)?.add(consumer);
+      if (nextValue !== '=' && nextValue !== ',') declarations.delete(depth);
+    }
     if (value === ';' || !depth && previous !== '.' && value === 'export') declarations.delete(depth);
+    // A postfix result cannot be called or indexed. A new expression
+    // here ends the declaration even when its first token is ( or [.
+    if (token.breakBefore && ['++', '--', '#ambiguousUpdate'].includes(previous) &&
+        (value === '(' || value === '[')) declarations.delete(depth);
     // After a possible statement boundary a comma may be an expression
     // operator. Never use it to prove a unique binding in a previous list.
     if (token.breakBefore && declarations.has(depth) &&
@@ -503,9 +526,13 @@ function moduleEdges(source, modules, symbols, edge, gap) {
       if (!depth || kind !== 'let') {
         if (pattern) patternDepth ??= depth;
         else if (depth || kind === 'uncertain') symbols.delete(current?.value);
-        else symbols.get(current?.value)?.add(consumer);
       }
     } else if (!depth && previous !== '.') {
+      // Named expressions (including the operand of extends) do not bind
+      // their name in the surrounding module.
+      const start = !previous || [';', '}', 'export', 'default'].includes(previous) ||
+        token.breakBefore && !literalPrefix.has(previous);
+      if (value === 'async') asyncDeclaration = start;
       if (value === 'import' && current?.value !== '.' ||
           value === 'export' && ['*', '{'].includes(current?.value)) {
         declarations.delete(depth);
@@ -518,7 +545,9 @@ function moduleEdges(source, modules, symbols, edge, gap) {
         }
       } else if (value === 'class' || value === 'function') {
         if (value === 'function') accept('*');
-        symbols.get(current?.value)?.add(consumer);
+        if (start || value === 'function' && previous === 'async' && asyncDeclaration)
+          symbols.get(current?.value)?.add(consumer);
+        else if (token.breakBefore) symbols.delete(current?.value);
       }
     }
     if (close.has(value)) {

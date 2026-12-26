@@ -508,3 +508,33 @@ test('Declarações aninhadas não expõem símbolos do corpo de uma regex ao m�
   assert.equal(real.partial, false);
   assert.deepEqual(real.impacts.map(i => i.via), [api]);
 });
+
+test('Início de operando distingue regex de divisão após atualização', t => {
+  const root = project(t, { [form]: "import './api.mjs';" });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  for (const code of ['const n = ++/class Cliente/.lastIndex;', 'const n = --/class Cliente/.lastIndex;',
+    'class Filtro extends /class Cliente/.constructor {}', 'class Filtro extends class Cliente {} {}',
+    'class Filtro extends function Cliente() {} {}']) {
+    write(root, api, code);
+    const result = mapImpact(root, request);
+    assert.ok(result.partial && !result.impacts.some(i => i.certainty === 'confirmed'), code);
+  }
+  for (const op of ['++', '--']) {
+    write(root, api, 'let i = 8; export const taxa = i' + op + '\n / 2, Cliente = 6 / 2;');
+    assert.deepEqual(mapImpact(root, request).impacts.map(i => i.via), [api]);
+  }
+});
+
+test('Expressão após atualização pós-fixada não prolonga a lista de declarações', t => {
+  const root = project(t, { [form]: "import './api.mjs';" });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Math' }] };
+  for (const op of ['++', '--']) {
+    for (const expression of ['(0)', '[0]']) {
+      write(root, api, 'let i = 0; export const taxa = i' + op + '\n' + expression + ', Math.round(i);');
+      const result = mapImpact(root, request);
+      assert.ok(result.partial && !result.impacts.some(i => i.certainty === 'confirmed'), op + expression);
+    }
+    write(root, api, 'let i = 0; export const taxa = i' + op + '\n, Math = {};');
+    assert.deepEqual(mapImpact(root, request).impacts.map(i => i.via), [api]);
+  }
+});
