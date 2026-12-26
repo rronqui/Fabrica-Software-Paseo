@@ -538,3 +538,31 @@ test('Expressão após atualização pós-fixada não prolonga a lista de declar
     assert.deepEqual(mapImpact(root, request).impacts.map(i => i.via), [api]);
   }
 });
+
+test('Operando de new não declara classe, função ou texto de regex no módulo', t => {
+  const root = project(t, { [form]: "import './api.mjs';" });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  for (const operand of ['class Cliente {}', 'function Cliente() {}', '/const Cliente = 1/.constructor()']) {
+    write(root, api, 'const instancia = new\n' + operand + ';');
+    const result = mapImpact(root, request);
+    assert.ok(result.partial && !result.impacts.some(i => i.certainty === 'confirmed'), operand);
+  }
+  write(root, api, 'const cfg = {new: 8}; const n = cfg.new / 2; export class Cliente {}');
+  assert.deepEqual(mapImpact(root, request).impacts.map(i => i.via), [api]);
+});
+
+test('Corpo de seta encerra a lista antes de uma nova expressão, mas admite outro declarador', t => {
+  const root = project(t, { [form]: "import './api.mjs';" });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Math' }] };
+  for (const kind of ['let', 'var']) {
+    for (const expression of ['(0)', '[1].forEach(f)', '+1']) {
+      write(root, api, kind + ' f = () => { if (true) {} }\n' + expression + ', Math;');
+      const result = mapImpact(root, request);
+      assert.ok(result.partial && !result.impacts.some(i => i.certainty === 'confirmed'), expression);
+    }
+    for (const init of ['() => {}\n, Math', 'function () {}\n(0), Math', '({})\n[0], Math']) {
+      write(root, api, kind + ' f = ' + init + ';');
+      assert.deepEqual(mapImpact(root, request).impacts.map(i => i.via), [api]);
+    }
+  }
+});

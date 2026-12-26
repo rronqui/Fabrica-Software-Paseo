@@ -246,7 +246,7 @@ function evidence(r, sources, edge, gap) {
 const word = /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u;
 const literalPrefix = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '+', '-', '*', '/', '...',
   '%', '&', '|', '^', '~', '<', '>', 'return', 'throw', 'yield', 'await', 'case', 'void',
-  'typeof', 'delete', 'in', 'instanceof', 'extends', '#forOf', '#prefixUpdate', 'default', 'else', 'do']);
+  'typeof', 'delete', 'in', 'instanceof', 'new', 'extends', '=>', '#forOf', '#prefixUpdate', 'default', 'else', 'do']);
 // These statements have no expression operand. A jump may end in a label.
 const statementEnd = new Set(['debugger', 'break', 'continue', '#label']);
 const uncertain = Symbol('uncertain');
@@ -307,7 +307,7 @@ function* tokens(source) {
         continue;
       }
       if (value === '\x60') {
-        yield { value: '{', row };
+        yield { value: '{', row, template: true };
         for (;;) {
           if (at >= src.length || depth >= 32) throw uncertain;
           const c = take();
@@ -497,6 +497,11 @@ function moduleEdges(source, modules, symbols, edge, gap) {
       if (nextValue !== '=' && nextValue !== ',') declarations.delete(depth);
     }
     if (value === ';' || !depth && previous !== '.' && value === 'export') declarations.delete(depth);
+    // An unparenthesized arrow with a block body is complete. Only a
+    // comma (next binding) or a conditional colon can continue this list
+    // on a new line. Calls and indexing instead start a new expression.
+    if (previous === '#arrowEnd' && token.breakBefore && value !== ',' && value !== ':')
+      declarations.delete(depth);
     // A postfix result cannot be called or indexed. A new expression
     // here ends the declaration even when its first token is ( or [.
     if (token.breakBefore && ['++', '--', '#ambiguousUpdate'].includes(previous) &&
@@ -555,16 +560,24 @@ function moduleEdges(source, modules, symbols, edge, gap) {
         pending(row, 'Aninhamento fora da cobertura');
         return;
       }
-      stack.push(close.get(value));
+      const arrowBody = previous === '=>' && value === '{' && !token.template;
+      stack.push(arrowBody ? '#arrowEnd' : close.get(value));
     } else if ([')', ']', '}'].includes(value)) {
       declarations.delete(depth);
-      if (stack.pop() !== value) {
+      const end = stack.pop();
+      if (end === '#arrowEnd' && value === '}') {
+        previous = end;
+        continue;
+      }
+      if (end !== value) {
         pending(row, 'Delimitador inesperado');
         return;
       }
       if (stack.length === patternDepth) patternDepth = undefined;
     }
-    previous = declaration && previous !== '.' ? '' : value;
+    if (previous === '.' && word.test(value)) previous = '#property';
+    else if (previous === '=' && value === '>') previous = '=>';
+    else previous = declaration ? '' : value;
   }
   if (stack.length) pending(1, 'Delimitador não fechado');
   else return true;
