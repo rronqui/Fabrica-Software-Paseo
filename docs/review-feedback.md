@@ -68,3 +68,5 @@
 - 2026-12-26 [P1] Corpo de seta: separar a expressão da linha seguinte de um declarador após vírgula e preservar continuações de valores que admitem chamada ou índice. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Fronteira de declaração implícita: só descartar outro nome com prova de posição de operando e sinalizar dúvida sobre declarações sem separador explícito, inclusive após do…while. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Vínculo da candidata no Progress: antes de antecipar avanço, conferir a árvore global além da origem, inclusive quando só o metadado Git desaparece. (arquivo: core/factory-run.mjs)
+- 2026-12-26 [P1] Pausa após coleta: comunicar a ocupação e o bloqueio confirmados ao parar uma correção em advance. (arquivo: core/factory-run.mjs)
+- 2026-12-26 [P1] Antecipação do despacho: em condução automática, aguardar a confirmação da operação antes de orientar avanço, inclusive na reutilização de uma árvore de fatia. (arquivo: core/factory-run.mjs)
