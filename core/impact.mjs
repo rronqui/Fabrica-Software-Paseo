@@ -254,12 +254,14 @@ function* tokens(source) {
   const name = /[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*/uy;
   // In 1..toString() only the first dot belongs to the decimal literal.
   const decimal = /(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?/y;
-  let at = 0, line = 1, lastLine = 1;
+  let at = 0, line = 1, lastLine = 1, lineBreak = false;
   function take() {
     lastLine = line;
     const c = src[at++];
     if (c === '\r' && src[at] === '\n') at++;
     if (c === '\r' || c === '\n') line++;
+    // ECMAScript also treats these as line breaks, unlike source references.
+    if (c === '\r' || c === '\n' || c === '\u2028' || c === '\u2029') lineBreak = true;
     return c;
   }
   function quoted(delimiter) {
@@ -328,6 +330,12 @@ function* tokens(source) {
       else if (value === '}') {
         if (depth && !braces) return;
         braces--;
+      } else if (value === '#') {
+        // A private name is one operand, never a keyword or a module binding.
+        name.lastIndex = at;
+        if (!name.test(src)) throw uncertain;
+        at = name.lastIndex;
+        value = '#private';
       } else {
         name.lastIndex = decimal.lastIndex = start;
         const match = name.exec(src);
@@ -362,7 +370,11 @@ function* tokens(source) {
     if (depth) throw uncertain;
   }
   try {
-    yield* scan(0);
+    for (const token of scan(0)) {
+      token.breakBefore = lineBreak;
+      lineBreak = false;
+      yield token;
+    }
   } catch (err) {
     if (err !== uncertain) throw err;
     yield { value: '#uncertain', row: Math.min(line, lastLine) };
@@ -438,7 +450,7 @@ function moduleEdges(source, modules, symbols, edge, gap) {
   const stack = [];
   const close = new Map([['(', ')'], ['[', ']'], ['{', '}']]);
   const declarations = new Set();
-  let previous, patternDepth;
+  let previous, patternDepth, uncertainList;
   while (current) {
     const token = next();
     const { value, row } = token;
@@ -451,6 +463,12 @@ function moduleEdges(source, modules, symbols, edge, gap) {
     const depth = stack.length;
     if (patternDepth !== undefined && depth > patternDepth) symbols.delete(value);
     if (value === ';' || !depth && previous !== '.' && value === 'export') declarations.delete(depth);
+    // After a possible statement boundary a comma may be an expression
+    // operator. Never use it to prove a unique binding in a previous list.
+    if (!depth && token.breakBefore && declarations.has(0) &&
+        (word.test(previous) || previous.startsWith('#') || [')', ']', '}', '++', '--'].includes(previous)) &&
+        (word.test(value) || value.startsWith('#') || ['{', '!', '~', '++', '--'].includes(value)))
+      uncertainList = true;
     const pattern = current?.value === '{' || current?.value === '[';
     const declaration = depth
       ? value === 'var' && (pattern || word.test(current?.value ?? ''))
@@ -462,9 +480,10 @@ function moduleEdges(source, modules, symbols, edge, gap) {
     } else if (previous !== '.' && (declaration || value === ',' && declarations.has(depth))) {
       // A block var can bind at module scope. Track commas at its own
       // depth, but don't infer the enclosing function or a unique owner.
+      if (!depth && declaration) uncertainList = false;
       declarations.add(depth);
       if (pattern) patternDepth ??= depth;
-      else if (depth) symbols.delete(current?.value);
+      else if (depth || uncertainList) symbols.delete(current?.value);
       else symbols.get(current?.value)?.add(consumer);
     } else if (!depth && previous !== '.') {
       if (value === 'import' && current?.value !== '.' ||
@@ -496,7 +515,7 @@ function moduleEdges(source, modules, symbols, edge, gap) {
       }
       if (stack.length === patternDepth) patternDepth = undefined;
     }
-    previous = value;
+    previous = declaration && previous !== '.' ? '' : value;
   }
   if (stack.length) pending(1, 'Delimitador não fechado');
   else return true;

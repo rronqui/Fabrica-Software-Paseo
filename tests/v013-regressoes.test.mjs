@@ -406,3 +406,35 @@ test('Divisão por identificador contextual não permite confirmar provedor amb�
   assert.ok(result.partial && result.gaps.some(g => g.reason && g.action));
   assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
 });
+
+test('Uma propriedade privada seguida de divisão não oculta um segundo provedor', t => {
+  const root = project(t, {
+    [api]: 'export const Cliente = {};',
+    [form]: "import { Cliente } from './api.mjs';"
+  });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  for (const key of ['default', 'return', 'export']) {
+    write(root, 'outro.mjs', 'class C { #' + key + ' = 8; taxa = this.#' + key +
+      ' / 2; } export const Cliente = { id: 6 / 2 };');
+    const result = mapImpact(root, request);
+    assert.ok(result.partial && result.gaps.length, key);
+    assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
+  }
+});
+
+test('Vírgula de expressão após fim de declaração não transforma uso em definição', t => {
+  const root = project(t, { [form]: "import './api.mjs';" });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Math' }] };
+  for (const statement of ['export const taxa = 8,\n Math = {};', 'export const taxa = 8\n, Math = {};']) {
+    write(root, api, statement);
+    const result = mapImpact(root, request);
+    assert.equal(result.partial, false);
+    assert.deepEqual(result.impacts.map(i => i.via), [api]);
+  }
+  for (const separator of ['\n', '/* fim\r\nde linha */', '\u2028', '\u2029']) {
+    write(root, api, 'export const taxa = 8' + separator + 'Math.trunc(taxa), Math.round(taxa);');
+    const result = mapImpact(root, request);
+    assert.ok(result.partial && result.gaps.length);
+    assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
+  }
+});
