@@ -13,7 +13,6 @@ import { context } from './factory-dispatch.mjs';
 import { candidate, exclusive, verifyPrefix } from './factory-journal.mjs';
 import { livePolicy } from './factory-plan.mjs';
 import { active, last } from './factory-scheduler.mjs';
-import { checkBase, separate, verifyTree } from './factory-worktree.mjs';
 import { blockingTarget, confirmedFailure, failureClass } from './factory-recovery.mjs';
 import { collectWave, next, request, resume, retryAbsent, retryGlobal, view } from './factory-wave.mjs';
 
@@ -107,7 +106,9 @@ export function progressObserver(run,binding,{opening,warnings,signal}={}) {
       if (blocked) {
         if (snapshot.version!==decision?.version || snapshot.value.integrity!==decision.integrity) return;
         ensure(automatic && blocked.status==='blocked' && blocked.owner===coordinator &&
-          blocked.nextAction==='resume' && blocked.runId===snapshot.value.runId &&
+          (blocked.nextAction==='resume' || blocked.nextAction==='wave next' &&
+            current.nextAction==='wave next' && blocked.reason==='RECOVERY_REQUIRED') &&
+          blocked.runId===snapshot.value.runId &&
           blocked.generation===snapshot.version && blocked.phase===snapshot.value.phase);
         // A recusa pode ocorrer sem transição. Não transmitir o erro nem o recibo.
         projectionOptions={...options,block:blocked.reason==='INTEGRATION_CONFLICT'?'conflict':'resume'};
@@ -319,12 +320,11 @@ async function interrupt(run,snapshot,policy) {
   return outcome(snapshot,view(snapshot),'interrupted','INTERRUPTED',coordinator,'resume');
 }
 
-function verifyIdle(s,tree) {
+function verifyIdle(s) {
   verifyPrefix(s);
   const draft=last(s,'draft');
   if (draft?.state==='completed' && !draft.processed) return false;
-  const current=tree ? verifyTree(tree) : inventory(candidate(s));
-  ensure(current.digest===s.current.digest,'INTEGRATION_CONFLICT');
+  ensure(inventory(candidate(s)).digest===s.current.digest,'INTEGRATION_CONFLICT');
   return true;
 }
 
@@ -348,20 +348,10 @@ export async function conduct(run,snapshot,signal,observer) {
     if (!s.delivery && !s.pending.length && !polling && (mode==='manual' || Object.hasOwn(decisions,action)))
       verifyIdle(s);
     if (observer && (observer.automatic || mode!=='manual')) {
-      let publish=true;
-      if (observer.automatic && mode!=='manual' && action==='wave next') {
-        // Só antecipar o avanço ordinário em base conferida. A operação sob
-        // exclusão continua responsável pela decisão e pelo diagnóstico.
-        try {
-          // A candidata global pode perder o vínculo Git sem alterar o inventário.
-          const global=separate(s) && s.trees.find(tree=>tree.id==='global');
-          publish=!correcting(s) && verifyIdle(s,global);
-          // checkBase atribui origin. Preservar o snapshot confirmado.
-          if (publish && separate(s)) checkBase({...s});
-        }
-        catch { publish=false; }
-      }
-      if (publish) await observer.publish(snapshot,current,{allowed:()=>policy.mode(s)!=='manual',remaining:wait.remaining});
+      // A ação elegível ainda pode ser vetada pelo despacho. Em condução
+      // automática, aguardar a geração resultante ou a pausa confirmada.
+      if (!observer.automatic || mode==='manual' || action!=='wave next')
+        await observer.publish(snapshot,current,{allowed:()=>policy.mode(s)!=='manual',remaining:wait.remaining});
       if (mode!=='manual') mode=policy.mode(s);
     }
     if (signal.aborted) return interrupt(run,snapshot,policy);
@@ -378,7 +368,12 @@ export async function conduct(run,snapshot,signal,observer) {
       if (action==='blocked' || action==='request') return pause(run,snapshot,current);
       return outcome(snapshot,current,polling?'waiting_execution':'waiting_decision','MANUAL');
     }
-    if (!polling && recovery && mode!=='recover') return pause(run,snapshot,current);
+    if (!polling && recovery && mode!=='recover') {
+      const result=pause(run,snapshot,current);
+      if (observer?.automatic && action==='wave next')
+        await observer.publish(snapshot,current,{blocked:result});
+      return result;
+    }
     let held,written;
     try {
       if (polling && poll?.version===version) {

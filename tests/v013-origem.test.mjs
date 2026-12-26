@@ -98,3 +98,42 @@ for (const mode of ['advance', 'recover']) {
     }
   });
 }
+
+for (const mode of ['advance', 'recover']) {
+  test('Vínculo ausente na fatia impede anunciar GREEN antes do despacho em ' + mode, t => {
+    const c = coordinator(t, mode, 2);
+    const { f, invoke, run, binding } = c;
+    f.mock.panel = { runId: f.runId };
+    f.env.PATH = [f.env.PATH, process.env.PATH].join(delimiter);
+    f.config.autonomy = mode;
+    disposable(f);
+    f.begin();
+    worktreeBatch(f, 'RED', ['filtro', 'ordem']);
+    c.pin();
+    const before = reader(f).read();
+    const { trees, baseline, current } = before.value;
+    const slice = trees.find(tree => tree.id === 'filtro');
+    const metadata = join(slice.cwd, '.git');
+    const held = join(f.dir, 'vinculo-fatia');
+    const starts = f.starts();
+    assert.equal(view(before).nextAction, 'wave next');
+    renameSync(metadata, held);
+    try {
+      assert.equal(inventory(f.root).digest, baseline.digest);
+      assert.equal(inventory(trees.find(tree => tree.id === 'global').cwd).digest, current.digest);
+      assert.equal(inventory(slice.cwd).digest, slice.current.digest);
+      const { result, commands, writes } = invoke(run('resume'), binding, 'lost');
+      const after = reader(f).read();
+      const { status, reason, generation, remaining } = result.body.result;
+      assert.deepEqual([result.code, status, reason, generation, remaining],
+        [1, 'blocked', 'WORKTREE_BASE_MISMATCH', after.version, view(before).remaining]);
+      assert.deepEqual(f.starts(), starts);
+      assert.deepEqual(commands, ['show', 'ticket']);
+      assert.equal(writes.length, 1);
+      assert.doesNotMatch(writes[0], /wave next|avan[cç]|promov|promote/i);
+      assert.match(writes[0], /bloqueio.*coordena.*reconcili.*retom/i);
+    } finally {
+      renameSync(held, metadata);
+    }
+  });
+}

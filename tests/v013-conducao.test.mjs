@@ -448,3 +448,39 @@ test('Retomada automática divergente com resposta perdida nunca recomenda avan�
     assert.match(line, /retom|resume/i);
   }
 });
+
+test('Pausa em advance após coleta da repetição de RED libera a vaga no ticket', t => {
+  const c = coordinator(t, 'advance');
+  const { f, invoke, run } = c;
+  f.mock.panel = { runId: f.runId };
+  f.config.autonomy = 'advance';
+  f.begin();
+  f.wave('next');
+  f.reply(latest(f, 'RED'), 'BLOCKED');
+  assert.equal(f.wave('resume').nextAction, 'request');
+  f.mock.revokeOnIntent = { ...f.config, restrictions: { ...f.config.restrictions, allowedTargets: ['alto'] } };
+  assert.equal(f.run('request', 'RED', 'slice', 'Rever o teste').code, 1);
+  delete f.mock.revokeOnIntent;
+  const absent = latest(f, 'RED');
+  assert.equal(absent.state, 'absent');
+  put(f.configFile, f.config);
+  assert.equal(f.run('retry-absent', absent.assignmentId).code, 0);
+  c.pin();
+  const red = latest(f, 'RED');
+  propose(f, red, assertion(f, red.sliceId));
+  const first = invoke(run('resume'));
+  const saved = reader(f).read();
+  const { status, reason, remaining, generation } = first.result.body.result;
+  assert.deepEqual([status, reason, remaining, generation, view(saved).occupied],
+    ['blocked', 'RECOVERY_REQUIRED', 17, saved.version, 0]);
+  const again = invoke(run('resume'));
+  const local = invoke(run('resume'), null);
+  assert.deepEqual(again.result, local.result);
+  assert.deepEqual(reader(f).read(), saved);
+  assert.equal(f.starts().length, 2);
+  assert.match(first.writes[0], /RED ativa/i);
+  const final = first.writes.at(-1);
+  assert.match(final, /0\/3 vagas.*saldo 17.*bloqueio.*coordena/i);
+  assert.doesNotMatch(final, /RED ativa|wave next|avan[cç]/i);
+  assert.deepEqual(again.writes, [final]);
+});
