@@ -47,3 +47,5 @@
 - 2026-12-26 [P1] Alcance anterior do delta: conservar as relações necessárias para localizar consumidores removidos mesmo quando o provedor alterado não era uma semente. (arquivo: core/impact-coverage.mjs)
 - 2026-12-26 [P1] Unicidade de símbolos: conferir declarações var em blocos antes de concluir que há um único provedor. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Orientação de esclarecimento: priorizar o responsável e a ação da classificação confirmada diante de uma lacuna de requisitos na validação. (arquivo: core/progress-projection.mjs)
+- 2026-12-26 [P1] Declaração contratual alterada: conferir origem e alcance transitivo quando apenas o arquivo que declara o vínculo muda. (arquivo: core/impact-coverage.mjs)
+- 2026-12-26 [P1] Duração opcional do ticket: conferir com e sem etapa os formatos reais do Progress que omitem a duração, preservando a reserva exata. (arquivo: adapters/progress.mjs)
