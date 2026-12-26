@@ -61,3 +61,4 @@
 - 2026-12-26 [P1] Expressão regular após importação: impedir que o conteúdo do literal após um especificador sem ponto e vírgula declare símbolos. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Projeção após veto: vincular a recusa à última gravação própria e conferir saldo e orientação sem publicar a decisão sobre um vencedor concorrente. (arquivo: core/factory-run.mjs)
 - 2026-12-26 [P1] Fronteira de expressão regular: separar instruções sem operando de acessos a propriedades e conferir saltos rotulados após uma quebra de linha. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Declarações aninhadas: reconhecer o fim de um declarador em cada profundidade sem atribuir nomes locais ao módulo nem ler chaves de uma expressão regular como código. (arquivo: core/impact.mjs)
