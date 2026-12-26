@@ -81,7 +81,7 @@ export function progressObserver(run,binding,{opening,warnings,signal}={}) {
   if (!binding) return;
   const automatic=binding.version===2;
   if (!automatic && !warnings) return;
-  let options,destination,previous,confirmed,decisionIntegrity,unavailable=false;
+  let options,destination,previous,confirmed,decision,unavailable=false;
   if (automatic) {
     try {
       ensure(binding.root===run.projectRoot && binding.runId===run.runId);
@@ -105,7 +105,7 @@ export function progressObserver(run,binding,{opening,warnings,signal}={}) {
       snapshot??=run.read();
       let projectionOptions=options;
       if (blocked) {
-        if (snapshot.value.integrity!==decisionIntegrity) return;
+        if (snapshot.version!==decision?.version || snapshot.value.integrity!==decision.integrity) return;
         ensure(automatic && blocked.status==='blocked' && blocked.owner===coordinator &&
           blocked.nextAction==='resume' && blocked.runId===snapshot.value.runId &&
           blocked.generation===snapshot.version && blocked.phase===snapshot.value.phase);
@@ -145,7 +145,7 @@ export function progressObserver(run,binding,{opening,warnings,signal}={}) {
     }
   }
   function track(snapshot) {
-    decisionIntegrity=snapshot.value.integrity;
+    decision={version:snapshot.version,integrity:snapshot.value.integrity};
   }
   return {automatic,publish,track};
 }
@@ -376,7 +376,7 @@ export async function conduct(run,snapshot,signal,observer) {
       return outcome(snapshot,current,polling?'waiting_execution':'waiting_decision','MANUAL');
     }
     if (!polling && recovery && mode!=='recover') return pause(run,snapshot,current);
-    let held;
+    let held,written;
     try {
       if (polling && poll?.version===version) {
         const ms=wait.interval(s,current,poll.observed);
@@ -390,6 +390,15 @@ export async function conduct(run,snapshot,signal,observer) {
       else wait.check();
       const result=await exclusive(run,ctx=>{
         held=ctx;
+        if (observer?.automatic) {
+          // refresh pode adotar uma geração concorrente. Guardar só a identidade do próprio save.
+          const save=ctx.save;
+          ctx.save=(...args)=>{
+            const result=save.apply(ctx,args);
+            written={version:ctx.version,value:{integrity:ctx.state.integrity}};
+            return result;
+          };
+        }
         return step(ctx,policy,recovery,action,wait);
       },true,snapshot);
       snapshot=run.read();
@@ -397,6 +406,7 @@ export async function conduct(run,snapshot,signal,observer) {
       if (result.observed) poll=result;
       else if (result.version===version) return pause(run,snapshot,current);
     } catch (error) {
+      if (written) observer.track(written);
       if (signal.aborted) return interrupt(run,run.read(),policy);
       if (error===wait.expired) {
         snapshot=run.read();

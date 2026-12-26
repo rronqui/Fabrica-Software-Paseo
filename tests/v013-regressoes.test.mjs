@@ -438,3 +438,36 @@ test('Vírgula de expressão após fim de declaração não transforma uso em de
     assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
   }
 });
+
+test('Uma declaração sem inicializador não inclui a expressão da linha seguinte', t => {
+  const root = project(t, { [form]: "import './api.mjs';" });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Math' }] };
+  for (const kind of ['let', 'var']) {
+    for (const list of ['taxa,\n Math', 'taxa\n, Math', 'taxa\n = 8, Math']) {
+      write(root, api, 'export ' + kind + ' ' + list + ';');
+      assert.deepEqual(mapImpact(root, request).impacts.map(i => i.via), [api]);
+    }
+    for (const expression of ['(taxa = 8)', '[taxa]', '+taxa']) {
+      write(root, api, 'export ' + kind + ' taxa\n' + expression + ', Math.round(taxa);');
+      const result = mapImpact(root, request);
+      assert.ok(result.partial && result.gaps.length, expression);
+      assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
+    }
+  }
+});
+
+test('Expressão regular depois de import ou declaração sem inicializador não declara símbolos', t => {
+  const root = project(t, { [form]: "import './api.mjs';", 'base.mjs': '' });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  for (const statement of [
+    "import './base.mjs'", "import {} from './base.mjs'", "export * from './base.mjs'",
+    'export let taxa', 'var taxa, outro'
+  ]) {
+    for (const end of [';', '', ' /* fim */']) {
+      write(root, api, statement + end + "\n/const Cliente/.test('x');");
+      const result = mapImpact(root, request);
+      assert.ok(result.partial && result.gaps.length, statement + end);
+      assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
+    }
+  }
+});

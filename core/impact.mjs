@@ -254,7 +254,7 @@ function* tokens(source) {
   const name = /[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*/uy;
   // In 1..toString() only the first dot belongs to the decimal literal.
   const decimal = /(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?/y;
-  let at = 0, line = 1, lastLine = 1, lineBreak = false;
+  let at = 0, line = 1, lastLine = 1, lineBreak = false, prior;
   function take() {
     lastLine = line;
     const c = src[at++];
@@ -320,7 +320,10 @@ function* tokens(source) {
         previous = '#template';
         continue;
       }
-      if (value === '/' && literalPrefix.has(previous)) {
+      // moduleEdges marks static specifiers and bare bindings before requesting
+      // the next token. Neither can be the dividend across a line break.
+      if (value === '/' && lineBreak && prior?.declarator === 'uncertain') throw uncertain;
+      if (value === '/' && (literalPrefix.has(previous) || lineBreak && (prior?.specifier || prior?.declarator))) {
         quoted('/');
         while (/[A-Za-z]/.test(src[at] ?? '')) at++;
         value = '#regex';
@@ -373,6 +376,7 @@ function* tokens(source) {
     for (const token of scan(0)) {
       token.breakBefore = lineBreak;
       lineBreak = false;
+      prior = token;
       yield token;
     }
   } catch (err) {
@@ -432,8 +436,9 @@ function moduleEdges(source, modules, symbols, edge, gap) {
       }
       if (!accept('from')) throw uncertain;
     }
-    const spec = accept('#string');
-    if (!spec) throw uncertain;
+    if (current?.value !== '#string') throw uncertain;
+    current.specifier = true;
+    const spec = next();
     const file = spec.raw;
     const literal = /^\.\.?\//.test(file) && !/[\\%?#\x00-\x1f]/.test(file) && /\.m?js$/.test(file);
     const provider = literal && path.posix.join(path.posix.dirname(consumer), file);
@@ -462,6 +467,8 @@ function moduleEdges(source, modules, symbols, edge, gap) {
     // case we cannot prove uniqueness, even if another module defines it.
     const depth = stack.length;
     if (patternDepth !== undefined && depth > patternDepth) symbols.delete(value);
+    // Only an initializer or another declarator can continue a bare binding.
+    if (token.declarator && !['=', ','].includes(current?.value)) declarations.delete(depth);
     if (value === ';' || !depth && previous !== '.' && value === 'export') declarations.delete(depth);
     // After a possible statement boundary a comma may be an expression
     // operator. Never use it to prove a unique binding in a previous list.
@@ -482,6 +489,7 @@ function moduleEdges(source, modules, symbols, edge, gap) {
       // depth, but don't infer the enclosing function or a unique owner.
       if (!depth && declaration) uncertainList = false;
       declarations.add(depth);
+      if (!depth && word.test(current?.value ?? '')) current.declarator = uncertainList ? 'uncertain' : 'binding';
       if (pattern) patternDepth ??= depth;
       else if (depth || uncertainList) symbols.delete(current?.value);
       else symbols.get(current?.value)?.add(consumer);

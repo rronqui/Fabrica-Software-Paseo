@@ -309,7 +309,10 @@ function advance(t) {
   const stopped = c.invoke(c.open);
   assert.equal(stopped.result.body.result.remaining, 19);
   assert.deepEqual([f.starts().length, f.state().jobs.length], [0, 1]);
-  assert.ok(stopped.writes.length);
+  const last = stopped.writes.at(-1);
+  assert.match(last, /saldo 19/);
+  assert.match(last, /reconcili|retom/i);
+  assert.doesNotMatch(last, /avançar|wave next/i);
   delete f.mock.revokeOnIntent;
   c.pin();
   const snapshot = reader(f).read();
