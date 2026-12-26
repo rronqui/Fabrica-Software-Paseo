@@ -473,7 +473,7 @@ function moduleEdges(source, modules, symbols, edge, gap) {
   const stack = [];
   const close = new Map([['(', ')'], ['[', ']'], ['{', '}']]);
   const declarations = new Map();
-  let previous, patternDepth, asyncDeclaration;
+  let previous, patternDepth, asyncPosition;
   while (current) {
     const token = next();
     const { value, row } = token;
@@ -533,11 +533,13 @@ function moduleEdges(source, modules, symbols, edge, gap) {
         else if (depth || kind === 'uncertain') symbols.delete(current?.value);
       }
     } else if (!depth && previous !== '.') {
-      // Named expressions (including the operand of extends) do not bind
-      // their name in the surrounding module.
+      // Only a proven operand can safely be ignored. A possible declaration
+      // (e.g. after do…while on the same line) invalidates uniqueness.
+      const operand = literalPrefix.has(previous);
       const start = !previous || [';', '}', 'export', 'default'].includes(previous) ||
-        token.breakBefore && !literalPrefix.has(previous);
-      if (value === 'async') asyncDeclaration = start;
+        token.breakBefore && !operand;
+      const position = start ? 'declaration' : operand ? 'expression' : 'uncertain';
+      if (value === 'async') asyncPosition = position;
       if (value === 'import' && current?.value !== '.' ||
           value === 'export' && ['*', '{'].includes(current?.value)) {
         declarations.delete(depth);
@@ -550,9 +552,10 @@ function moduleEdges(source, modules, symbols, edge, gap) {
         }
       } else if (value === 'class' || value === 'function') {
         if (value === 'function') accept('*');
-        if (start || value === 'function' && previous === 'async' && asyncDeclaration)
-          symbols.get(current?.value)?.add(consumer);
-        else if (token.breakBefore) symbols.delete(current?.value);
+        const asyncFunction = value === 'function' && previous === 'async' && !token.breakBefore;
+        const context = asyncFunction ? asyncPosition : position;
+        if (context === 'declaration') symbols.get(current?.value)?.add(consumer);
+        else if (context !== 'expression') symbols.delete(current?.value);
       }
     }
     if (close.has(value)) {

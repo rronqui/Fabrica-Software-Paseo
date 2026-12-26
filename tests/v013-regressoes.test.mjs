@@ -566,3 +566,23 @@ test('Corpo de seta encerra a lista antes de uma nova expressão, mas admite out
     }
   }
 });
+
+test('Declaração possível após do…while impede provar um fornecedor único', t => {
+  const root = project(t, {
+    [api]: 'export class Cliente {}',
+    [form]: "import { Cliente } from './api.mjs';",
+    'lista.mjs': "import './outro.mjs';"
+  });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  for (const declaration of ['class Cliente {}', 'function Cliente() {}',
+    'function* Cliente() {}', 'async function Cliente() {}']) {
+    write(root, 'outro.mjs', 'do {} while (false) ' + declaration + ' export { Cliente };');
+    const result = mapImpact(root, request);
+    assert.ok(result.partial && result.gaps.some(g => g.component === 'Cliente'), declaration);
+    assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'), declaration);
+    write(root, 'outro.mjs', 'const local =\n' + declaration + ';');
+    const unique = mapImpact(root, request);
+    assert.equal(unique.partial, false, declaration);
+    assert.deepEqual(unique.impacts.map(i => [i.component, i.via]), [[form, api]]);
+  }
+});
