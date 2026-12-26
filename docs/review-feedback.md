@@ -72,3 +72,4 @@
 - 2026-12-26 [P1] Antecipação do despacho: em condução automática, aguardar a confirmação da operação antes de orientar avanço, inclusive na reutilização de uma árvore de fatia. (arquivo: core/factory-run.mjs)
 - 2026-12-26 [P1] Recusa de onda manual: vincular o bloqueio da árvore à própria gravação e orientar reconciliação no ticket sem atribuir a recusa a uma geração concorrente. (arquivo: core/factory-cli.mjs)
 - 2026-12-26 [P1] Repetição manual sem mudança de geração: conferir o vínculo ao retomar e associar a recusa à leitura protegida mesmo quando não há nova gravação. (arquivo: core/factory-cli.mjs)
+- 2026-12-26 [P1] Divergência de inventário: conferir a base e as árvores da onda com as verificações da execução antes de recomendar avanço na retomada manual. (arquivo: core/factory-run.mjs)
