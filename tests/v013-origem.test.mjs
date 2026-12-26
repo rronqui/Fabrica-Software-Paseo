@@ -148,8 +148,30 @@ for (const [mode, reply] of [
       assert.equal(writes.length, 1);
       assert.doesNotMatch(writes[0], /wave next|avan[cç]|promov|promote/i);
       assert.match(writes[0], /bloqueio.*coordena.*reconcili.*retom/i);
+      if (manual) {
+        // Laudo local inalterado, mesmo com o painel ativo e a árvore ainda sem vínculo.
+        const resumed = invoke(run('resume'));
+        const again = invoke(c.wave('next'), binding, reply);
+        assert.deepEqual(resumed.result, invoke(run('resume'), null).result);
+        assert.deepEqual(again.result, result);
+        assert.deepEqual(reader(f).read(), after);
+        assert.deepEqual(f.starts(), starts);
+        assert.deepEqual({ resume: resumed.writes, next: again.writes }, { resume: writes, next: writes });
+        if (reply === 'ok') {
+          const race = invoke(c.wave('next'), binding, 'race');
+          assert.deepEqual(race.result, result);
+          assert.deepEqual(race.commands, ['show']);
+          assert.deepEqual(race.writes, []);
+          assert.equal(reader(f).read().version, generation + 1);
+        }
+      }
     } finally {
       renameSync(held, metadata);
+    }
+    if (mode === 'manual') {
+      const restored = invoke(run('resume'));
+      assert.match(restored.writes[0], /avan[cç]ar .*wave next/i);
+      assert.deepEqual(f.starts(), starts);
     }
   });
 }

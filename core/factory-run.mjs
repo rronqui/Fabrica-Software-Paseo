@@ -15,6 +15,7 @@ import { livePolicy } from './factory-plan.mjs';
 import { active, last } from './factory-scheduler.mjs';
 import { blockingTarget, confirmedFailure, failureClass } from './factory-recovery.mjs';
 import { collectWave, next, request, resume, retryAbsent, retryGlobal, view } from './factory-wave.mjs';
+import { separate, verifyBinding } from './factory-worktree.mjs';
 
 const decisions={
   answer:['REQUIREMENT_OPEN','requirements-reader'],
@@ -328,6 +329,20 @@ function verifyIdle(s) {
   return true;
 }
 
+// Na retomada manual, conferir só os vínculos já registrados, sem preparar árvores.
+function manualWaveBlock(snapshot,current) {
+  const {value:s}=snapshot;
+  if (!separate(s)) return;
+  const wave=s.waves.find(w=>!w.integrated);
+  try {
+    if (s.origin) verifyBinding({cwd:s.root,binding:s.origin});
+    for (const tree of s.trees)
+      if (tree.id==='global' || wave?.ids.includes(tree.id)) verifyBinding(tree);
+  } catch {
+    return outcome(snapshot,current,'blocked','WORKTREE_BASE_MISMATCH',coordinator,'resume');
+  }
+}
+
 export async function conduct(run,snapshot,signal,observer) {
   const policy=authority(signal);
   try { verifySliceBase(snapshot.value); }
@@ -350,8 +365,11 @@ export async function conduct(run,snapshot,signal,observer) {
     if (observer && (observer.automatic || mode!=='manual')) {
       // A ação elegível ainda pode ser vetada pelo despacho. Em condução
       // automática, aguardar a geração resultante ou a pausa confirmada.
-      if (!observer.automatic || mode==='manual' || action!=='wave next')
-        await observer.publish(snapshot,current,{allowed:()=>policy.mode(s)!=='manual',remaining:wait.remaining});
+      const advance=observer.automatic && action==='wave next';
+      if (!advance || mode==='manual') {
+        const blocked=advance?manualWaveBlock(snapshot,current):undefined;
+        await observer.publish(snapshot,current,{allowed:()=>policy.mode(s)!=='manual',remaining:wait.remaining,blocked});
+      }
       if (mode!=='manual') mode=policy.mode(s);
     }
     if (signal.aborted) return interrupt(run,snapshot,policy);
