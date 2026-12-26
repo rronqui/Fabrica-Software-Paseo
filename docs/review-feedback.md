@@ -57,3 +57,6 @@
 - 2026-12-26 [P1] Linha parcial de ticket: validar estado e nome de cada linha contada antes de confirmar a reserva no painel. (arquivo: adapters/progress.mjs)
 - 2026-12-26 [P1] Identificadores privados: tratar o nome com cerquilha como operando único antes de classificar divisão ou expressão regular. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Fim de declaração: não atribuir um símbolo por uma vírgula de expressão quando a declaração anterior pode ter terminado na quebra de linha. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Declaração sem inicializador: conferir a continuação válida do nome antes de tratar uma vírgula posterior como declarador. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Expressão regular após importação: impedir que o conteúdo do literal após um especificador sem ponto e vírgula declare símbolos. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Projeção após veto: vincular a recusa à última gravação própria e conferir saldo e orientação sem publicar a decisão sobre um vencedor concorrente. (arquivo: core/factory-run.mjs)
