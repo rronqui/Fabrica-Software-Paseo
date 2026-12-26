@@ -462,8 +462,8 @@ function moduleEdges(source, modules, symbols, edge, gap) {
 
   const stack = [];
   const close = new Map([['(', ')'], ['[', ']'], ['{', '}']]);
-  const declarations = new Set();
-  let previous, patternDepth, uncertainList;
+  const declarations = new Map();
+  let previous, patternDepth;
   while (current) {
     const token = next();
     const { value, row } = token;
@@ -480,27 +480,31 @@ function moduleEdges(source, modules, symbols, edge, gap) {
     if (value === ';' || !depth && previous !== '.' && value === 'export') declarations.delete(depth);
     // After a possible statement boundary a comma may be an expression
     // operator. Never use it to prove a unique binding in a previous list.
-    if (!depth && token.breakBefore && declarations.has(0) &&
+    if (token.breakBefore && declarations.has(depth) &&
         (word.test(previous) || previous.startsWith('#') || [')', ']', '}', '++', '--'].includes(previous)) &&
         (word.test(value) || value.startsWith('#') || ['{', '!', '~', '++', '--'].includes(value)))
-      uncertainList = true;
+      declarations.set(depth, 'uncertain');
     const pattern = current?.value === '{' || current?.value === '[';
     const declaration = depth
-      ? value === 'var' && (pattern || word.test(current?.value ?? ''))
+      ? (value === 'var' || value === 'let') && (pattern || word.test(current?.value ?? ''))
       : ['const', 'let', 'var'].includes(value);
     if (value === 'import' && previous !== '.' && current?.value === '(') {
       pending(row, 'Importação dinâmica');
     } else if (value === 'require' && current?.value === '(') {
       pending(row, 'Carregamento CommonJS');
     } else if (previous !== '.' && (declaration || value === ',' && declarations.has(depth))) {
-      // A block var can bind at module scope. Track commas at its own
-      // depth, but don't infer the enclosing function or a unique owner.
-      if (!depth && declaration) uncertainList = false;
-      declarations.add(depth);
-      if (!depth && word.test(current?.value ?? '')) current.declarator = uncertainList ? 'uncertain' : 'binding';
-      if (pattern) patternDepth ??= depth;
-      else if (depth || uncertainList) symbols.delete(current?.value);
-      else symbols.get(current?.value)?.add(consumer);
+      // Every bare binding affects the next slash, even inside a function.
+      // Only module declarations prove ownership. A nested var can still
+      // shadow a candidate at module scope, whereas a nested let cannot.
+      if (declaration) declarations.set(depth, value);
+      const kind = declarations.get(depth);
+      if (word.test(current?.value ?? ''))
+        current.declarator = kind === 'uncertain' ? 'uncertain' : 'binding';
+      if (!depth || kind !== 'let') {
+        if (pattern) patternDepth ??= depth;
+        else if (depth || kind === 'uncertain') symbols.delete(current?.value);
+        else symbols.get(current?.value)?.add(consumer);
+      }
     } else if (!depth && previous !== '.') {
       if (value === 'import' && current?.value !== '.' ||
           value === 'export' && ['*', '{'].includes(current?.value)) {

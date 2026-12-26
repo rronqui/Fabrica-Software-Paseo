@@ -494,3 +494,17 @@ test('Expressão regular depois de uma instrução não cria provedor nem depend
     assert.deepEqual(mapImpact(root, request).impacts.map(i => i.via), [api]);
   }
 });
+
+test('Declarações aninhadas não expõem símbolos do corpo de uma regex ao módulo', t => {
+  const root = project(t, { [form]: "import './api.mjs';" });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  for (const binding of ['let m', 'var m', 'let a = 1, m', 'var a, m']) {
+    write(root, api, 'function ler(s) { ' + binding + '\n/} class Cliente { campo/.test(s) }');
+    const missing = mapImpact(root, request);
+    assert.ok(missing.partial && !missing.impacts.some(i => i.certainty === 'confirmed'), binding);
+  }
+  write(root, api, 'function ler() { let Cliente = 6, m = Cliente\n/ 2; } export const Cliente = 1;');
+  const real = mapImpact(root, request);
+  assert.equal(real.partial, false);
+  assert.deepEqual(real.impacts.map(i => i.via), [api]);
+});
