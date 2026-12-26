@@ -13,7 +13,7 @@ import { context } from './factory-dispatch.mjs';
 import { candidate, exclusive, verifyPrefix } from './factory-journal.mjs';
 import { livePolicy } from './factory-plan.mjs';
 import { active, last } from './factory-scheduler.mjs';
-import { checkBase, separate } from './factory-worktree.mjs';
+import { checkBase, separate, verifyTree } from './factory-worktree.mjs';
 import { blockingTarget, confirmedFailure, failureClass } from './factory-recovery.mjs';
 import { collectWave, next, request, resume, retryAbsent, retryGlobal, view } from './factory-wave.mjs';
 
@@ -319,11 +319,12 @@ async function interrupt(run,snapshot,policy) {
   return outcome(snapshot,view(snapshot),'interrupted','INTERRUPTED',coordinator,'resume');
 }
 
-function verifyIdle(s) {
+function verifyIdle(s,tree) {
   verifyPrefix(s);
   const draft=last(s,'draft');
   if (draft?.state==='completed' && !draft.processed) return false;
-  ensure(inventory(candidate(s)).digest===s.current.digest,'INTEGRATION_CONFLICT');
+  const current=tree ? verifyTree(tree) : inventory(candidate(s));
+  ensure(current.digest===s.current.digest,'INTEGRATION_CONFLICT');
   return true;
 }
 
@@ -352,7 +353,9 @@ export async function conduct(run,snapshot,signal,observer) {
         // Só antecipar o avanço ordinário em base conferida. A operação sob
         // exclusão continua responsável pela decisão e pelo diagnóstico.
         try {
-          publish=!correcting(s) && verifyIdle(s);
+          // A candidata global pode perder o vínculo Git sem alterar o inventário.
+          const global=separate(s) && s.trees.find(tree=>tree.id==='global');
+          publish=!correcting(s) && verifyIdle(s,global);
           // checkBase atribui origin. Preservar o snapshot confirmado.
           if (publish && separate(s)) checkBase({...s});
         }
