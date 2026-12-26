@@ -200,6 +200,16 @@ function nextStep(value, { nextAction }, chain, block) {
         decision.pauseReason === 'EVIDENCE_REQUIRED' && decision.owner === 'requirements-reader' &&
         decision.action === 'clarify')
       return 'Bloqueio · leitor de requisitos deve esclarecer a evidência';
+    if (decision?.action === 'request' && decision.pauseReason === null) {
+      let role;
+      if (decision.cause === 'assertion' && decision.origin === 'CODIGO' && decision.owner === 'implementer')
+        role = 'GREEN';
+      if (decision.cause === 'invalid_test' && decision.origin === 'TESTE' && decision.owner === 'test-author')
+        role = 'RED';
+      if (role) return nextAction === 'request' && !value.finished
+        ? 'Bloqueio · coordenação avalia request para ' + role
+        : 'Bloqueio · ' + role + ' · coordenação reconcilia';
+    }
   }
   if (value.phase === 'promotion' && value.pending.length)
     return 'Transferência pendente · operador retoma (wave resume)';

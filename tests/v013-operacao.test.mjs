@@ -505,3 +505,39 @@ test('Revisão e validação recebem a cobertura da candidata sem divulgar memó
   assert.match(writes[0], /esclarec|clarify/i);
   assert.doesNotMatch(writes[0], /request|privad[oa]|exportador|violeta/i);
 });
+
+for (const [origin, owner, role, path] of [
+  ['CODIGO', 'implementer', 'GREEN', 'filtro.mjs'],
+  ['TESTE', 'test-author', 'RED', 'filtro.test.mjs']
+]) {
+  test('Responsável pela correção no painel coincide com a retomada manual de ' + role, t => {
+    const f = fixture(t);
+    const [job] = sharedGreen(f);
+    propose(f, job, green);
+    f.wave('resume');
+    f.wave('next');
+    for (const key of ['review-technical', 'review-requirements'])
+      f.reply(phase(f, key)[0], 'PASS', { findings: [] });
+    f.wave('resume');
+    f.wave('next');
+    const [validator] = phase(f, 'validate');
+    const evidence = 'Diagnóstico privado';
+    const gates = Object.fromEntries(gateNames.map(key => [key, { status: 'PASS', evidence }]));
+    gates.contract = { status: 'FAIL', origin, evidence };
+    f.reply(validator, 'FAIL', { gates, findings: [{ priority: 1, file_path: path, title: evidence,
+      body: evidence, confidence: 1, line_start: 1, line_end: 1 }] });
+    assert.equal(collect(f, validator).code, 0);
+    const panel = attachPanel(f);
+    panel.pin();
+    const before = snapshot(f);
+    const starts = f.starts();
+    const { result, writes } = panel.invoke(panel.run('resume'));
+    assert.equal(result.body.result.owner, owner);
+    assert.equal(result.body.result.generation, before.version);
+    assert.deepEqual(f.starts(), starts);
+    assert.equal(writes.length, 1);
+    assert.doesNotMatch(writes[0], /privado|filtro/i);
+    assert.ok(writes[0].includes(role), writes[0]);
+    assert.match(writes[0], /request/);
+  });
+}

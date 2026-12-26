@@ -132,7 +132,7 @@ function reservationDetail(stdout, { panelRoot, title, ticket, marker }) {
   for (const raw of lines.slice(index + 1)) {
     const line = raw.trimStart();
     const spaces = raw.length - line.length;
-    const count = /^(\d+) of (\d+) tickets? done$/.exec(line);
+    const count = /^(\d+) of (\d+) (?:tickets?|etapas?) done$/.exec(line);
     if (count) {
       if (ids.size || total !== undefined || Number(count[1]) >= Number(count[2])) throw Error(unavailable);
       total = Number(count[2]);

@@ -474,3 +474,16 @@ test('Somente o ticket comprovadamente vinculado à demanda no painel do coorden
     assert.notDeepEqual(identity(target[which]), target[which + 'Id']);
   }
 });
+
+test('Contagem de etapas impede atualizar uma reserva em resposta truncada', async t => {
+  const { root, home } = fixture(t);
+  const source = wave(root);
+  const { result } = project(source);
+  const binding = reserve(source, home);
+  for (const state of ['Working', 'Working, Etapa stage']) {
+    const partial = header(home) + '0 of 2 etapas done\n  T01  ' + state + '  ' + name;
+    const mock = transport(() => partial);
+    await progressDestination(binding, mock.send).upsert(result);
+    assert.deepEqual(mock.args(), [['show']], state);
+  }
+});

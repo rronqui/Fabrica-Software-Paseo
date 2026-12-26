@@ -376,3 +376,20 @@ test('Declaração var em bloco não permite confirmar provedor homônimo como �
     assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
   }
 });
+
+test('Divisão após propriedade não oculta homônimo em outro declarador', t => {
+  const root = project(t, {
+    [api]: 'export const Cliente = {};',
+    [form]: "import { Cliente } from './api.mjs';",
+    'lista.mjs': "import { Cliente } from './outro.mjs';"
+  });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  for (const property of ['default', 'return']) {
+    write(root, 'outro.mjs', 'const cfg = {' + property + ': 8}; export const taxa = cfg.' +
+      property + ' / 2, Cliente = 6 / 2;');
+    const result = mapImpact(root, request);
+    assert.equal(result.partial, true, property);
+    assert.ok(result.gaps.some(g => g.reason && g.action));
+    assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
+  }
+});

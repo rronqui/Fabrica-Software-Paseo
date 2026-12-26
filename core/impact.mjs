@@ -244,7 +244,7 @@ function evidence(r, sources, edge, gap) {
 // Stream tokens instead of keeping a syntax tree. Stop at a lexical ambiguity:
 // resuming inside a literal could turn its contents into a spurious import.
 const word = /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u;
-const literalPrefix = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '+', '-', '*', '/',
+const literalPrefix = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '+', '-', '*', '/', '...',
   '%', '&', '|', '^', '~', '<', '>', 'return', 'throw', 'yield', 'await', 'case', 'void',
   'typeof', 'delete', 'in', 'instanceof', 'of', 'default', 'else', 'do']);
 const uncertain = Symbol('uncertain');
@@ -333,13 +333,17 @@ function* tokens(source) {
         if (match) {
           value = match[0];
           at = name.lastIndex;
+        } else if (value === '.' && src.startsWith('..', at)) {
+          value = '...';
+          at += 2;
         } else if (decimal.test(src)) {
           value = '#number';
           at = decimal.lastIndex;
         } else if ((value === '+' || value === '-') && src[at] === value) value += take();
       }
       yield { value, row };
-      previous = value;
+      // A keyword after member access ends an expression, even in cfg?.default / 2.
+      previous = previous === '.' && word.test(value) ? '#property' : value;
     }
     if (depth) throw uncertain;
   }
