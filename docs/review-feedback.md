@@ -71,3 +71,4 @@
 - 2026-12-26 [P1] Pausa após coleta: comunicar a ocupação e o bloqueio confirmados ao parar uma correção em advance. (arquivo: core/factory-run.mjs)
 - 2026-12-26 [P1] Antecipação do despacho: em condução automática, aguardar a confirmação da operação antes de orientar avanço, inclusive na reutilização de uma árvore de fatia. (arquivo: core/factory-run.mjs)
 - 2026-12-26 [P1] Recusa de onda manual: vincular o bloqueio da árvore à própria gravação e orientar reconciliação no ticket sem atribuir a recusa a uma geração concorrente. (arquivo: core/factory-cli.mjs)
+- 2026-12-26 [P1] Repetição manual sem mudança de geração: conferir o vínculo ao retomar e associar a recusa à leitura protegida mesmo quando não há nova gravação. (arquivo: core/factory-cli.mjs)
