@@ -123,6 +123,10 @@ async function offlinePanel(base) {
 function coordinator(t, autonomy = 'manual', index = 1) {
   const f = fixture(t, index);
   put(f.configFile, { ...f.config, autonomy });
+  return attachPanel(f);
+}
+
+export function attachPanel(f) {
   const panelRoot = join(f.dir, 'painel da coordenação');
   mkdirSync(panelRoot);
   const marker = randomBytes(16).toString('hex');

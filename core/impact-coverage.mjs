@@ -96,6 +96,36 @@ function destinations(plan, request, map, pairs) {
   }
 }
 
+function writablePaths(plan) {
+  const paths = new Set(plan.documents ?? []);
+  for (const slice of planSlices(plan)) {
+    for (const path of [...slice.sources, ...slice.tests]) paths.add(path);
+  }
+  return paths;
+}
+
+function origin(component, via, relation, { path, startLine, endLine }) {
+  return { component, via, relation, path, startLine, endLine };
+}
+
+// Retain one witness per provider/consumer pair in the map's stable order.
+// Different writable providers can reach the same consumer independently.
+function followOrigins(roots, origins, visit) {
+  const reverse = new Map();
+  for (const entry of origins) {
+    if (!reverse.has(entry.via)) reverse.set(entry.via, new Map());
+    const group = reverse.get(entry.via);
+    if (!group.has(entry.component)) group.set(entry.component, entry);
+  }
+  const visited = new Set(roots);
+  for (const provider of visited) {
+    for (const entry of reverse.get(provider)?.values() ?? []) {
+      visit(entry);
+      visited.add(entry.component);
+    }
+  }
+}
+
 function receipt(plan, request, map) {
   check(plan && typeof plan === 'object' && !Object.hasOwn(plan, 'impact') &&
     text(plan.runId) && plan.routing?.version === 2 && text(plan.routing.dataClass) &&
@@ -113,11 +143,16 @@ function receipt(plan, request, map) {
   destinations(plan, request, map, pairs);
   const { project, files, edges, gaps } = map;
   const origins = map.impacts.filter(i => i.certainty === 'confirmed')
-    .map(({ component, via, relation, ref: { path, startLine, endLine } }) =>
-      ({ component, via, relation, path, startLine, endLine }));
+    .map(i => origin(i.component, i.via, i.relation, i.ref));
+  const seeded = byComponent(origins);
+  const additional = edges.filter(e => !seeded.has(e.consumer))
+    .map(e => origin(e.consumer, e.provider, e.relation, e.ref));
+  const deltaOrigins = [];
+  followOrigins([...writablePaths(plan)].sort(), additional, entry => deltaOrigins.push(entry));
   return {
     version: 1, project, request, files, scopeDigest: digest({ scope: request.scope, files }),
-    relationsDigest: digest({ edges, gaps }), origins, planDigest: digest(plan), decisionsDigest: digest(pairs)
+    relationsDigest: digest({ edges, gaps }), origins, ...(deltaOrigins.length && { deltaOrigins }),
+    planDigest: digest(plan), decisionsDigest: digest(pairs)
   };
 }
 
@@ -219,10 +254,7 @@ function confirmedDelta(state, current, plan) {
   check(current.digest === revision && revision === state.current.digest &&
     digest(current.files) === revision && digest(state.baseline.files) === state.baseline.digest);
   const before = state.baseline.files;
-  const allowed = new Set(plan.documents ?? []);
-  for (const slice of planSlices(plan)) {
-    for (const path of [...slice.sources, ...slice.tests]) allowed.add(path);
-  }
+  const allowed = writablePaths(plan);
   const delta = new Set();
   for (const files of [before, current.files]) {
     for (const path of Object.keys(files)) {
@@ -355,6 +387,11 @@ function scan(root, impact, current) {
 function obligations(map, impact, delta) {
   const live = byComponent(map.impacts);
   const prior = byComponent(impact.origins);
+  // Only the actual delta activates historical paths outside the seeds.
+  // A historical witness never substitutes for a candidate reference.
+  followOrigins(delta, impact.deltaOrigins ?? [], entry => {
+    if (!prior.has(entry.component)) prior.set(entry.component, entry);
+  });
   const components = new Set([...prior.keys(), ...live.keys()]);
   const reverse = new Map();
   for (const edge of map.edges) {

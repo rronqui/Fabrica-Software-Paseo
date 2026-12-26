@@ -398,3 +398,29 @@ test('Comparação identifica consumidor sem cobertura no delta da candidata e c
   globalTree(t, ops);
   contractChange(t, ops);
 });
+
+test('Comparação preserva consumidor desligado de provedor alterado fora das sementes', async t => {
+  const ops = await import(moduleURL);
+  const root = project(t, {
+    [api]: files[api],
+    [form]: 'export const mostrar = () => 1;',
+    [exporter]: "import { mostrar } from './form.mjs';",
+    'uso.mjs': "import './export.mjs';",
+    'avulso.mjs': "import './par.mjs';",
+    'par.mjs': 'export const par = true;'
+  });
+  const input = request();
+  input.writes.push(exporter);
+  input.proposedPlan.slices[1].sources.push(exporter);
+  const plan = bind(ops, root, input);
+  const baseline = inventory(root);
+  fs.writeFileSync(join(root, form), files[form]);
+  fs.writeFileSync(join(root, exporter), 'export const exportar = () => 1;');
+  const result = comparison(ops, candidate(root, plan, baseline), [exporter, form]);
+  const removed = item(result, exporter);
+  assert.equal(removed.origin?.via, form);
+  assert.equal(removed.origin.sha256, baseline.files[exporter]);
+  assert.ok(['unknown', 'uncovered'].includes(removed.status));
+  assert.ok(['unknown', 'uncovered'].includes(item(result, 'uso.mjs').status));
+  assert.ok(!result.items.some(i => i.component === 'avulso.mjs'));
+});

@@ -360,3 +360,19 @@ test('Ponto decimal não oculta o provedor da declaração seguinte sem ponto e 
   assert.ok(local.impacts.some(i => i.component === 'lista.mjs' && i.via === 'outro.mjs' &&
     i.certainty === 'confirmed'));
 });
+
+test('Declaração var em bloco não permite confirmar provedor homônimo como único', t => {
+  const root = project(t, {
+    [api]: 'export const Cliente = {};',
+    [form]: "import { Cliente } from './api.mjs';",
+    'lista.mjs': "import { Cliente } from './outro.mjs';"
+  });
+  const request = { version: 1, goal, scope, seeds: [{ symbol: 'Cliente' }] };
+  for (const declaration of ['var Cliente = {}', 'var auxiliar = 0, Cliente = {}']) {
+    write(root, 'outro.mjs', 'if (true) { ' + declaration + '; } export { Cliente };');
+    const result = mapImpact(root, request);
+    assert.equal(result.partial, true, declaration);
+    assert.ok(result.gaps.some(g => g.reason && g.action));
+    assert.ok(!result.impacts.some(i => i.certainty === 'confirmed'));
+  }
+});

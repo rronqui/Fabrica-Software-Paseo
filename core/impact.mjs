@@ -419,7 +419,8 @@ function moduleEdges(source, modules, symbols, edge, gap) {
 
   const stack = [];
   const close = new Map([['(', ')'], ['[', ']'], ['{', '}']]);
-  let previous, variables = false, pattern = false;
+  const declarations = new Set();
+  let previous, patternDepth;
   while (current) {
     const token = next();
     const { value, row } = token;
@@ -429,16 +430,28 @@ function moduleEdges(source, modules, symbols, edge, gap) {
     }
     // A pattern may bind the requested name or only mention it. In that
     // case we cannot prove uniqueness, even if another module defines it.
-    if (pattern && stack.length) symbols.delete(value);
+    const depth = stack.length;
+    if (patternDepth !== undefined && depth > patternDepth) symbols.delete(value);
+    if (value === ';' || value === 'export') declarations.delete(depth);
+    const pattern = current?.value === '{' || current?.value === '[';
+    const declaration = depth
+      ? value === 'var' && (pattern || word.test(current?.value ?? ''))
+      : ['const', 'let', 'var'].includes(value);
     if (value === 'import' && previous !== '.' && current?.value === '(') {
       pending(row, 'Importação dinâmica');
     } else if (value === 'require' && current?.value === '(') {
       pending(row, 'Carregamento CommonJS');
-    } else if (!stack.length && previous !== '.') {
-      if (value === ';' || value === 'export') variables = false;
+    } else if (previous !== '.' && (declaration || value === ',' && declarations.has(depth))) {
+      // A block var can bind at module scope. Track commas at its own
+      // depth, but don't infer the enclosing function or a unique owner.
+      declarations.add(depth);
+      if (pattern) patternDepth ??= depth;
+      else if (depth) symbols.delete(current?.value);
+      else symbols.get(current?.value)?.add(consumer);
+    } else if (!depth && previous !== '.') {
       if (value === 'import' && current?.value !== '.' ||
           value === 'export' && ['*', '{'].includes(current?.value)) {
-        variables = false;
+        declarations.delete(depth);
         try {
           dependency(token);
         } catch (err) {
@@ -446,12 +459,6 @@ function moduleEdges(source, modules, symbols, edge, gap) {
           pending(row, 'Declaração ESM incerta');
           return;
         }
-      } else if (['const', 'let', 'var'].includes(value) || variables && value === ',') {
-        // Only module-level commas separate declarators. Initializers may
-        // themselves contain calls, object literals, arrays and functions.
-        variables = true;
-        pattern = current?.value === '{' || current?.value === '[';
-        if (!pattern) symbols.get(current?.value)?.add(consumer);
       } else if (value === 'class' || value === 'function') {
         if (value === 'function') accept('*');
         symbols.get(current?.value)?.add(consumer);
@@ -463,11 +470,14 @@ function moduleEdges(source, modules, symbols, edge, gap) {
         return;
       }
       stack.push(close.get(value));
-    } else if ([')', ']', '}'].includes(value) && stack.pop() !== value) {
-      pending(row, 'Delimitador inesperado');
-      return;
+    } else if ([')', ']', '}'].includes(value)) {
+      declarations.delete(depth);
+      if (stack.pop() !== value) {
+        pending(row, 'Delimitador inesperado');
+        return;
+      }
+      if (stack.length === patternDepth) patternDepth = undefined;
     }
-    if (!stack.length && (value === '}' || value === ']')) pattern = false;
     previous = value;
   }
   if (stack.length) pending(1, 'Delimitador não fechado');

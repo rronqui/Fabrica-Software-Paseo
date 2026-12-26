@@ -1,3 +1,4 @@
+import { attachPanel } from './v013-conducao.test.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { join } from 'node:path';
@@ -492,4 +493,15 @@ test('Revisão e validação recebem a cobertura da candidata sem divulgar memó
   assert.equal(f9.body.records.length, 1);
   privateDataAbsent([status.body, report.body, f9.body, starts, comparison], m);
   await worktree(t);
+
+  // A decisão da pausa é mais específica do que o comando genérico da onda.
+  const panel = attachPanel(f);
+  panel.pin();
+  const { result, commands, writes } = panel.invoke(panel.run('resume'));
+  assert.equal(result.body.result.owner, 'requirements-reader');
+  assert.deepEqual(commands, ['show', 'ticket']);
+  assert.deepEqual(f.starts(), starts);
+  assert.match(writes[0], /leitor.*requisitos|requirements-reader/i);
+  assert.match(writes[0], /esclarec|clarify/i);
+  assert.doesNotMatch(writes[0], /request|privad[oa]|exportador|violeta/i);
 });

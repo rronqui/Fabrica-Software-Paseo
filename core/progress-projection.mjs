@@ -196,6 +196,10 @@ function nextStep(value, { nextAction }, chain, block) {
     if (decision?.cause === 'tool' && decision.origin === 'TOOLING' && decision.pauseReason === 'TOOL_REQUIRED' &&
         decision.owner === 'host-operator' && decision.action === 'repair')
       return 'Bloqueio · operador do ambiente deve reparar a ferramenta';
+    if (decision?.cause === 'ambiguous' && decision.origin === 'evidence' &&
+        decision.pauseReason === 'EVIDENCE_REQUIRED' && decision.owner === 'requirements-reader' &&
+        decision.action === 'clarify')
+      return 'Bloqueio · leitor de requisitos deve esclarecer a evidência';
   }
   if (value.phase === 'promotion' && value.pending.length)
     return 'Transferência pendente · operador retoma (wave resume)';
