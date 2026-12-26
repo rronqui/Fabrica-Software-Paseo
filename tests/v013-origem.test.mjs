@@ -175,3 +175,43 @@ for (const [mode, reply] of [
     }
   });
 }
+
+for (const target of ['origem', 'fatia']) {
+  test('Retomada manual respeita o inventário divergente da ' + target, t => {
+    const c = coordinator(t, 'manual', 2);
+    const { f, invoke, run, binding } = c;
+    f.mock.panel = { runId: f.runId };
+    f.env.PATH = [f.env.PATH, process.env.PATH].join(delimiter);
+    f.config.autonomy = 'manual';
+    disposable(f);
+    f.begin();
+    worktreeBatch(f, 'RED', ['filtro', 'ordem']);
+    c.pin();
+    const before = reader(f).read();
+    const starts = f.starts();
+    const slice = before.value.trees.find(tree => tree.id === 'filtro');
+    const extra = join(target === 'origem' ? f.root : slice.cwd, 'divergencia-privada.mjs');
+    put(extra, 'export const externo = true;\n');
+    const first = invoke(c.wave('next'));
+    const saved = reader(f).read();
+    assert.equal(first.result.body.error, 'WORKTREE_BASE_MISMATCH');
+    assert.equal(saved.version, before.version + (target === 'origem' ? 0 : 1));
+    assert.equal(view(saved).remaining, view(before).remaining);
+    assert.match(first.writes[0], /bloqueio.*reconcili.*retom/i);
+    const resumed = invoke(run('resume'), binding, 'lost');
+    const retry = invoke(c.wave('next'));
+    assert.deepEqual(resumed.result, invoke(run('resume'), null).result);
+    assert.deepEqual(retry.result, first.result);
+    assert.deepEqual(reader(f).read(), saved);
+    assert.deepEqual(retry.writes, first.writes);
+    assert.deepEqual(resumed.writes, first.writes);
+    const race = invoke(run('resume'), binding, 'race');
+    assert.deepEqual(race.commands, ['show']);
+    assert.deepEqual(race.writes, []);
+    assert.equal(reader(f).read().version, saved.version + 1);
+    renameSync(extra, join(f.dir, 'removido.mjs'));
+    const restored = invoke(run('resume'));
+    assert.match(restored.writes[0], /avan[cç]ar .*wave next/i);
+    assert.deepEqual(f.starts(), starts);
+  });
+}

@@ -15,7 +15,7 @@ import { livePolicy } from './factory-plan.mjs';
 import { active, last } from './factory-scheduler.mjs';
 import { blockingTarget, confirmedFailure, failureClass } from './factory-recovery.mjs';
 import { collectWave, next, request, resume, retryAbsent, retryGlobal, view } from './factory-wave.mjs';
-import { separate, verifyBinding } from './factory-worktree.mjs';
+import { checkBase, separate, verifyTree } from './factory-worktree.mjs';
 
 const decisions={
   answer:['REQUIREMENT_OPEN','requirements-reader'],
@@ -329,15 +329,15 @@ function verifyIdle(s) {
   return true;
 }
 
-// Na retomada manual, conferir só os vínculos já registrados, sem preparar árvores.
+// checkBase registra a origem na execução. A observação usa uma cópia e não prepara árvores.
 function manualWaveBlock(snapshot,current) {
   const {value:s}=snapshot;
   if (!separate(s)) return;
   const wave=s.waves.find(w=>!w.integrated);
   try {
-    if (s.origin) verifyBinding({cwd:s.root,binding:s.origin});
+    checkBase({...s});
     for (const tree of s.trees)
-      if (tree.id==='global' || wave?.ids.includes(tree.id)) verifyBinding(tree);
+      if (tree.id==='global' || wave?.ids.includes(tree.id)) verifyTree(tree);
   } catch {
     return outcome(snapshot,current,'blocked','WORKTREE_BASE_MISMATCH',coordinator,'resume');
   }
