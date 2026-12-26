@@ -149,8 +149,9 @@ function reservationDetail(stdout, { panelRoot, title, ticket, marker }) {
       if (current !== ticket) continue;
       // Separadores de coluna têm dois ou mais espaços. A etapa nunca é o nome.
       const columns = line.split(/ {2,}/);
-      if (columns.length !== 4 || !/^Working(?:, \S+(?: \S+)* stage)?$/.test(columns[1]) ||
-          !/^\d+(?:[smhd]\d+)*[smhd]$/.test(columns[2]) || columns[3] !== 'Fábrica [' + marker + ']')
+      if (![3, 4].includes(columns.length) || !/^Working(?:, \S+(?: \S+)* stage)?$/.test(columns[1]) ||
+          (columns.length === 4 && !/^\d+(?:[smhd]\d+)*[smhd]$/.test(columns[2])) ||
+          columns.at(-1) !== 'Fábrica [' + marker + ']')
         throw Error(unavailable);
     } else if (line.startsWith('Progress:')) {
       if (!current || spaces <= indent) throw Error(unavailable);

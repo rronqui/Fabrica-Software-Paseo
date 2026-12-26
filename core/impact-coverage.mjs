@@ -108,16 +108,24 @@ function origin(component, via, relation, { path, startLine, endLine }) {
   return { component, via, relation, path, startLine, endLine };
 }
 
-// Retain one witness per provider/consumer pair in the map's stable order.
-// Different writable providers can reach the same consumer independently.
+// Keep a witness per provider/consumer pair and each independently writable declaration.
 function followOrigins(roots, origins, visit) {
   const reverse = new Map();
+  const visited = new Set(roots);
+  const declarations = [];
   for (const entry of origins) {
     if (!reverse.has(entry.via)) reverse.set(entry.via, new Map());
     const group = reverse.get(entry.via);
     if (!group.has(entry.component)) group.set(entry.component, entry);
+    if ((entry.relation === 'contract' || entry.relation === 'manual') && visited.has(entry.path))
+      declarations.push(entry);
   }
-  const visited = new Set(roots);
+  // A declaration activates its own consumers, never the provider's other links.
+  for (const entry of declarations) {
+    reverse.get(entry.via).delete(entry.component);
+    visit(entry);
+    visited.add(entry.component);
+  }
   for (const provider of visited) {
     for (const entry of reverse.get(provider)?.values() ?? []) {
       visit(entry);

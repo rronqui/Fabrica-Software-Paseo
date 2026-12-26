@@ -246,13 +246,17 @@ function transport(show) {
   return { calls, send, args: () => calls.map(c => c.args) };
 }
 
-async function positive(binding, result, staged) {
+async function positive(binding, result, staged, duration = true) {
   const other = staged ? 'T01' : 'T02';
   const lines = ['Worktree: ' + binding.panelRoot];
   if (staged) lines.push('Question mode: Work around, set by the user in Paseo.');
   lines.push('', title, '0 of 2 tickets done', '', 'Tickets',
     '  ' + other + '  Working  15m  Outra demanda', '      Progress: ' + result.detail,
     staged ? '  T02  Working, Etapa stage  15m  ' + name : line);
+  if (!duration) {
+    lines[lines.indexOf('0 of 2 tickets done')] = '0 of 2 etapas done';
+    for (let i = 0; i < lines.length; i++) lines[i] = lines[i].replace('  15m  ', '  ');
+  }
   let visible = 'anterior';
   const mock = transport(() => [...lines, '      Progress: ' + visible + ', reported just now', '']
     .join(staged ? '\r\n' : '\n'));
@@ -294,6 +298,8 @@ async function invalidPanels(binding, result, otherRoot) {
   const cases = [
     header(otherRoot) + line, valid + '\nWorktree: ' + otherRoot,
     valid.replace(title, title + ' extra'), valid.replace(title, 'outro\n' + title),
+    valid.replace('  15m  ', '  inválida  '), valid.replace('Working  15m  ', 'Done  '),
+    valid.replace('Working  15m  ' + name, 'Working, ' + name + ' stage  Outra'),
     valid.replace('T01', 'T010'), valid.replace('Working', 'Done'),
     valid.replace('Working', 'Unknown'), valid.replace('Working', 'Done, Etapa stage'), valid.replace(name, 'reutilizado'),
     valid.replace(name, 'outra ' + name), valid + ' extra',
@@ -450,6 +456,8 @@ test('Somente o ticket comprovadamente vinculado à demanda no painel do coorden
   const binding = reserve(source, home);
   await positive(binding, result, false);
   await positive(reserve(source, root, 'T02'), result, true);
+  await positive(binding, result, false, false);
+  await positive(reserve(source, root, 'T02'), result, true, false);
   await invalidPanels(binding, result, root);
   await origins(source, binding);
   await concurrent(t, home);

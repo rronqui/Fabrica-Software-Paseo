@@ -424,3 +424,34 @@ test('Comparação preserva consumidor desligado de provedor alterado fora das s
   assert.ok(['unknown', 'uncovered'].includes(item(result, 'uso.mjs').status));
   assert.ok(!result.items.some(i => i.component === 'avulso.mjs'));
 });
+
+test('Comparação percorre consumidores quando só a declaração contratual fora das sementes muda', async t => {
+  const ops = await import(moduleURL);
+  const path = 'cliente.json';
+  const contract = { id: 'Cliente', provider: 'outro.mjs', consumers: [form] };
+  const root = project(t, {
+    [api]: files[api],
+    'outro.mjs': 'export const outro = 1;',
+    [form]: 'export const mostrar = 1;',
+    'uso.mjs': "import './form.mjs';",
+    [path]: JSON.stringify(contract)
+  });
+  const input = request();
+  input.scope.files.push(path);
+  const ref = makeReference(readSourceFile(root, path, [path]), {
+    kind: 'contract', subject: 'Cliente', startLine: 1, endLine: 1
+  });
+  input.contracts = [{ ...contract, ref }];
+  input.writes.push(path);
+  input.proposedPlan.slices[0].sources.push(path);
+  const plan = bind(ops, root, input);
+  const baseline = inventory(root);
+  fs.writeFileSync(join(root, path), JSON.stringify({ ...contract, consumers: [] }));
+  const result = comparison(ops, candidate(root, plan, baseline), [path]);
+  const removed = item(result, form);
+  assert.equal(removed.origin?.path, path);
+  assert.equal(removed.origin.via, contract.provider);
+  assert.equal(removed.origin.sha256, baseline.files[path]);
+  assert.equal(removed.status, 'unknown');
+  assert.ok(['unknown', 'uncovered'].includes(item(result, 'uso.mjs').status));
+});
