@@ -62,3 +62,5 @@
 - 2026-12-26 [P1] Projeção após veto: vincular a recusa à última gravação própria e conferir saldo e orientação sem publicar a decisão sobre um vencedor concorrente. (arquivo: core/factory-run.mjs)
 - 2026-12-26 [P1] Fronteira de expressão regular: separar instruções sem operando de acessos a propriedades e conferir saltos rotulados após uma quebra de linha. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Declarações aninhadas: reconhecer o fim de um declarador em cada profundidade sem atribuir nomes locais ao módulo nem ler chaves de uma expressão regular como código. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Início de operando: distinguir regex depois de um prefixo ou extends da divisão após um pós-fixo, sem atribuir nomes de expressões ao módulo. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Fim de declarador: validar a fronteira do nome e encerrar a lista se um pós-fixo for seguido em outra linha de agrupamento ou colchetes. (arquivo: core/impact.mjs)
