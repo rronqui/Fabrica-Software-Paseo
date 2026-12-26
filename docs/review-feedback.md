@@ -44,3 +44,6 @@
 - 2026-12-24 [P1] Saldo de releituras simultâneas: proteger cada parecer transitório obrigatório e a validação antes de autorizar o primeiro reenvio. (arquivo: core/factory-recovery.mjs)
 - 2026-12-24 [P1] Espera na promoção: preservar o intervalo humano até o término confirmado quando a gravação ocorre depois. (arquivo: core/factory-report.mjs)
 - 2026-12-25 [P1] Roteamento nos guias de entrada: manter o aviso de modo sem confirmação, o cadastro e o contrato nos dois idiomas ao reduzir o roteiro. (arquivo: README.en.md)
+- 2026-12-26 [P1] Alcance anterior do delta: conservar as relações necessárias para localizar consumidores removidos mesmo quando o provedor alterado não era uma semente. (arquivo: core/impact-coverage.mjs)
+- 2026-12-26 [P1] Unicidade de símbolos: conferir declarações var em blocos antes de concluir que há um único provedor. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Orientação de esclarecimento: priorizar o responsável e a ação da classificação confirmada diante de uma lacuna de requisitos na validação. (arquivo: core/progress-projection.mjs)
