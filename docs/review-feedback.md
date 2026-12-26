@@ -55,3 +55,5 @@
 - 2026-12-26 [P1] Palavra reservada como propriedade: não encerrar uma lista de declarações quando export pertence a um acesso a membro. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Identificador contextual: distinguir o operando of de um prefixo de expressão antes de classificar uma barra. (arquivo: core/impact.mjs)
 - 2026-12-26 [P1] Linha parcial de ticket: validar estado e nome de cada linha contada antes de confirmar a reserva no painel. (arquivo: adapters/progress.mjs)
+- 2026-12-26 [P1] Identificadores privados: tratar o nome com cerquilha como operando único antes de classificar divisão ou expressão regular. (arquivo: core/impact.mjs)
+- 2026-12-26 [P1] Fim de declaração: não atribuir um símbolo por uma vírgula de expressão quando a declaração anterior pode ter terminado na quebra de linha. (arquivo: core/impact.mjs)
