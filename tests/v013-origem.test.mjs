@@ -4,7 +4,7 @@ import { renameSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { prove } from '../core/proof.mjs';
-import { assertion, green, phase, sliceId, spec } from './v011-integration.test.mjs';
+import { assertion, green, phase, propose, reviewAndValidate, sharedGreen, sliceId, spec } from './v011-integration.test.mjs';
 import { view } from '../core/factory-wave.mjs';
 import { inventory } from '../core/store.mjs';
 import { disposable, worktreeBatch } from './v011-compat.test.mjs';
@@ -270,6 +270,7 @@ for (const key of ['RED', 'GREEN', 'draft']) {
     const extra = join(jobs[0].cwd, 'alteracao-externa.mjs');
     put(extra, 'export const externo = true;\n');
     const changed = invoke(run('resume'), binding, 'lost');
+    assert.match(changed.writes[0], /(?:bloqueio|conflito).*coordenação.*reconcili.*retom/i);
     assert.doesNotMatch(changed.writes.join(' '), /wave next|avan[cç]|alteracao-externa/i);
     assert.deepEqual(reader(f).read(), saved);
     renameSync(extra, join(f.dir, 'removido.mjs'));
@@ -278,3 +279,116 @@ for (const key of ['RED', 'GREEN', 'draft']) {
     assert.deepEqual(f.starts(), starts);
   });
 }
+
+test('A primeira retomada da onda publica o veto da origem sem gravar', t => {
+  const c = coordinator(t, 'manual', 2);
+  const { f, invoke, run, binding } = c;
+  f.mock.panel = { runId: f.runId };
+  f.env.PATH = [f.env.PATH, process.env.PATH].join(delimiter);
+  f.config.autonomy = 'manual';
+  disposable(f);
+  f.begin();
+  worktreeBatch(f, 'RED', ['filtro', 'ordem']);
+  c.pin();
+  const before = reader(f).read();
+  const starts = f.starts();
+  assert.match(invoke(run('resume')).writes[0], /wave next/i);
+  const extra = join(f.root, 'divergencia-privada.mjs');
+  put(extra, 'export const externo = true;\n');
+  const first = invoke(c.wave('resume'));
+  assert.equal(first.result.body.error, 'WORKTREE_BASE_MISMATCH');
+  assert.deepEqual(first.commands, ['show', 'ticket']);
+  assert.match(first.writes[0], /bloqueio.*reconcili.*retom/i);
+  assert.doesNotMatch(first.writes[0], /wave next|avan[cç]|divergencia-privada/i);
+  assert.deepEqual(first.result, invoke(c.wave('resume'), null).result);
+  assert.deepEqual(invoke(c.wave('resume'), binding, 'lost').writes, first.writes);
+  assert.deepEqual(reader(f).read(), before);
+  const race = invoke(c.wave('resume'), binding, 'race');
+  assert.deepEqual(race.commands, ['show']);
+  assert.deepEqual(race.writes, []);
+  assert.equal(reader(f).read().version, before.version + 1);
+  renameSync(extra, join(f.dir, 'removido.mjs'));
+  assert.match(invoke(c.wave('resume')).writes[0], /wave next/i);
+  assert.deepEqual(f.starts(), starts);
+});
+
+test('Conflito sem gravação em árvore compartilhada prevalece nos dois comandos de onda', t => {
+  const c = coordinator(t);
+  const { f, invoke, run } = c;
+  assert.equal(invoke(c.open, null).result.code, 0);
+  c.pin();
+  const before = reader(f).read();
+  put(join(f.root, 'divergencia-privada.mjs'), 'export const externo = true;\n');
+  const waves = ['resume', 'next'].map(verb => invoke(c.wave(verb)));
+  const expected = invoke(run('resume'));
+  assert.match(expected.writes[0], /conflito.*reconcili.*retom/i);
+  for (const wave of waves) {
+    assert.equal(wave.result.body.error, 'INTEGRATION_CONFLICT');
+    assert.deepEqual(wave.writes, expected.writes);
+  }
+  assert.deepEqual(reader(f).read(), before);
+  assert.deepEqual(f.starts(), []);
+});
+
+test('Veto de promoção sem gravação substitui a orientação até restaurar a origem', t => {
+  const c = coordinator(t, 'manual', 2);
+  const { f, invoke, run, binding } = c;
+  f.mock.panel = { runId: f.runId };
+  f.env.PATH = [f.env.PATH, process.env.PATH].join(delimiter);
+  f.config.autonomy = 'manual';
+  disposable(f);
+  f.begin();
+  for (const ids of [['filtro', 'ordem'], ['resumo']]) {
+    worktreeBatch(f, 'RED', ids);
+    worktreeBatch(f, 'GREEN', ids);
+  }
+  reviewAndValidate(f, 2);
+  assert.equal(f.wave('resume').nextAction, 'promote');
+  c.pin();
+  const before = reader(f).read();
+  const starts = f.starts();
+  const healthy = invoke(run('resume'));
+  assert.match(healthy.writes[0], /promote/i);
+  const extra = join(f.root, 'divergencia-privada.mjs');
+  put(extra, 'export const externo = true;\n');
+  const refused = invoke(run('promote'), binding, 'lost');
+  assert.equal(refused.result.code, 1);
+  assert.deepEqual(refused.result, invoke(run('promote'), null).result);
+  assert.match(refused.writes[0], /bloqueio.*reconcili.*retom/i);
+  assert.doesNotMatch(refused.writes[0], /promote|autorizar|divergencia-privada/i);
+  assert.deepEqual(invoke(run('resume')).writes, refused.writes);
+  assert.deepEqual(reader(f).read(), before);
+  const race = invoke(run('promote'), binding, 'race');
+  assert.deepEqual(race.commands, ['show']);
+  assert.deepEqual(race.writes, []);
+  assert.equal(reader(f).read().version, before.version + 1);
+  renameSync(extra, join(f.dir, 'removido.mjs'));
+  assert.deepEqual(invoke(run('resume')).writes, healthy.writes);
+  assert.deepEqual(f.starts(), starts);
+});
+
+test('Conflito sem gravação na promoção compartilhada mantém o veto confirmado', t => {
+  const c = coordinator(t);
+  const { f, invoke, run } = c;
+  f.mock.panel = { runId: f.runId };
+  const [job] = sharedGreen(f);
+  propose(f, job, green);
+  assert.equal(f.wave('resume').phase, 'review');
+  reviewAndValidate(f, 2);
+  assert.equal(f.wave('resume').nextAction, 'promote');
+  c.pin();
+  const before = reader(f).read();
+  const starts = f.starts();
+  const extra = join(f.root, 'divergencia-privada.mjs');
+  put(extra, 'export const externo = true;\n');
+  const refused = invoke(run('promote'));
+  assert.equal(refused.result.code, 1);
+  const resumed = invoke(run('resume'));
+  assert.equal(resumed.result.body.error, 'INTEGRATION_CONFLICT');
+  assert.match(resumed.writes[0], /conflito.*reconcili.*retom/i);
+  assert.deepEqual(refused.writes, resumed.writes);
+  assert.deepEqual(reader(f).read(), before);
+  renameSync(extra, join(f.dir, 'removido.mjs'));
+  assert.match(invoke(run('resume')).writes[0], /promote/i);
+  assert.deepEqual(f.starts(), starts);
+});

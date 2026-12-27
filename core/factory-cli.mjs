@@ -210,6 +210,9 @@ async function control(args,binding) {
   }
 }
 
+// Vetos confirmados de base ou inventário podem ocorrer antes do primeiro save.
+const treeVeto=code=>code==='WORKTREE_BASE_MISMATCH' || code==='INTEGRATION_CONFLICT';
+
 export async function factoryCommand(args,binding) {
   if (args[0]==='impact' || args[0]==='memory') return localCommand(args);
   if (controlled.includes(args[0])) return control(args,binding);
@@ -267,9 +270,11 @@ export async function factoryCommand(args,binding) {
       if (snapshot?.value?.routing?.version===3) {
         result=view(snapshot);
         if (observer?.automatic) {
-          const blocked=e.message==='WORKTREE_BASE_MISMATCH'
+          const unchanged=snapshot.version===initial;
+          const veto=unchanged ? treeVeto(e.message) : e.message==='WORKTREE_BASE_MISMATCH';
+          const blocked=veto
             ?outcome(snapshot,result,'blocked',e.message,'coordinator','resume'):undefined;
-          if (snapshot.version>initial || verb==='next' && blocked && snapshot.version===initial)
+          if (snapshot.version>initial || unchanged && blocked)
             await observer.publish(snapshot,result,{blocked});
         }
       }
@@ -359,7 +364,7 @@ const observedOperations=new Set(['collect','answer','accept','request','review'
 
 export async function factoryOperation(run,command,args,snapshot=run.read(),binding) {
   const observer=observedOperations.has(command) && progressObserver(run,binding);
-  let failed=false;
+  let failure;
   const [arg,second,third]=args;
   const result={version:1,operation:command,status:'ok'};
   try {
@@ -407,8 +412,10 @@ export async function factoryOperation(run,command,args,snapshot=run.read(),bind
       } else {
         const adapter=await loadAdapter(state);
         let job;
-        if (command==='promote'&&!args.length) await promote(ctx,adapter);
-        else if (command==='request'&&args.length===3) job=await request(ctx,adapter,arg,second,third);
+        if (command==='promote'&&!args.length) {
+          if (observer?.automatic) observer.track({version:ctx.version,value:state});
+          await promote(ctx,adapter);
+        } else if (command==='request'&&args.length===3) job=await request(ctx,adapter,arg,second,third);
         else if (command==='review'&&args.length===3&&second==='--retry'&&['technical','requirements'].includes(arg))
           job=await retryGlobal(ctx,adapter,'review-'+arg,third);
         else if (command==='validate'&&args.length===1) job=await retryGlobal(ctx,adapter,'validate',arg);
@@ -431,15 +438,20 @@ export async function factoryOperation(run,command,args,snapshot=run.read(),bind
       return result;
     },false,snapshot);
   } catch (e) {
-    failed=true;
-    throw routingError(safe(e));
+    failure=safe(e);
+    throw routingError(failure);
   } finally {
     // A operação pode ter publicado parte do trabalho antes de falhar.
     // Uma nova leitura após a liberação nunca usa o candidato em memória.
     if (observer) {
       try {
         const saved=run.read();
-        if (!failed || saved.version>snapshot.version) await observer.publish(saved);
+        if (!failure || saved.version>snapshot.version) await observer.publish(saved);
+        else if (command==='promote' && saved.version===snapshot.version && treeVeto(failure)) {
+          const current=view(saved);
+          const blocked=outcome(saved,current,'blocked',failure,'coordinator','resume');
+          await observer.publish(saved,current,{blocked});
+        }
       } catch { /* Preservar o recibo ou erro da operação. */ }
     }
   }

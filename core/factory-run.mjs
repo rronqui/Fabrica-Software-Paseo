@@ -132,7 +132,8 @@ export function progressObserver(run,binding,{opening,warnings,signal}={}) {
         }
       },snapshot);
       current??=view(snapshot);
-      if (automatic && !blocked && current.nextAction==='wave next' && waveDiverged(snapshot.value))
+      if (automatic && !blocked && (current.nextAction==='wave next' ||
+          current.nextAction==='promote' && !snapshot.value.pending.length) && waveDiverged(snapshot.value))
         projectionOptions={...options,block:'resume'};
       const project=estimate=>factoryProjection(snapshot,summary,current,estimate,projectionOptions);
       const projection=project();
