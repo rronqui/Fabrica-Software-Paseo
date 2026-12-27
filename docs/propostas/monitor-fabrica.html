@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Monitor · Fábrica | Demonstração interativa</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--bg:#0b1018;--panel:#121a26;--sub:#192433;--line:#2a384a;--txt:#eef4fd;--dim:#a5b5cb;--blue:#82b8ff;--green:#59ddbc;--amber:#ffce77;--violet:#c8a7ff;--red:#ff918e;--edge:#62738c;--dots:#223043}
+.light{color-scheme:light;--bg:#f3f6fb;--panel:white;--sub:#edf2f9;--line:#d0dbe9;--txt:#182436;--dim:#506079;--blue:#1857ab;--green:#066b57;--amber:#895200;--violet:#6e3ca5;--red:#ae3127;--edge:#75849a;--dots:#dbe2ec}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{color:inherit;background:var(--panel);font:inherit;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 13px;max-width:100%;cursor:pointer}
+button{font-weight:600;display:inline-flex;justify-content:center;align-items:center;gap:8px;transition:background .15s,border-color .15s}
+button:hover{background:var(--sub);border-color:var(--edge)}button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+svg{vertical-align:middle;flex:none} h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,2.4vw,33px);letter-spacing:-.04em;line-height:1.2}h2{font-size:19px;letter-spacing:-.025em}h3{font-size:16px}
+small,.muted{color:var(--dim);font-size:13px}small{display:block}strong{font-weight:650}
+.wrap{max-width:1510px;margin:auto;padding:0 clamp(14px,3vw,52px) 22px}
+.flex,.row,nav,header,.brand,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.row,header{justify-content:space-between}header{min-height:78px;border-bottom:1px solid var(--line);padding:12px 0;gap:10px}
+.brand{font-size:19px;letter-spacing:-.6px;font-weight:700;gap:9px}.logo{background:#54e1c0;color:#092a27;width:35px;height:35px;border-radius:11px;display:grid;place-items:center}
+.label{font-size:11px;letter-spacing:.1em;font-weight:700;text-transform:uppercase;color:var(--dim)}
+.chip,.pill{font-size:13px;font-weight:600;color:var(--tone,var(--blue));display:inline-flex;align-items:center;gap:6px}.pill{background:color-mix(in srgb,currentColor 9%,transparent);padding:5px 10px;border-radius:8px}
+.icon{padding:6px;width:44px}.plain{background:transparent;border-color:transparent}.blue{color:var(--blue)}.tools{gap:7px}
+.top{margin:22px 0 16px}.top h1{margin:4px 0 7px}.hero{display:flex;gap:12px;align-items:center}.facts{display:flex;gap:24px;flex-wrap:wrap}.facts strong{display:block;font-size:21px;letter-spacing:-.03em}.facts small{margin-bottom:3px}
+.panel,aside,dialog{background:var(--panel);border:1px solid var(--line);border-radius:16px;min-width:0}.pad{padding:19px}.strip{border-left:3px solid var(--tone);background:color-mix(in srgb,var(--tone) 6%,var(--panel));padding:14px 18px;display:flex;gap:14px;align-items:center;border-radius:10px;margin-bottom:18px}.strip svg{color:var(--tone)}.strip strong{display:block;margin-bottom:2px}.strip span{color:var(--dim);font-size:14px}
+.rail{display:flex;gap:3px;list-style:none;margin:0;padding:0}.rail li{flex:1;min-width:0;color:var(--dim);display:flex;align-items:center;gap:6px;padding:12px 5px;font-size:13px;font-weight:600;border-top:3px solid var(--line)}.rail .past{border-color:var(--green);color:var(--green)}.rail .here{border-color:var(--blue);color:var(--blue);background:linear-gradient(color-mix(in srgb,var(--blue) 9%,transparent),transparent)}
+nav{gap:4px;border-bottom:1px solid var(--line);margin:5px 0 18px}
+nav button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:12px 16px;color:var(--dim)}
+nav button[aria-selected=true]{color:var(--txt);border-color:var(--blue)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:16px;align-items:start}
+.head{padding:16px 19px;border-bottom:1px solid var(--line)}.head button{font-size:14px}
+.map{background:radial-gradient(var(--dots) 1px,transparent 1.2px) center/16px 16px;padding:22px 3%;display:grid;align-items:center;grid-template-columns:28% 8% 28% 8% 28%}
+.stack{display:grid;gap:18px;min-width:0}.node{width:100%;min-width:0;text-align:left;display:block;padding:14px 13px;min-height:140px;background:var(--panel);border-radius:12px;font-weight:400}
+.node h3{margin:7px 0 2px;font-size:16px}.node .chip{margin-top:11px}.node[aria-pressed=true],.picked{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 8%,var(--panel));box-shadow:0 0 0 2px color-mix(in srgb,var(--blue) 20%,transparent)}
+.edge{width:100%;height:100%;min-height:195px;align-self:stretch;color:var(--edge)}.foot{border-top:1px solid var(--line);padding:14px 18px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--dim);font-size:13px}
+aside{padding:19px}aside h2{font-size:22px;margin:12px 0 4px}aside .pill{margin:11px 0 0}dl{margin:16px 0}dl>div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:10px 0;font-size:14px}
+dt{color:var(--dim)}dd{text-align:right;margin:0;font-weight:600}.info{padding:13px;background:var(--sub);border-radius:10px;font-size:14px}.info p{margin-top:5px}.wide{width:100%;margin-top:12px}
+.entry{display:flex;text-align:left;width:100%;gap:12px;justify-content:space-between;margin-top:10px;padding:13px;flex-wrap:wrap}.entry small{font-weight:400;margin-top:3px}.entry>span{min-width:0}
+.avatar{width:38px;height:38px;background:var(--sub);border-radius:12px;display:grid;place-items:center;color:var(--tone)}
+.flowrow{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;padding:14px 0;border-bottom:1px solid var(--line);font-size:14px}
+.track{height:12px;background:var(--sub);border-radius:6px;display:block;flex:1;min-width:120px}.bar{display:block;height:100%;background:var(--tone);border-radius:6px}
+.timeitem{display:grid;grid-template-columns:150px 1fr 90px}.timeitem>:last-child{text-align:right}
+dialog{width:560px;max-width:96%;color:var(--txt);padding:22px;max-height:92dvh;overflow:auto}
+dialog::backdrop{background:#0409169c;backdrop-filter:blur(4px)}dialog input{width:100%;margin:14px 0 4px;cursor:text}
+footer{margin-top:18px;color:var(--dim);font-size:13px}.smallOnly,.compact{display:none}.end{margin-left:auto}
+.block{display:block}.gap{margin-top:16px}.main{background:var(--txt);color:var(--bg);border-color:transparent}.main:hover{color:var(--txt)}
+@media(max-width:1099px){.layout{display:block}.layout>aside{display:none}.smallOnly{display:block}.rail li{flex-direction:column}.facts{gap:17px}.head{padding:12px}}
+@media(max-width:699px){
+.wrap{padding:0 13px 18px}header{min-height:64px}.brand{font-size:17px}.logo{height:31px;width:31px}.brand .label,.desktop,.rail,.edge,.facts,.map .label .desktop{display:none}
+.compact{display:block}.tools{gap:5px}button,select,input{min-height:48px}.icon{width:48px}.top{margin:15px 0 11px}.strip{padding:12px;gap:9px;margin-bottom:9px;align-items:start}.strip svg{margin-top:3px}
+nav{justify-content:space-between;gap:0;margin-bottom:13px}nav button{flex:1;padding:11px 3px;gap:4px;font-size:14px}nav button svg{width:16px}
+.map{display:flex;flex-direction:column;gap:12px;align-items:stretch;padding:14px}.map .stack{gap:10px;border-left:2px solid var(--edge);padding-left:12px}
+.node{min-height:0;padding:12px}.node h3{margin:3px 0}.node .chip{margin-top:5px}.stack .node{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px}.stack .node .chip{grid-column:2;grid-row:1/3;font-size:12px;max-width:125px}.stack .node small{grid-column:1/-1}.stack .node h3{font-size:16px}.stack .node .label{font-size:10px}.head button{padding:7px 9px}.head h2{font-size:17px}.head{gap:7px}
+dialog{max-width:100%;max-height:100dvh;width:100%;height:100dvh;border:none;border-radius:0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));margin:0}
+.flowrow,.timeitem{grid-template-columns:1fr;gap:7px}.timeitem>:last-child{text-align:left}.track{width:100%}.pad{padding:14px}.entry{gap:8px}
+}
+@media(max-width:420px){.tools button{font-size:13px;padding:7px}.tools{gap:3px}nav button svg{display:none}.brand{gap:6px}.tools .icon{width:48px}.brand{font-size:16px}}
+@media(max-width:360px){.logo{display:none}.stack .node{display:block}} @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+*{overflow-wrap:anywhere}
+.summary{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:15px;flex-wrap:wrap}
+.summary .strip{margin:0;flex:1 1 400px}
+.links{display:flex;flex-wrap:wrap;gap:7px}
+.links button{font-size:14px}
+.links button[aria-pressed=true]{color:var(--blue);background:var(--sub);border-color:var(--blue)}
+.count{border-radius:8px;padding:1px 7px;color:var(--amber);background:color-mix(in srgb,var(--amber) 11%,transparent);font-size:13px}
+.reason{display:block;max-width:100%;font-size:14px;margin-top:7px;font-weight:400}
+.priority{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.priority .chip{font-size:13px}
+.choice{gap:3px}
+.evidence{border-left:2px solid var(--edge);padding-left:13px;margin:15px 0}
+.evidence button{justify-content:flex-start;gap:8px}
+.evidence time{font-weight:600;color:var(--blue)}
+.compactData{font-size:14px;margin:13px 0 4px}
+.wideAction{margin:12px 0 2px;width:100%}
+.readout{font-size:14px;line-height:1.55}
+.readout h3{margin:15px 0 4px}
+.mode{font-size:13px;color:var(--dim);margin-top:10px}
+.links button:focus-visible{outline-offset:1px}
+@media(max-width:699px){.summary{gap:6px;margin-bottom:0}.summary .links{width:100%}.summary button{flex:1;padding:6px;font-size:13px}.summary .strip{padding:10px}.compact .wide{margin-top:7px}.compact small.gap{margin-top:8px}.tools [data-action=all] svg{display:none}}
+@media(max-width:360px){.tools [data-action=all]{gap:4px;font-size:12px}.tools .count{padding:0 4px}}
+:root{--orange:#ffab6f}.light{--orange:#914000}
+button,select,input{min-height:48px;min-width:48px}
+.icon{width:48px}
+.sequence{display:grid;padding:18px;gap:14px;grid-template-columns:1fr 1fr}
+.sequence .node{min-height:126px}
+@media(max-width:699px){.sequence{grid-template-columns:1fr}.sequence .node{min-height:0}}
+#monitorView{min-width:0}
+@media(max-width:360px){.summary button{flex:1 1 112px}.brand{font-size:15px}.tools [data-action=all]{font-size:12px}}
+</style>
+<div id="app" class="wrap"></div>
+<dialog id="dialog" aria-labelledby="dt"></dialog>
+<script>
+const paths={
+logo:'M4 5h6v5H4z M14 14h6v5h-6z M7 10v6h7 M14 5h6 M17 2v6',
+grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+flow:'M3 4h6v5H3z M15 4h6v5h-6z M9 16h6v5H9z M6 9v3h12V9 M12 12v4',
+users:'M16 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M17 4q6 3 0 6 M18 15q4 1 4 6',
+time:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l3 2',
+ok:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 12l3 3 5-6',
+run:'M2 12h5l3-8 4 16 3-8h5',wait:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18 M8 12h8',
+alert:'M12 3 2 21h20z M12 10v4m0 3v.2',close:'M6 6l12 12 M6 18 18 6',
+theme:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18 M12 3v18 M16 5v14 M19 7v10',
+compare:'M3 7h18l-4-4 M21 17H3l4 4',next:'M5 12h14m-6-6 6 6-6 6',back:'M19 12H5m6-6-6 6 6 6',
+play:'M6 4v16l14-8z',pause:'M8 4v16 M16 4v16',up:'M6 18 18 6 M7 6h11v11',chart:'M4 4v16h16 M9 15V9m5 6V5m5 10v-4'
+};
+const icon=(n,s=18)=>'<svg aria-hidden="true" width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[n]+'"/></svg>'
+const $=x=>document.getElementById(x),app=$('app'),modal=$('dialog')
+const projects=[
+['Atlas','Checkout expresso','Em execução','blue',2],
+['Orla','Checkout expresso','Aceite pendente','amber',1],
+['Núcleo','Sincronização de estoque','Bloqueio','orange',3],
+['Atlas','Catálogo de produtos','Entregue','green',5]]
+const moments=['Preparação','Aguardando aceite','Implementação','Correção necessária','Revisões paralelas','Entrega confirmada']
+const phase=['Preparação','Implementação','Integração','Revisão','Validação','Promoção','Encerramento']
+const clock=['14h02','14h11','14h18','14h21','14h31','14h40']
+const stage=[0,1,1,1,3,6],work=['Preparação','Implementação','Implementação','Implementação','Revisão','Encerramento']
+const action=[
+['Coordenação acompanha a preparação','Requisitos e arquitetura avançam em paralelo.'],
+['Revisor independente deve avaliar os testes','O aceite de B e C libera a implementação da onda 2.'],
+['D aguarda a integração de B e C','B e C em execução. A coordenação acompanha as duas frentes.'],
+['Coordenação deve avaliar a correção de B','A prova de B falhou. C aguarda integração e D depende das duas fatias.'],
+['Dois pareceres em andamento','A validação aguarda as revisões técnica e de requisitos.'],
+['Entrega local confirmada','A promoção foi autorizada. As quatro fatias estão integradas.']]
+const styles={done:['green','ok','Integrada'],active:['blue','run','Em execução'],hold:['dim','wait','Aguardando'],review:['amber','time','Aguarda aceite'],fail:['red','alert','Falha na prova'],proof:['dim','time','Aguarda integração']}
+const tones=['blue','amber','blue','orange','blue','green']
+let project=0,frame=2,tab=0,chosen=1,compare=false,playing=false,timer,rate=1,filter='',restore
+const cur=()=>projects[project],live=()=>cur()[4],replay=()=>frame!==live()||playing
+// Cortes de uma consulta anterior fictícia. Só existem na memória desta demonstração.
+const seen=[1,0,2,2]
+const changes=[
+  ['Preparação iniciada','Análises de requisitos e arquitetura em paralelo.'],
+  ['Testes prontos para avaliação','A foi integrada. B e C aguardam aceite independente.'],
+  ['Aceite confirmado','B e C passaram para implementação. D ainda aguarda a integração das duas.'],
+  ['Falha na prova de B','C terminou a implementação. A coordenação precisa avaliar B.'],
+  ['Impedimento de B resolvido','Nova prova conferida. B e C foram integradas, D avançou e as duas revisões começaram.'],
+  ['Entrega confirmada','Revisões aprovadas, validação concluída e promoção registrada.']
+]
+const priorities=[
+  ['Acompanhar','B e C em execução. D aguarda a integração de ambas.'],
+  ['Revisor independente','Avaliar os testes de B e C para liberar a implementação.'],
+  ['Coordenação','Avaliar a falha de B. C aguarda integração e D depende das duas.'],
+  ['Encerrada','Uma correção em B. Dependência de D observada na onda 2.']
+]
+let attention=false,returnTo=null,sourceView=null
+const needsAttention=i=>[1,3].includes(projects[i][4])
+const pendingCount=()=>projects.filter((_,i)=>needsAttention(i)).length
+const tint=c=>'style="--tone:var(--'+c+')"'
+const chip=(c,i,t,p='chip')=>'<span class="'+p+'" '+tint(c)+'>'+icon(i,16)+t+'</span>'
+const button=(event,content,cls='',extra='')=>'<button class="'+cls+'" data-action="'+event+'" '+extra+'>'+content+'</button>'
+const ib=(a,i,label)=>button(a,icon(i),'icon','aria-label="'+label+'" title="'+label+'"')
+function rows(){
+if(frame===0)return [['Rascunho','Plano inicial','done','Autor'],['Requisitos','Análise','active','Analista'],['Arquitetura','Análise','active','Arquiteto'],['Onda 1','Testes RED','hold','Testes']]
+if(frame===4)return [['Integração','4 de 4 fatias','done','Coordenação'],['Técnica','Revisão','active','Revisor técnico'],['Requisitos','Revisão','active','Revisor de requisitos'],['Validação','10 controles','hold','Validador']]
+if(frame===5)return [['Revisões','Dois pareceres aprovados','done','Revisores'],['Validação','10 controles conferidos','done','Validador'],['Promoção','Autorizada','done','Responsável'],['Entrega local','Recibo confirmado','done','Coordenação']]
+return [['Fatia A','Onda 1','done','Desenvolvedor'],['Fatia B',frame===1?'Testes · RED':'Implementação · GREEN',frame===1?'review':frame===3?'fail':'active',frame===1?'Revisor independente':'Desenvolvedor'],['Fatia C',frame===1?'Testes · RED':'Implementação · GREEN',frame===1?'review':frame===3?'proof':'active',frame===1?'Revisor independente':'Desenvolvedor'],['Fatia D','Depende de B e C','hold','A definir']]
+}
+const stat=i=>{let a=rows()[i],s=styles[a[2]];return chip(s[0],s[1],a[2]==='done'&&a[0]!=='Fatia A'?'Concluída':s[2])}
+const title=i=>frame===5?'Etapa '+(i+1):['Origem','Frente 1','Frente 2','Convergência'][i]
+const task=i=>rows()[i][0]
+const dep=i=>frame===5?(i?[i-1]:[]):[[],[0],[0],[1,2]][i]
+const subtitle=()=>frame>0&&frame<4?'Onda 2':frame===5?'Concluída':'Etapa global'
+const node=i=>button('node'+i,'<span class="label">'+title(i)+'</span><h3>'+task(i)+'</h3><small>'+rows()[i][1]+'</small>'+stat(i),'node','aria-pressed="'+(chosen===i)+'"')
+function edges(join){return '<svg class="edge" viewBox="0 0 80 200" preserveAspectRatio="none" aria-hidden="true"><path stroke="currentColor" stroke-width="1.7" vector-effect="non-scaling-stroke" fill="none" d="'+(join?'M0 50H30Q40 50 40 60V140Q40 150 30 150H0 M40 100H78 M68 95L78 100 68 105':'M0 100H40 M80 50H50Q40 50 40 60V140Q40 150 50 150H80 M70 45L79 50 70 55 M70 145L79 150 70 155')+'"/></svg>'}
+
+function shortcuts(){
+  if(replay())return ''
+  const count=live()-seen[project]
+  const more=frame===5?button('outcome',icon('chart')+'Balanço'):
+    button('impact',icon('flow')+(frame===3?'Ver bloqueio':frame===1?'Ver decisão':'Por que D espera?'))
+  return '<div class="links">'+button('changes',icon('time')+'O que mudou'+(count?' <span class="count">'+count+'</span>':''))+more+'</div>'
+}
+// Ensaio isolado de reserva, reconciliação e indisponibilidade. Nunca age no motor.
+const states=[
+  ['Reserva registrada','A tentativa de B ocupa uma vaga. A execução ainda não foi confirmada.','amber','time'],
+  ['Em reconciliação','O estado de B é incerto. A vaga continua ocupada. A coordenação confere a tentativa existente.','amber','wait'],
+  ['Execução confirmada','B está em execução. A coordenação acompanha a prova.','blue','run'],
+  ['Prova conferida','B encerrou a execução e a vaga foi liberada. A integração continua pendente.','green','ok']
+]
+let head=0,shown=0,frozen=false,offline=false
+function simulate(){
+  const [label,summary,color,mark]=states[shown]
+  const oldFocus=modal.open?document.activeElement?.dataset.action:null
+  show('Simular acompanhamento',
+    '<small>Exemplo independente · Fatia B · implementação</small>'+
+    '<div role="status" class="gap">'+chip(offline?'orange':frozen?'amber':'green',offline?'alert':frozen?'pause':'ok',
+     offline?'Sem conexão · 16 s sem confirmação':frozen?'Visualização pausada':'Atualização automática','pill')+
+    '<p class="mode">'+(offline?'Dados desatualizados. Último quadro confirmado':frozen?'Quadro fixado':'Quadro confirmado')+' · 15h0'+shown+'</p>'+
+    '<div class="info gap">'+chip(color,mark,label)+'<p>'+summary+'</p></div>'+
+    '<dl>'+desc('Vagas ocupadas',(shown===3?0:1)+' de 3')+desc('Agentes em execução confirmada',shown===2?'1':'0')+
+      desc('Saldo de tentativas','8')+desc('Sessão',shown<2?'Sem vínculo confirmado':shown===2?'Vínculo confirmado':'Encerrada')+'</dl>'+
+    (frozen&&!offline&&head>shown?'<p>Há atualização disponível.</p>':'')+'</div>'+
+    '<div class="links">'+button('freeze',frozen?'Retomar visualização':'Pausar visualização','',offline?'disabled':'')+
+    button('network',offline?'Reconectar':'Simular queda de rede')+'</div>'+
+    button('advance',head===3?'Reiniciar exemplo':'Simular próximo evento','wide blue',head===3&&(frozen||offline)?'disabled':'')+
+    '<small class="gap">Os eventos são fictícios. Pausar a tela mantém o processo em andamento. Ao reconectar, a leitura é revalidada.</small>')
+  if(oldFocus)modal.querySelector('[data-action="'+oldFocus+'"]:not(:disabled)')?.focus({preventScroll:true})
+}
+function overview(){
+  show('Todos os projetos','<small>Host atual · 3 projetos · 4 demandas simuladas</small>'+
+    '<input type="search" id="search" placeholder="Buscar projeto, demanda ou papel" aria-label="Buscar projeto, demanda ou papel">'+
+    '<div class="links gap">'+button('full','Todas · '+projects.length)+button('attention',icon('alert')+'Atenção · '+pendingCount())+'</div>'+
+    '<p id="total" class="mode" role="status"></p><div id="list"></div><p class="mode">Cenário observado às 14h42. Os horários nas demandas indicam a última mudança confirmada.</p>')
+  $('search').value=filter
+  $('search').oninput=e=>{filter=e.target.value;list()}
+  list()
+}
+function showChanges(){
+  sourceView='changes'
+  const from=seen[project],to=live()
+  const cards=changes.slice(from+1,to+1).map(([title,detail],j)=>{
+    const i=from+j+1
+    return button('evidence'+i,'<span><time>'+clock[i]+'</time> · '+title+'<small>'+detail+'</small></span>'+icon('next'),'entry')
+  }).join('')
+  show('O que mudou','<strong>'+cur()[0]+' · '+cur()[1]+'</strong>'+
+    '<p class="mode">Desde a consulta das '+clock[from]+' até '+clock[to]+' · simulação</p>'+
+    (cards?'<div class="evidence">'+cards+'</div><p class="readout"><strong>Agora</strong> · '+action[to][0]+'</p>'+
+      button('seen','Marcar como visto','wideAction main')+'<small class="gap">Atualiza apenas a referência desta demanda enquanto a demonstração estiver aberta.</small>':
+      '<p class="info gap">Nenhum evento novo neste intervalo. A situação atual continua visível no processo.</p>')+
+    button('history','Ver histórico completo','plain blue wide'))
+}
+function showImpact(){
+  sourceView='impact'
+  const parts=frame===1?['D depende do aceite e da integração de B e C.','O revisor independente precisa avaliar as duas provas. O aceite permite implementar cada fatia.']:
+    frame===3?['A prova de B falhou.','C está pronta para integrar. A coordenação deve avaliar a correção de B antes de concluir o lote.']:
+    ['D precisa de B e C integradas.','As duas implementações estão em andamento. Não há decisão pendente neste corte.']
+  show(frame===1?'Decisão pendente':frame===3?'Bloqueio na onda 2':'Por que D espera?',
+    '<small>'+cur()[0]+' · '+clock[frame]+' · Onda 2</small><div class="readout"><h3>'+parts[0]+'</h3><p>'+parts[1]+'</p>'+
+    '<h3>Condições para D</h3>'+[1,2].map(i=>button('inspect'+i,'<span>'+task(i)+'<small>'+rows()[i][1]+'</small></span>'+stat(i)+icon('next'),'entry')).join('')+
+    '<div class="info gap"><strong>1 fatia dependente · D</strong><p>As duas frentes levam à mesma fatia. Se apenas uma terminar, D continuará em espera.</p></div></div>'+
+    button('evidence'+frame,'Ver registro das '+clock[frame],'wide blue'))
+}
+function showOutcome(){
+  sourceView='outcome'
+  show('Balanço da entrega','<small>'+cur()[0]+' · '+cur()[1]+'</small>'+
+    '<div class="info gap">'+chip('green','ok','Entrega local confirmada')+'<p>40 min de execução · 4 de 4 fatias integradas</p></div>'+
+    '<div class="readout"><h3>Onde houve espera?</h3><p>Durante a onda 2, D aguardou a integração de B e C das 14h09 às 14h24. São 15 min de dependência observada nessa janela parcial, com trabalho em paralelo. A pausa humana é medida separadamente.</p>'+
+    button('evidence3','Falha de B · 14h21 '+icon('next'),'entry')+
+    button('evidence4','Correção conferida · 1 reentrada '+icon('next'),'entry')+
+    '<h3>Decisões registradas</h3><p>Aceite dos testes e autorização da promoção.</p>'+
+    button('evidence2','Ver aceite dos testes '+icon('next'),'entry')+
+    button('evidence5','Ver entrega local '+icon('next'),'entry')+
+    '<h3>Para a retrospectiva</h3><p>Qual parte da espera de D poderia ser reduzida sem comprometer a conferência de B e C?</p></div>')
+}
+function flow(){
+return '<div class="row head"><h2>'+(compare?'Plano e execução':'Fluxo da etapa')+'</h2>'+button('compare',icon('compare')+(compare?'Ver fluxo':'Comparar'))+'</div>'+
+(compare?'<div class="pad">'+rows().map((r,i)=>'<div class="flowrow">'+button('node'+i,r[0],chosen===i?'picked':'')+'<div><small>Plano</small>'+(i?'Após '+dep(i).map(task).join(' e '):'Início do trecho')+'</div><div><small>Realizado</small>'+stat(i)+'</div></div>').join('')+'<p class="gap">'+[ 'Duas análises simultâneas.','Duas decisões de aceite pendentes.','Duas frentes em paralelo. Uma fatia depende de ambas.','B exige análise de correção. A espera de C começou às 14h20.','Uma correção de B registrada. Ambos os pareceres ainda são necessários.','Uma correção de B. Dependência de D observada na onda 2, das 14h09 às 14h24 (trecho parcial).'][frame]+'</p><small>O plano define dependências, sem prazos por tarefa.</small></div>':
+frame===5?'<div class="sequence">'+[0,1,2,3].map(node).join('')+'</div>':'<div class="map">'+node(0)+edges(false)+'<div class="stack"><span class="label compact">Em paralelo</span>'+node(1)+node(2)+'</div>'+edges(true)+node(3)+'</div>')+
+'<div class="foot"><span>'+icon('flow',16)+' '+task(0)+' → '+task(1)+(frame===5?' → ':' + ')+task(2)+' → '+task(3)+'</span>'+ (frame===2&&!replay()?'<span>Histórico desde este marco · mediana 21 min (16–29 min, 7 ciclos)</span>':'<span>Sem estimativa para este corte</span>')+'</div>'}
+function agents(){return '<div class="pad"><div class="row"><h2>Responsáveis</h2><small>'+rows().filter(r=>r[2]==='active').length+' em execução</small></div>'+rows().map((r,i)=>button('node'+i,'<span class="flex"><span class="avatar" '+tint(styles[r[2]][0])+'>'+icon('users')+'</span><span>'+r[3]+'<small>'+r[0]+' · '+r[1]+'</small></span></span>'+stat(i),'entry '+(chosen===i?'picked':''))).join('')+'<p class="gap muted">A ocupação inclui reservas. O saldo indica quantas tentativas ainda podem ser registradas.</p>'+button('demo','Simular reserva e reconciliação','blue wide')+'</div>'}
+function time(){
+const items=[['Preparação',0,6],['Fatia A',6,9],['Testes B e C',9,11],['Aceite',11,13],['Fatia B',13,21],['Fatia C',13,20],['Correção de B',21,24],['Fatia D',24,29],['Revisões',29,35],['Validação',35,38],['Promoção',38,40]]
+const stop=[2,11,18,21,31,40][frame]
+return '<div class="pad"><div class="row"><h2>Tempo observado</h2><small>14h00 – '+clock[frame]+'</small></div>'+
+items.filter(r=>r[1]<stop).map(([name,start,end])=>'<div class="timeitem entry" '+tint(name==='Correção de B'?'violet':end>stop?'blue':name==='Fatia B'&&stop>=21?'red':'green')+'><strong>'+name+'</strong><span class="track"><span class="bar" style="margin-left:'+start*2.5+'%;width:'+(Math.min(stop,end)-start)*2.5+'%"></span></span><span>'+(Math.min(end,stop)-start)+' min'+(end>stop?' +':'')+'</span></div>').join('')+
+'<small class="gap">Escala de 40 minutos. O sinal + indica intervalo aberto.</small><h3 class="gap">Eventos confirmados</h3>'+moments.slice(0,live()+1).map((m,i)=>button('frame'+i,'<span>'+clock[i]+' · '+m+(i===frame?'<small>'+changes[i][1]+'</small>':'')+'</span>'+(i===frame?icon('ok'):icon('next')),'entry '+(i===frame?'picked':''))).join('')+'</div>'}
+const desc=(k,v)=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>'
+function detail(){
+let i=chosen,r=rows()[i],s=r[2],active=s==='active',parents=dep(i),gate=frame===5&&i===3
+return '<div class="label">'+work[frame]+' / '+subtitle()+'</div><h2>'+r[0]+'</h2><small>'+r[1]+'</small>'+stat(i)+'<dl>'+desc('Responsável',r[3])+(active?desc('Executor',i===1?'Codex':'OpenCode'):'')+(s==='hold'?'':(frame===5||i===0||s==='review'?'':desc('Tentativa','1'))+desc('Observação',clock[frame]))+(frame===2&&active?desc('Início','14h13')+desc('Tempo observado','5 min'):'')+desc('Dependências',parents.map(task).join(' e ')||'Nenhuma neste trecho')+'</dl>'+
+'<div class="info"><strong>'+(gate?'Desfecho':'Próximo passo')+'</strong><p>'+(s==='done'?(gate?'Entrega local registrada pelo motor.':'Etapa concluída. Consulte as atividades seguintes.'):s==='hold'?'Aguardar a conclusão e conferência das duas frentes.':s==='fail'?'Avaliar nova tentativa com a coordenação.':s==='proof'?'Aguardar a correção de B para integrar.':s==='review'?'Aguardar parecer independente sobre os testes.':frame===2?'Conferir a prova antes de integrar. A fatia D depende deste resultado.':'Acompanhar a execução até a conferência.')+'</p></div>'+
+(active&&!replay()?button('session','Abrir agente '+icon('up'),'wide'):'')+button('history',icon('time')+' Ver histórico','plain blue wide')}
+function controls(){
+return '<div class="panel pad row gap"><div><strong>'+ (replay()?'Revendo '+clock[frame]:'Reprodução')+'</strong><small>Quadro '+(frame+1)+' de '+(live()+1)+'</small></div><div class="tools">'+button('prev',icon('back'),'icon','aria-label="Anterior" '+(!frame?'disabled':''))+ib('play',playing?'pause':'play',playing?'Pausar':'Reproduzir')+button('next',icon('next'),'icon','aria-label="Próximo" '+(frame===live()?'disabled':''))+button('rate',rate+'×','icon','aria-label="Velocidade '+rate+' vezes"')+button('now',live()===5?'Ver fim':'Agora','blue')+'</div></div>'}
+function render(){
+const old=document.activeElement?.dataset.action
+let f=frame,act=rows().filter(r=>r[2]==='active').length,phaseId=stage[f]
+let rail=phase.map((p,i)=>'<li class="'+(f===5?'past':i===phaseId?'here':i<phaseId?'past':'')+'">'+icon(f===5||i<phaseId?'ok':i===phaseId?'run':'wait',16)+p+'</li>').join('')
+let metrics=[['Integradas',[0,1,1,1,4,4][f]+' de 4'],['Vagas ocupadas',act+' de 3'],['Saldo',[18,14,12,12,7,6][f]+' tentativas']]
+app.innerHTML='<header><div class="brand"><span class="logo">'+icon('logo',23)+'</span>Fábrica <span class="label">/ Monitor</span></div><div class="tools">'+button('all',icon('grid')+'Todos os projetos <span class="count" aria-label="'+pendingCount()+' demandas com pendências">'+pendingCount()+'</span>')+ib('theme','theme','Alternar tema')+'</div></header>'+
+'<div class="top row"><div><div class="flex"><strong class="blue">'+cur()[0]+'</strong><small> / Demonstração</small>'+chip(replay()?'violet':'green',replay()?'time':'ok',replay()?'Histórico simulado':'Conexão simulada · conferido há 2 s')+'</div><h1>'+cur()[1]+'</h1><div class="flex">'+chip(replay()?'violet':tones[f],replay()?'time':f===5?'ok':f===3?'alert':'run',replay()?'Reprodução':f===5?'Entregue':cur()[2],'pill')+'<span class="muted">'+(replay()?'Corte ':'Última mudança ')+clock[f]+' · '+subtitle()+'</span></div></div><div class="facts">'+metrics.map(([k,v])=>'<div><small>'+k+'</small><strong>'+v+'</strong></div>').join('')+'</div></div>'+
+'<div class="summary"><div class="strip" '+tint(tones[f])+'>'+icon(f===3?'alert':f===5?'ok':f===1?'time':'flow',23)+'<div><strong>'+work[f]+' · '+action[f][0]+'</strong><span>'+action[f][1]+'</span></div></div>'+shortcuts()+'</div>'+
+'<ol class="rail">'+rail+'</ol><div class="compact">'+button('phases',icon('flow')+'Fluxo completo · '+(phaseId+1)+' de 7 '+icon('next'),'wide')+'<small class="gap">'+metrics.map(([k,v])=>k+' '+v).join(' · ')+'</small></div>'+
+'<nav role="tablist" aria-label="Visões">'+['Processo','Agentes','Tempo'].map((t,i)=>button('tab'+i,icon(['flow','users','time'][i])+t,'','role="tab" id="view'+i+'" aria-controls="monitorView" aria-selected="'+(tab===i)+'" tabindex="'+(tab===i?0:-1)+'"')).join('')+'</nav>'+ 
+(replay()?'<div class="row strip" '+tint('violet')+'><strong>Histórico · '+clock[f]+'</strong>'+button('now',live()===5?'Voltar ao fim':'Voltar ao agora')+'</div>':'')+
+'<div class="layout" id="monitorView" role="tabpanel" aria-labelledby="view'+tab+'" tabindex="0"><section class="panel">'+[flow,agents,time][tab]()+'</section><aside>'+detail()+'</aside></div>'+
+(returnTo?button('return',icon('back')+'Voltar a '+returnTo.label,'plain blue gap'):'')+
+controls()+'<footer class="row"><span>Protótipo interativo · dados simulados · nenhuma sessão real</span>'+button('demo','Simular acompanhamento','plain blue')+'</footer>'
+if(old)app.querySelector('[data-action="'+old+'"]')?.focus({preventScroll:true})
+}
+function show(title,body){
+if(!modal.open)restore=document.activeElement?.dataset.action
+modal.innerHTML='<div class="row"><h2 id="dt">'+title+'</h2>'+ib('close','close','Fechar')+'</div><div class="gap">'+body+'</div>'
+if(!modal.open)modal.showModal()
+modal.scrollTop=0
+}
+function list(){
+const normalize=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+const matches=[1,2,0,3].filter(i=>(!attention||needsAttention(i))&&normalize([...projects[i].slice(0,3),...priorities[i]].join(' ')).includes(normalize(filter.trim())))
+for(const name of ['full','attention'])modal.querySelector('[data-action="'+name+'"]').setAttribute('aria-pressed',String((name==='attention')===attention))
+$('total').textContent=matches.length+' de 4 demandas · decisões e bloqueios primeiro'
+$('list').innerHTML=matches.map(i=>{
+let [p,d,s,c]=projects[i]
+const lastChange=projects[i][4]
+const wait=needsAttention(i)?' · há '+(42-Number(clock[lastChange].slice(-2)))+' min':''
+return button('proj'+i,'<span class="priority"><strong>'+p+'</strong>'+chip(c,i===1?'time':i===2?'alert':i===3?'ok':'run',s)+'</span><span>'+d+'<small>'+priorities[i][0]+' · '+clock[lastChange]+wait+'</small><span class="reason">'+priorities[i][1]+'</span></span>','entry choice '+(i===project?'picked':''))
+}).join('')||'<p class="gap">Nenhuma demanda encontrada. Tente outro nome.</p>'
+}
+const stop=()=>{clearInterval(timer);playing=false}
+function update(f){frame=f;chosen=f===5?3:1}
+function play(){
+stop();if(frame===live())update(0)
+playing=true
+timer=setInterval(()=>{update(frame+1);if(frame===live())stop();render()},2400/rate)
+}
+modal.addEventListener('close',()=>app.querySelector('[data-action="'+restore+'"]')?.focus({preventScroll:true}))
+document.addEventListener('click',e=>{
+const b=e.target.closest('button');if(!b||b.disabled)return
+const a=b.dataset.action,n=Number(a.slice(-1))
+if(a==='theme'){document.documentElement.classList.toggle('light');return}
+if(a==='close'){modal.close();return}
+if(a==='play'){if(playing)stop();else play();render();return}
+if(a==='rate'){rate=rate===1?2:rate===2?0.5:1;if(playing)play();render();return}
+if(playing){stop();render()}
+if(a==='all'){overview();return}
+if(a==='demo'){head=shown=0;offline=frozen=false;simulate();return}
+if(['freeze','advance','network'].includes(a)){
+  if(a==='freeze')frozen=!frozen
+  if(a==='network')offline=!offline
+  if(a==='advance')head=(head+1)%states.length
+  if(!offline&&!frozen)shown=head
+  simulate();return
+}
+if(a==='attention'||a==='full'){attention=a==='attention';list();return}
+if(a==='impact'){showImpact();return}
+if(a==='changes'){showChanges();return}
+if(a==='outcome'){showOutcome();return}
+if(a==='seen'){seen[project]=live();render();showChanges();return}
+if(a.startsWith('inspect')){
+  chosen=n;render()
+  show('Atividade',button('impact',icon('back')+'Voltar à análise','plain blue')+detail())
+  return
+}
+if(a==='phases'){show('Processo completo',phase.map((p,i)=>'<p class="gap">'+chip(frame===5||i<stage[frame]?'green':i===stage[frame]?'blue':'dim',frame===5||i<stage[frame]?'ok':i===stage[frame]?'run':'wait',p+(i===stage[frame]?(frame===5?' · concluído':' · ponto atual'):''))+'</p>').join(''));return}
+if(a==='session'){show('Sessão simulada','<p>'+cur()[0]+' · '+task(chosen)+'</p><p class="gap">No plugin, este atalho abre a sessão já vinculada no Paseo. Esta demonstração não acessa agentes.</p>');return}
+if(modal.open)modal.close()
+if(a.startsWith('proj')){restore='tab0';returnTo=null;project=n;tab=0;compare=false;update(live());window.scrollTo(0,0)}
+if(a.startsWith('evidence')){
+  returnTo={label:sourceView==='outcome'?'Balanço':sourceView==='impact'?'Análise':'O que mudou',action:sourceView}
+  tab=2;restore='frame'+n;update(n)
+  render()
+  const event=app.querySelector('[data-action="frame'+n+'"]')
+  event.scrollIntoView({block:'center'});return
+}
+if(a==='return'){
+  const context=returnTo.action
+  returnTo=null;update(live());tab=0;render()
+  app.querySelector('[data-action="'+context+'"]').click()
+  return
+}
+if(a.startsWith('tab'))tab=n
+if(a==='history'){tab=2;restore='tab2'}
+if(a.startsWith('node')){chosen=n;if(innerWidth<1100){render();show('Atividade',detail());return}}
+if(a==='compare')compare=!compare
+if(a.startsWith('frame'))update(n)
+if(a==='now')update(live())
+if(a==='prev')update(Math.max(0,frame-1))
+if(a==='next')update(Math.min(live(),frame+1))
+render()
+})
+document.addEventListener('keydown',e=>{
+  if(modal.open||!e.target.closest('nav')||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return
+  e.preventDefault()
+  tab=e.key==='Home'?0:e.key==='End'?2:(tab+(e.key==='ArrowRight'?1:2))%3
+  render()
+  app.querySelector('[data-action="tab'+tab+'"]').focus()
+})
+window.addEventListener('resize',()=>{
+  if(innerWidth>=1100&&modal.open&&$('dt')?.textContent==='Atividade')modal.close()
+})
+render()
+</script>
+</html>

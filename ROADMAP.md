@@ -13,6 +13,7 @@
 
 ## O que ainda precisa de evidência
 
+- **[Monitor da Fábrica](docs/monitor.md).** O painel reúne o andamento de vários projetos, com instalação opcional e reversível. A operação dispensa a criação de `.omp`. O [protocolo de aceite](docs/monitor-ensaio.md) cobre computador Windows e Android Emulator oficial. iOS fica fora desta entrega.
 - **Compatibilidade.** Para ampliar a [matriz de ambientes](docs/arquitetura.md#verificar-uma-nova-combinação), documentar uma execução acompanhada com provedor, versões, permissões e resultado verificável.
 - **Adoção.** Para avaliar o efeito sobre o retrabalho, separar os [ensaios existentes](docs/execucao.md) dos ciclos reais e informar a cobertura das medidas.
 

@@ -1707,3 +1707,86 @@ Quero acompanhar a demanda no ticket reservado pela coordenação mesmo quando o
 - **T22.** Reproduzir esses limites com a instrução do coordenador e a CLI da distribuição, inclusive com pastas distintas. Conferir a equivalência dos guias e o caminho explícito anterior.
 
 O [contrato §24](contracts/interface-contract.md#progress-automatico) delimita a observação. O detalhe pode ficar desatualizado e não comprova entrega. A [CLI](docs/cli.md#acompanhar-pelo-progress) mantém o relatório e as decisões locais como referência. A [matriz](tasks.md#progress-provas) separa as provas por responsável.
+
+
+<a id="monitor-014"></a>
+## Monitor da Fábrica · escopo de entrega local
+
+Quem acompanha várias demandas precisa descobrir em qual projeto agir, por que uma frente espera e o que mudou desde a última consulta. O Monitor será uma superfície nativa de leitura do Paseo, instalada uma vez no host, utilizável em projetos externos sem modificar o alvo. A autoridade sobre a execução continua com o motor. A seção é aditiva aos contratos da CLI, Progress, memória, relatório e F9.
+
+Valem conjuntamente R01–R17 de `docs/propostas/monitor-fabrica.md`, os oráculos e limiares C01–C34 de `docs/propostas/monitor-aceite.md` e os percursos visuais de `docs/propostas/monitor-fabrica.html`. Preservar esses arquivos e a ata. A decisão posterior do usuário restringe U a computador Windows e Android no emulador oficial Android Emulator. Excluir iOS e a prova específica com VoiceOver. O emulador não comprova comportamento em aparelho físico. Para C22 e C30 prevalecem os testes técnicos por plataforma e os prazos do [protocolo](docs/monitor-ensaio.md). Aprovação do desenho não comprova aprovação do produto. Escopo funcional indivisível em um release, sem publicação nesta demanda.
+
+### Critérios numerados e rastreabilidade
+
+Cada linha identifica o título literal do teste principal. Os casos compartilhados exigem integração além da prova da fatia. A matriz original conserva todos os seus passos, com a alteração de plataforma acima.
+
+| Nº | ID | Critério | Requisitos | Casos |
+|---|---|---|---|---|
+| 1 | leitura | Lista e lê somente cortes íntegros autorizados sem criar arquivos e isola legado e corrupção | R11 R12 R13 | C03 C13 C15 C17 |
+| 2 | instalacao | Instala e reverte o Monitor com consentimento separado e preserva automação, CLI e demais plugins | R01 R11 R12 R13 | C17 C18 C31–C34 |
+| 3 | modelo | Ordena projetos e preserva contexto, foco, pausa, diferenças e validade das conexões | R01 R03 R10 R11 R13 R14 R15 | C01 C02 C13–C16 C25–C27 |
+| 4 | projecao | Projeta grafo, fases, agentes, capacidade e ações por lista positiva sem expor dados privados | R02–R05 R08 R09 R12 R14 R16 | C04–C09 C15–C17 C25 C28 |
+| 5 | tempo | Reconstrói cortes, mudanças, dependências e tempos comprovados com cobertura e estimativa elegível | R06–R09 R11 R15–R17 | C07 C08 C10–C13 C26 C28 C29 |
+| 6 | visual | Apresenta fluxo nativo adaptável e acessível com detalhes, histórico, agentes e relações textuais | R02–R11 R14–R17 | C04–C12 C19–C22 C24–C30 |
+| 7 | servidor | Isola catálogo, assinaturas e navegação por chamador e libera observadores após reconciliação | R01 R04 R07 R11–R13 R15 R16 | C02 C03 C09 C11 C13–C18 C23 C24 C27 C28 C34 |
+| 8 | cliente | Integra painel, tela global, selo e navegação no Paseo sem misturar hosts ou perder seleção | R01 R03–R05 R07 R10–R16 | C01–C03 C09 C11 C13–C16 C18–C28 C30 C34 |
+| 9 | guia | Documenta uso, operação, recuperação e protocolo reproduzível de aceite em computador e Android | R01–R17 | C01–C34 |
+| 10 | pacote | Constrói e distribui plugin autocontido e tipado da mesma versão com paridade do leitor | R01 R11–R13 | C15–C18 C23 C24 C31–C34 |
+
+### Cenários de referência
+
+1. Em Atlas, uma demanda ativa abre diretamente. Com duas, a pessoa escolhe. Sem ativas, encontra encerradas ou vazio. Pelo cabeçalho, aba ou comando chega ao mesmo painel. Em Todos os projetos, Atenção coloca a decisão de Orla antes da falha de Núcleo. A busca sem acento e a posição sobrevivem à ida e volta no mesmo host. Um destino sem autorização desaparece inclusive das contagens.
+2. No grafo A → {B, C} → D, uma reserva ocupa uma vaga e consome uma tentativa. Só atividade confirmada incrementa agentes ativos. A pessoa seleciona C em Processo e encontra a mesma tentativa em Agentes e Tempo. Mesmo após B passar, D aguarda a condição conjunta. Inspecionar ou pausar a tela mantém o motor intacto.
+3. A falha de B abriu e foi resolvida durante a ausência. O que mudou mostra ambos os fatos, cada qual em seu corte. A fila atual exclui a falha resolvida. Em replay, a entrega futura permanece oculta. Voltar ao agora mostra a ponta conferida. Um recibo válido conserva a entrega local mesmo depois de outra revisão. Sem ele, nenhuma promoção interrompida, validação ou terminação adversa comprova entrega.
+4. Uma segunda tela revogada deixa de receber dados, mesmo com o mesmo número de geração. Uma assinatura válida continua. A indisponibilidade do Monitor ou do Progress mantém sessões, saldo, decisões, recibos, códigos e operações equivalentes no mesmo roteiro determinístico.
+5. Em uma consulta sem conta ou sessão exposta, a enumeração autorizada do próprio handler delimita o que pode ser lido. Um segundo chamador com alvos disjuntos recebe zero dados ao apresentar a referência ou o cursor do primeiro. Conferir o acesso antes e depois, mesmo quando as listas variam em itens alheios. Sem capacidade verificável, a operação fica indisponível. Com a mesma permissão sobre um alvo, os clientes conservam históricos de leitura independentes.
+6. Um legado compatível com geração 7 oferece o resumo datado da geração 7. Uma cadeia atual com 101 gerações permite ir da 50 à 51 e voltar, sem reler a cadeia a cada passo. Uma nova ponta não desloca a reprodução. Uma alteração no prefixo invalida as páginas anteriores.
+7. No balanço de H, a seleção de B e C às 14h09 e a integração às 14h24 delimitam 900000 ms observados de dependência de D. A espera começou antes da onda. Indicar o recorte, conservar a evidência de cada borda e distinguir a pausa humana. Sem um dos marcos não há duração fechada verificável.
+8. Ao instalar, a pessoa aceita só o Monitor e recusa ligar plugins. A Fábrica continua instalada e o host permanece inalterado. Se autorizar ambos, a tela distingue arquivos conferidos, host ativo e primeira leitura do cliente. Uma troca de origem não comprovada interrompe a integração opcional.
+
+### Qualidade exigida
+
+A autorização no dispositivo é uma escolha humana independente da ativação do plugin no host. O ensaio com extensão adaptada documentado no [plano](plan.md#monitor-014) não comprova o Monitor instalado, a abrangência das permissões ou versões mínimas. C03, C16, C31 e C34 continuam exigindo evidência própria.
+
+A experiência deve funcionar com autorizações normais, sem isolamento obrigatório, em painel amplo ou estreito, fonte ampliada, conexão intermitente e uso simultâneo. C19–C24 e C30 regem acessibilidade, compreensão, latência e limpeza. O [guia do Monitor](docs/monitor.md) detalha o percurso e as provas ainda necessárias. A interpretação do estado e os limites de dados seguem o [contrato §25](contracts/interface-contract.md#monitor-014). Uma lacuna de evidência permanece visível e impede declarar aprovado o caso correspondente.
+
+<a id="consolidacao-014"></a>
+## Adendo de consolidação local 0.14.0
+
+A mesma instalação deve atender projetos novos e existentes sem preparar, escrever ou migrar `.omp`. A pessoa pode conferir e reverter arquivos sem aderir ao Monitor. A entrega permanece local, de risco alto e rota completa, com permissões comuns e sem isolamento obrigatório.
+
+O conflito de tempo da prova conjunta de `monitor-014-dist` impediu a promoção. Preservam-se as seis implementações dos critérios originais 1–6 e a referência aos 16 testes conferidos separadamente. `operacao-014` trouxe transações e compatibilidade como insumo local. Restam os achados P1 e a validação integrada. Nenhuma dessas evidências encerra o aceite.
+
+### Critérios desta consolidação
+
+Os números valem apenas neste adendo. Mantêm-se os [cenários, requisitos e casos originais](#monitor-014) e o [contrato v1](contracts/interface-contract.md#consolidacao-014). As linhas 3–6 retomam integralmente 7–10, respectivamente.
+
+| Nº | Fatia | Título literal | Cenário decisivo |
+|---|---|---|---|
+| 1 | shipfix | Ship rejeita provas misturadas e protege transações de instalação no Git | Só o contexto personalizado, mesmo com digest coincidente, bloqueia o plano. Estado de instalação rastreado bloqueia a entrega e estado novo fica fora da preparação mesmo sem setup. |
+| 2 | posse | Instalador reconfirma origem individual e inventário antes de modificar ou remover o Monitor | Com recibo e inventário próprios, uma origem individual diferente impede atualização e reversão do registro sem efeitos. |
+| 3 | servidor | Isola catálogo, assinaturas e navegação por chamador e libera observadores após reconciliação | Acesso revogado durante a leitura impede a saída mesmo sem mudança de geração. Outro assinante autorizado continua. |
+| 4 | cliente | Integra painel, tela global, selo e navegação no Paseo sem misturar hosts ou perder seleção | A volta recupera o foco no mesmo contexto. Uma resposta tardia de outro host não abre destino nem repõe dados. |
+| 5 | guia | Documenta uso, operação, recuperação e protocolo reproduzível de aceite em computador e Android | Em destino limpo e em atualização, o leitor identifica o par correto, recupera arquivos e distingue consentimentos, execução e primeira leitura. |
+| 6 | pacote | Constrói e distribui plugin autocontido e tipado da mesma versão com paridade do leitor | Uma cópia limpa contém o leitor reproduzível, os guias vinculados e seus destinos. O resultado e as falhas coincidem com as fontes. |
+
+Aplicam-se R01–R17 e C01–C34 em computador Windows e Android Emulator oficial. iOS fica excluído. Suporte nativo, desempenho, acessibilidade e percursos técnicos exigem observações próprias e seguem pendentes. Sem publicação ou aprovação presumida.
+
+## Adendo SDD · Correções finais do Monitor 0.14.0
+
+Mantêm-se R01–R17, o §25 e o [protocolo vigente](docs/monitor-ensaio.md). Estes três critérios locais complementam a matriz anterior. A integração anterior segue bloqueada, sem promoção ou publicação.
+
+| Fatia | Título literal do critério | Resultado observável |
+|---|---|---|
+| 1 · conexao | Mantém a observação e o teto global de quatro leitores mesmo durante uma disputa de publicação | A mesma assinatura passa de 101 por `UNSTABLE` a 103. A consulta direta confirma 103. A quinta operação aguarda uma vaga. Cancelamento e revogação liberam a observação. |
+| 2 · painel | Recupera leituras e catálogo com autorização atual e preserva o replay certo por demanda e edição | Em C02, C03, C11, C13, C14, C25 e C27, respostas vencidas e páginas revogadas não reaparecem. A volta de B a A recupera 50 de 101 mesmo após suspensão e avanço a 111. |
+| 3 · lista | Mostra a confirmação do catálogo, sua defasagem e o número de leituras indisponíveis nos dois layouts | Mesmo sem seleção, a lista local e a geral indicam quando foram conferidas, avisam após 15 s sem confirmação e mostram a contagem quando positiva, em tela ampla e compacta. |
+
+## Monitor 0.14.0 · Continuidade da leitura
+
+**1. Conserva novidades e o limite de replay durante a retomada e recupera o canal após erro transitório**
+
+- **C02 e C27.** Com `seen=101` e ponta 111, abrir **Demandas** e voltar mantém a referência em 101. Os fatos posteriores continuam disponíveis em **O que mudou**. Os demais gestos conservam as regras do §25.5.
+- **C11 e C27.** Ao voltar de B ou da suspensão, A recupera 50 de 101 após validação. Durante a espera, trocar de aba ou receber batidas preserva o corte. Até a validação, o painel não exibe 111 como ao vivo nem a marca como vista ao suspender de novo. O avanço manual e a reprodução param em 101.
+- **C14 e C03.** Após `UNAVAILABLE`, a mesma assinatura entrega a próxima mudança mesmo após uma consulta bem-sucedida. Perder acesso elimina a leitura e impede que respostas atrasadas a restaurem.
+- **C02 e C03.** Na virada do minuto, a lista continua sem duplicar ou recuperar linhas revogadas quando só o cursor muda.

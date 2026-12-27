@@ -258,7 +258,7 @@ function isManaged(destination, expected, sourceText, wrapper, inspectedHash, na
 }
 
 
-function commitStaged(hooksDir, files, transactionHome) {
+function commitStaged(hooksDir, files, transaction) {
   const operations = files.map(item => {
     const target = path.join(hooksDir, item.file);
     const current = lstatSafe(target).stat;
@@ -272,10 +272,7 @@ function commitStaged(hooksDir, files, transactionHome) {
       expectedParent: item.expectedParent,
     };
   });
-  return transact(operations, {
-    home: transactionHome,
-    sourceScopes: [canonicalPath(sourceHooksDir)],
-  });
+  return transact(operations, transaction);
 }
 function validateHookDestinations(destinations) {
   const issues = [];
@@ -339,6 +336,8 @@ function main() {
   // Node's lexical normalization collapses symlink/.. before the filesystem
   // can apply its effective meaning. Refuse that ambiguous traversal.
   const rawParts = rawHooksDir.split(/[\\/]/);
+  const reserved = part => [".omp", ".factory-install"].includes(part.toLowerCase());
+  if (rawParts.some(reserved)) throw new Error("core.hooksPath em diretório reservado");
   let cursor = path.isAbsolute(rawHooksDir) ? path.parse(rawHooksDir).root : root;
   let symlinkSeen = false;
   let missingSeen = false;
@@ -353,6 +352,7 @@ function main() {
   }
   const hooksDir = path.resolve(root, rawHooksDir);
   const canonicalHooksDir = canonicalPath(hooksDir);
+  if (canonicalHooksDir.split(path.sep).some(reserved)) throw new Error("core.hooksPath em diretório reservado");
   const hooksInside = inside(canonicalRoot, canonicalHooksDir);
   const consent = hasConsent(canonicalHooksDir);
   const defaultHooks = samePath(canonicalHooksDir, canonicalCommonHooksDir);
@@ -378,8 +378,12 @@ function main() {
     name: entry.name,
     sourceText: entry.sourceText,
   })));
-  const transactionHome = hooksInside ? canonicalRoot : path.dirname(canonicalHooksDir);
-  const inspection = inspectTargets(destinations.map(item => item.destination), { home: transactionHome });
+  // A inspeção e a publicação compartilham a raiz autorizada para as transações.
+  const transaction = {
+    home: hooksInside ? canonicalRoot : path.dirname(canonicalHooksDir),
+    sourceScopes: [canonicalSourceHooksDir],
+  };
+  const inspection = inspectTargets(destinations.map(item => item.destination), transaction);
   const inspectedByTarget = new Map(inspection.targets.map(item => [path.resolve(item.target), item]));
   for (const item of destinations) {
     const snapshot = inspectedByTarget.get(path.resolve(item.destination));
@@ -389,7 +393,7 @@ function main() {
   }
   issues.push(...validateHookDestinations(destinations));
   if (issues.length > 0) throw new Error(issues.join("; "));
-  commitStaged(canonicalHooksDir, destinations, transactionHome);
+  commitStaged(canonicalHooksDir, destinations, transaction);
 }
 
 try {

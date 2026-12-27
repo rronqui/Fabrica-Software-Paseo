@@ -1,0 +1,792 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { BackHandler, Platform, Pressable, Text, View, useWindowDimensions } from 'react-native'
+import type { FlatList as NativeList } from 'react-native'
+import type { PluginTheme } from '@getpaseo/plugin'
+import { FlatList, Icon, ScrollView, TextInput } from '@getpaseo/plugin/client/ui'
+import type {
+  Action, Code, Detail, Fact, Filters, Frame, Job, Key, Live, N, Point, Reason, Row, Span, Target,
+} from '../shared/contract'
+import { changes, freshness, rankRows } from '../shared/model'
+import type { Event, Location, State } from '../shared/model'
+import { flowEntries, type Entry } from './Flow'
+import {
+  coverage, describe, duration, elapsed, facts, kinds, layoutFor, monitorTheme, phases,
+  proofs, reasons, roles, stages, stamp, status, tone,
+} from './theme'
+
+export type Intent = Event | { type: 'all' | 'more' | 'refresh' | 'previous' | 'next' | 'openAgent' }
+  | { type: 'choose', target: Target } | { type: 'jump', point: Point }
+  | { type: 'inspect', slice: Key | null, job: Key | null }
+
+export type ViewProps = {
+  state: State, rows: Row[], detail: Detail | null, events: Fact[], partial: boolean,
+  error: Code | null, busy: boolean, theme: PluginTheme, compact: boolean, now: N,
+  catalogCheckedAt?: string, catalogStale?: boolean, catalogUnavailable?: number,
+  replayThrough?: number,
+  dispatch: (action: Intent) => void
+}
+
+type KeyEvent = { key?: string, nativeEvent?: { key?: string }, preventDefault(): void, stopPropagation(): void }
+type Binding = (id: string, node: View | null) => void
+type UI = ViewProps & ReturnType<typeof monitorTheme> & {
+  layout: ReturnType<typeof layoutFor>
+  bind: Binding
+  move: (patch: Partial<Location>, push?: boolean) => void
+  inspect: (slice: Key | null, job?: Key | null) => void
+  focus: (id: string) => void
+  trackTab: (id: string | null) => void
+}
+type Current = UI & { frame: Frame, live: Live }
+type Props = { ui: UI, children?: React.ReactNode }
+const rowStyle = { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 } as const
+const join = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ')
+const same = (a: Target, b: Target) => a.project === b.project && a.run === b.run && a.edition === b.edition
+const pointId = (p: Point) => p.generation + '.' + p.position
+const waveName = (id: Key) => 'Onda ' + id.slice(1)
+const classes = { real: 'Execução real', drill: 'Ensaio', unknown: 'Tipo não reconhecido' }
+const groups = { decision: 'Decisão', blocked: 'Bloqueio', normal: 'Acompanhamento', closed: 'Encerrada', unknown: 'Estado não reconhecido' }
+const errors: Record<Code, string> = {
+  MISSING: 'Registro ausente. Confira o projeto selecionado.',
+  INVALID: 'Registro inválido. Não foi possível confirmar este corte.',
+  DENIED: 'Sem autorização de leitura. Confira o acesso no Paseo.',
+  UNAVAILABLE: 'Leitura indisponível. Confira o host e a ativação do plugin.',
+  UNSTABLE: 'O registro mudou durante a consulta. Atualize a leitura.',
+  INCOMPATIBLE: 'Formato incompatível. Confira a versão instalada no host.',
+  EXPIRED: 'Vínculo expirado. Atualize a lista e selecione novamente.',
+  UNLINKED: 'Vínculo indisponível. Confira a atividade no projeto de origem.',
+}
+
+function Line({ ui, children, heading, muted, color }: Props & { heading?: boolean, muted?: boolean, color?: string }) {
+  return <Text accessibilityRole={heading ? 'header' : undefined} style={{
+    color: color ?? (muted ? ui.colors.foregroundMuted : ui.colors.foreground),
+    fontSize: heading ? ui.title : muted ? ui.meta : ui.body, fontWeight: heading ? '700' : '400',
+    flexShrink: 1, fontVariant: ['tabular-nums'],
+  }}>{children}</Text>
+}
+
+function Card({ ui, children, signal }: Props & { signal?: string }) {
+  return <View style={{ borderWidth: 1, borderColor: ui.colors.border, borderRadius: 12,
+    padding: 12, backgroundColor: ui.colors.surface1, gap: ui.gap,
+    ...(signal ? { borderLeftWidth: 4, borderLeftColor: signal } : {}) }}>{children}</View>
+}
+
+type ButtonProps = {
+  ui: UI, label: string, press: () => void, id?: string, selected?: boolean,
+  disabled?: boolean, icon?: string, tab?: boolean, keys?: (event: KeyEvent) => void,
+  expanded?: boolean, onFocus?: () => void,
+}
+function Button({ ui, label, press, id, selected, disabled, icon, tab, keys, expanded, onFocus }: ButtonProps) {
+  const [focus, setFocus] = useState(false)
+  const { colors } = ui
+  const color = selected ? colors.accentForeground : colors.foreground
+  const keyboard = Platform.OS === 'web' && keys ? { onKeyDown: keys } : {}
+  return <Pressable {...keyboard} accessibilityRole={tab ? 'tab' : 'button'}
+    accessibilityState={{ selected, disabled, expanded }} accessibilityLabel={label}
+    ref={node => { if (id) ui.bind(id, node) }}
+    onFocus={() => { setFocus(true); if (tab && id) ui.trackTab(id); onFocus?.() }}
+    onBlur={() => { setFocus(false); if (tab) ui.trackTab(null) }}
+    focusable={!disabled} disabled={disabled} onPress={press}
+    style={({ pressed }) => ({
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+      minWidth: ui.target, minHeight: ui.target, maxWidth: '100%', paddingHorizontal: 10,
+      paddingVertical: 8, borderRadius: 10, borderWidth: 2,
+      borderColor: focus ? colors.foreground : selected ? colors.accent : colors.border,
+      backgroundColor: selected ? colors.accent : pressed ? colors.surface2 : colors.surface0,
+    })}>
+    {icon && ui.layout !== 'compact' && <Icon name={icon} size={18} color={color} />}
+    <Text style={{ color: disabled ? colors.foregroundMuted : color, fontSize: ui.body, fontWeight: '600', flexShrink: 1 }}>
+      {label}
+    </Text>
+  </Pressable>
+}
+
+function Jump({ ui, point, label }: { ui: Current, point: Point | null, label: string }) {
+  if (!point || point.generation > ui.frame.generation) return null
+  return <Button ui={ui} icon="History" label={label + ' · ' + pointId(point)}
+    id={'point-' + pointId(point)} press={() => ui.dispatch({ type: 'jump', point })} />
+}
+
+function Notice({ ui }: Props) {
+  return <>
+    {ui.busy && <Line ui={ui} muted>Conferindo registros…</Line>}
+    {ui.error && <View accessibilityRole="alert" style={rowStyle}>
+      <Line ui={ui} color={ui.colors.statusDanger}>{errors[ui.error]}</Line>
+      <Button ui={ui} label="Tentar novamente" press={() => ui.dispatch({ type: 'refresh' })} />
+    </View>}
+    {ui.partial && <Line ui={ui} color={ui.colors.statusWarning}>Cobertura parcial · há páginas ou leituras por conferir.</Line>}
+  </>
+}
+
+function List({ ui, entries, header, empty, more }: {
+  ui: UI, entries: Entry[], header: React.ReactElement, empty?: string, more?: boolean
+}) {
+  const list = useRef<NativeList<Entry>>(null)
+  const loc = ui.state.location
+  const offset = useRef(loc.scroll)
+  const old = useRef(loc.view)
+  useLayoutEffect(() => {
+    if (old.current !== loc.view || offset.current !== loc.scroll || loc.scroll > 0) {
+      list.current?.scrollToOffset({ offset: loc.scroll, animated: false })
+      offset.current = loc.scroll
+      old.current = loc.view
+    }
+  }, [loc.view, loc.detail, loc.scroll])
+  return <FlatList ref={list} style={{ flex: 1 }} data={entries} keyExtractor={entry => entry.id}
+    contentContainerStyle={{ padding: ui.layout === 'compact' ? 8 : 16, gap: 12, paddingBottom: 32 }}
+    keyboardShouldPersistTaps="handled" initialNumToRender={10} windowSize={7}
+    onScroll={e => { offset.current = Math.max(0, Math.round(e.nativeEvent.contentOffset.y)) }}
+    onScrollEndDrag={() => ui.move({ scroll: offset.current })}
+    onMomentumScrollEnd={() => ui.move({ scroll: offset.current })}
+    ListHeaderComponent={<View style={{ gap: 12 }}>{header}</View>}
+    ListEmptyComponent={empty && !ui.busy ? <Line ui={ui}>{empty}</Line> : null}
+    ListFooterComponent={more && ui.partial ? <Button ui={ui} label="Carregar mais" disabled={ui.busy}
+      press={() => ui.dispatch({ type: 'more' })} /> : null}
+    renderItem={({ item }) => item.render()} />
+}
+
+function Catalog({ ui }: Props) {
+  const { catalogCheckedAt, catalogStale, catalogUnavailable = 0 } = ui
+  const { attention, search } = ui.state.location
+  const [pinned, pin] = useState<{ target: Target, index: number } | null>(null)
+  const rows = rankRows(ui.rows, search, attention)
+  if (pinned) {
+    const index = rows.findIndex(r => same(r.target, pinned.target))
+    if (index >= 0) rows.splice(pinned.index, 0, ...rows.splice(index, 1))
+  }
+  const entries = rows.map(({ target, projectName, summary: s, generation, at }, index) => {
+    const id = target.project + '.' + target.run + '.' + target.edition
+    const old = s.coverage === 'legacy'
+    const open = s.group === 'blocked' ? 'Ver bloqueio' : s.group === 'decision' ? 'Ver decisão' : 'Ver demanda'
+    return { id, render: () => <Card ui={ui} signal={attentionColor(ui, s.group)}>
+      <Line ui={ui} heading>{projectName} · {s.alias}</Line>
+      <Line ui={ui} muted>{join(classes[s.kind], 'Abertura ' + stamp(s.opened), coverage[s.coverage])}</Line>
+      <Line ui={ui}>{join(groups[s.group], phases[s.phase], 'Geração ' + generation, stamp(at))}</Line>
+      {[...new Set([s.next, ...s.reasons].map(describe))].map(text => <Line key={text} ui={ui}>{text}</Line>)}
+      <Line ui={ui} muted>Impacto · {s.impact ?? 'desconhecido'}{s.waitingSince ? ' · Espera observada ' + elapsed(s.waitingSince, at) : ''}</Line>
+      {old ? <Line ui={ui}>Somente resumo datado · sem navegação ou reprodução</Line> :
+        <Button ui={ui} id={id} label={join(open, projectName, s.alias)} onFocus={() => pin({ target, index })}
+          press={() => { ui.move({ focus: id }); ui.dispatch({ type: 'choose', target }) }} />}
+    </Card> }
+  })
+  return <List ui={ui} entries={entries} empty={search || attention ? 'Nenhuma demanda corresponde à busca.' : 'Nenhuma demanda disponível.'}
+    more header={<>
+      <Line ui={ui} heading>{ui.state.workspace ? 'Demandas do projeto' : 'Todos os projetos'}</Line>
+      {catalogCheckedAt && <Line ui={ui} muted>Última confirmação · {stamp(catalogCheckedAt)}</Line>}
+      {catalogStale && <View accessibilityRole="alert" accessibilityLiveRegion="polite">
+        <Line ui={ui} color={ui.colors.statusWarning}>Catálogo desatualizado</Line>
+      </View>}
+      {catalogUnavailable > 0 && <Line ui={ui} color={ui.colors.statusWarning}>
+        {catalogUnavailable === 1 ? '1 leitura indisponível' : catalogUnavailable + ' leituras indisponíveis'}
+      </Line>}
+      <Notice ui={ui} />
+      <View style={rowStyle}>
+        {ui.state.target && ui.state.stack.length > 0 &&
+          <Button ui={ui} label="Voltar à demanda" press={() => ui.dispatch({ type: 'back' })} />}
+        {ui.state.workspace && <Button ui={ui} label="Todos os projetos" press={() => ui.dispatch({ type: 'all' })} />}
+        <Button ui={ui} icon="RefreshCw" label="Atualizar lista" press={() => { pin(null); ui.dispatch({ type: 'refresh' }) }} />
+        {[false, true].map(value => <Button ui={ui} key={String(value)} label={value ? 'Atenção' : 'Todas'}
+          selected={attention === value} press={() => { pin(null); ui.move({ attention: value, scroll: 0 }) }} />)}
+      </View>
+      <TextInput accessibilityLabel="Procurar projeto, demanda ou papel" value={search}
+        placeholder="Projeto, demanda ou papel" placeholderTextColor={ui.colors.foregroundMuted}
+        onChangeText={value => { pin(null); ui.move({ search: value, scroll: 0 }) }}
+        style={{ borderWidth: 1, borderRadius: 10, borderColor: ui.colors.border, padding: 12,
+          color: ui.colors.foreground, backgroundColor: ui.colors.surface1, fontSize: ui.body, minHeight: ui.target }} />
+      <Line ui={ui}>{rows.length} de {rankRows(ui.rows, '', false).length} demandas verificadas</Line>
+    </>} />
+}
+
+function attentionColor(ui: UI, group: Row['summary']['group']) {
+  return group === 'decision' ? ui.colors.statusWarning : group === 'blocked' ? ui.colors.statusDanger : undefined
+}
+
+const tabs = [['process', 'Processo', 'Workflow'], ['agents', 'Agentes', 'Users'], ['time', 'Tempo', 'Clock']] as const
+function Tabs({ ui }: Props) {
+  const loc = ui.state.location
+  function activate(i: number) {
+    const view = tabs[i][0]
+    ui.move({ view, scroll: 0, focus: view, detail: false }, true)
+    ui.focus(view)
+  }
+  function keys(e: KeyEvent, i: number) {
+    const key = e.key ?? e.nativeEvent?.key
+    if (key === 'ArrowRight' || key === 'ArrowDown') i = (i + 1) % tabs.length
+    else if (key === 'ArrowLeft' || key === 'ArrowUp') i = (i + tabs.length - 1) % tabs.length
+    else if (key === 'Home') i = 0
+    else if (key === 'End') i = tabs.length - 1
+    else if (key !== 'Enter' && key !== ' ') return
+    e.preventDefault()
+    e.stopPropagation()
+    activate(i)
+  }
+  return <View accessibilityRole="tablist" accessibilityLabel="Visões" style={rowStyle}>
+    {tabs.map(([view, label, icon], i) => <Button ui={ui} label={label} key={view} id={view} icon={icon}
+      tab selected={view === loc.view} keys={e => keys(e, i)} press={() => activate(i)} />)}
+  </View>
+}
+
+function ActionLine({ ui, action }: { ui: Current, action: Action }) {
+  return <View style={rowStyle}>
+    <Line ui={ui}>{describe(action)}</Line>
+    {action.slice && <Button ui={ui} label={'Ver fatia ' + action.slice} press={() => ui.inspect(action.slice)} />}
+    <Jump ui={ui} point={action.point} label="Ver registro" />
+  </View>
+}
+
+function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
+  const { frame: f, state: s, live, colors } = ui
+  const summary = f.summary
+  const project = ui.rows.find(r => same(r.target, live.target))
+  const loc = s.location
+  const fresh = freshness(s, ui.now)
+  const current = s.mode === 'live' && fresh === 'live' && !ui.error
+  const estimate = current && summary.kind === 'real' && summary.outcome === 'open' && summary.coverage === 'full'
+    ? live.estimate : null
+  const newer = (s.latest?.frame.generation ?? f.generation) - f.generation
+  const lastWave = f.waves[f.waves.length - 1]
+  const phaseIndex = f.route.indexOf(summary.phase)
+  const active = f.jobs.filter(j => j.state === 'active')
+  const [info, showInfo] = useState(false)
+  const attention = f.jobs.filter(j => j.state === 'reserved' || j.state === 'reconciling')
+  const confirmation = { live: 'Ao vivo', stale: 'Desatualizado', offline: 'Desconectado', empty: 'Sem confirmação' }
+  const mode = s.mode === 'paused' ? 'Visualização pausada' : s.mode === 'replay' ? 'Reprodução histórica' : 'Agora'
+  const closed = summary.outcome === 'delivered' || summary.outcome === 'adverse'
+  const actionLabels = new Set([describe(summary.next)])
+  const local = summary.reasons.filter(a => {
+    const label = describe(a)
+    if (actionLabels.has(label)) return false
+    actionLabels.add(label)
+    return true
+  })
+  return <>
+    <View style={rowStyle}>
+      {s.stack.length > 0 && !loc.detail && <Button ui={ui} label="Voltar" icon="ArrowLeft" press={() => ui.dispatch({ type: 'back' })} />}
+      <Line ui={ui} heading>{join(project?.projectName, summary.alias)}</Line>
+      <Button ui={ui} label="Todos os projetos" icon="Layers" press={() => ui.dispatch({ type: 'all' })} />
+      <Button ui={ui} label="Demandas" press={() => ui.move({ view: 'catalog', detail: false, scroll: 0 }, true)} />
+    </View>
+    <Notice ui={ui} />
+    <Card ui={ui} signal={attentionColor(ui, summary.group) ?? colors.accent}>
+      <View accessibilityLiveRegion="polite" style={rowStyle}>
+        <Line ui={ui} heading>{join(mode, phases[summary.phase], lastWave && waveName(lastWave.key))}</Line>
+        <Line ui={ui} color={current ? colors.statusSuccess : colors.statusWarning}>
+          {s.mode === 'live' ? confirmation[fresh] : fresh === 'live' ? 'Quadro fixo' : confirmation[fresh]}
+          {newer > 0 ? ' · ' + newer + ' novas gerações' : ''}
+        </Line>
+      </View>
+      {!!(active.length || attention.length) && <View style={rowStyle}>
+        {[...active, ...attention].map(j => <View key={j.key} style={{
+          paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: colors.surface2,
+          borderLeftWidth: 3, borderLeftColor: tone(colors, j.state), maxWidth: '100%',
+        }}>
+          <Line ui={ui}>{join(j.slice ? 'Fatia ' + j.slice : j.key, stages[j.stage], status[j.state])}</Line>
+          {j.state === 'active' && <Line ui={ui} muted>{join(roles[j.role], j.started && j.provider)}</Line>}
+        </View>)}
+      </View>}
+      <ActionLine ui={ui} action={summary.next} />
+      {local.map((action, i) => <ActionLine key={i} ui={ui} action={action} />)}
+      {summary.outcome === 'adverse' && <Line ui={ui} color={colors.statusDanger}>Término adverso · sem entrega</Line>}
+      {summary.outcome === 'delivered' && <Line ui={ui} color={colors.statusSuccess}>Entrega local registrada</Line>}
+      <View style={rowStyle}>
+        <Line ui={ui}>Em execução · {f.active ?? '—'}   Vagas ocupadas · {f.occupied ?? '—'} de {f.capacity ?? '—'}   Tentativas restantes · {f.remaining ?? '—'}</Line>
+        <Line ui={ui}>{f.integrated ?? '—'} de {f.total ?? '—'} fatias integradas</Line>
+        <Line ui={ui} muted>Geração {f.generation} · {stamp(f.at)}</Line>
+      </View>
+      {f.slices.some(x => x.state === 'stale' || x.reason === 'revalidation') &&
+        <Line ui={ui}>Uma revalidação pode reduzir a contagem de integrações.</Line>}
+      {summary.coverage !== 'full' && <Line ui={ui}>{join(coverage[summary.coverage], ...f.gaps.map(reason => reasons[reason]))}</Line>}
+      <Line ui={ui} muted>{join(classes[summary.kind], 'Última confirmação · ' + stamp(s.latest?.checkedAt ?? null))}</Line>
+      {info && <>
+        <Line ui={ui}>Decorrido até o corte · {elapsed(summary.opened, f.at)}</Line>
+        <Line ui={ui} muted>{join('Abertura ' + stamp(summary.opened), coverage[summary.coverage])}</Line>
+        {!!f.stages.length && <Line ui={ui}>Etapas previstas · {f.stages.map(stage => stages[stage]).join(' → ')}</Line>}
+      </>}
+      {s.mode === 'paused' && <Line ui={ui}>Somente a leitura foi pausada. A execução continua independente.</Line>}
+      {estimate ? <Line ui={ui}>Histórico restante · mediana {duration(estimate.medianMs)} · mínimo {duration(estimate.minMs)} · máximo {duration(estimate.maxMs)} · {estimate.count} ciclos comparáveis</Line>
+        : !closed && info && <Line ui={ui} muted>Sem estimativa válida para esta leitura.</Line>}
+      <View style={rowStyle}>
+        {s.mode === 'live' ? <Button ui={ui} icon="Pause" label="Pausar a visualização" press={() => ui.dispatch({ type: 'pause' })} />
+          : <Button ui={ui} label="Voltar ao agora" icon="RotateCcw" press={() => ui.dispatch({ type: 'now' })} />}
+        {fresh !== 'live' && <Button ui={ui} label="Atualizar" press={() => ui.dispatch({ type: 'refresh' })} />}
+        <Button ui={ui} label="O que mudou" selected={loc.view === 'changes'}
+          press={() => ui.move({ view: 'changes', scroll: 0, detail: false }, true)} />
+        <Button ui={ui} label={info ? 'Ocultar dados' : 'Dados do ciclo'} expanded={info} press={() => showInfo(!info)} />
+        {closed && <Button ui={ui} label="Balanço" selected={loc.view === 'balance'}
+          press={() => ui.move({ view: 'balance', scroll: 0, detail: false, window: undefined }, true)} />}
+      </View>
+    </Card>
+    {(ui.layout !== 'compact' || expanded) && <View style={rowStyle}>
+      {f.route.map((phase, i) => <View key={phase} style={{ borderBottomWidth: 3, paddingVertical: 8,
+        borderColor: i === phaseIndex ? colors.accent : colors.border }}>
+        <Line ui={ui} muted={i !== phaseIndex}>{i === phaseIndex ? '▶ ' : ''}{i + 1} · {phases[phase]}</Line>
+      </View>)}
+    </View>}
+    <Tabs ui={ui} />
+  </>
+}
+
+function JobCard({ ui, job, detail = false }: { ui: Current, job: Job, detail?: boolean }) {
+  const { frame, state } = ui
+  const prev = frame.jobs.find(j => j.key === job.previous)
+  const executor = job.provider && job.started ? job.provider : null
+  const title = join(job.key, job.slice ? 'Fatia ' + job.slice : 'Global', stages[job.stage], roles[job.role], executor)
+  const canOpen = executor && job.state === 'active'
+    && state.mode === 'live' && freshness(state, ui.now) === 'live' && !ui.error
+  return <Card ui={ui} signal={tone(ui.colors, job.state)}>
+    {!detail ? <Button ui={ui} id={job.key} label={title} selected={state.location.job === job.key}
+      press={() => ui.inspect(job.slice, job.key)} /> : <Line ui={ui} heading>{title}</Line>}
+    <Line ui={ui}>{join(status[job.state], proofs[job.proof], job.reason && reasons[job.reason])}</Line>
+    <Line ui={ui} muted>{join('Tentativa ' + job.attempt, job.wave && waveName(job.wave), !executor && 'Sem executor confirmado')}</Line>
+    {prev && <Button ui={ui} label={join('↩ Tentativa anterior ' + prev.key, status[prev.state],
+      job.reason ? reasons[job.reason] : 'Causa desconhecida')} press={() => ui.inspect(prev.slice, prev.key)} />}
+    {detail && <>
+      <Line ui={ui}>Reserva · {stamp(job.reserved)}{'\n'}Início · {stamp(job.started)}{'\n'}Fim · {stamp(job.ended)}</Line>
+      <Line ui={ui}>{job.ended ? 'Duração' : 'Observado até o corte'} · {elapsed(job.started, job.ended ?? frame.at)}</Line>
+      <Jump ui={ui} point={job.point} label="Evidência da tentativa" />
+      {canOpen ? <Button ui={ui} icon="ExternalLink" label="Abrir agente" press={() => ui.dispatch({ type: 'openAgent' })} />
+        : <Line ui={ui} muted>Navegação indisponível sem vínculo atual confirmado.</Line>}
+    </>}
+  </Card>
+}
+
+function Inspector({ ui }: { ui: Current }) {
+  const { frame, state, detail } = ui
+  const loc = state.location
+  const slice = frame.slices.find(s => s.key === loc.slice)
+  const job = frame.jobs.find(j => j.key === loc.job && j.slice === loc.slice)
+  const impact = detail?.impact
+  const previous = impact?.predecessors ?? slice?.dependsOn ?? []
+  const next = impact?.successors ?? (slice ? frame.slices.filter(s => s.dependsOn.includes(slice.key)).map(s => s.key) : [])
+  function link(key: Key) {
+    const item = frame.slices.find(s => s.key === key)
+    if (!item) return null
+    const attempts = frame.jobs.filter(j => j.slice === key)
+    const latest = attempts[attempts.length - 1]
+    return <Button key={key} ui={ui} id={'relation-' + key} label={join('Fatia ' + key, status[item.state], latest && proofs[latest.proof],
+      impact?.missing.includes(key) && 'Integração pendente')} press={() => ui.inspect(key)} />
+  }
+  const relevant = ui.events.filter(f => f.point.generation <= frame.generation &&
+    (job ? f.job === job.key : slice && f.slice === slice.key))
+  return <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12, gap: 12, paddingBottom: 32 }}
+    keyboardShouldPersistTaps="handled">
+    <Button ui={ui} id="close" icon="ArrowLeft" label="Voltar ao contexto" press={() => ui.dispatch({ type: 'back' })} />
+    <Notice ui={ui} />
+    <Line ui={ui} muted>{join(frame.summary.alias, phases[frame.summary.phase], 'Geração ' + frame.generation,
+      state.mode !== 'live' && 'Quadro histórico')}</Line>
+    {((loc.slice && !slice) || (loc.job && !job)) && <Line ui={ui}>Atividade indisponível neste corte.</Line>}
+    {job && <JobCard ui={ui} job={job} detail />}
+    {slice && <>
+      <Line ui={ui} heading>Fatia {slice.key}</Line>
+      <Line ui={ui}>{join(status[slice.state], slice.reason && reasons[slice.reason])}</Line>
+      <Line ui={ui} muted>{slice.stages.map(s => stages[s]).join(' → ')}</Line>
+      <Jump ui={ui} point={slice.point} label="Ver evidência da fatia" />
+      <Line ui={ui} heading>Dependências</Line>
+      {previous.length ? previous.map(link) : <Line ui={ui}>Sem predecessores.</Line>}
+      {!!impact?.missing.length && <Line ui={ui}>Falta integrar {impact.missing.join(' e ')}. O início também depende das condições do motor.</Line>}
+      <Line ui={ui} heading>Trabalhos dependentes</Line>
+      {next.length ? next.map(link) : <Line ui={ui}>Sem sucessores diretos.</Line>}
+      <Line ui={ui}>Dependentes distintos pendentes · {impact?.pending.length ?? slice.impact ?? 'desconhecido'}</Line>
+      {impact && impact.pending.filter(k => !next.includes(k)).map(link)}
+      {!impact && <Line ui={ui} muted>Impacto detalhado indisponível neste corte.</Line>}
+      {frame.jobs.filter(j => j.slice === slice.key && j.key !== job?.key).map(other =>
+        <JobCard ui={ui} key={other.key} job={other} />)}
+    </>}
+    <Line ui={ui} heading>Próxima condição</Line>
+    <Line ui={ui}>{describe(frame.summary.reasons.find(a => a.slice === slice?.key) ?? frame.summary.next)}</Line>
+    {relevant.slice(-5).map(f => <Jump ui={ui} key={pointId(f.point)} point={f.point} label={join(facts[f.type], stamp(f.at))} />)}
+    <Button ui={ui} label="Ver no tempo" press={() => ui.move({ view: 'time', detail: false, scroll: 0,
+      filters: { slice: slice?.key, job: job?.key } }, true)} />
+  </ScrollView>
+}
+
+function historyRows(ui: Current, history: Fact[]): Entry[] {
+  const resolved = new Set(history.flatMap(f => f.type === 'resolved' && f.related ? [pointId(f.related)] : []))
+  return history.map(f => ({
+    id: 'fact-' + pointId(f.point),
+    render: () => <Card ui={ui} signal={f.type === 'failure' ? ui.colors.statusDanger : undefined}>
+      <Jump ui={ui} point={f.point} label={join(facts[f.type], f.wave, f.slice && 'Fatia ' + f.slice, f.job, stamp(f.at))} />
+      {f.reason && <Line ui={ui} muted>{reasons[f.reason]}</Line>}
+      {f.related && <Jump ui={ui} point={f.related} label="Ver fato de origem" />}
+      {f.type === 'failure' && !resolved.has(pointId(f.point)) &&
+        <Line ui={ui}>Sem resolução comprovada neste intervalo.</Line>}
+    </Card>,
+  }))
+}
+
+function Changes({ ui, overview }: { ui: Current, overview: React.ReactElement }) {
+  const { state, frame } = ui
+  const seen = state.seen !== null && state.seen <= frame.generation ? state.seen : null
+  const page = changes(ui.events, seen ?? 0, frame.generation, frame.summary.coverage)
+  const complete = !ui.partial && !page.partial && !ui.error && !ui.busy
+  const canMark = complete && state.mode === 'live' && freshness(state, ui.now) === 'live' &&
+    frame.generation === state.latest?.frame.generation
+  return <List ui={ui} entries={historyRows(ui, page.events)} more
+    empty={complete ? 'Sem eventos registrados no intervalo.' : 'Histórico incompleto.'}
+    header={<>
+      {overview}
+      <Line ui={ui} heading>{seen === null ? 'Histórico datado' : 'O que mudou'}</Line>
+      <Line ui={ui}>{seen === null ? 'Desde a abertura' : 'Após a geração ' + seen} até {frame.generation} · {stamp(frame.at)}</Line>
+      {!complete && <Line ui={ui}>Histórico parcial · podem faltar fatos e resoluções.</Line>}
+      {canMark && <Button ui={ui} label="Marcar como visto" press={() => ui.dispatch({ type: 'seen', complete: true })} />}
+    </>} />
+}
+
+function Player({ ui }: { ui: Current }) {
+  const { state: s, frame: f } = ui
+  const last = ui.replayThrough ?? s.latest?.frame.generation ?? f.generation
+  return <Card ui={ui}>
+    <Line ui={ui} heading>Reprodução · {f.generation} de {last}</Line>
+    <Line ui={ui} muted>{stamp(f.at)} · A reprodução não altera a execução.</Line>
+    <View style={rowStyle}>
+      <Button ui={ui} label="Anterior" disabled={f.generation <= 1 || !s.connected}
+        press={() => ui.dispatch({ type: 'previous' })} />
+      <Button ui={ui} label={s.playing ? 'Parar reprodução' : 'Reproduzir'}
+        disabled={!s.connected || (!s.playing && ui.replayThrough !== undefined && f.generation >= last)}
+        press={() => ui.dispatch({ type: s.playing ? 'stop' : 'play' })} />
+      <Button ui={ui} label="Próximo" disabled={f.generation >= last || !s.connected}
+        press={() => ui.dispatch({ type: 'next' })} />
+      <Button ui={ui} label={'Velocidade ' + s.rate + '×'}
+        press={() => ui.dispatch({ type: 'rate', rate: s.rate === 1 ? 2 : s.rate === 2 ? 4 : 1 })} />
+      <Button ui={ui} label="Voltar ao agora" press={() => ui.dispatch({ type: 'now' })} />
+    </View>
+  </Card>
+}
+
+const scaleLabels = { minute: 'Minuto', hour: 'Hora', day: 'Dia' }
+const units = { minute: 60000, hour: 3600000, day: 86400000 }
+type Axis = { start: number, length: number }
+function axisFor(ui: Current, spans: Span[]): Axis | null {
+  const step = units[ui.state.location.scale]
+  let first = Infinity, last = -Infinity
+  for (const s of spans) {
+    if (!s.start || !s.end || s.ms === null) continue
+    first = Math.min(first, Date.parse(s.start))
+    last = Math.max(last, Date.parse(s.end))
+  }
+  if (!(first < last)) return null
+  const start = Math.floor(first / step) * step
+  return { start, length: Math.ceil(last / step) * step - start }
+}
+
+function Interval({ ui, span: s, axis }: { ui: Current, span: Span, axis?: Axis | null }) {
+  const length = s.ms
+  const open = !s.end
+  const bar = axis && s.start && s.end && length !== null && <View accessible={false}
+    style={{ height: 12, borderRadius: 6, backgroundColor: ui.colors.surface2 }}>
+    <View style={{ height: 12, borderRadius: 6, position: 'absolute',
+      left: `${100 * (Date.parse(s.start) - axis.start) / axis.length}%`,
+      width: `${100 * length / axis.length}%`,
+      backgroundColor: s.kind === 'execution' ? ui.colors.accent : ui.colors.statusWarning }} />
+  </View>
+  return <Card ui={ui}>
+    <Line ui={ui}>{join(kinds[s.kind], s.slice && 'Fatia ' + s.slice, s.job, open && 'Em curso', duration(length))}</Line>
+    {bar}
+    {(s.slice || s.job) && <Button ui={ui} label={join('Inspecionar', s.slice && 'Fatia ' + s.slice, s.job)}
+      press={() => ui.inspect(s.slice, s.job)} />}
+    <Line ui={ui} muted>{stamp(s.start)} → {open ? 'fim em aberto' : stamp(s.end)}</Line>
+    <Line ui={ui} muted>{join(coverage[s.coverage], s.leftClipped && 'Início recortado',
+      s.rightClipped && 'Fim recortado', open && 'Somente o tempo observado')}</Line>
+    <View style={rowStyle}>
+      <Jump ui={ui} point={s.from} label="Início original" />
+      <Jump ui={ui} point={s.to} label="Fim original" />
+    </View>
+  </Card>
+}
+
+function Ranking({ ui, longest, open }: { ui: Current, longest: Span[], open: Span[] }) {
+  const order = (a: Span, b: Span) => (b.ms ?? -1) - (a.ms ?? -1)
+  return <>
+    <Line ui={ui} heading>Maior espera fechada por grupo</Line>
+    {!longest.length && <Line ui={ui}>Sem intervalo fechado comprovado.</Line>}
+    {[...longest].sort(order).map(s => <Interval key={s.kind} ui={ui} span={s} />)}
+    {!!open.length && <>
+      <Line ui={ui} heading>Em curso</Line>
+      {[...open].sort(order).map((s, i) => <Interval key={i} ui={ui} span={s} />)}
+    </>}
+    <Line ui={ui} muted>As esperas podem se sobrepor. Dependência e pausa humana são medidas separadamente.</Line>
+  </>
+}
+
+function FilterBar({ ui }: { ui: Current }) {
+  const { frame: f, state: { location: loc } } = ui
+  const [show, toggle] = useState(false)
+  const filters = loc.filters
+  function option(field: keyof Filters, value: string, label: string) {
+    const selected = filters[field] === value
+    const next: Filters = { ...filters, [field]: value }
+    if (selected) delete next[field]
+    return <Button key={field + value} ui={ui} label={label} selected={selected}
+      press={() => ui.move({ filters: next })} />
+  }
+  return <>
+    <View style={rowStyle}>
+      <Button ui={ui} label="Lista" selected={loc.display === 'list'} press={() => ui.move({ display: 'list' })} />
+      <Button ui={ui} label="Gantt" selected={loc.display === 'gantt'} press={() => ui.move({ display: 'gantt' })} />
+      {(['minute', 'hour', 'day'] as const).map(scale => <Button key={scale} ui={ui} label={scaleLabels[scale]}
+        selected={loc.scale === scale} press={() => ui.move({ scale })} />)}
+    </View>
+    <View style={rowStyle}>
+      <Button ui={ui} label="Filtros" expanded={show} press={() => toggle(!show)} />
+      <Button ui={ui} label="Limpar filtros" press={() => ui.move({ filters: {} })} />
+      {(show || f.slices.length <= 8 ? f.slices : f.slices.filter(s => s.key === filters.slice))
+        .map(s => option('slice', s.key, 'Fatia ' + s.key))}
+    </View>
+    {show && <>
+      <Line ui={ui}>Fase do evento</Line>
+      <View style={rowStyle}>{f.route.map(p => option('phase', p, phases[p]))}</View>
+      <Line ui={ui}>Agente ou tentativa</Line>
+      <View style={rowStyle}>{f.jobs.map(j => option('job', j.key, join(j.key, j.started && j.provider)))}</View>
+      <Line ui={ui}>Incidente</Line>
+      <View style={rowStyle}>{(Object.keys(reasons) as Reason[]).map(r => option('incident', r, reasons[r]))}</View>
+    </>}
+    <Line ui={ui} muted>{join(filters.phase && phases[filters.phase], filters.job,
+      filters.slice, filters.incident && reasons[filters.incident]) || 'Sem filtros'}</Line>
+  </>
+}
+
+function Timeline({ ui, overview }: { ui: Current, overview: React.ReactElement }) {
+  const { frame, state: { location: loc } } = ui
+  const timing = ui.detail?.timing
+  const { slice, job, incident, phase } = loc.filters
+  const history = changes(ui.events, 0, frame.generation, frame.summary.coverage)
+  // O filtro de fase é aplicado pelo leitor no corte do evento. O DTO não infere fase pela hora.
+  const events = history.events.filter(e => (!slice || e.slice === slice) && (!job || e.job === job) &&
+    (!incident || e.reason === incident))
+  const points = new Set(events.map(f => pointId(f.point)))
+  const spans = (timing?.spans ?? []).filter(s => (!slice || s.slice === slice) && (!job || s.job === job) &&
+    (!(incident || phase) || (s.from && points.has(pointId(s.from))) || (s.to && points.has(pointId(s.to)))))
+    .sort((a, b) => (a.start ? Date.parse(a.start) : Infinity) - (b.start ? Date.parse(b.start) : Infinity))
+  const axis = loc.display === 'gantt' ? axisFor(ui, spans) : null
+  const entries: Entry[] = spans.map((s, i) => ({ id: 'span-' + i, render: () => <Interval ui={ui} span={s} axis={axis} /> }))
+  entries.push({ id: 'events', render: () => <Line ui={ui} heading>Eventos · {events.length}</Line> })
+  entries.push(...historyRows(ui, events))
+  return <List ui={ui} entries={entries} more header={<>
+    {overview}
+    <Player ui={ui} />
+    {timing ? <Card ui={ui}>
+      <Line ui={ui} heading>Tempo da janela</Line>
+      <Line ui={ui}>{join(coverage[timing.coverage], ...timing.gaps.map(r => reasons[r]))}</Line>
+      <Line ui={ui}>Decorrido · {duration(timing.elapsedMs)}</Line>
+      <Line ui={ui}>Execução sem sobreposição · {duration(timing.unionMs)}</Line>
+      <Line ui={ui}>Esforço somado · {duration(timing.effortMs)}</Line>
+    </Card> : <Button ui={ui} label="Consultar tempos do corte" press={() => ui.move({ view: 'time' }, true)} />}
+    {(loc.slice || loc.job) && <Button ui={ui}
+      label={join('Ver seleção', loc.slice && 'Fatia ' + loc.slice, loc.job)}
+      press={() => ui.inspect(loc.slice, loc.job)} />}
+    <FilterBar ui={ui} />
+    {(phase || incident) && <Line ui={ui} muted>Intervalos com marco entre os eventos filtrados. Os totais são da janela inteira.</Line>}
+    {axis && <Line ui={ui} muted>Gantt · {stamp(new Date(axis.start).toISOString())} → {stamp(new Date(axis.start + axis.length).toISOString())}</Line>}
+    {!spans.length && <Line ui={ui}>Sem intervalos comprovados nesta seleção.</Line>}
+  </>} />
+}
+
+const questions = {
+  dependency: 'Que dependência poderíamos antecipar mantendo as verificações?',
+  wait: 'Qual espera vale investigar antes do próximo ciclo?',
+  correction: 'Que verificação poderia ter identificado a correção mais cedo?',
+  coverage: 'Que marco faltou registrar para medir o próximo ciclo?',
+}
+
+function Balance({ ui }: { ui: Current }) {
+  const report = ui.detail?.balance
+  if (!report) return <Line ui={ui}>Balanço indisponível neste corte.</Line>
+  const window = ui.state.location.window
+  const wave = window && 'wave' in window ? window.wave : null
+  const scoped = report.waves.find(w => w.window.wave === wave)
+  const range = scoped?.window
+  const valid = !wave || (range?.from && range.to && range.selected && range.integrated && !range.gaps.length)
+  return <>
+    <Line ui={ui} heading>Balanço · {report.outcome === 'adverse' ? 'Término adverso' : 'Entrega local registrada'}</Line>
+    <Line ui={ui}>{coverage[report.coverage]}</Line>
+    <View style={rowStyle}>
+      <Button ui={ui} label="Ciclo completo" selected={!window}
+        press={() => ui.move({ view: 'balance', window: undefined }, true)} />
+      {ui.frame.waves.map(w => <Button ui={ui} label={waveName(w.key)} key={w.key} selected={w.key === wave}
+        press={() => ui.move({ view: 'balance', window: { wave: w.key } }, true)} />)}
+    </View>
+    {range && <>
+      <Line ui={ui}>{join(coverage[range.coverage], ...range.gaps.map(r => reasons[r]))}</Line>
+      <Jump ui={ui} label={'Seleção · ' + stamp(range.from)} point={range.selected} />
+      <Jump ui={ui} label={'Integração · ' + stamp(range.to)} point={range.integrated} />
+    </>}
+    {valid ? <Ranking ui={ui} longest={scoped?.longest ?? report.longest} open={scoped?.open ?? ui.detail?.timing.open ?? []} />
+      : <Line ui={ui}>Janela incompleta · duração indisponível sem marcos confiáveis.</Line>}
+    <Jump ui={ui} point={report.receipt} label="Ver recibo da entrega local" />
+    <Line ui={ui} heading>Decisões e correções do ciclo</Line>
+    {report.decisions.map(p => <Jump ui={ui} key={pointId(p)} point={p} label="Decisão" />)}
+    {report.corrections.map(c => <Jump ui={ui} key={c.after} point={c.point}
+      label={join('Correção ' + c.before + ' → ' + c.after, c.reason ? reasons[c.reason] : 'Causa desconhecida')} />)}
+    <Line ui={ui}>Ship e retrospectiva · sem registro vinculado</Line>
+    <Line ui={ui} heading>Para a retrospectiva</Line>
+    <Line ui={ui}>{questions[report.question]}</Line>
+  </>
+}
+
+function Workspace({ ui }: { ui: Current }) {
+  const [expanded, expand] = useState(false)
+  const [legend, explain] = useState(false)
+  const [query, search] = useState('')
+  const { frame, state, layout } = ui
+  const loc = state.location
+  const overview = <Overview ui={ui} expanded={expanded} />
+  if (loc.view === 'changes') return <Changes ui={ui} overview={overview} />
+  if (loc.view === 'time') return <Timeline ui={ui} overview={overview} />
+  if (loc.view === 'balance') return <List ui={ui} entries={[]} header={<>{overview}<Balance ui={ui} /></>} />
+  const agents = loc.view === 'agents'
+  const jobs = frame.jobs.filter(j => agents || !j.slice)
+  const entries: Entry[] = jobs.map(job => ({ id: job.key, render: () => <JobCard ui={ui} job={job} /> }))
+  const hidden = frame.slices.length > 12 && !expanded && !loc.compare && !query.trim()
+  const visible = query.trim() ? { ...frame, slices: frame.slices.filter(s =>
+    s.key.toLowerCase().includes(query.trim().toLowerCase())) } : frame
+  if (!agents) entries.push(...flowEntries({
+    frame: visible, selected: loc.slice, layout, theme: ui.theme, bind: ui.bind,
+    compare: loc.compare, onSelect: key => ui.inspect(key),
+  }, !hidden))
+  return <List ui={ui} entries={entries} empty={agents ? 'Nenhuma tentativa registrada.' : 'Sem fatias visíveis.'}
+    header={<>
+      {overview}
+      <View style={rowStyle}>
+        <Line ui={ui} heading>{agents ? 'Agentes e tentativas' : loc.compare ? 'Plano e execução' : 'Fluxo da etapa'}</Line>
+        {!agents && <>
+          <Button ui={ui} label={expanded ? 'Recolher fluxo' : 'Fluxo completo'} expanded={expanded}
+            press={() => expand(!expanded)} />
+          <Button ui={ui} label={loc.compare ? 'Ver fluxo' : 'Comparar'} selected={loc.compare}
+            press={() => ui.move({ compare: !loc.compare })} />
+        </>}
+        <Button ui={ui} label="Legenda" expanded={legend} press={() => explain(!legend)} />
+      </View>
+      {legend && <Card ui={ui}>
+        <Line ui={ui}>○ Aguarda condições · ◷ Reserva ocupa vaga e consome tentativa antes da confirmação.</Line>
+        <Line ui={ui}>? Reconciliação indica incerteza · ▶ Execução confirmada · ! Falha exige análise.</Line>
+        <Line ui={ui}>✓ Conclusão ainda pode exigir prova e integração · ↩ Retorno para correção ou revalidação.</Line>
+      </Card>}
+      {agents && <Line ui={ui} muted>Vagas incluem reservas. Apenas execuções confirmadas entram nos ativos.</Line>}
+      {!agents && <>
+        {loc.compare && <>
+          <Line ui={ui}>O plano define dependências e etapas. Sem datas planejadas, o desvio de prazo é desconhecido.</Line>
+          {ui.detail ? <Ranking ui={ui} longest={ui.detail.timing.longest} open={ui.detail.timing.open} />
+            : <Button ui={ui} label="Consultar esperas em Tempo" press={() => ui.move({ view: 'time' }, true)} />}
+        </>}
+        {frame.slices.length > 12 && <TextInput accessibilityLabel="Procurar fatia" value={query}
+          placeholder="Procurar fatia" placeholderTextColor={ui.colors.foregroundMuted}
+          onChangeText={search} style={{ minHeight: ui.target, padding: 12, color: ui.colors.foreground,
+            fontSize: ui.body, borderRadius: 8, borderColor: ui.colors.border, borderWidth: 1 }} />}
+        {hidden && <Line ui={ui} muted>Use Fluxo completo para expandir as integradas.</Line>}
+        {(expanded || frame.waves.length <= 4) && frame.waves.map(w =>
+          <Line ui={ui} key={w.key} muted>{join(waveName(w.key), stages[w.stage], w.slices.join(' + '),
+            w.integrated && 'Integração registrada')}</Line>)}
+      </>}
+    </>} />
+}
+
+export function Views(props: ViewProps): React.ReactElement {
+  const { state: s, dispatch, theme, compact, error } = props
+  const { width, fontScale } = useWindowDimensions()
+  const [panel, measure] = useState<number | null>(null)
+  const layout = layoutFor(panel ?? width, fontScale, compact)
+  const loc = s.location
+  const hasDetail = loc.detail || loc.view === 'impact'
+  const canReturn = hasDetail || s.stack.length > 0
+  const refs = useRef(new Map<string, View>())
+  const previous = useRef({ detail: false, depth: 0 })
+  const pending = useRef<string | null>(null)
+  function focus(id: string) {
+    const node = refs.current.get(id)
+    pending.current = node ? null : id
+    node?.focus()
+  }
+  // O quadro confirmado substitui a árvore de espera. Só devolva o foco
+  // quando o usuário permaneceu nas abas da mesma demanda.
+  const waitingTab = useRef<{ id: string, epoch: number, target: Target } | null>(null)
+  const waiting = !s.shown && s.mode === 'replay'
+  function trackTab(id: string | null) {
+    waitingTab.current = waiting && id && s.target ? { id, epoch: s.epoch, target: s.target } : null
+  }
+  useLayoutEffect(() => {
+    const tab = waitingTab.current
+    if (!tab || waiting) return
+    waitingTab.current = null
+    if (!hasDetail && s.shown && tab.epoch === s.epoch && same(tab.target, s.shown.target)) focus(tab.id)
+  }, [waiting, s.epoch, hasDetail])
+  const bind: Binding = (id, node) => {
+    if (node) {
+      refs.current.set(id, node)
+      if (id === pending.current) focus(id)
+    } else refs.current.delete(id)
+  }
+  function back() {
+    if (!canReturn) return false
+    dispatch({ type: 'back' })
+    return true
+  }
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !canReturn) return
+    const subscription = BackHandler.addEventListener('hardwareBackPress', back)
+    return () => subscription.remove()
+  }, [dispatch, canReturn])
+  useLayoutEffect(() => {
+    const old = previous.current
+    if (hasDetail && (!old.detail || old.depth < s.stack.length)) focus('close')
+    else if (old.depth > s.stack.length || (old.detail && !hasDetail)) {
+      if (loc.focus) focus(loc.focus)
+    }
+    previous.current = { detail: hasDetail, depth: s.stack.length }
+  }, [hasDetail, s.stack.length, loc.focus])
+
+  const keyboard = Platform.OS === 'web' ? {
+    onKeyDown: (e: KeyEvent) => {
+      if ((e.key ?? e.nativeEvent?.key) === 'Escape' && back()) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    },
+  } : {}
+  function move(patch: Partial<Location>, push = false) {
+    dispatch({ type: 'move', patch, push })
+  }
+  function inspect(slice: Key | null, job: Key | null = null) {
+    move({ focus: job ?? (slice && hasDetail ? 'relation-' + slice : slice) })
+    dispatch({ type: 'inspect', slice, job })
+  }
+  const ui: UI = { ...props, ...monitorTheme(theme), layout, move, bind, focus, trackTab, inspect }
+  function content() {
+    if (error === 'DENIED' || error === 'INCOMPATIBLE' || error === 'EXPIRED' || !s.host) {
+      return <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+        <Notice ui={{ ...ui, partial: false }} />
+        {!s.host && <Line ui={ui}>Selecione um host no Paseo para consultar os projetos.</Line>}
+        {s.host && <Button ui={ui} label="Todos os projetos" press={() => dispatch({ type: 'all' })} />}
+      </ScrollView>
+    }
+    if (!s.target || loc.view === 'catalog') return <Catalog key={s.epoch} ui={ui} />
+    const live = s.shown
+    if (!live || !same(s.target, live.target)) return <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+      <Notice ui={ui} />
+      <Line ui={ui}>Aguardando um corte confirmado.</Line>
+      {!live && s.mode === 'replay' && <Tabs ui={ui} />}
+      <Button ui={ui} label="Todos os projetos" press={() => dispatch({ type: 'all' })} />
+    </ScrollView>
+    const frame = live.frame
+    if (frame.summary.coverage === 'legacy') {
+      return <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+        <Line ui={ui}>Resumo antigo · {frame.summary.alias} · geração {frame.generation} · {stamp(frame.at)}</Line>
+        <Line ui={ui}>{phases[frame.summary.phase]} · {describe(frame.summary.next)}</Line>
+        <Button ui={ui} label="Todos os projetos" press={() => dispatch({ type: 'all' })} />
+      </ScrollView>
+    }
+    const detail = props.detail && same(props.detail.live.target, live.target) &&
+      props.detail.live.frame.generation === frame.generation ? props.detail : null
+    const current: Current = { ...ui, live, frame, detail }
+    const side = layout === 'wide' && loc.view !== 'impact'
+    return <View key={s.epoch} style={{ flex: 1, flexDirection: side ? 'row' : 'column' }}>
+      <View style={{ flex: 1, minWidth: 0, display: hasDetail && !side ? 'none' : 'flex' }}
+        importantForAccessibility={hasDetail && !side ? 'no-hide-descendants' : 'auto'}>
+        <Workspace ui={current} />
+      </View>
+      {hasDetail && <View style={side ? { width: 320, borderLeftWidth: 1, borderColor: ui.colors.border } : { flex: 1 }}>
+        <Inspector ui={current} />
+      </View>}
+    </View>
+  }
+  return <View {...keyboard} onLayout={e => measure(e.nativeEvent.layout.width)}
+    style={{ flex: 1, minWidth: 0, backgroundColor: ui.colors.surface0 }}>{content()}</View>
+}

@@ -38,6 +38,10 @@ Com o [Paseo configurado](docs/installation.md#habilitar-o-uso-com-agentes), abr
 
 Confira o projeto e as permissões antes do [primeiro envio](docs/cli.md#primeiro-envio). Sessões reais consomem a cota do provedor.
 
+### Acompanhe uma demanda
+
+O [Monitor da Fábrica](docs/monitor.md) é um painel opcional de leitura no Paseo. Abra **Fábrica** para ver quem precisa agir ou **Todos os projetos** para localizar um bloqueio. A consulta não chama modelos nem consome créditos de agente. A ativação executa código local no host e depende da sua escolha. Consulte o [roteiro de ensaio](docs/monitor-ensaio.md) para o computador Windows e o emulador oficial do Android.
+
 <a id="por-que-usar-a-fábrica"></a>
 
 ## Como funciona

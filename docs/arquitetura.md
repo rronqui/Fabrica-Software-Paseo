@@ -10,6 +10,16 @@ Desde a versão 0.1.0, os papéis descrevem responsabilidades e a escolha de pro
 
 O usuário deve poder instalar e operar a Fábrica com as permissões comuns do seu ambiente. O motor deve coordenar tarefas simultâneas e evitar conflitos de escrita sem exigir contas separadas, privilégios administrativos ou ambientes isolados por agente.
 
+## Estado local e fronteira do Monitor
+
+O motor continua responsável pelas transições em `.factory/runs/<id>/` no projeto. A instalação usa `.factory-install/` no destino para manifesto, originais, transações e cópias do plugin. Os [hooks](installation.md) usam a área de transações na raiz do projeto ou, para hooks externos autorizados, no pai do diretório de hooks. Nenhum desses fluxos exige preparar ou escrever em `.omp`. O [Ship](cli.md) conserva a leitura condicional de provas antigas.
+
+O [Monitor](monitor.md) é um consumidor opcional. O servidor no host selecionado projeta a cadeia confirmada em respostas v1 de leitura para painel, catálogo e selo. Divergência de edição invalida histórico e seleção. A ausência do plugin ou do Progress não altera o motor, o relatório ou a exportação F9.
+
+1. O servidor usa a capacidade atual do chamador. No SDK 0.22.4, percorre `entries` e `pageInfo` de `context.paseo.workspaces.list()` e confirma o alvo antes de ler e de responder ou emitir. A ausência de `account` e `origin` não identifica uma conta comum. Nome, alias, caminho recebido ou vínculo do Progress não conferem acesso.
+2. Catálogo, assinaturas e referências de navegação ficam restritos ao chamador. Só saem campos públicos. Sem autorização comprovável, a resposta não traz dados. Uma revogação limpa a vista mesmo que a geração não tenha mudado. O encerramento da última assinatura libera os observadores.
+3. O cliente descarta respostas atrasadas de outro host, contexto ou edição. Só um gesto explícito pode abrir uma sessão existente com vínculo reconfirmado. Aprovar, retomar e promover permanecem fora do [contrato de leitura](../contracts/interface-contract.md#monitor-014).
+
 ## Quatro termos que mudam a decisão
 
 | Termo | O que significa aqui | Exemplo |

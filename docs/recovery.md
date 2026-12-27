@@ -148,6 +148,20 @@ Comece pela [escolha da distribuição compatível](#escolher-a-distribuição-p
 
 Suspenda novos envios e a promoção antes da troca de distribuição. Preserve o pacote aprovado, o hash de referência, a instalação compatível, `.factory-install`, os backups, a configuração pessoal e o estado original dos projetos. Faça cópias verificáveis e guarde-as fora dos destinos de instalação. Para desfazer a instalação, siga o [procedimento de reversão](installation.md#desfazer).
 
+### Retomar uma reversão interrompida
+
+1. Na distribuição de origem, use `node install.mjs --dest "../fabrica-local" --check` para o destino do [exemplo](installation.md). Examine `drift` antes de reinstalar. Preserve edições locais, `.factory-install/manifest.json`, `.factory-install/backups/` e as cópias do Monitor. Não tente completar transações a partir de `.omp`.
+2. Se o manifesto indicar `rolling-back`, apure a interrupção. Confira destino, originais, integridade de cada backup e ausência de redirecionamentos. Com a causa resolvida, retome `node install.mjs --dest "../fabrica-local" --rollback` pela mesma origem até `rolled-back`. Pare diante de conflito de identidade ou backup inválido.
+3. Compare `restored` com os originais, `removed` com os arquivos criados pela instalação e `preserved` com as alterações mantidas. Examine divergências mesmo com `ok: true`. Preserve as cópias em uso. A operação de arquivos não seleciona uma versão anterior do plugin.
+
+### Reconciliar o Monitor
+
+Após uma resposta perdida, confira o efeito antes de repetir. No mesmo host local e perfil, compare o inventário `paseo plugin ls --json` com a consulta individual `paseo plugin ls fabrica-monitor --json`. Para um registro existente, procure uma única entrada correspondente em cada resposta. Confira estado, preferência individual, origem de diretório, recibo do host em `.factory-install/monitor/receipts/` e versão e bytes da cópia por revisão. Na CLI 0.22.4, `path` e a identidade de instalação devem indicar a mesma pasta.
+
+- Se a consulta individual divergir, preserve o registro mesmo que inventário e recibo concordem. Não altere, atualize, desative nem remova a cópia. Resolva a divergência com o responsável pelo host. O instalador reconfirma a posse imediatamente antes de cada alteração.
+- Em troca interrompida, só restaure uma revisão própria íntegra com preferência anterior comprovada. Sem prova, deixe a integração pendente. No `--rollback`, a adesão à reversão do registro permite restaurar a anterior própria ou retirar o registro novo. A recusa mantém registro e cópias. A chave global pode continuar ligada. Confira os outros plugins sem alterar preferências de terceiros.
+- Se o processo estiver ativo e o painel ausente, confira o host e as versões. No Android, verifique **Configurações > Plugins > Permitir neste dispositivo**. Respeite a recusa local. Após reconectar, confirme a primeira leitura v1 no cliente afetado. Em caso de acesso negado, reabra apenas um workspace autorizado. Use o [relatório local](cli.md) enquanto a integração estiver pendente.
+
 ### Ensaiar o retorno à 0.8.0
 
 Em Windows ou Ubuntu, use pacotes verificados em área isolada e com alvo sintético. Compare uma cópia aprovada da 0.8.0 e a distribuição a verificar. Restrinja o ensaio à instalação e aos comandos locais de abertura e leitura. Confira antes o [ensaio roteado local](cli.md#ensaio-local-t16).

@@ -36,6 +36,10 @@ After [configuring Paseo](docs/installation.md#habilitar-o-uso-com-agentes), ope
 
 Check the workspace and permissions before the [first dispatch](docs/cli.md#primeiro-envio). Live sessions use your provider quota.
 
+### Track a request
+
+The [Fábrica Monitor](docs/monitor.md) is an optional read-only panel in Paseo. Open **Fábrica** to see who needs to act or **Todos os projetos** to find a blocker across projects. Viewing the panel makes no model calls and uses no agent credits. Activation runs local code on the host and requires your consent. See the [experimental test procedure](docs/monitor-ensaio.md) for Windows desktop and the official Android Emulator.
+
 <a id="why-use-fábrica"></a>
 
 ## How it works

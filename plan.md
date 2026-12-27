@@ -1837,3 +1837,92 @@ Confiar na máquina, no lançador e na sessão da coordenação. A marca é púb
 ### Impacto documental de #78
 
 Em `plan.documentation`, registrar a mudança funcional nos [critérios](spec.md), [tarefas](tasks.md), contrato e [CLI](docs/cli.md#acompanhar-pelo-progress). Na integração, atualizar `tdd-orchestrator/SKILL.md`, os dois READMEs e os guias de catálogo, arquitetura, execução, Paseo e métricas. Conferir links, imagens, exemplos e significado nos dois idiomas com dados fictícios em T22. Instalação, cadastro, recuperação e formato de exportação permanecem iguais. Comprovar pela distribuição com perfil anterior e pela comparação de relatório e F9 em T21–T22. Registrar por caminho impacto, prova e limites conforme a [política documental](docs/documentation-policy.md). Não antecipar publicação.
+
+
+<a id="monitor-014"></a>
+## Plano do Monitor · rota completa e risco alto
+
+A entrega local reúne os dez critérios da [especificação](spec.md#monitor-014) no mesmo pacote. O [contrato §25](contracts/interface-contract.md#monitor-014) fixa a integração e as [tarefas](tasks.md#monitor-014) reproduzem as precedências do plano congelado. O princípio de [funcionamento no ambiente do usuário](docs/arquitetura.md#funcionamento-no-ambiente-do-usuário) vale inclusive durante atualização e retorno. Nenhuma conta separada, privilégio administrativo ou isolamento obrigatório.
+
+### Decisões e verificação de capacidade
+
+O corte confirmado fornece grafo e tentativas que o texto abreviado do Progress não contém. Manter o núcleo ESM sem dependência de UI, RPC ou npm de produção. O servidor gerido pelo Paseo resolve o escopo, consulta o leitor gerado e valida a projeção com Zod. O cliente nativo recebe somente dados públicos. Evitar HTML embarcado, DOM, WebView, serviço auxiliar, porta, mensageria, banco, catálogo persistido e observação residente. O HTML aprovado orienta a experiência.
+
+A referência local é o template npm de `plugins/fabrica-monitor/`, SDK @getpaseo/plugin 0.22.4, React 19.1.0, React Native 0.81.5, TypeScript estrito, Zod 4 e esbuild 0.28.2, com i18next 26.3.4 e semver 7.8.6 fixados nas ferramentas de desenvolvimento para resolver os alertas da auditoria sem modificar o host. As declarações em `dist/rpc.d.ts`, `server/contracts.d.ts`, `client/contracts.d.ts`, `client/buttons.d.ts`, `client/rpc-context.d.ts` e `client/workspace-layout.d.ts` delimitam as APIs. Somente imports públicos. Antes de declarar compatibilidade, verificar no pacote externo as versões reais, o formato do manifesto, o escopo efetivo de workspace.read, a capacidade de leitura corrente de cada handler, listagem, raiz, vínculo da tentativa, comandos de ciclo de vida, módulos fornecidos e navegação. Registrar a menor combinação efetivamente demonstrada por plataforma. Uma versão de tipos ou da CLI não define esses mínimos.
+
+**Evidência disponível.** Segundo o ensaio informado pelo usuário, no host de teste 0.22.4 e no APK 0.22.4 em Android API 35, a extensão oficial de exemplo adaptada preservou `permissions:['workspace.read']` no objeto nomeado de `defineRpc` e `context.paseo.workspaces.list()` funcionou. O contexto observado não forneceu `account.id` nem `origin.sessionId`. Mesmo com o host em `running`, foi necessário permitir o plugin no dispositivo. A [referência pública indicada](https://paseo.sh/docs/reference/plugins.md) prevê permissões no objeto de RPC e assinatura e conta em versões com contas. O ensaio não demonstrou a aplicação da permissão pelo host a todos os chamadores, assinatura, revogação, navegação nem o Monitor distribuído. Confirmar separadamente em C03, C09, C16, C18, C31 e C34. Não inferir suporte por versão.
+
+**Decisão de arquitetura.** A capacidade de leitura atual é a autoridade. Descartar cadastro de usuários por objeto, identidade deduzida da lista e ACL própria. Cada operação resolve as referências opacas de novo a partir do conjunto que o seu contexto autoriza. Uma chave aleatória efêmera por instância permite recomputação sem registros de usuários. A mesma referência pode coincidir para dois contextos sem identificador que já podem ler o mesmo alvo. Não prova identidade nem dá direitos. Contas e sessões presentes reforçam a separação. O host precisa oferecer uma API efetivamente restrita ao chamador. Se a única API for global, faltar ou não permitir confirmar o acesso, falhar fechado.
+
+O replay mantém páginas públicas limitadas na instância do cliente. Uma leitura validada alimenta até 50 gerações. A passagem inclui o prefixo quente do leitor e não usa dados futuros. Revalidar prefixo e autorização ao renovar a consulta. Distinguir a validade de uma página da atualidade da tela. A projeção legada aceita só a versão real do único snapshot. O tempo parte das transições de seleção e integração da mesma onda. Conferir os consumidores cruzados e limites de leitura das [tarefas](tasks.md#monitor-014) antes da integração.
+
+### Fronteira de ameaças e controles
+
+| Fronteira e risco | Decisão verificável | Prova negativa |
+|---|---|---|
+| Cliente → handler. Autoridade emprestada, cursor trocado, projeto homônimo ou acesso revogado | Resolver em context.paseo a cada acesso e antes da saída. Escopos separados por chamador, host, alvo e edição. Reenumerar também nas batidas e antes de cada push. Uma negação encerra o canal e descarta dados, cache e selo. A verificação não elimina uma corrida após a última consulta nem recolhe informação já entregue. | C02, C03, C13, C16 e C27 com dois contextos, inclusive revogação sem escrita. |
+| Reutilização de referência, página ou cursor entre operações | HMAC por domínio, instância, contexto disponível e objeto. Recalcular entre candidatos autorizados, vincular prefixo e posição. Limitar leituras, prazo e páginas. Nunca transportar o material autenticado. | C03, C11, C13, C16, C24 e C27 com troca de operação, conta, sessão, instância, edição, prefixo e expiração. |
+| Workspace → arquivos locais. Redirecionamento de pasta, substituição de edição, elo adulterado ou leitura mista | Fixar identidade física, confirmar cadeia e ponta depois da projeção. Ler só diretórios conhecidos, sem seguir atalhos ou criar estado. Falha isolada e nova leitura limitada. | C03, C11, C13 e C15 com cópia descartável, cache aquecido e troca durante a consulta. |
+| Estado privado → rede do host, UI, logs e memória | Esquemas fechados nas duas pontas, aliases locais, catálogos de texto e erros constantes. Nenhum dado bruto em URL, aba persistida, telemetria, exceção ou cache compartilhado. | C09, C16 e C17 com marcadores em campos aninhados e sessão reaproveitada. |
+| Observação → recursos, UI e tempo | Limites de leitores, páginas e filas. Cancelamento idempotente, isolamento de falha, relógio monotônico para frescor. Contagens parciais explícitas. | C14, C23 e C24 com rajada, perda de aviso, suspensão e último cancelamento. |
+| Instalação → execução de código e preferências globais | Verificar pacote, origem e recibo. Comando oficial local sem shell, consentimentos vinculados e reconciliação a cada efeito. Mudanças concorrentes ainda são possíveis entre consulta e comando. Suspender diante de divergência. | C18 e C31–C34 com inventário alterado, timeout, falha parcial e terceiro habilitado. |
+| Construção → cópia instalada. Leitor desatualizado, JSON privado ou arquivo omitido pelo npm | Com cliente e guia integrados, versionar o leitor da mesma revisão no GREEN de pacote. O motor prova diretamente o inventário de `packageFiles(root)` usado por `install.mjs`, sem etapa prévia de build. Restringir a ampliação de `publicJson` aos três caminhos de §25.8. Manter release-please como autoridade de versão. | C17, C18 e C34. Comparar bytes da regeneração limpa e comportamento fora da árvore. Confrontar o pacote extraído com a distribuição explícita, inclusive lock e links locais. Sem dependências herdadas na execução nem downloads. |
+
+Não migrar checkpoints nem alterar contratos anteriores. Manter leitura limitada do legado. O caminho principal continua independente do servidor, do plugin, da adesão e de Progress. Na recuperação, interromper observação inválida, revalidar e voltar à última cópia própria íntegra quando autorizada. Conservar cópias em uso e relatar efeito global remanescente. Sem certeza de propriedade, deixar a integração pendente. O [guia](docs/monitor.md) descreve o retorno do operador.
+
+### plan.documentation
+
+Impacto funcional. SDD acrescenta esta seção, critérios, tarefas, contrato e guia. A fatia guia atualiza as duas entradas de leitura e o catálogo com disponibilidade, custos e alcance, arquitetura com fronteiras e consumidores, instalação e recuperação com decisões e reversão, CLI com compatibilidade e exemplos, Paseo e métricas com experiência e cobertura, ROADMAP com estado real, OVERVIEW do plugin e protocolo de ensaio por caso. Manter atalhos e propostas aprovadas. No relatório de qualidade, classificar cada caminho em changes, ligar functional a critérios, provas e documentos e justificar none com o comportamento preservado e evidência de regressão. Rever PT/EN, destinos e renderização na revisão integrada. Em instalação, recuperação, Paseo e protocolo, separar consentimento global, individual e no dispositivo Android. Reproduzir exemplos com dados fictícios e perfil descartável segundo [a política](docs/documentation-policy.md).
+
+Documentar separadamente testes automatizados, limites dos simuladores, medidas de computador e Android Emulator e testes técnicos C22 e C30 conforme o protocolo vigente. A substituição de plataforma foi decidida pelo usuário. Nenhuma outra redução de R01–R17 ou C01–C34. Revisões independentes técnica e de requisitos antecedem validação e decisão de promoção. A proposta não executa essas etapas.
+
+<a id="consolidacao-014"></a>
+## Adendo de consolidação local 0.14.0
+
+Executar as [seis fatias](tasks.md#consolidacao-014) na ordem definida, sobre as fontes preservadas do Monitor e de `docs/propostas/operacao-014/`. O [§25](contracts/interface-contract.md#consolidacao-014) e a matriz anterior continuam vigentes. Cada prova rápida deve levar menos de 25 s. Registrar duração por frente e repetir as regressões ao final na revisão comum. Uma expiração da prova conjunta continua sendo uma pendência de integração.
+
+### Fronteira de ameaças (threat-model) e consumidores
+
+| Fronteira | Controle e prova negativa |
+|---|---|
+| Seleção de qualidade → planejamento e entrega | Resolver a origem antes de aplicar padrões. Em `checkQuality`, uma origem desconhecida passada a `qualityPaths` pode ativar o parâmetro padrão. Recusar a combinação implícita mesmo com bytes equivalentes. Conservar planejamento de `new`, reconferências de `ship` e pares explícitos de `ship/lib/f6-decision.mjs` e `core/retro.mjs`. |
+| Destino e hooks → índice | Preservar as transações JS e PowerShell na raiz autorizada e as verificações de identidade, volume e redirecionamento. O ignore sozinho deixa passar estado já rastreado. Simular bloqueio e exclusão da árvore inteira, inclusive antes de setup. |
+| CLI → instalador e recibo | A leitura individual em `confirm` pode ocorrer tarde demais para `remove`. Conferir posse também antes de preparar a atualização e junto a cada efeito. Injetar troca de origem após consentimento e comparar comandos, cópias, recibo e preferências. |
+| Host → serviço → cliente | Reusar os tipos locais 0.22.4 e esquemas de `shared/contract.ts`. A lista de um chamador não autoriza outro. Revogar entre leitura e emissão, trocar host durante gesto e abortar durante a assinatura. Conferir ausência de dados, destinos e recursos residuais conforme §§25.6–25.7. |
+| Fontes → distribuição → instalação | Um build prévio pode mascarar leitor ausente ou obsoleto. Conferir primeiro o inventário aplicado, depois regenerar fora da árvore e comparar bytes, comportamento, versões, arquivos, guias e âncoras. Sem dependência de produção na raiz. |
+
+Uma troca ainda pode ocorrer após a última leitura. Diante de dúvida, parar, preservar cópias e originais, reconciliar o estado observado e renovar a decisão cabível. Não repetir comandos incertos nem desligar plugins globais. Manter a operação principal independente do Monitor e sem migração de dados antigos. Revisão independente de requisitos e técnica deve conferir estes limites, segredos, dependências e consumidores antes da validação local.
+
+### plan.documentation da consolidação
+
+Impacto funcional nos seis critérios. A fatia guia mantém o mapa anterior para C01–C34, acrescenta migração, hooks, exclusões, qualidade e recuperação e corrige a orientação de Ship, a política de qualidade e o plano complementar. Conferir com dados fictícios o [percurso operacional](docs/monitor.md#consolidacao-014), a equivalência PT/EN e os exemplos de seleção, recusa e retomada. A fatia pacote confere esses destinos na cópia limpa. Registrar em `changes` as relações entre caminhos, critérios, provas e guias. Para uso preservado, como a saída de arquivos de `install.mjs`, justificar a classificação com as regressões do instalador. Separar simulações de observações nativas e testes técnicos de percurso.
+
+## 0.14.0 · Verificação do carregador e do percurso
+
+O carregador do Paseo 0.22.4 exige módulos locais em client/, server/ ou shared/. Gerar a versão independente em server/version.ts nos builds local e da distribuição, validar as importações e conferir o processo no host. Destacar as frentes atuais no resumo, separar o plano das etapas em **Dados do ciclo** e usar diagrama também em painéis médios quando as dependências couberem. Para C22 e C30 prevalecem os testes técnicos de [localização e mudanças](docs/monitor-ensaio.md) por plataforma.
+
+## Adendo SDD · Correções finais do Monitor 0.14.0
+
+Rota completa, risco alto. Preservar `requirements.paseo`, `server/version.ts` e o resumo curto da candidata. O serviço atende RPC e assinatura na mesma fila. O painel e **Todos os projetos** consomem o contrato v1. A lista recebe dados opcionais do controlador e pode ser verificada em separado.
+
+### Fronteira de ameaças (threat-model)
+
+- **Chamador → serviço.** Uma publicação concorrente pode invalidar o corte. Manter a observação transitória sem renovar a confirmação. Revalidar acesso, identidade e ponta antes da saída. Revogar durante a leitura deve impedir a entrega sem afetar outro assinante. Limitar leitores e liberar recursos inclusive em erro.
+- **Serviço → cliente.** Uma resposta tardia pode revelar um workspace perdido ou abrir um destino antigo. Conferir contexto e prazo após cada espera. Invalidar páginas e gestos pendentes ao suspender. Reautorizar antes de restaurar o corte. Na perda de acesso, apagar também posições, nomes, totais e selo. Nenhum dado privado persistido. A última conferência não detecta uma revogação posterior.
+
+### plan.documentation
+
+Impacto funcional nos três critérios. Conferir no [guia](docs/monitor.md) o retorno A → B → A e a defasagem sem seleção com dados fictícios. Comparar com Paseo, catálogo e métricas. Entradas, instalação e permissões continuam iguais conforme §§25.2 e 25.7. O núcleo valida os exemplos na revisão integrada. C22 e C30 seguem como testes técnicos em Windows e Android Emulator oficial, sem iOS.
+
+## Monitor 0.14.0 · Continuidade da leitura
+
+Rota completa, risco alto, entrega local sem publicação. A integração de `ajustes-014` ficou bloqueada em dois arquivos do mesmo fluxo. Nenhuma fatia anterior cobre sozinha a correção. Uma única fatia atômica liga a assinatura, o controlador e o Player pelo estado de confirmação e pelo corte exibido. Manter o desenho de [aceite](docs/propostas/monitor-aceite.md), o contrato v1, a fila e os temporizadores atuais. Sem serviço, migração, isolamento ou permissões especiais. Em regressão, reter a base e retirar a mudança inteira.
+
+### Fronteira de ameaças (threat-model)
+
+- **Chamador → serviço.** Cursor rotativo e canal aberto não concedem acesso. Reautorizar páginas e pushes pelo chamador antes da leitura e da entrega. Distinguir falha temporária de revogação. Limitar leitores e tentativas para evitar saturação.
+- **Controlador → apresentação.** Uma confirmação concorrente pode expor a ponta ou marcar fatos como vistos. Separar ponta, referência e posição. Validar contexto após cada espera e descartar dados revogados antes de renderizar. A prova alcança a última conferência de acesso.
+
+### plan.documentation
+
+Impacto funcional do critério 1 no [guia](docs/monitor.md) e no [contrato](contracts/interface-contract.md). Conferir os exemplos com dados fictícios na revisão integrada. As entradas nos dois idiomas, Paseo, catálogo e métricas mantêm o percurso e a leitura por corte dos §§25.5–25.7. Preservar C23 com `initial` conferido. [Aceite local](docs/monitor-ensaio.md) em Windows e Android Emulator oficial, C22/C30 técnicos, sem inferir validação humana ou em iOS.

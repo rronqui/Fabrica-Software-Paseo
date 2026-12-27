@@ -70,14 +70,21 @@ Rode com `node <caminho desta skill>/bin/ship.mjs <subcomando>`. As rotas de exe
 | Comando | Efeito |
 |---|---|
 | `bin/ship.mjs new --bug "título"` / `--feat "título"` / `--type docs "título"` (também `refactor` e `chore`) | Valida fontes de versão e pré-requisitos antes dos efeitos e novamente após atualizar a default. Cria a issue e a branch `tipo/N-slug` a partir da default validada |
-| `bin/ship.mjs plan --target <branch> [--root <diretório>] [--report <relativo>] [--context <relativo>]` | Valida qualidade e contexto independentes obrigatórios; emite JSON declarativo `PLANNED`, com sete passos `NOT_EXECUTED`, sem Git/GitHub, subprocessos, rede, escrita, publicação ou deploy |
+| `bin/ship.mjs plan --target <branch> [--root <diretório>] [--run <id>] [--report <relativo>] [--context <relativo>]` | Valida qualidade e contexto independentes obrigatórios; emite JSON declarativo `PLANNED`, com sete passos `NOT_EXECUTED`, sem Git/GitHub, subprocessos, rede, escrita, publicação ou deploy |
 | `bin/ship.mjs ship "descrição"` (`--run <id>` opcional) | Valida fontes de versão e pré-requisitos. Depois faz commit `<tipo>: descrição (#N)` (prefixo vem da branch), push, PR com exatamente um `Closes #N` canônico e solicitação de auto-merge squash conforme a política. `--body-file <arquivo>` valida todos os marcadores `Closes #N` contra a issue da branch antes de qualquer commit/push/PR e, em PR existente, faz retry body-only sem exigir commit |
 | `bin/ship.mjs reconcile URL_DO_PR` | Com adesão à F6, reavalia o PR indicado. Pode publicar ou retirar resultados, desarmar pedidos e solicitar auto-merge de produto. Para versão, o responsável decide e o coordenador integra manualmente. |
 | `bin/ship.mjs deploy` | Valida configuração/comandos, `versionCheckUnit` e fontes SemVer antes de qualquer efeito; também revalida as fontes e a unidade após o pull antes do build novo, preservando `build: NA` com reason/evidence quando aplicável. Falha após `stopCommand` aciona o rollback idempotente descrito a seguir. |
 
-`plan` requer somente Node e provas válidas: `--root` usa o cwd por padrão;
-em compatibilidade, report/context usam `.omp/state/quality.json` e `.omp/state/quality-context.json`.
-Para o estado atual, indique explicitamente `--report .factory/runs/ID/quality.json --context .factory/runs/ID/quality-context.json`. O relatório e o contexto aprovado são provas distintas. Não use o resumo da onda como relatório.
+`plan` requer Node e provas válidas. A raiz de `--root` é o diretório atual por padrão. Exemplo a partir da distribuição, com um projeto que já contém a prova independente da revisão.
+
+```sh
+node ship/bin/ship.mjs plan --root "../projeto" --target main
+```
+
+Espere `PLANNED` com sete etapas `NOT_EXECUTED`. Para selecionar uma execução, `--run ID` restringe o plano a `.factory/runs/ID/` e exige o vínculo correspondente. Para caminhos personalizados, indique o par completo e seguro com `--report` e `--context` em `plan` ou `--quality-report` e `--quality-context` em `ship`. Não misture execuções nem substitua uma seleção explícita que falhou. O resumo da onda não é um relatório.
+
+Um contexto personalizado isolado como `.omp/approved.json` não identifica a execução. Acrescentar apenas `--context .omp/approved.json` ao exemplo deve bloquear o plano com código 1 mesmo que o digest coincida com o do relatório padrão.
+
 Flags são únicas; valores ausentes, outra flag, desconhecidos ou posicionais
 bloqueiam. Não há modo legado sem relatório. O target é solicitado, não resolvido
 ou verificado remotamente; o plano não autoriza entrega nem atesta prontidão.
@@ -155,15 +162,16 @@ desses elementos. O retorno do serviço não comprova restauração dos dados.
 
 ### Qualidade compartilhada em todos os caminhos
 
-Configurações criadas pelo setup atual usam `qualityPolicyVersion: 1` e
-`qualityReport: ".omp/state/quality.json"`. Para iniciar novo trabalho sem
-`--run`, migre explicitamente configurações antigas para esses campos e
-prepare o relatório; não recapture baseline após implementar. O argumento
-`--quality-report <caminho-relativo>` seleciona outro relatório para a chamada.
-O motor valida a prova antes de commit/push/publicação quando a versão 1 exige
-o gate, e sempre que um relatório for fornecido. Configuração legada sem versão
-mantém compatibilidade de CLI com aviso; esse modo não comprova execução do gate
-novo e não atende a política para novo trabalho até a migração.
+O `setup` preserva configurações existentes. Ao criar `ship.config.json`, usa `qualityPolicyVersion: 1` e os seguintes caminhos.
+
+| Campo | Padrão |
+|---|---|
+| `qualityReport` | `.factory/runs/release-bootstrap/quality.json` |
+| `qualityContext` | `.factory/runs/release-bootstrap/quality-context.json` |
+
+Sem `--run` e sem seleção personalizada, valide o par dessa execução. Só se ambos os arquivos atuais estiverem comprovadamente ausentes é permitida a leitura do par completo `.omp/state/quality.json` e `.omp/state/quality-context.json`. Um par parcial, inválido, inseguro ou inacessível bloqueia. Não crie nem grave em `.omp`. Refaça o relatório e obtenha o contexto independente para a mesma revisão. Não recapture a base após implementar.
+
+Um par antigo validado retorna `legacy: false`. O aviso `E_QUALITY_LEGACY` identifica apenas a dispensa histórica em fluxo opcional sem política, seleção ou provas. Para trabalho novo, adote a política 1 e os campos acima. A dispensa não serve para `plan` nem comprova revisão. Preserve as reconferências de qualidade antes dos efeitos.
 
 Antes de implementar, leia a fonte única
 [política](../tdd-orchestrator/references/quality-policy.md). Capture baseline, classifique risco e planeje documentação/verificações no
@@ -796,7 +804,7 @@ válida e deixa as propostas `PENDING` com `RETRO_TARGET_UNRESOLVED`. Consulte
   comandos retornam.
 - Commitlint valida o commit. Passe a `ship` um assunto em minúsculas. O motor emite o prefixo convencional da branch.
 - pre-push bloqueia push direto na default by design; `deploy` exige estar na default.
-- Estado do tdd-orchestrator (`.factory/runs/` e legado `.omp/`) fica fora do git (entrada no .gitignore).
+- O `setup` inclui `.factory-install/` nas exclusões sem criar a pasta. Mantenha também `.factory/runs/` e `.omp/` fora do índice. Se `git ls-files` indicar estado operacional rastreado, o Ship bloqueia antes da preparação. Revise o índice sem apagar originais. Mesmo antes de `setup`, o Ship exclui cada entrada e todos os descendentes de `git add -A`.
 - O gate roda ANTES de `bin/ship.mjs ship` — depois dele o auto-merge pode fundir
   enquanto você corrige.
 - Loop de review: triagem de falsos positivos e teto de 2 rodadas são obrigatórios;

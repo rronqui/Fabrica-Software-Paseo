@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { createInterface } from 'node:readline/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { packageFiles } from './core/package.mjs';
@@ -242,7 +244,102 @@ function rollback(root, files, live, manifest) {
   return outcome;
 }
 
-function main(args) {
+// O lançador de desktop do Windows usa o mesmo ponto de entrada de adapters/paseo.mjs.
+// Escolher o executável apenas durante a sondagem, sem interpretar um .cmd em shell.
+function paseoRunner() {
+  const env = { ...process.env };
+  let desktop;
+  function invoke(file, args, timeout) {
+    return new Promise(resolve => {
+      execFile(file, args, { env, timeout, shell: false, windowsHide: true, killSignal: 'SIGKILL',
+        encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => {
+        resolve({ code: error ? error.code : 0, stdout, stderr: '', timedOut: Boolean(error?.killed) });
+      }).stdin?.end();
+    });
+  }
+  return async (file, args, timeout) => {
+    if (!desktop) {
+      const reply = await invoke(file, args, timeout);
+      if (process.platform !== 'win32' || reply.code !== 'ENOENT' || args[0] !== '--version'
+          || !env.LOCALAPPDATA) return reply;
+      const root = path.join(env.LOCALAPPDATA, 'Programs', 'Paseo');
+      const resources = path.join(root, 'resources');
+      desktop = {
+        file: path.join(root, 'Paseo.exe'),
+        prefix: ['--disable-warning=DEP0040',
+          path.join(resources, 'app.asar.unpacked', 'dist', 'daemon', 'node-entrypoint-runner.js'),
+          'node-script', path.join(resources, 'app.asar', 'node_modules', '@getpaseo', 'cli', 'dist', 'index.js')],
+      };
+      Object.assign(env, { ELECTRON_RUN_AS_NODE: '1', PASEO_NODE_ENV: 'production',
+        PASEO_CLI: path.join(resources, 'bin', 'paseo.cmd') });
+    }
+    return invoke(desktop.file, [...desktop.prefix, ...args], timeout);
+  };
+}
+
+const tell = line => process.stderr.write(line + '\n');
+
+async function ask(choice, { host, version, others }) {
+  const [word, question] = {
+    install: ['instalar', 'Instalar e ativar o Monitor?'],
+    update: ['atualizar', 'Trocar o registro pelo novo Monitor e recuperar a versão anterior se a troca falhar?'],
+    reactivate: ['reativar', 'Reativar o Monitor?'],
+    disable: ['desativar', 'Desativar apenas o Monitor neste host?'],
+    rollback: ['reverter', 'Reverter a integração do Monitor, restaurando a anterior ou retirando o registro novo?'],
+    global: ['ligar plugins', 'Ligar o suporte global a plugins?'],
+  }[choice];
+  tell(host + ' · Monitor da Fábrica ' + version + ' · cópia local verificada da instalação.');
+  if (choice !== 'disable') tell('A ativação executa código local no host.');
+  if (choice === 'global') {
+    tell('Outros plugins que poderão iniciar (' + others.length + ') — ' + (others.join(', ') || 'nenhum'));
+    tell('A chave global permanecerá ligada mesmo se a ativação do Monitor falhar.');
+  }
+  if (choice === 'rollback') tell('Sem confirmação, o registro e as cópias permanecem. A reversão dos arquivos continua.');
+  const terminal = createInterface({ input: process.stdin, output: process.stderr, terminal: true });
+  const cancel = new AbortController();
+  const timer = setTimeout(() => cancel.abort(), 60_000);
+  terminal.once('SIGINT', () => cancel.abort());
+  terminal.once('close', () => cancel.abort());
+  try {
+    const answer = await terminal.question(question + ' Digite “' + word + '” para confirmar ou Enter para recusar. ',
+      { signal: cancel.signal });
+    return answer.trim().toLowerCase() === word;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    terminal.close();
+  }
+}
+
+async function optionalMonitor(mode, source, dest, files, desired, manifest) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY || !process.stderr.isTTY) return;
+  try {
+    if (mode === 'rollback') {
+      if (manifest?.status !== 'installed') return;
+      for (const [file, record] of Object.entries(manifest.files)) {
+        if (record.original) snapshotBytes(dest, backupPath(record.original.batch, file), record.original);
+      }
+    }
+    const prefix = 'plugins/fabrica-monitor/';
+    const pairs = [];
+    for (const file of files) {
+      const hash = desired ? desired.get(file).hash : manifest.files[file]?.installed;
+      const bytes = snapshotBytes(source, file, { hash });
+      if (!bytes.equals(readQualityFile(dest, file))) throw Error('installation changed');
+      if (file.startsWith(prefix)) pairs.push([file.slice(prefix.length), hash]);
+    }
+    const { manageMonitor } = await import('./core/monitor-install.mjs');
+    const version = JSON.parse(readQualityFile(source, 'package.json')).version;
+    tell(mode === 'install' ? 'Arquivos da Fábrica instalados e conferidos.' : 'Arquivos da Fábrica conferidos para reversão.');
+    await manageMonitor({ mode, source, dest, version, revision: sha256(JSON.stringify(pairs)),
+      filesOk: true, interactive: true, home: process.env.PASEO_HOME }, { run: paseoRunner(), ask, tell });
+  } catch {
+    tell('Monitor pendente. Confira a distribuição, a instalação e o registro no Paseo.');
+  }
+}
+
+async function main(args) {
   const [flag, destination, mode, ...extra] = args;
   if (flag !== '--dest' || !destination?.trim() || destination.startsWith('--') || extra.length
     || (mode !== undefined && !['--check', '--rollback'].includes(mode))) {
@@ -251,17 +348,27 @@ function main(args) {
   const source = canonicalRoot(path.dirname(fileURLToPath(import.meta.url)));
   const root = canonicalRoot(destination);
   if (contains(root, source) || contains(source, root)) throw Error('installation destination must be separate from the source');
-  checkedPath(root, '.omp/install-transactions', true);
+  checkedPath(root, '.factory-install/transactions', true);
   checkedPath(source, 'package.json');
   const files = packageFiles(source);
-  const initialMeta = snapshots(root, [metadata]);
-  const manifest = readManifest(root, initialMeta.get(metadata));
-  const managedFiles = [...new Set([...files, ...Object.keys(manifest?.files ?? {})])];
-  const live = snapshots(root, [...managedFiles, metadata]);
-  if (live.get(metadata).hash !== initialMeta.get(metadata).hash || live.get(metadata).id !== initialMeta.get(metadata).id) {
-    throw Error('installation manifest changed during inspection');
+  // Uma única inspeção nativa para o pacote e o manifesto. Só arquivos
+  // retirados de uma edição anterior precisam de uma segunda passagem.
+  const live = snapshots(root, [...files, metadata]);
+  const marker = live.get(metadata);
+  const manifest = readManifest(root, marker);
+  const retired = Object.keys(manifest?.files ?? {}).filter(file => !live.has(file));
+  if (retired.length) {
+    const extraTargets = snapshots(root, [...retired, metadata]);
+    const checked = extraTargets.get(metadata);
+    if (checked.hash !== marker.hash || checked.id !== marker.id) {
+      throw Error('installation manifest changed during inspection');
+    }
+    for (const file of retired) live.set(file, extraTargets.get(file));
   }
-  if (mode === '--rollback') return rollback(root, managedFiles, live, manifest);
+  if (mode === '--rollback') {
+    await optionalMonitor('rollback', source, root, files, null, manifest);
+    return rollback(root, [...files, ...retired], live, manifest);
+  }
   const desired = new Map(files.map(file => {
     const bytes = readQualityFile(source, file);
     return [file, { bytes, hash: sha256(bytes) }];
@@ -275,11 +382,13 @@ function main(args) {
     }
     return { ok: drift.length === 0, mode: 'check', drift };
   }
-  return install(source, root, desired, live, manifest);
+  const outcome = install(source, root, desired, live, manifest);
+  await optionalMonitor('install', source, root, files, desired, manifest);
+  return outcome;
 }
 
 try {
-  const result = main(process.argv.slice(2));
+  const result = await main(process.argv.slice(2));
   console.log(JSON.stringify(result));
   if (!result.ok) process.exitCode = 1;
 } catch (error) {

@@ -4,7 +4,7 @@ import { hash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { readQualityFile } from '../tdd-orchestrator/lib/quality.mjs';
 import { isRouted, validateRoutingCheckpoint } from './routing-config.mjs';
-import { progressPublisher } from './progress-projection.mjs';
+import { confirmProgressDirectory, progressEdition, progressPublisher } from './progress-projection.mjs';
 import { routingError } from './routing-authority.mjs';
 import { checkpointTransition, verifyFactStep, verifyJournalStep } from './factory-state.mjs';
 
@@ -464,11 +464,11 @@ function generationFile(directory,n,scratch) {
   return readPinned(folder,checkpointName,fs.lstatSync(folder,{bigint:true}),scratch);
 }
 
-function verifyChain(location,root,runId,snapshot,bytes,openedIdentity) {
+function verifyChain(location,root,runId,snapshot,bytes,openedIdentity,monitor) {
   const {version,value}=snapshot;
   const history=historyFor(location);
   const chain=history.signatures;
-  const scratch={};
+  const scratch=monitor ? undefined : {};
   if (chain.length>version) throw Error();
   function matches(n,identity,bytes) {
     const cached=chain[n-1];
@@ -492,11 +492,14 @@ function verifyChain(location,root,runId,snapshot,bytes,openedIdentity) {
     } else chain.push({identity,hash:sha256(bytes)});
   }
   for (let n=1;n<version;n++) {
-    const entry=generationFile(location.directory,n,scratch);
+    const entry=monitor && n===1 ? monitor.opening : generationFile(location.directory,n,scratch);
     if (!matches(n,entry.identity,entry.bytes)) {
       const current=decodeCheckpoint(entry.bytes,runId,n,root).value;
       append(current,entry.identity,entry.bytes);
     }
+    // Tanto um acerto por digest como um por bytes tem o arquivo em mãos.
+    // Decodificar outra vez a frio para não devolver o objeto retido no cache.
+    if (monitor?.frames) monitor.frames.push({version:n,value:JSON.parse(decoder.decode(entry.bytes)).value});
   }
   const folder=path.join(location.directory,String(version));
   const identity=fileId(fs.lstatSync(folder,{bigint:true}))+'/'+
@@ -507,6 +510,162 @@ function verifyChain(location,root,runId,snapshot,bytes,openedIdentity) {
   if (!samePath(location,after)) throw Error();
   evidence.set(value,history.proof);
   return history;
+}
+
+// Leitura privada do Monitor. A autorização da raiz cabe ao servidor.
+// Neste percurso nunca criar diretórios, sincronizar escritas ou publicar.
+const monitorError = code => Object.assign(Error(code), { code });
+
+function readError(error) {
+  const code = error?.code;
+  if (['MISSING', 'INVALID', 'DENIED', 'UNAVAILABLE', 'UNSTABLE', 'INCOMPATIBLE'].includes(code))
+    return monitorError(code);
+  if (code === 'EACCES' || code === 'EPERM') return monitorError('DENIED');
+  if (['EIO', 'EBUSY', 'EMFILE', 'ENFILE', 'ENOMEM', 'ESTALE', 'ETIMEDOUT'].includes(code))
+    return monitorError('UNAVAILABLE');
+  return monitorError('INVALID');
+}
+
+function monitorRoot(root) {
+  if (typeof root !== 'string' || !path.isAbsolute(root) || path.resolve(root) !== root)
+    throw monitorError('INVALID');
+  const stat = fs.lstatSync(root, { bigint: true, throwIfNoEntry: false });
+  if (!stat) return;
+  if (!stat.isDirectory() || stat.isSymbolicLink() || !stat.ino || fs.realpathSync(root) !== root)
+    throw monitorError('INVALID');
+  return stat;
+}
+
+export function listRunIds(root) {
+  try {
+    const identity = monitorRoot(root);
+    if (!identity) return [];
+    const parts = ['.factory', 'runs'];
+    const parent = operationalDirectory(root, parts, identity);
+    if (!parent) return [];
+    const ids = [];
+    for (const name of fs.readdirSync(parent.directory)) {
+      if (!isPortableRunId(name)) continue;
+      try {
+        const child = operationalDirectory(parent.directory, [name, 'checkpoints'], parent.identity);
+        if (!child) continue;
+        // Incluir uma publicação danificada para diagnóstico individual.
+        // Um estágio .pending-* ou uma pasta sem publicação não é uma execução.
+        const published = fs.readdirSync(child.directory).some(entry => /^[1-9]\d*$/.test(entry));
+        if (published && samePath(child, operationalDirectory(parent.directory, [name, 'checkpoints'], parent.identity)))
+          ids.push(name);
+      } catch {
+        // Não foi possível comprovar uma publicação neste filho.
+      }
+    }
+    if (!samePath(parent, operationalDirectory(root, parts, identity))) throw monitorError('UNSTABLE');
+    return ids.sort();
+  } catch (error) {
+    throw readError(error);
+  }
+}
+
+// Conferir abertura e ponta sem percorrer os bytes do histórico. A geração
+// pode avançar inclusive durante a abertura de checkpoint.json.
+function publication(root, runId, expectedRoot) {
+  if (!isPortableRunId(runId)) throw monitorError('INVALID');
+  const identity = monitorRoot(root);
+  if (expectedRoot && (!identity || !sameDirectory(expectedRoot, identity))) throw monitorError('INVALID');
+  if (!identity) return null;
+  const parts = ['.factory', 'runs', runId, 'checkpoints'];
+  const location = operationalDirectory(root, parts, identity);
+  if (!location) return null;
+  const { directory, entries } = location;
+  const generation = latestVersion(directory);
+  if (!generation) return null;
+  const opening = generationFile(directory, 1);
+  const tip = generation === 1 ? opening : generationFile(directory, generation);
+  const after = operationalDirectory(root, parts, identity);
+  if (!samePath(location, after) || latestVersion(directory) !== generation) throw monitorError('UNSTABLE');
+  const physical = entries.map(([, stat]) => fileId(stat));
+  const edition = sha256(JSON.stringify([physical, opening.identity, sha256(opening.bytes)]));
+  const stamp = { directory, identity: edition, generation,
+    tip: sha256(JSON.stringify([edition, generation, tip.identity, sha256(tip.bytes)])) };
+  return { location, stamp, opening, tip };
+}
+
+export function monitorStamp(root, runId) {
+  try {
+    return publication(root, runId)?.stamp ?? null;
+  } catch (error) {
+    throw readError(error);
+  }
+}
+
+function checkedRun(root, runId, rootStat) {
+  const current = publication(root, runId, rootStat);
+  if (!current) throw monitorError('MISSING');
+  const { location, stamp, opening, tip } = current;
+  const version = stamp.generation;
+  const snapshot = decodeCheckpoint(tip.bytes, runId, version, root);
+  const { value } = snapshot;
+  if (!value || value.root !== root || value.runId !== runId) throw monitorError('INCOMPATIBLE');
+  if (value.rootId !== undefined) confirmProgressDirectory(root, value.rootId);
+
+  // progressEdition exige confirmação e transições. Aqui a barreira é de
+  // leitura, sem o fsync de openRun.confirm destinado ao autor da escrita.
+  function confirm(generation) {
+    const latest = publication(root, runId, rootStat);
+    if (generation !== version || !latest || !isDeepStrictEqual(latest.stamp, stamp) ||
+        !tip.bytes.equals(latest.tip.bytes)) throw monitorError('UNSTABLE');
+  }
+
+  const full = value.routing?.version === 3 && value.routing.rule === 2;
+  const frames = [];
+  let history;
+  if (value.routing?.version === 3) {
+    history = verifyChain(location, root, runId, snapshot, tip.bytes, tip.identity, { opening, frames: full ? frames : null });
+  } else if (version > 1) {
+    // Uma ponta em formato antigo não pode reclassificar uma cadeia atual.
+    const first = decodeCheckpoint(opening.bytes, runId, 1, root).value;
+    if (first?.root !== root || first.runId !== runId || first.routing?.digest !== value.routing?.digest)
+      throw monitorError('INVALID');
+  }
+  frames.push(snapshot);
+  let edition = null;
+  let transitions = [];
+  if (full) {
+    if (!history.proof.valid || frames.length !== version || history.rows.length !== version ||
+        !isDeepStrictEqual(history.tip, value) || !frames.every((frame, i) => frame.version === i + 1 &&
+          isDeepStrictEqual(frame.value.transition, history.rows[i]))) throw monitorError('INVALID');
+    transitions = structuredClone(history.rows);
+    edition = progressEdition({
+      projectRoot: root, runId, confirm,
+      transitions(candidate) {
+        if (!isDeepStrictEqual(candidate, snapshot)) throw monitorError('INVALID');
+        return transitions;
+      },
+    }, snapshot);
+  } else confirm(version);
+  const cut = { snapshot, edition, frames, transitions, coverage: full ? 'full' : 'legacy' };
+  confirm(version);
+  return { cut, stamp };
+}
+
+// Um único orçamento de tentativas para a leitura inteira, inclusive a
+// confirmação da edição. Nunca reaproveitar o resultado parcial de uma disputa.
+export function readStampedRun(root, runId) {
+  try {
+    const rootStat = monitorRoot(root);
+    if (!rootStat) throw monitorError('MISSING');
+    for (let attempt = 1; ; attempt++) {
+      try { return checkedRun(root, runId, rootStat); }
+      catch (error) {
+        if (error.code !== 'UNSTABLE' || attempt === 3) throw error;
+      }
+    }
+  } catch (error) {
+    throw readError(error);
+  }
+}
+
+export function readRunFrames(root, runId) {
+  return readStampedRun(root, runId).cut.frames;
 }
 
 export function openRun(root, runId, options = undefined) {

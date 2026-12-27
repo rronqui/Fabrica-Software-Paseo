@@ -783,7 +783,7 @@ describe("RED: preflight de versão, descrição, setup e observabilidade", () =
     }
   });
 
-  it("AC-002: setup cria separador antes de adicionar .omp/ ao .gitignore", async () => {
+  it("AC-002: setup separa e ignora registros legados, execuções e instalações", async () => {
     const tempRoot = mkdtempSync(join(tmpdir(), "ship-setup-gitignore-"));
     writeFileSync(join(tempRoot, ".gitignore"), "node_modules/");
     childProcess.execFileSync.mockImplementation((command, args) => {
@@ -793,7 +793,7 @@ describe("RED: preflight de versão, descrição, setup e observabilidade", () =
 
     try {
       await runShip(["setup"]);
-      expect(readFileSync(join(tempRoot, ".gitignore"), "utf8")).toBe("node_modules/\n.omp/\n/.factory/runs/\n");
+      expect(readFileSync(join(tempRoot, ".gitignore"), "utf8")).toBe("node_modules/\n.omp/\n/.factory/runs/\n/.factory-install/\n");
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }

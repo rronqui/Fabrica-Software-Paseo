@@ -6,6 +6,10 @@ Uma **capacidade** descreve o que a Fábrica precisa conseguir fazer. Uma **skil
 
 **Exemplo.** Para alterar a resposta de uma API, comece pelo alinhamento. Se consumidores puderem quebrar, use a análise de arquitetura e a rota completa. Um autor prepara o contrato e duas instâncias o examinam. Só então a implementação passa pelo teste, pela revisão do resultado e pela validação. A publicação segue a autorização de entrega.
 
+## Acompanhamento opcional no Paseo
+
+O [Monitor da Fábrica](monitor.md) reúne demandas do host autorizado, destaca decisões e bloqueios e permite rever uma entrega por geração. A leitura não envia mensagens, inicia agentes ou consome créditos de modelo. Decisões e promoção continuam no fluxo da demanda. A adesão ocorre por host e o Android tem uma permissão local. A [validação nos dois clientes](monitor-ensaio.md) está pendente.
+
 ## As 42 capacidades
 
 A [matriz de paridade](../spec.md#matriz-de-paridade) registra cada identificador, a tarefa, o aceite, a decisão de migração e o alcance da prova. Use este índice para encontrar a parte pertinente. Alguns itens são procedimentos ou referências especializadas e outros têm execução automatizada.
