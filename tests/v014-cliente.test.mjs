@@ -1458,3 +1458,36 @@ test('Suspender uma leitura incompleta conserva o marcador anterior', async () =
   assert.equal(c.requests('events').at(-1).after, 101);
   await c.close();
 });
+
+test('O registro aberto preserva o marco de leitura, interrompe o player e dá acesso ao quadro', async () => {
+  const c = client(await compile(), [row(A)]);
+  await c.mount();
+  await markCurrent(c);
+  c.data.head = 111;
+  await c.push(ok(c.live(A, 111)));
+  const fact = { point: point(104), at: at(104), type: 'phase', slice: 'B', job: null, reason: null, related: null };
+  c.override.events = q => ok({ ...c.replies.events(q).data, events: [fact], cursor: null });
+  await c.send(move({ view: 'changes' }, true));
+  const open = { ...jump(104), record: true };
+  await c.send(open);
+  assert.ok(c.view().record);
+  c.data.head = 112;
+  await c.push(ok(c.live(A, 112)));
+  await c.app('background');
+  await c.app('active');
+  assert.equal(c.state().seen, 101);
+  assert.equal(c.requests('events').at(-1).after, 101);
+  await c.send(open);
+  await c.send(jump(104));
+  assert.equal(c.state().shown.frame.generation, 104);
+  assert.equal(c.state().location.view, 'time');
+  assert.equal(c.state().mode, 'replay');
+  await c.send('play');
+  await c.send(open);
+  assert.ok(c.view().record);
+  assert.equal(c.state().playing, false);
+  await c.send('back');
+  await c.send('now');
+  assert.equal(c.state().shown.frame.generation, 112);
+  await c.close();
+});

@@ -534,7 +534,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
     }
   }
 
-  function replay(generation: number, position?: number) {
+  function replay(generation: number, position?: number, fromRecord = false) {
     const { latest, target, epoch } = state
     if (!latest || !target || freshness(state, time()) !== 'live') return
     const head = latest.frame.generation
@@ -569,7 +569,10 @@ function controller(host: string | null, workspace: string | null, session: Sess
       })
       if (position !== undefined) {
         state = reduceMonitor(state, {
-          type: 'move', patch: { focus: 'point-' + generation + '.' + position }, push: false,
+          type: 'move', push: fromRecord && (state.location.view !== 'time' || state.location.detail),
+          patch: fromRecord
+            ? { view: 'time', detail: false, scroll: 0, focus: 'time' }
+            : { focus: 'point-' + generation + '.' + position },
         })
       }
       if (generation === through) state = reduceMonitor(state, { type: 'stop' })
@@ -594,7 +597,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
       if (state.latest?.frame.generation !== head) {
         // A ponta avançou durante a espera. Reconferir sem ampliar o corte.
         sequence = { through, prefix: page.prefix, head }
-        return replay(generation, position)
+        return replay(generation, position, fromRecord)
       }
       if (page.reused && saved) {
         session.pages.delete(saved)
@@ -649,6 +652,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
   function openRecord(point: Point) {
     const { target, shown } = state
     if (!target || !shown || point.generation > shown.frame.generation) return
+    cancel('replay')
+    state = reduceMonitor(state, { type: 'stop' })
     const through = point.generation
     void request<Fact>('record', async valid => {
       const cursors = new Set<string>()
@@ -672,7 +677,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
     checkDeadlines()
     openingProjects = false
     cancel('record')
-    if (snapshot.record) {
+    const fromRecord = !!snapshot.record
+    if (fromRecord) {
       update({ record: undefined })
       if (action.type === 'back') return
     }
@@ -707,7 +713,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
         cancel('navigate')
         cancel('replay')
         return detail({ ...state.location, job: action.job, slice: action.slice, detail: true }, true)
-      case 'jump': return action.record ? openRecord(action.point) : replay(action.point.generation, action.point.position)
+      case 'jump': return action.record ? openRecord(action.point) : replay(action.point.generation, action.point.position, fromRecord)
       case 'previous':
       case 'next':
         if (state.shown) replay(state.shown.frame.generation + (action.type === 'next' ? 1 : -1))
@@ -753,9 +759,10 @@ function controller(host: string | null, workspace: string | null, session: Sess
     if (!visible) return
     visible = false
     session.observers.delete(checkWorkspace)
+    const readingRecord = !!snapshot.record
     reset()
     // A visita ao catálogo não consome novidades. Suspender o aplicativo ainda marca a leitura.
-    if ((openingProjects && AppState.currentState === 'active') || freshness(state, time()) === 'stale' ||
+    if (readingRecord || (openingProjects && AppState.currentState === 'active') || freshness(state, time()) === 'stale' ||
         (state.location.view === 'changes' && snapshot.partial))
       state = reduceMonitor(state, { type: 'disconnect' })
     openingProjects = false

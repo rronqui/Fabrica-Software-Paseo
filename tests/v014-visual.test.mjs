@@ -491,6 +491,8 @@ function scenarios({ api, host, reduceMonitor, live, move, current, base, view }
   }));
   const pendingHistory = view(move(base, { view: 'changes' }), { events: [fact(2, 'failure')] });
   expectText(pendingHistory, /fatia d depende (?:da fatia |de )?b/);
+  expectText(view(move(base, { view: 'changes' }), { now: 20000 }), /desatualizad/);
+  expectText(view(move({ ...base, mode: 'paused' }, { view: 'changes' })), /pausad/);
   const firstPage = view(history, { partial: true, events: pages[0].events });
   firstPage.intent(/mais|proxima pagina/, 'more');
   const allPages = view(history, { events: pages.flatMap(p => p.events) });
@@ -593,7 +595,13 @@ function scenarios({ api, host, reduceMonitor, live, move, current, base, view }
   resultWave.render({ record: evidence });
   expectText(resultWave, /registro/, /fatia d/);
   assert.ok(resultWave.nodes.includes(resultWave.focused));
-  resultWave.intent(/voltar a origem/, 'back');
+  const playRecord = resultWave.intent(/abrir quadro historico/, 'jump');
+  assert.deepEqual(playRecord.point, selection);
+  assert.equal(playRecord.record, undefined);
+  const returning = view(scoped, { detail: report, record: evidence });
+  returning.intent(/voltar a origem/, 'back');
+  resultWave.render({ record: undefined, state: move({ ...scoped, mode: 'replay' }, { view: 'time', focus: 'time' }) });
+  assert.match(label(resultWave.focused), /^tempo/);
   const clipped = structuredClone(report);
   for (const s of [clipped.timing.spans[0], clipped.timing.longest[0], clipped.balance.longest[0],
     clipped.balance.waves[0].longest[0]]) Object.assign(s, { rightClipped: true, to: point(25) });

@@ -362,6 +362,15 @@ function JobCard({ ui, job, detail = false }: { ui: Current, job: Job, detail?: 
   </Card>
 }
 
+function CutStatus({ ui }: { ui: Current }) {
+  const { state, now } = ui
+  const fresh = freshness(state, now)
+  const label = { live: 'Ao vivo', stale: 'Desatualizado', offline: 'Desconectado', empty: 'Sem confirmação' }
+  const mode = state.mode === 'paused' ? 'Visualização pausada' : state.mode === 'replay' ? 'Reprodução histórica' : null
+  return <Line ui={ui} muted>{join(mode, mode && fresh === 'live' ? 'Quadro fixo' : label[fresh],
+    'Última confirmação · ' + stamp(state.latest?.checkedAt ?? null))}</Line>
+}
+
 function Inspector({ ui }: { ui: Current }) {
   const { frame, state, detail } = ui
   const loc = state.location
@@ -384,8 +393,8 @@ function Inspector({ ui }: { ui: Current }) {
     keyboardShouldPersistTaps="handled">
     <Button ui={ui} id="close" icon="ArrowLeft" label="Voltar ao contexto" press={() => ui.dispatch({ type: 'back' })} />
     <Notice ui={ui} />
-    <Line ui={ui} muted>{join(frame.summary.alias, phases[frame.summary.phase], 'Geração ' + frame.generation,
-      state.mode !== 'live' && 'Quadro histórico')}</Line>
+    <Line ui={ui} muted>{join(frame.summary.alias, phases[frame.summary.phase], 'Geração ' + frame.generation)}</Line>
+    <CutStatus ui={ui} />
     {((loc.slice && !slice) || (loc.job && !job)) && <Line ui={ui}>Atividade indisponível neste corte.</Line>}
     {job && <JobCard ui={ui} job={job} detail />}
     {slice && <>
@@ -450,6 +459,8 @@ function Changes({ ui }: { ui: Current }) {
         <Button ui={ui} label="Todos os projetos" press={() => ui.dispatch({ type: 'all' })} />
       </View>
       <Notice ui={ui} />
+      <CutStatus ui={ui} />
+      {state.mode !== 'live' && <Button ui={ui} label="Voltar ao agora" press={() => ui.dispatch({ type: 'now' })} />}
       <Line ui={ui} heading>{seen === null ? 'Histórico datado' : 'O que mudou'}</Line>
       <Line ui={ui}>{seen === null ? 'Desde a abertura' : 'Após a geração ' + seen} até {frame.generation} · {stamp(frame.at)}</Line>
       {!complete && <Line ui={ui}>Histórico parcial · podem faltar fatos e resoluções.</Line>}
@@ -727,6 +738,7 @@ export function Views(props: ViewProps): React.ReactElement {
   const canReturn = !!props.record || hasDetail || s.stack.length > 0
   const refs = useRef(new Map<string, View>())
   const previousRecord = useRef<Fact | undefined>(undefined)
+  const openingFrame = useRef<number | null>(null)
   const previous = useRef({ detail: false, depth: 0 })
   const pending = useRef<string | null>(null)
   function focus(id: string) {
@@ -766,7 +778,16 @@ export function Views(props: ViewProps): React.ReactElement {
   useLayoutEffect(() => {
     const last = previousRecord.current
     previousRecord.current = props.record
-    if (props.record) return focus('close-record')
+    if (props.record) {
+      openingFrame.current = null
+      if (!last) focus('close-record')
+      return
+    }
+    if (error || openingFrame.current !== s.epoch) openingFrame.current = null
+    if (openingFrame.current !== null && !props.busy && s.mode === 'replay' && loc.view === 'time' && !hasDetail) {
+      openingFrame.current = null
+      return focus('time')
+    }
     if (last && s.target && s.shown) return focus('point-' + pointId(last.point))
     const old = previous.current
     if (hasDetail && (!old.detail || old.depth < s.stack.length)) focus('close')
@@ -774,7 +795,7 @@ export function Views(props: ViewProps): React.ReactElement {
       if (loc.focus) focus(loc.focus)
     }
     previous.current = { detail: hasDetail, depth: s.stack.length }
-  }, [hasDetail, s.stack.length, loc.focus, props.record])
+  }, [hasDetail, s.stack.length, loc.focus, props.record, s.mode, loc.view, s.epoch, props.busy, error])
 
   const keyboard = Platform.OS === 'web' ? {
     onKeyDown: (e: KeyEvent) => {
@@ -829,6 +850,8 @@ export function Views(props: ViewProps): React.ReactElement {
         <Line ui={ui}>{stamp(fact.at)}</Line>
         {fact.reason && <Line ui={ui}>{reasons[fact.reason]}</Line>}
         <Line ui={ui} muted>Registro histórico · não altera a execução.</Line>
+        <Button ui={ui} label="Abrir quadro histórico" disabled={freshness(s, ui.now) !== 'live'}
+          press={() => { openingFrame.current = s.epoch; dispatch({ type: 'jump', point: fact.point }) }} />
       </ScrollView>}
       <View style={{ flex: 1, display: fact ? 'none' : 'flex', flexDirection: side ? 'row' : 'column' }}
         importantForAccessibility={fact ? 'no-hide-descendants' : 'auto'}>
