@@ -136,7 +136,7 @@ test('body-only retry rechecks approval after PR discovery before gh edit',async
 });
 test('setup creates policy version and default report path',async()=>{
  const root=newRoot();harness(root);await run(['setup']);const config=JSON.parse(fs.readFileSync(path.join(root,'ship.config.json'),'utf8'));
- assert.equal(config.qualityPolicyVersion,1);assert.equal(config.qualityReport,'.omp/state/quality.json');assert.equal(config.qualityContext,'.omp/state/quality-context.json');
+ assert.equal(config.qualityPolicyVersion,1);assert.equal(config.qualityReport,'.factory/runs/release-bootstrap/quality.json');assert.equal(config.qualityContext,'.factory/runs/release-bootstrap/quality-context.json');assert.equal(fs.existsSync(path.join(root,'.omp')),false);
 });
 test('setup preserves existing config byte-for-byte including legacy status',async()=>{
  const root=newRoot(),config='{ "buildCommand": "fixture-build", "custom": true }\n';put(root,'ship.config.json',config);harness(root);await run(['setup']);

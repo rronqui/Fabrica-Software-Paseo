@@ -3194,3 +3194,358 @@ Reusar `estimateRemaining(snapshot,cycles)` somente em mudança relevante e com 
 Projetar na abertura confirmada, retomada, mudança relevante de onda ou pausa e após `wave next`, `wave resume`, `collect`, `answer`, `accept` de RED, `request`, `retry-absent`, repetição de revisão ou validação e `promote`, conforme o estado publicado. Fora de `exclusive`, reler o resultado confirmado, inclusive se houve avanço parcial, sem projetar candidato ou intenção local não gravada. Não acionar por `config`, `routing`, `wave status`, `status`, `summary`, `report`, `report --f9`, `balance` ou retrospectiva.
 
 Ausência, erro, demora ou resposta inválida não alteram conteúdo de resposta anterior, código de saída, recibo, decisão, prazo de incerteza, vaga, saldo, checkpoint ou sessão. Na condução explícita elegível em `advance` ou `recover`, preservar o aviso saneado `PROGRESS_UNAVAILABLE` inclusive se faltar `ticket` ou houver chave duplicada. Um vínculo inválido não autoriza chamada ao painel. Ausência de contexto e reserva automática inválida ou incompleta permanecem silenciosas, sem tentativa pelo caminho explícito. Não acrescentar aviso à saída automática. Nenhum efeito de execução nasce da visualização. Preservar leitores anteriores, `progressPublisher` e o relatório local completo.
+
+
+<a id="monitor-014"></a>
+## 25. Monitor da Fábrica · contrato aditivo v1
+
+Esta seção especifica a entrega futura dos [dez critérios](../spec.md#monitor-014). Os §§1–24 permanecem vigentes. A versão do protocolo é 1, independente da versão comercial. Não há comando novo da Fábrica, endpoint HTTP, gravação de observação, envio a agente ou alteração de checkpoint. O público é o plugin instalado no host, seu cliente autorizado e o instalador. `@` abrevia `plugins/fabrica-monitor/`. Nomes abaixo são exports nomeados, exceto as contribuições e a configuração Vitest, que usam default. Arquivos e donos são os das [tarefas](../tasks.md#monitor-014).
+
+### 25.1. Leitura · critério 1
+
+Fronteira privada síncrona. `root` é a raiz canônica absoluta já autorizada pelo servidor. `runId` vem somente da enumeração local. Nunca expor esses parâmetros como RPC. Snapshot é exatamente o resultado não vazio de `openRun(root,runId).read()`. Transition corresponde a um elemento de `run.transitions(snapshot)`. São dados internos do motor. As assinaturas a seguir usam notação TypeScript para módulos ESM.
+
+```ts
+type Cut = {snapshot:Snapshot, edition:string|null, frames:Snapshot[],
+            transitions:Transition[], coverage:'full'|'legacy'}
+type Found = {runId:string, status:'ok'|'legacy'|'invalid'|'unavailable'}
+type Stamp = {directory:string, identity:string, generation:number, tip:string}
+// core/store.mjs
+listRunIds(root:string):string[]
+readRunFrames(root:string, runId:string):Snapshot[]
+monitorStamp(root:string, runId:string):Stamp|null
+// core/monitor-reader.mjs
+listMonitorRuns(root:string):Found[]
+readMonitorRun(root:string, runId:string):Cut
+confirmMonitorRun(root:string, runId:string, cut:Cut):boolean
+```
+
+- Reutilizar isPortableRunId, validação de diretórios operacionais sem criação, identidade por componente e validação do arquivo regular. Examinar apenas filhos diretos válidos de `.factory/runs` com checkpoints publicados. Ordenar por ID ordinal. Diretório ausente ou sem geração publicada dá lista vazia. Ignorar estágios temporários. Isolar corrupção e indisponibilidade por filho, rejeitar links, aliases ambíguos, travessia e alterações de raiz. Nunca usar runsDirectory, save, inventory do produto atual, recuperação ou despacho para descobrir execuções.
+- Stamp é privado. directory é a pasta confirmada de checkpoints, identity identifica a cadeia física de diretórios e abertura, tip identifica a publicação corrente incluindo identidade e conteúdo da ponta. Ausência dá null. É um sinal barato de mudança, insuficiente para certificar a cadeia. Reutilizar decodeCheckpoint e verifyChain para coletar **também** os prefixos já verificados no cache, decodificados em ordem 1…N e copiados sem referências mutáveis ao cache. Nenhum callback externo durante validação. Confirmar identidade, geração, integridade e igualdade integral da ponta ao terminar. Repetir ainda após montar o resultado. Uma leitura instável permite duas novas tentativas limitadas, depois UNSTABLE. Sem prefixo parcialmente devolvido em erro.
+- Só routing.version 3 e routing.rule 2 com evidência válida admitem full. Usar progressEdition(run,snapshot) e transitions, frames[g−1].version = g, transitions[g−1] igual à transição do respectivo quadro. Confirmar edição, raiz física, prefixo e ponta. confirmMonitorRun retorna false se divergirem. readRunFrames no legado compatível retorna somente o snapshot aceito pelo leitor anterior. Cut legado tem `edition:null`, `frames:[snapshot]`, `transitions:[]` e `coverage:'legacy'`. A versão original positiva permanece em `snapshot.version` e `frames[0].version`, mesmo acima de 1. Usar resumo efêmero datado, sem assinatura, replay, comparação, previsão, navegação ou migração. Não converter corrupção em legado. Exceções próprias de leitura têm `code` em MISSING, INVALID, DENIED, UNAVAILABLE, UNSTABLE, INCOMPATIBLE. Descartar causas antes da fronteira pública.
+- Exemplo em alvo vazio, `listMonitorRuns(root)` devolve `[]` e mantém ausente `.factory`. Em duas gerações válidas, `cut.frames.map(f=>f.version)` devolve `[1,2]` também na releitura.
+
+### 25.2. Instalação · critério 2
+
+`core/monitor-install.mjs` exporta `manageMonitor(input:InstallInput,io:InstallIO):Promise<InstallResult>`. `install.mjs` fornece o adaptador de produção e mantém `node install.mjs --dest DIRETORIO [--check|--rollback]`, JSON único em stdout, semântica de ok e códigos de arquivos existentes. O resultado opcional fica somente no relatório humano em stderr. Nunca interpretar uma resposta genérica como autorização.
+
+```ts
+type InstallInput = {mode:'install'|'check'|'rollback',source:string,dest:string,
+  version:string,revision:string,interactive:boolean,filesOk:boolean,home?:string}
+type Choice = 'install'|'update'|'reactivate'|'global'|'rollback'|'disable'
+type InstallIO = {
+  run:(file:string,args:string[],timeoutMs:number)=>Promise<{code:number|null,stdout:string,stderr:string,timedOut:boolean}>,
+  ask:(choice:Choice,info:{host:string,version:string,others:string[]})=>Promise<boolean>,
+  tell:(message:string)=>void
+}
+type InstallResult = {status:'active'|'kept'|'skipped'|'pending'|'failed',
+  filesOk:boolean,host:'local'|'unavailable'|'unchecked',enabled:boolean|null,
+  globalChanged:boolean,version:string|null,running:boolean|null,client:'unverified'}
+```
+
+1. Antes de qualquer integração, conferir origem, destino e instalação de arquivos. No rollback, filesOk representa a pré-conferência antes de reverter arquivos. Sem terminal interativo, em check ou falha prévia, zero chamadas ao Paseo e zero perguntas. Exemplo `mode:'check',filesOk:true` resulta em skipped, true, unchecked, null, false, null, null, unverified na ordem dos campos. Perguntas em stderr e entrada do terminal. Cancelamento, silêncio ou timeout nunca autorizam.
+2. Invocar binário local `paseo` com argv separados, sem shell, mesmo destino local e home quando aplicável, 5 s por comando, espera de carregamento de no máximo 15 s. Consultar `--version`, `status --json`, `daemon config get pluginsEnabled` e `plugin ls --json`. Validar formatos e capacidades. Recusar host remoto, ambíguo, inacessível, padrão ausente não comprovado, origem alheia ou inventário incompleto. Não iniciar daemon, elevar privilégios ou editar configuração.
+3. Exibir host público, versão e execução de código local. Pedir install, update ou reactivate conforme o caso. Para ligar a chave pedir global separadamente, mostrando quantidade e todos os nomes públicos ou IDs dos outros plugins elegíveis inclusive zero, excluindo só desativados individualmente. Informar que a chave permanece ligada mesmo em falha. Reconsultar host, revisão, origem e inventário imediatamente antes de cada efeito. Mudança de lista exige novo aceite aplicável. Mudança de host encerra. Sem persistir consentimento. Só então `daemon config set pluginsEnabled true`. Conferir efeito e usar `reload --json` apenas quando exigido e ainda necessário.
+4. Validar arquivos individuais contra a origem confiável, recusar redirecionamentos e usar as garantias transacionais do instalador. Registrar somente cópia imutável em `.factory-install/monitor/<revision>/` no destino, revision SHA-256 do conjunto ordenado de pares [caminho relativo do plugin, SHA-256 dos bytes] em JSON compacto UTF-8. Recibo privado em `.factory-install/monitor/receipts/<hostKey>.json`, hostKey digest da identidade local confirmada. Campos `{version:1,hostKey,pluginId:'fabrica-monitor',revision,previous:string|null,wasEnabled:boolean|null,step:'prepared'|'global'|'registered'|'running'|'disabled'|'restored'}`. previous é a revisão própria anterior. Derivar origem da revisão e confirmar novamente no host. Nenhum token. Nunca confiar apenas no recibo.
+5. Usar `plugin install PASTA --json`, `plugin enable fabrica-monitor --json` se necessário, `plugin ls fabrica-monitor --json` até origem, estado individual e running comprovados. Verificar versão e conteúdo no manifesto e cópia quando omitidos na listagem. Em mesma origem saudável não escrever. Reservar `plugin reload fabrica-monitor --json` para recarga cabível. Para troca de origem própria, usar ciclo de remoção e instalação suportado pela CLI verificada. Se faltar suporte, interromper sem improvisar. Uma falha ou resultado incerto exige reconciliar antes de repetir. Restaurar apenas cópia anterior própria íntegra e estado anterior comprovado. Caso contrário pendente, mantendo cópias.
+6. Oferecer disable de forma explícita para integração gerenciada ativa e, antes do rollback interativo, perguntar rollback à parte. Só com autorização e identidade atual restaurar registro anterior próprio ou retirar o novo. Sem adesão conservar integração e cópias, informar divergência e manter reversão normal dos arquivos ao original. Nunca desligar a chave global automaticamente nem alterar preferências de terceiros. Relatar globalChanged e estado final mesmo em falha parcial. O instalador não confirma cliente. A primeira consulta v1 bem-sucedida de cada painel, inclusive vazia, fornece essa evidência. O instalador jamais concede ou simula o consentimento no dispositivo Android. Informar a opção **Configurações > Plugins > Permitir neste dispositivo** quando necessário.
+
+### 25.3. Modelo público único · critérios 3, 4, 5, 6, 7 e 8
+
+`@shared/contract.ts` exporta esquemas Zod 4 com sufixo Schema e tipos inferidos homônimos sem sufixo para os registros abaixo, além dos contratos RPC da §25.6. Estruturas fechadas recursivamente com z.strictObject. Tipos auxiliares abaixo definem a lista positiva. N é inteiro seguro ≥0, G inteiro seguro ≥1, T instante ISO UTC válido, Ref resultado opaco de HMAC da §25.6 em base64url sem padding, exatamente 43 caracteres, Key alias local determinístico de até 32 caracteres alfanuméricos ASCII com hífen. Usar aliases de fatias A…Z, AA… por ordem congelada, tentativas J1… por ordem de registro, ondas W1… e demandas D1… estáveis durante a edição. Posições de fatos começam em zero. Nenhum identificador privado como alias.
+
+```ts
+type Coverage = 'full'|'partial'|'legacy'|'unknown'
+type Phase = 'preparation'|'implementation'|'integration'|'review'|'validation'|'promotion'|'closed'|'unknown'
+type Stage = 'draft'|'requirements'|'architecture'|'RED'|'accept'|'GREEN'|'integration'|'review-technical'|'review-requirements'|'validate'|'promote'|'unknown'
+type Role = 'owner'|'coordinator'|'reviewer'|'author'|'developer'|'architect'|'validator'|'unknown'
+type Status = 'pending'|'waiting'|'ready'|'reserved'|'reconciling'|'active'|'completed'|'absent'|'failed'|'invalid'|'refuted'|'blocked'|'redReview'|'green'|'proved'|'stale'|'integrated'|'unknown'
+type Reason = 'requirement'|'review'|'promotion'|'dependency'|'capacity'|'resource'|'proof'|'correction'|'revalidation'|'conflict'|'absence'|'uncertain'|'missing'|'clock'|'gap'|'legacy'|'ineligible'|'unknown'
+type Point = {generation:G,position:N}
+type Action = {verb:'answer'|'accept'|'promote'|'resume'|'next'|'request'|'retry'|'blocked'|'done'|'unknown',
+  role:Role,slice:Key|null,reason:Reason|null,point:Point|null}
+type Job = {key:Key,slice:Key|null,stage:Stage,role:Role,provider:'codex'|'opencode'|null,
+  attempt:N,wave:Key|null,state:Status,previous:Key|null,reason:Reason|null,
+  reserved:T|null,started:T|null,ended:T|null,proof:'pending'|'passed'|'failed'|'invalid'|'unknown',point:Point|null}
+type Slice = {key:Key,dependsOn:Key[],state:Status,reason:Reason|null,impact:N|null,
+  stages:Stage[],jobs:Key[],point:Point|null}
+type Wave = {key:Key,stage:Stage,slices:Key[],integrated:boolean,point:Point|null}
+type Window = {from:T,to:T} | {wave:Key}
+type WaveWindow = {wave:Key,from:T|null,to:T|null,selected:Point|null,
+  integrated:Point|null,coverage:Coverage,gaps:Reason[]}
+type Summary = {alias:Key,kind:'real'|'drill'|'unknown',opened:T|null,phase:Phase,
+  outcome:'open'|'delivered'|'adverse'|'unknown',group:'decision'|'blocked'|'normal'|'closed'|'unknown',
+  impact:N|null,waitingSince:T|null,next:Action,reasons:Action[],coverage:Coverage}
+type Frame = {generation:G,at:T|null,summary:Summary,route:Phase[],stages:Stage[],
+  waves:Wave[],slices:Slice[],jobs:Job[],capacity:N|null,occupied:N|null,active:N|null,
+  remaining:N|null,integrated:N|null,total:N|null,gaps:Reason[]}
+type Fact = {point:Point,at:T|null,type:'open'|'phase'|'attempt'|'failure'|'resolved'|'decision'|'wait'|'resume'|'reentry'|'refute'|'integration'|'finish'|'waveSelected'|'waveIntegrated'|'unknown',
+  wave?:Key,slice:Key|null,job:Key|null,reason:Reason|null,related:Point|null}
+type Span = {kind:'execution'|'human'|'operational'|'dependency'|'correction',
+  slice:Key|null,job:Key|null,start:T|null,end:T|null,from:Point|null,to:Point|null,
+  ms:N|null,leftClipped:boolean,rightClipped:boolean,coverage:Coverage}
+type Estimate = {medianMs:number,minMs:N,maxMs:N,count:G}
+type Timing = {spans:Span[],elapsedMs:N|null,unionMs:N|null,effortMs:N|null,
+  longest:Span[],open:Span[],coverage:Coverage,gaps:Reason[]}
+type WaveBalance = {window:WaveWindow,longest:Span[],open:Span[],coverage:Coverage}
+type Balance = {waves:WaveBalance[],outcome:'delivered'|'adverse',receipt:Point|null,decisions:Point[],
+  corrections:{before:Key,after:Key,reason:Reason|null,point:Point}[],
+  longest:Span[],question:'dependency'|'wait'|'correction'|'coverage',coverage:Coverage}
+```
+
+Os tipos compostos usam objetos fechados também para opções aninhadas. Restringir Key a aliases gerados pelo projetor, sem aceitar identificadores do plano vindos do cliente. Proibir propriedades extras inclusive em erros, coleções ou subobjetos. Checar unicidade, referências internas, DAG, coerência de contagens, cursores e instantes. Nulo é desconhecido ou sem vínculo, com gaps, coverage ou motivo dando a explicação quando faltam dados. Campos opcionais ausentes são inaplicáveis. Converter enum desconhecido na projeção para unknown, mostrar “Estado não reconhecido”, nunca inferir sucesso. Recusar versão estrutural desconhecida. Rótulos, objeto e efeito de Action e perguntas vêm de catálogo local fechado. Não transportar textos de demanda, ticket, caminho, argumento, prompt, arquivo, hash, custo, credencial, erro bruto, ID de agente, sessão ou resultado de report/status. As exceções específicas de roteamento da §25.6 duram um gesto.
+
+### 25.4. Projeção e tempo · critérios 4 e 5
+
+Funções síncronas puras, sem React, Zod ou chamadas ao host. O ramo de tempo não depende da implementação de projeção. Ambos usam Cut. Em full, selecionar `frames[g−1]` e somente `transitions.slice(0,g)`. Em legacy, `projectMonitor` aceita apenas `g = cut.snapshot.version` ou a omissão equivalente e usa exclusivamente `cut.frames[0]`. Nunca indexar o legado por g−1 nem fabricar gerações. Divergência estrutural é INVALID, geração não disponível é MISSING. Exemplo com um snapshot legado de versão 7, `projectMonitor(cut,{alias:'D1',generation:7}).generation === 7`. Pedir 1 falha com MISSING. Nesse caso de versão 7 o catálogo usa 7 como geração, `summary.coverage = 'legacy'` e `at:null` se a data não puder ser comprovada. Limitar o legado à projeção do resumo, sem invocar reportView se faltar o formato aplicável. Recusar histórico, replay, detalhe, impacto e tempo legados com INCOMPATIBLE. Estimativa nula. Um Point aponta para o fato correspondente ou, em evento derivado, para a posição após os fatos nativos daquela geração, primeiro nos lugares reservados às ondas e depois em ordem de fatia e tentativa. Manter a mesma indexação em todas as páginas.
+
+```ts
+// core/monitor.mjs
+projectMonitor(cut:Cut, options:{alias:Key,generation?:G}):Frame
+monitorImpact(frame:Frame, slice:Key):{predecessors:Key[],successors:Key[],missing:Key[],pending:Key[]}
+// core/monitor-history.mjs
+type Filters = {phase?:Phase,job?:Key,slice?:Key,incident?:Reason}
+// Window e WaveWindow seguem §25.3
+monitorWaveWindow(cut:Cut, generation:G, wave:Key):WaveWindow
+monitorHistory(cut:Cut, options:{after:N,through:G,offset:N,limit:G,filters?:Filters}):
+  {events:Fact[],nextOffset:N|null,coverage:Coverage}
+monitorTiming(cut:Cut, generation:G, window?:Window):Timing
+monitorBalance(cut:Cut, generation:G, window?:Window):Balance|null
+monitorEstimate(cut:Cut, cycles:Cut[], mode:'live'|'replay'|'stale'|'catalog'):Estimate|null
+```
+
+**Projeção.** O padrão é a ponta. Em full usar reportView(snapshot), inclusive para entrega antiga, sem chamar view que inspeciona a árvore atual. Para legado exibir apenas fatos compatíveis verificados, listas sem prova vazias, métricas não comprovadas nulas. Mapear routing.graph, dependsOn, eligibility, slices, waves, jobs e decisões comprovadas. Preservar rota curta sem draft, requirements e architecture. Incluir fases aplicáveis, revisões simultâneas, tarefas globais, junções, retornos e onda real. Wave não antecipa seleção. Mostrar Ship e retrospectiva sem registro vinculado quando não correlacionados. Recibo verificado é condição necessária para delivered. Término adverso fica separado. Sem avanço/invocação de selectWave, CLI ou Progress.
+
+Representar cada marco ainda sem tentativa em stages e nas fases de sua fatia. O índice attempt é o ordinal local de despacho por par stage e slice, começando em 1. previous aponta para a tentativa anterior do mesmo par quando comprovada. Em jobs, intent → reserved, unknown do motor → reconciling, active só com confirmação válida, completed sem prova continua distinto de integração. Evidências invalidadas, ausentes e refutadas prevalecem sobre sucesso aparente. Usar scheduler.capacity, ocupação segundo active de factory-scheduler, saldo limit menos jobs.length, ativos confirmados sem duplicar agente e integradas sobre graph.length. Nenhum percentual inventado. Mapear nextAction de reportView com wave resume → resume, wave next → next e retry-absent → retry. Preservar também todas as decisões e bloqueios locais, mesmo com outra frente ativa. Motivo e papel precisam de prova. Recusa sem transição não muda o corte.
+
+Indexar ramos diretos e inversos uma vez por edição. predecessors e successors são imediatos, missing são predecessores ainda não integrados, pending são descendentes distintos ainda pendentes, atravessando também intermediários concluídos. Ordem do plano. Impacto agregado é a união dos ramos afetados. Em A → {B,C} → D, sem descendente integrado, pending(A) = [B,C,D]. Remover B de missing(D) conserva C. Nenhuma garantia de início.
+
+**Histórico.** Percorrer (after,through] uma vez em ordem de geração e posição. offset é índice do primeiro evento após filtros, limit entre 1 e 50, nextOffset null no fim. Em `{after:0,through:2,offset:0,limit:50}` nenhum fato da terceira geração aparece. Deduplicar por identidade de fato, preservar abertura, resolução comprovada, reentrada, retirada e revalidação. Comparar quadros consecutivos para eventos derivados. Batida sem fato não cria evento. Não tratar desaparecimento como resolução. Sinalizar lacuna, nunca concluir “nada mudou” com cobertura parcial. Refutação afeta cálculos só a partir de seu corte. Consultar factoryReport(snapshot,transitions,reportView(snapshot)) para janela, incidentes, intervenções e pares de retrabalho do prefixo.
+
+**Janelas verificáveis.** `Window` é uma união fechada. Sem seletor usar a janela do relatório até o corte, com fim confirmado quando houver. Para `{from,to}` exigir ordem crescente e limitar aos marcos do prefixo. Para `{wave:'W2'}` usar `monitorWaveWindow(cut,g,'W2')`. Associar W1… pela posição de inserção em `snapshot.value.waves`, acompanhando o mesmo `id` interno e os mesmos `ids` de fatias. Como em `core/factory-wave.mjs`, seleção é a primeira aparição confirmada da onda e integração é a primeira passagem comprovada de `integrated` para true. Usar `transition.at` das respectivas gerações, nunca o relógio da tela, a primeira reserva ou a onda seguinte. Para posições derivadas reservar após `transition.facts.length` dois lugares por onda já conhecida nessa geração, em ordem de criação, antes dos demais eventos derivados. Para Wi, com i começando em 1 e n fatos nativos, usar `n+2*(i-1)` e `n+2*(i-1)+1`. Lugares sem transição não geram evento. Gerar Fact de tipo `waveSelected` ou `waveIntegrated` com `wave:Key` obrigatório somente nesses dois tipos e ausente nos demais. `Wave.point` aponta para a seleção. Preservar a posição também sob filtros. Abrir cada marco no seu corte.
+
+Onda inexistente no corte dá MISSING. Não antecipar o fim de onda em curso. Sua borda final e `integrated` são nulas e a cobertura é parcial. Marco ausente, refutado ou regressivo dá lacuna `gap` ou `clock`, borda não comprovada nula, nenhum valor fechado nem ranking para essa janela. Não substituir uma janela inválida pela do ciclo. Para a onda ainda aberta só indicar observação aberta até o último marco confiável. Não tomar uma espera aberta por encerrada ao recortar.
+
+**Duração.** Separar tempo decorrido, união de intervalos ativos e esforço somado com cobertura suficiente. Dois trabalhos simultâneos de 10 min dão unionMs 600000 e effortMs 1200000 quando provados. Parear wait/resume globais por waitId e kind, excluindo fatos retirados, sem fatia. Uma pausa humana de 3 min vale 180000 ms no seu grupo. Abrir dependência por fatia enquanto há predecessor pendente, fechar na primeira condição liberada e reabrir após invalidação. Recortar à janela solicitada, sinalizar início anterior ou qualquer borda truncada. Na interseção positiva de [a,b) com [u,v), `ms = min(b,v) - max(a,u)` em ms UTC. Usar `start` e `end` recortados, `from` e `to` como Points da evidência original. `leftClipped` indica a < u ou início já em espera, `rightClipped` indica b > v ou continuidade comprovada além da borda. Bordas iguais não truncam. Cobertura parcial em qualquer truncamento. Não produzir trechos vazios. Não somar grupos sobrepostos. Sem fim, end e to nulos e valor observado só até marco confiável, separado em open. Regressão, lacuna ou ausência de marcos torna a medida afetada nula. longest contém apenas a maior espera fechada comparável por grupo e janela, empate pelo primeiro marco. Omitir ranking sem prova. Em fechamento, balance associa decisões, pares e pergunta aos marcos, receipt nulo em adverso. Antes dele retorna null.
+
+`monitorBalance(cut,g)` mantém `longest` do ciclo separado de `waves`, com uma entrada por onda visível na ordem do plano executado. Para cada onda, derivar `window` pelos marcos e aplicar a mesma regra de `monitorTiming(cut,g,{wave})`. Copiar somente `longest`, `open` e `coverage` daquele recorte, sem comparar janelas diferentes. Indexar marcos e intervalos em uma passagem no prefixo, sem ler arquivos por onda. Com seletor, `longest` principal usa a janela solicitada e `waves` contém só a onda pedida ou fica vazio para recorte livre. Recibo, decisões, pares de correção e desfecho continuam limitados a g. No serviço `monitorDetail` passa o mesmo `generation` e `window` a timing e balance.
+
+Em H de C29, com D já retida antes de W2, seleção de B e C às 14h09 e liberação na integração às 14h24 do mesmo dia UTC, `monitorBalance(cut,g,{wave:'W2'})?.waves[0].longest` contém a dependência de D com `ms:900000`, `leftClipped:true`, `rightClipped:false`, `coverage:'partial'`. Os pontos de seleção e integração levam às duas evidências. Não atribuir esse tempo a pausa humana. Com fim real posterior à onda marcar também `rightClipped:true`. Se ainda aberta no corte, manter somente em `open`. Ver C10–C12 e C29 da matriz e o exemplo de `docs/propostas/monitor-fabrica.html`.
+
+**Estimativa.** Somente demanda atual elegível em live com acesso confirmado. Aplicar estimateRemaining ao snapshot e a ciclos íntegros mapeados em `{...snapshot,transitions}`. Mesma raiz física, classe permitida, risco, modalidade de workspace, versão, regra, quantidade de fatias e marco de fase e integradas. Preservar exclusões e deduplicação do estimador. Quatro amostras ou retorno undefined dão null. Cinco ou mais dão os mesmos mínimo, mediana finita, máximo e count. Reutilizar enquanto escopo, edição, marco e conjunto comprovado não mudarem. Não varrer ciclos em cada batida. Sem prazo ou contagem regressiva.
+
+### 25.5. Modelo de interação · critério 3
+
+`@shared/model.ts` exporta os tipos State e Event e as funções abaixo. Tipos de transporte na §25.6. Estado local imutável por instância cliente, sem tab.state nem URL. A chave de uma demanda é a tupla host, workspace, project, run, edition dentro do contexto vigente. Referências opacas são estáveis durante o escopo autorizado. Em legado não reutilizar essa chave.
+
+```ts
+type View = 'process'|'agents'|'time'|'changes'|'impact'|'balance'|'catalog'
+type Location = {view:View,slice:Key|null,job:Key|null,focus:string|null,scroll:N,
+  search:string,attention:boolean,filters:Filters,compare:boolean,scale:'minute'|'hour'|'day',
+  display:'gantt'|'list',detail:boolean,window?:Window}
+type State = {host:string|null,workspace:string|null,target:Target|null,epoch:N,
+  location:Location,stack:Location[],latest:Live|null,shown:Live|null,mode:'live'|'paused'|'replay',
+  connected:boolean,confirmed:N|null,seen:N|null,playing:boolean,rate:1|2|4}
+type Event =
+  | {type:'context',host:string|null,workspace:string|null,target:Target|null}
+  | {type:'receive',epoch:N,value:Live,now:N}
+  | {type:'disconnect'|'revoke'|'pause'|'now'|'back'|'suspend'|'resume'|'play'|'stop'}
+  | {type:'seen',complete:boolean}
+  | {type:'move',patch:Partial<Location>,push:boolean}
+  | {type:'replay',epoch:N,value:Live}
+  | {type:'rate',rate:1|2|4}
+initialState(host:string|null,workspace:string|null):State
+reduceMonitor(state:State,event:Event):State
+rankRows(rows:Row[],search:string,attention:boolean):Row[]
+freshness(state:State,now:N):'empty'|'offline'|'stale'|'live'
+changes(events:Fact[],after:N,through:G,coverage:Coverage):{events:Fact[],partial:boolean}
+```
+
+Inicializar epoch em 0, seleções e confirmações nulas, arrays vazios, modo live sem conexão, process no projeto, catalog na global, sem filtros, minuto, lista, velocidade 1. Ordenar uma linha por demanda por decision, blocked, normal, closed, unknown, impacto decrescente, waitingSince mais antigo e alias ordinal. Nulos depois de valores conhecidos. Empate final por ordem estável. Buscar nos nomes já visíveis, aliases e papéis traduzidos, sem distinguir caixa e acentos. Atenção inclui somente decisões e bloqueios, sem duplicar por motivo. Denominador limitado às páginas autorizadas verificadas. Não deslocar a linha em foco antes de atualizar.
+
+Em context, uma nova demanda autorizada começa com o Target recebido. receive exige esse Target e epoch atuais. Ao mudar a edição, resolver novo Target pelo catálogo antes de aceitar outro quadro. Em replay usar apenas o quadro solicitado da página validada e o detalhe do mesmo corte, guardando latest em separado. Não aplicar receive para renovar a confirmação a partir de dados reproduzidos. Em suspend ou resume marcar conexão pendente até a confirmação. Incrementar epoch ao invalidar contexto, suspender ou substituir o canal. Descartar respostas obsoletas por epoch, alvo, edição e geração. Aceitar mesma geração só para renovar confirmação válida ou completar dados do mesmo corte. Na mudança de identidade ou revogação limpar dados antes da próxima pintura. Na troca de host apagar também filtros e origens. Retorno no mesmo host restaura pilha por demanda após revalidação. move com push guarda a origem, back restaura posição e foco. Em pausa e replay, avançar latest sem alterar shown. now restaura a ponta, play/stop e rate só controlam reprodução. Exemplo `freshness({...s,connected:true,confirmed:100},15100)` com latest válido dá stale. Usar ms monotônicos locais desde confirmação, separados da hora do fato. Queda remove ao vivo imediatamente. Em ≥15000 ms prevalece stale, congelar contadores e ocultar estimativa. Voltar do segundo plano exige consulta nova.
+
+changes ordena e deduplica por Point no intervalo (after,through], marca partial quando cobertura não é full. Manter em memória independente por cliente e tupla a última geração atual apresentada em primeiro plano ao sair ou suspender. Durante leitura só seen com cobertura completa da visão atual avança o marcador. Visita ao catálogo, replay e eventos em segundo plano não consomem novidades. Primeira visita sem referência oferece histórico datado. Eliminar referências na perda de acesso ou edição.
+
+### 25.6. Transporte e servidor · critério 7
+
+`@shared/contract.ts` importa `defineRpc` e `defineSubscription` de `@getpaseo/plugin`. Os exports TypeScript preservam camelCase. Os nomes no transporte seguem `^[a-z][a-z0-9._-]*$` de `dist/rpc.js`. Cada definição é um objeto nomeado com `permissions:['workspace.read']`. O SDK local 0.22.4 não declara o campo em `dist/rpc.d.ts` mas ambas as funções em `dist/rpc.js` espalham a definição. Usar a tipagem estrutural de uma variável intermediária, sem coerção, `any`, supressão ou alteração do SDK. Por exemplo, com os esquemas públicos abaixo, usar o mesmo padrão nos demais contratos.
+
+```ts
+const readDefinition = {name:'monitor.read', input:ReadInputSchema,
+  output:LiveReplySchema, permissions:['workspace.read']}
+export const monitorRead = defineRpc(readDefinition)
+const watchDefinition = {name:'monitor.watch', input:ReadInputSchema,
+  event:LiveReplySchema, permissions:['workspace.read']}
+export const monitorWatch = defineSubscription(watchDefinition)
+```
+
+Exportar `CatalogReplySchema`, `LiveReplySchema`, `DetailReplySchema`, `PageReplySchema`, `ReplayPageReplySchema` e `DestinationReplySchema` para os respectivos `Reply<D>`. Preservar a permissão até `server.handle(contrato,handler)`, sem terceiro argumento e **sem permissões no manifesto**. A preservação do campo não demonstra sua aplicação. O [ensaio descrito no plano](../plan.md#monitor-014) e a [referência indicada](https://paseo.sh/docs/reference/plugins.md) orientam a verificação da capacidade real por operação. Não usar a versão como autorização.
+
+```ts
+type Target = {project:Ref,run:Ref,edition:Ref}
+type Row = {target:Target,projectName:string,summary:Summary,generation:G,at:T|null}
+type Catalog = {rows:Row[],cursor:Ref|null,partial:boolean,unavailable:N,checkedAt:T}
+type Live = {target:Target,frame:Frame,checkedAt:T,estimate:Estimate|null}
+type Page = {target:Target,through:G,events:Fact[],cursor:Ref|null,coverage:Coverage}
+type ReplayPage = {target:Target,through:G,first:G,prefix:Ref,checkedAt:T,
+  frames:Frame[],cursor:Ref|null,coverage:Coverage,reused:boolean}
+type Detail = {live:Live,timing:Timing,balance:Balance|null,
+  impact:{predecessors:Key[],successors:Key[],missing:Key[],pending:Key[]}|null}
+type Code = 'MISSING'|'INVALID'|'DENIED'|'UNAVAILABLE'|'UNSTABLE'|'INCOMPATIBLE'|'EXPIRED'|'UNLINKED'
+type Reply<D> = {version:1,ok:true,data:D}|{version:1,ok:false,code:Code}
+type CatalogInput = {version:1,workspaceId?:string,filter:'all'|'attention',cursor?:Ref}
+type ReadInput = {version:1,target:Target}
+type DetailInput = ReadInput & {generation:G,slice?:Key,job?:Key,window?:Window}
+type HistoryInput = ReadInput & {after:N,through:G,filters?:Filters,cursor?:Ref}
+type ReplayInput = ReadInput & {through:G,first:G,cursor?:Ref,prefix?:Ref}
+type NavigateInput = ReadInput & {generation:G,gesture:true,job?:Key}
+type Destination = {kind:'agent',agentId:string}|{kind:'workspace',workspaceId:string}
+```
+
+| Export e nome de transporte | Entrada | Saída ou evento |
+|---|---|---|
+| monitorCatalog · monitor.catalog | CatalogInput | Reply<Catalog> |
+| monitorRead · monitor.read | ReadInput | Reply<Live> |
+| monitorDetail · monitor.detail | DetailInput | Reply<Detail> |
+| monitorEvents · monitor.events | HistoryInput | Reply<Page> |
+| monitorReplay · monitor.replay | ReplayInput | Reply<ReplayPage> |
+| monitorNavigate · monitor.navigate | NavigateInput | Reply<Destination> |
+| monitorWatch · monitor.watch | ReadInput | Reply<Live> por assinatura |
+
+Exemplo global `{"version":1,"filter":"all"}` → `{"version":1,"ok":true,"data":{"rows":[],"cursor":null,"partial":false,"unavailable":0,"checkedAt":"2026-12-27T12:00:00.000Z"}}`. Falha de vínculo `{"version":1,"ok":false,"code":"UNLINKED"}`. Não serializar erros de validação. Versão estrutural diferente exige aviso local de incompatibilidade inclusive se o SDK rejeitar a entrada antes do handler. Nomes de projeto são apenas os públicos autorizados, até 160 caracteres visíveis, sem caminhos ou controles, com alias se necessário. workspaceId local é seletor exato do SDK, não caminho nem prova. IDs do SDK são strings não vazias limitadas a 512 caracteres, sem controles. Ausência de workspaceId indica catálogo do host da chamada.
+
+`@server/reader.d.ts` declara os exports de `./reader.js` da §25.8 com as assinaturas das §§25.1 e 25.4, privados Snapshot e Transition tipados estruturalmente para o subconjunto consumido, sem any. `@server/service.ts` exporta os tipos Deps e Service e `createMonitorService(deps:Deps):Service`. `@index.server.ts` exporta default PluginServerContribution de @getpaseo/plugin/server. Usar PluginHandlerContext e PluginSubscriptionContext desse mesmo módulo. Na partida, verificar a versão, exercitar selfCheck() do leitor e validar exemplo vazio com Zod antes de registrar. Retornar cleanup do serviço. Falha no autoteste impede anunciar disponibilidade.
+
+```ts
+type Deps = {reader:typeof import('./reader.js'),now:()=>number,token:()=>string,
+  watch:(directory:string,notify:()=>void)=>()=>void,
+  schedule:(ms:number,task:()=>void)=>()=>void}
+type Service = {
+  catalog:(i:CatalogInput,c:PluginHandlerContext)=>Promise<Reply<Catalog>>,
+  read:(i:ReadInput,c:PluginHandlerContext)=>Promise<Reply<Live>>,
+  detail:(i:DetailInput,c:PluginHandlerContext)=>Promise<Reply<Detail>>,
+  events:(i:HistoryInput,c:PluginHandlerContext)=>Promise<Reply<Page>>,
+  replay:(i:ReplayInput,c:PluginHandlerContext)=>Promise<Reply<ReplayPage>>,
+  navigate:(i:NavigateInput,c:PluginHandlerContext)=>Promise<Reply<Destination>>,
+  subscribe:(i:ReadInput,c:PluginSubscriptionContext<Reply<Live>>)=>Promise<()=>void>,
+  dispose:()=>void
+}
+```
+
+- Registrar `server.handle` na ordem acima com catalog, read, detail, events, replay, navigate, subscribe. now retorna ms UTC no servidor, schedule agenda uma vez e devolve cancelador. `PluginHandlerContext` fornece `paseo`. `PluginSubscriptionContext` acrescenta `push` e `signal`. Não presumir `callerId`, `root`, `signal` de RPC nem `server.paseo`. A autoridade é a capacidade de leitura corrente de `c.paseo` do próprio handler. Não requer identidade estável entre operações, mapa de usuários, ACL local, credencial do dono, CLI ou caminho vindo do cliente. Ausência de `account.id` e `origin.sessionId` é compatível com o ensaio. Detectar esses campos opcionais no contexto mediante estreitamento estrutural, validar strings presentes e usá-las só no domínio privado. Não inferir conta por objeto, nome, lista, agente ou dispositivo. Sem API autorizada ou sem como comprovar a associação, falhar fechado com INCOMPATIBLE ou DENIED.
+- Antes da leitura de **cada** operação e novamente antes da resposta ou de **cada** push, inclusive batidas, páginas, cache e gesto, reenumerar `c.paseo.workspaces.list()`. Consumir `entries` e continuar enquanto `pageInfo.hasMore` com `list({page:{limit:20,cursor:pageInfo.nextCursor}})`. Recusar continuação ausente, cíclica ou incompleta. Para cada candidato usado, confirmar `workspaces.ref(id).refresh()`, mesmo `id`, `workspaceDirectory` e raiz física vigentes. Nunca open ou create. Recalcular o vínculo dos resultados na segunda passagem. Não exigir igualdade das listas. Descartar cada resultado revogado inclusive de totais e cursores. Se o alvo pontual sumir, nenhum dado, somente erro sanitizado. Falha da enumeração impede emitir a resposta preparada. Deduplicar aliases e worktrees só com prova do mesmo alvo original. Coordenador diferente exige vínculo explícito e acesso vigente aos dois lados. Falha isolada em alvo ainda autorizado incrementa unavailable. Até 20 projetos por página de catálogo e quatro leituras simultâneas em toda a instância, incluindo detalhes e replay. Nenhum observador por linha.
+- Em `createMonitorService`, obter de `deps.token()` uma vez a chave aleatória exclusiva da instância, em produção 32 bytes de `randomBytes` de `node:crypto` codificados em base64url. Manter só na memória até dispose. Para cada domínio calcular `createHmac('sha256',key).update(JSON.stringify([1,domain,accountId??null,sessionId??null,...parts]),'utf8').digest('base64url')`. Usar tuplas ordenadas, sem serializar o conteúdo junto ao resultado. A chave é a string base64url tratada como UTF-8. O segredo novo a cada início separa hosts. Domínios `project` com identidade do alvo físico, `run` com project e ID local enumerado, `edition` com run, identidade da abertura e edição comprovada, `prefix` com Target em ordem project/run/edition, through e integridade validada da geração through. Validar sempre a tupla inteira. Para legado usar domínio distinto `legacy` com run e identidade da ponta apenas como marcador do resumo de catálogo. Nunca aceitar esse marcador em outra operação.
+- Resolver Ref somente por recomputação e correspondência única entre candidatos reautorizados. Primeiro filtrar projetos e IDs locais opacos usando `listRunIds`, depois ler a demanda correspondente e conferir a edição. Não chamar `listMonitorRuns` para varrer todas as cadeias a cada página. Sem tabela persistente ou compartilhada de referências, respostas ou cursores. A referência não concede direito. Sem identificadores opcionais, dois contextos com acesso ao mesmo objeto podem obter o mesmo valor. Alvos disjuntos nunca dão acesso cruzado. Em troca, negação ou expiração invalidar o uso local e exigir nova resolução. Não prometer identificar uma pessoa ou detectar uma revogação já desfeita entre verificações.
+- Para cursores usar domínios distintos `catalog`, `events` e `replay` com posição seguinte, seletor e filtros normalizados, janela de validade `Math.floor(now()/60000)` e vínculo da consulta. Aceitar só o minuto UTC atual ou anterior, sem renovar pela mera apresentação. No catálogo vincular workspaceId ou null, filter e âncora do último projeto autorizado em ordem ordinal de project. Nos eventos vincular Target, after, through, prefix, [phase,job,slice,incident] com ausências null e offset múltiplo de 50. No replay vincular Target, through, prefix e first seguinte. Recomputar sobre posições legítimas da consulta autorizada, sem decodificar token nem transportar dados, identidade, índice ou digest privado dentro dele. Nenhum cursor do SDK sai do servidor. Rejeitar adulteração, troca de domínio ou prefixo e vencimento com EXPIRED, sem aproveitar dados da página anterior. Até 50 eventos por página. Detalhe histórico pelo corte exato, sem estimate. Nunca conservar Cut entre chamadas.
+- Assinar diretório antes de montar o primeiro quadro. Agrupar avisos em 100 ms, ignorar temporários e conferir a ponta após projeção. Reconciliar por Stamp a cada 5 s, inclusive sem aviso. Uma mudança exige nova leitura validada. Em batida sem alteração renovar checkedAt do mesmo quadro público após revalidar autorização e identidade, sem reprocessar a cadeia toda. Serializar push, coalescer avisos pendentes e nunca intercalar edições. Recursos, contexto e resultados pertencem à própria assinatura. Apenas o observador físico pode ser compartilhado com contagem de ouvintes quando a equivalência do escopo for comprovada independentemente. Na dúvida usar observadores separados. Não compartilhar confiança por igualdade das listas. Em negação, enviar erro sanitizado se possível, invalidar e cancelar. Ligar c.signal a limpeza idempotente, inclusive durante inicialização. Handler async retorna função de limpeza, pois resolver undefined encerra a assinatura. Cancelar timers, referências ativas e observadores após último ouvinte ou dispose em até 5 s.
+- Com gesture true e job, exigir a tentativa atual confirmada, mesma geração, host, alvo, edição, atribuição, tentativa e sessão existente, sem referência reciclada. Resolver pelos vínculos privados do motor e c.paseo.agents.ref(id).refresh() sob acesso vigente. A flag apenas declara o gesto, não concede acesso. Sem job, resolver somente workspace do alvo. Sem prova, UNLINKED ou EXPIRED. Identificadores de destino só na resposta do gesto e na chamada de navegação, nunca em Frame, cache, URL ou log.
+
+#### Replay paginado · consumidores das fatias 1, 3, 4, 5, 7, 8 e 10
+
+`monitorReplay` usa uma leitura `readMonitorRun` do alvo por página estável. Fixar `1 ≤ first ≤ through ≤ cut.snapshot.version` e `first = 1 + 50k` para k inteiro não negativo. Primeira consulta ou salto direto usa a página que contém a geração pedida, sem cursor. Para continuar usar `first + 50` e o cursor recebido. Retornar `cursor:null` na última página. Não confundir geração com offset de eventos. Produzir em ordem uma vez cada `projectMonitor(cut,{alias,generation})` de first até `min(first+49,through)`. `frames` contém apenas esses Frames públicos reduzidos, sem snapshots, histórico bruto, estimativa ou dados posteriores a cada geração. Validar Zod, contiguidade e correspondência exata ao pedido. Conferir o prefixo verificado até through, a ponta com `confirmMonitorRun` e o acesso antes da emissão. Limite por tentativa estável de uma obtenção do Cut e uma confirmação final por página, nenhuma releitura por quadro. As verificações internas da cadeia de §25.1 são por corte, incluindo prefixos quentes. No máximo três tentativas totais por instabilidade, sem multiplicar retentativas entre camadas.
+
+Em `@shared/contract.ts`, validar `first` alinhado e `first ≤ through`. Para `reused:false` exigir `frames.length === Math.min(50,through-first+1)` com `frames[i].generation === first+i`. Para `reused:true` exigir zero quadros. Em ambas as formas exigir cursor se e somente se `first+49 < through`. O cliente converte o quadro selecionado para `{target,frame,checkedAt,estimate:null}` no evento replay, sem renovar o relógio ao vivo.
+
+A primeira página devolve `reused:false` e `prefix`. As seguintes e os retornos usam o mesmo through congelado. Conferir o prefixo mesmo que a ponta tenha avançado. Ao revalidar uma página local ainda presente, enviar o seu `prefix` com o mesmo first. Se corresponder após leitura íntegra, devolver `reused:true`, `frames:[]`, cursor recalculado e confirmação nova. Aceitar essa forma só para a página exata já guardada. Sem página local, omitir prefix na requisição e conferir o prefix recebido contra o da sequência antes de anexar. Divergência descarta a sequência, sem mesclar respostas. Falha de integridade é INVALID. Prefixo incompatível é EXPIRED. Nunca tomar Stamp, cursor ou prefix isolado como prova.
+
+Cache LRU apenas em memória da instância cliente, máximo **oito páginas** no total, indexadas por host, workspace, Target, epoch, through, prefix e first. Não persistir, não compartilhar entre clientes, eliminar a menos usada na nona. Não guardar Cut, destino ou contexto do servidor. Dentro da página válida e do canal autorizado atual, avançar, retroceder, pausar e mudar velocidade custam zero RPC e zero leitura de disco por quadro. Ao mudar de ponta, manter posição e aviso separado, revalidar o prefixo uma vez antes de reutilizar a sequência na nova confirmação. Em desconexão suspender reprodução. Em suspensão, troca de contexto, edição, perda de acesso, expiração de cursor ou 15 s sem confirmação, esvaziar páginas e invalidar pedidos pendentes. Para retomar, exigir nova leitura autorizada. Remover ainda seleção e dados visíveis na revogação. Não substituir o marcador de leitura do usuário pela posição do replay.
+
+Exemplo com `through:101` e `first:1` retorna 1–50. Continuar com `first:51` retorna 51–100 e `first:101` retorna só 101. Voltar a 50 ainda em cache não consulta o host. Uma geração 102 não integra esse replay. Confirmar as contagens em C11, C13, C16, C23, C24 e C27 pelas [provas por fatia](../tasks.md#monitor-014).
+
+### 25.7. Apresentação e cliente · critérios 6 e 8
+
+`@client/theme.ts` exporta `layoutFor(width:number,fontScale:number,compact:boolean):'compact'|'medium'|'wide'` e `monitorTheme(theme:PluginTheme):{colors:PluginTheme['colors'],gap:8,target:48,title:22,body:16,meta:14}`. PluginTheme vem de @getpaseo/plugin. Usar largura útil de onLayout dividida por max(1,fontScale). compact do host ou largura útil <700 → compact, de 700 a 1099 → medium, ≥1100 → wide. Exemplo `layoutFor(1100,1,false)` dá wide e `layoutFor(1100,2,false)` dá compact.
+
+```ts
+// @client/Views.tsx exporta ViewProps, Intent e Views
+type Intent = Event | {type:'all'|'more'|'refresh'|'previous'|'next'|'openAgent'}
+  | {type:'choose',target:Target} | {type:'jump',point:Point}
+  | {type:'inspect',slice:Key|null,job:Key|null}
+type ViewProps = {state:State,rows:Row[],detail:Detail|null,events:Fact[],partial:boolean,
+  error:Code|null,busy:boolean,theme:PluginTheme,compact:boolean,now:N,
+  dispatch:(action:Intent)=>void}
+Views(props:ViewProps):React.ReactElement
+// @client/Flow.tsx
+Flow(props:{frame:Frame,selected:Key|null,layout:ReturnType<typeof layoutFor>,
+  theme:PluginTheme,compare:boolean,onSelect:(slice:Key)=>void}):React.ReactElement
+// @client/Monitor.tsx
+Monitor(props:PluginWorkspacePanelProps|PluginScreenProps):React.ReactElement
+Badge(props:PluginWorkspaceRowBadgeItemProps):React.ReactElement|null
+```
+
+Exemplo de despacho sem efeito no motor, `dispatch({type:"move",patch:{view:"agents"},push:true})`. Em previous e next usar o quadro adjacente da página validada de `monitorReplay`, em jump localizar a página pela geração do Point e focar a posição. Em falta de página carregar uma vez, sem `monitorDetail` automático por passo. Descartar as métricas de outro corte. Em inspeção explícita de Tempo ou Balanço consultar o detalhe com a janela de `location.window`, inclusive `dispatch({type:'move',patch:{view:'balance',window:{wave:'W2'}},push:true})`. Mostrar o trecho parcial e links para seleção e integração. Em more usar o cursor atual e em inspect buscar monitorDetail antes de abrir relações. Views e Flow usam React, primitivas React Native suportadas e @getpaseo/plugin/client/ui. Sem RPC na fatia visual. Manter seleção, foco e controles do [guia](../docs/monitor.md) independentemente da largura. Desenhar conectores ortogonais, descrever cada relação em texto, agrupar ondas, virtualizar listas e oferecer expansão acessível. Expor abas, leitor de tela, toque, teclado, voltar, movimento reduzido e estados vazios, falhos ou parciais. Preservar hierarquia do HTML sem incorporar o roteiro ou ações simuladas.
+
+`@index.client.tsx` exporta default PluginClientContribution de @getpaseo/plugin/client. Registrar contribuições desse contexto, cada qual com title, icon quando exigido e Component adequado. Manter uma instância por host. Retornar função que invoca os cleanups e remove() das inscrições de cabeçalho.
+
+| Registro | Chave e efeito |
+|---|---|
+| addWorkspacePanel | id fabrica, title Fábrica, Component Monitor, sem params persistidos, identidade padrão única por workspace |
+| addScreen | id projetos, title Todos os projetos, Component Monitor em contexto global, openScreen({screenId:'projetos'}) |
+| addHeaderButton | id fabrica por workspaceId autorizado, button com behavior.kind action e onPress. Reconciliar lista de workspaces e remover botões obsoletos. |
+| addCommandCenterItem | id abrir-fabrica, context workspace, onSelect usa workspaceLayout.open({panelId:'fabrica'}) como o cabeçalho via client.workspaceLayout(workspaceId) |
+| addWorkspaceRowBadgeItem | id fabrica-status, Component Badge, consulta pontual por workspaceId, renderiza WorkspaceRowBadge somente em vínculo inequívoco recente |
+
+Exemplo de entrada convergente do comando, `onSelect: ({workspaceLayout}) => { workspaceLayout.open({panelId:"fabrica"}) }`. Em `monitorCatalog` sem ativas, renderizar histórico ou vazio. Com uma ativa abrir diretamente no contexto local inicial. Com várias exigir seleção. Nenhuma nova geração troca automaticamente uma demanda já escolhida. Usar props.host.id, layout.compact, theme, workspaceId quando presente e navigation opcional. Sem host confirmado, oferecer seleção do Paseo. Ao escolher destino revalidar antes de abrir, manter seleção só na memória do cliente por contexto, abrir o painel com workspaceLayout do destino e navigation.openWorkspace({workspaceId,serverId:host.id}). Se não puder dirigir o painel, abrir workspace e indicar a aba. Não persistir informações em params da tela ou tab.state. No gesto de agente conferir novamente host, epoch e seleção e chamar navigation.openAgent({agentId,serverId:host.id}) ou explicar indisponibilidade. Descartar resposta imediatamente. Voltar à origem com foco e filtros. Nenhum envio ou criação.
+
+Usar useRpc(contrato) para consultas e useSubscription(monitorWatch,input,onEvent) em filho montado somente para demanda ativa e visível. Estabilizar input, distinguir connecting, live, closed e error. Conferir primeira resposta v1 mesmo sem demandas. Se assinatura faltar ou falhar com leitura autorizada, consultar a cada 2 s sem sobreposição enquanto visível. Negação limpa imediatamente. Retomar com nova leitura, descartar canal antigo, impedir duplicação de eventos ou agentes e buscar intervalo perdido em saltos. Relógio de 15 s independe do status do hook. Selo começa ausente e expira, sem assinatura permanente. Mudança de orientação, tema ou geração não rouba foco. Preservar origem por edição em memória e limpar ao trocar de host.
+
+### 25.8. Pacote e guia · critérios 9 e 10
+
+`scripts/build-monitor.mjs` exporta `buildMonitor({root,outDir}:{root:string,outDir:string}):Promise<{file:string,version:string}>`. root é a raiz da distribuição fonte e outDir a raiz de saída do plugin. Executado diretamente, usa a raiz do repositório e `plugins/fabrica-monitor` por padrão e aceita `--out-dir DIRETORIO` para prova temporária. Importar o script não escreve. Resolver o esbuild instalado com `createRequire(join(root,'plugins/fabrica-monitor/package.json'))('esbuild')` a partir da raiz absoluta, inclusive pelos módulos ancestrais do template. Usar entrada virtual ESM com imports de `core/store.mjs`, `core/monitor-reader.mjs`, `core/monitor.mjs` e `core/monitor-history.mjs` da revisão integrada. Fixar `absWorkingDir` e `stdin.resolveDir` em root, `bundle:true`, `write:false`, `platform:'node'`, `format:'esm'`, `target:'node20'` e `sourcemap:false`. Produzir bytes determinísticos em memória, sem caminho absoluto, data de geração ou dependência de fontes externas em runtime. Gerar `server/reader.js` com exports listRunIds, listMonitorRuns, readMonitorRun, confirmMonitorRun, monitorStamp, projectMonitor, monitorImpact, monitorHistory, monitorWaveWindow, monitorTiming, monitorBalance, monitorEstimate, `version:string` e `selfCheck():boolean`. Este último exercita projeção ou cálculo puro de fixture interna mínima sem tocar no alvo. Nunca exportar mutadores do motor. Resolver imports dinâmicos e recursos relativos em cópia limpa. Só módulos nativos de Node ficam externos no leitor. `file` devolve o caminho absoluto de server/reader.js. SDK, React, RN e Zod das entradas devem resolver no ambiente oficial, incluindo no artefato de servidor o que o host não fornecer. Não enviar SDK nem node_modules.
+
+Usar id fabrica-monitor, título Monitor da Fábrica, entradas index.client.tsx e index.server.ts, nenhum campo `permissions` em `@paseo-plugin.json`. A permissão workspace.read é exclusiva dos objetos de definição de §25.6. Em `@package.json` manter o template, type module e typecheck tsc --noEmit. Acrescentar test com o comando Vitest das tarefas usando o binário já disponível da raiz. A versão efetiva do manifesto, pacote do plugin e reader é sempre package.json da raiz, controlada pelo release-please. Entregar os três já sincronizados em GREEN e sincronizar novamente ao construir a cópia de distribuição, sem editar versão raiz, histórico ou manifesto de release. O lock npm existente é de construção, não autoridade da versão entregue.
+
+**Prova direta do motor.** Após integrar as predecessoras, incluir os bytes de `outputFiles[0].contents` do build em memória no payload de `@server/reader.js` da proposta GREEN de pacote. Versionar esse arquivo. Todos os caminhos de `packageFiles(root)` já devem existir na revisão aplicada, sem depender de `prepack`, instalação ou escrita pelos testes. Em `tests/v013-distribuicao.test.mjs`, ampliar exclusivamente o conjunto `publicJson` de `assemble()` com `plugins/fabrica-monitor/paseo-plugin.json`, `plugins/fabrica-monitor/package.json` e `plugins/fabrica-monitor/package-lock.json`. Preservar todas as demais entradas, filtros e asserções, sem permitir diretórios, extensões ou padrões genéricos.
+
+Em `tests/v014-pacote.test.mjs`, regenerar do zero em saída vazia fora da árvore, por exemplo `node scripts/build-monitor.mjs --out-dir TEMPORARIO/plugins/fabrica-monitor`. Escrever os bytes gerados somente no destino. Compará-los byte a byte com a entrega antes de importar o leitor em cópia ESM limpa. Conferir exports, versão, autoteste, resultados e falhas das funções originais e empacotadas nas mesmas fixtures, sem resolução acidental pela árvore de desenvolvimento. Ausência ou divergência reprova a entrega. Nenhum teste pode baixar dependências ou mudar o host.
+
+**Construção da distribuição.** Em package.json raiz fornecer `build:monitor` → `node scripts/build-monitor.mjs` e acioná-lo em `prepack`. Em CI preparar dependências de desenvolvimento pelo lock de cada pacote, construir explicitamente antes de `npm test` e novamente antes de `npm pack --ignore-scripts`, executar typecheck, testes do plugin e suítes anteriores em Windows e Linux. Preservar a prova da CLI e da versão no arquivo extraído.
+
+Manter package.json#files explícito, ordenado e compatível com core/package.mjs. Preservar entradas anteriores. Incluir os quatro módulos core/monitor*.mjs, guia e protocolo, fontes necessárias e todos os arquivos regulares de runtime do plugin individualmente, inclusive manifesto, package.json, lock de construção, OVERVIEW.md, entradas, client, shared/model.ts, shared/contract.ts, server/service.ts, server/reader.d.ts e server/reader.js. Excluir testes de runtime, atalhos, diretórios inteiros, estado operacional e node_modules. Incluir também `docs/monitor.md`, `docs/monitor-ensaio.md` e `scripts/build-monitor.mjs`. Não fazer build na abertura do painel nem exigir o template de desenvolvimento no computador de uso.
+
+Para montar a distribuição completa usar `node scripts/build-monitor.mjs --dist-dir TEMPORARIO/distribuicao` em destino novo, separado da fonte e de `--out-dir` (opções mutuamente exclusivas). Copiar apenas arquivos regulares de `packageFiles(root)`, preservar o lock aninhado, gerar o leitor e sincronizar as versões na cópia. Recusar origem incompleta, atalhos, links simbólicos ou saída divergente do inventário. Em CI comparar os caminhos e bytes do pacote npm extraído com essa cópia. Se o npm omitir apenas `@package-lock.json`, registrar a omissão e usar a distribuição explícita do script como entrega instalável, sem forçar a inclusão no arquivo npm nem remover o lock da lista. Qualquer outra ausência ou divergência reprova a construção. Na cópia completa conferir `node bin/factory.mjs --version`, destinos e âncoras dos links locais da documentação entregue. O mapa completo dos guias, exemplos e provas está em [plan.documentation](../plan.md#monitor-014) e nas [tarefas](../tasks.md#monitor-014).
+
+<a id="consolidacao-014"></a>
+### 25.9. Adendo de consolidação local 0.14.0
+
+Os [critérios do adendo](../spec.md#consolidacao-014) complementam o §25 sem alterar o protocolo v1. Os contratos anteriores continuam aplicáveis aos mesmos consumidores.
+
+**1 · Ship.** Para `validateShipQuality(root, options)`, `validateShipPlanning` e os comandos consumidores, distinguir ausência de seleção de origem desconhecida. Com apenas `contextPath: ".omp/approved.json"`, a origem de execução é indeterminada. Recusar antes de inferir relatório, inclusive se o digest coincidir com o de `release-bootstrap`. A API retorna `ok:false`, `legacy:false` e erros. Em `plan --target main --context .omp/approved.json`, sair com código 1 sem plano aprovado ou efeito. Manter causas opcionais, comunicação de perdas, fases, contexto independente, `proofDigest` e reconferências. Preservar pares personalizados completos, seguros e válidos. Seletores reconhecidos permanecem na própria origem. `--run` restringe à execução indicada.
+
+Sem seleção específica, inclusive com configuração padrão de setup, usar `.factory/runs/release-bootstrap/quality.json` e `quality-context.json` no mesmo diretório. Somente com ambos comprovadamente ausentes validar os dois homônimos em `.omp/state/` em leitura. Par parcial, inválido, inseguro ou inacessível bloqueia. Par antigo validado retorna `legacy:false`. Preservar `legacy:true` apenas na dispensa opcional preexistente sem seleção, política ou provas. Manter `PLANNED` com etapas `NOT_EXECUTED` na simulação válida.
+
+Em `setup`, manter configuração existente e incluir `.factory-install/` nas exclusões sem criar a árvore. Além de `.factory/runs`, `.omp` e proteções anteriores, verificar `.factory-install` em `git ls-files`. Qualquer entrada rastreada bloqueia antes da preparação. Excluir a entrada e todos os descendentes de `git add -A`, mesmo sem setup.
+
+**2 · Arquivos e posse (§25.2).** `inspectTargets` e `transact` mantêm as pré-condições e o protocolo Windows. Usar `.factory-install/transactions/install-<id>` no destino, na raiz canônica para hooks internos ou no pai canônico dos hooks externos já autorizados. Não consultar transações antigas. Preservar manifesto v1, backups, retomada e JSON único dos arquivos em stdout. A integração opcional informa sua situação separadamente em stderr.
+
+Para alterar registro existente, `manageMonitor(input, io)` deve confrontar `plugin ls --json` e `plugin ls fabrica-monitor --json` no mesmo host local. Exigir inventário íntegro sem duplicatas e exatamente uma linha individual do ID, `required:false`, origem de diretório própria, estado e preferência concordantes. Na CLI 0.22.4, confrontar `path` e `installation.identity` com `kind:'directory'` e o mesmo caminho absoluto. Preservar a forma anterior com `source` compatível. Manter `io.run` sem shell com 5 s por comando e o mesmo `--home` confirmado após `--version`. Para `pluginsEnabled`, admitir `set:false` sem valor como desligado apenas no cenário 0.22.4 confirmado, com inventário íntegro de diretórios, pelo menos um habilitado e todos em `disabled`. Conferir recibo do host, revisão, árvore, bytes e versão da cópia mesmo quando a listagem omite a versão.
+
+Após a decisão, revalidar antes de gravar a preparação da troca e imediatamente antes de cada alteração, inclusive desativação, remoção, atualização e restauração. Para registro novo comprovar ausência no inventário e integridade da cópia. Recibo e inventário próprios com origem individual divergente impedem o efeito. Se já divergentes na entrada, nenhuma escrita, comando mutador ou confirmação de execução. Informar falha ou pendência com `client:'unverified'`. Preservar o fluxo independente de arquivos. Reconciliar resposta perdida antes de qualquer nova tentativa.
+
+**3–6 · Aplicação integral dos §§25.6–25.8.** O tipo local `PluginHandlerContext` fornece `paseo`. Ler `entries` e `pageInfo` de `await context.paseo.workspaces.list()`. A ausência observada de `account` e `origin` não autoriza cache comum nem impede acesso comprovado pela capacidade atual. Reenumerar e confirmar o alvo antes de ler e antes de responder ou emitir. Sem capacidade verificável, devolver `DENIED` ou `INCOMPATIBLE` sem dados. Manter `push` e `signal` no contexto da assinatura. No cliente, validar host, época, edição e seleção também após cada espera assíncrona. Preservar o gesto explícito e a navegação opcional.
+
+A distribuição deve incluir os guias e todos os destinos locais vinculados, com âncoras válidas. A versão efetiva do manifesto, pacote do plugin e leitor segue o `package.json` raiz controlado por release-please, mesmo antes da atribuição do número da entrega. A prova direta do leitor gerado e a regeneração independente são ambas obrigatórias.
+
+### 25.10. Adendo SDD · Correções finais do Monitor 0.14.0
+
+Complemento aos §§25.6–25.7. Preservar esquemas, permissões e transporte v1.
+
+- **Observação.** Em `UNSTABLE` transitório, emitir só o erro sanitizado e manter o canal para o próximo aviso ou batida. Não renovar `checkedAt` pela falha. Assinatura e `monitor.read` conservam a dupla autorização, a confirmação da ponta e o limite comum de quatro leitores. Revogação, cancelamento e descarte encerram a observação.
+- **Validade.** Com tela visível, falha transitória inicial ou push `UNSTABLE` ou `UNAVAILABLE` exige consulta a cada 2 s, mesmo sem leitura prévia e com hook `live`, sem sobrepor tentativas válidas. Expirar em 15 s também a consulta retida e liberar nova tentativa. Ao vencer a confirmação, invalidar pedidos anteriores ao prazo, inclusive detalhe e navegação. Respostas tardias não renovam o estado nem abrem destinos.
+- **Replay.** Guardar em memória posição e `through` por host, workspace e `Target` completo, separados da referência de leitura. Ao voltar ou retomar, reautorizar e validar o prefixo antes de reconstruir o corte. Limpar páginas e pedidos na suspensão e remover também a posição em caso de revogação ou troca de edição. Nunca transferir a posição para outra demanda. Após salto em **Tempo**, iniciar `monitor.events` pela primeira página ausente e seguir seu cursor. Avançar dentro da página de replay continua sem RPC por quadro.
+- **Catálogo.** Antes de anexar uma página, conferir novamente as páginas anteriores da mesma consulta. Descartar a sequência divergente e resultados de workspace perdido, inclusive totais e cursores. O catálogo local ou geral tem confirmação própria e expira em 15 s mesmo sem seleção. O controlador passa por spread a `Views` três campos opcionais de `ViewProps` — `catalogCheckedAt?: string`, `catalogStale?: boolean` e `catalogUnavailable?: number`. `Catalog` apresenta a data de `checkedAt`, alerta textual de desatualização e total positivo de leituras indisponíveis nas páginas conferidas. Preservar chamadas sem esses campos.
+
+### Abertura local do Monitor · C23
+
+A resposta de catálogo pode incluir `initial?: Live` apenas no contexto de um workspace, sem paginação nem indisponibilidade e com uma única demanda aberta elegível. Usar o mesmo alvo, edição, geração e confirmação da linha. A estimativa pode chegar na assinatura. O painel descarta divergências e consulta a demanda selecionada pelo método normal. A assinatura continua a reconfirmar acesso e publicação. Sem persistência do quadro ou envio de dados adicionais no catálogo global.
+
+### 25.11. Continuidade da leitura · 0.14.0
+
+Complemento aos §§25.5–25.10, sem mudança no transporte v1.
+
+- **Referência.** Ao abrir **Demandas**, o controlador conserva o `seen` da origem na lista e na volta. A troca interna de contexto não equivale a sair de um quadro atual. Preservar marcação completa, saída e suspensão legítimas do §25.5.
+- **Retomada.** Por cliente, host, workspace e `Target` completo, manter em memória apenas a referência e os dados mínimos de retomada, incluindo geração, `through` e prefixo conhecido. Após reautorizar, inclusive via `initial` válido, separar `latest` de `shown` antes da primeira atualização visível. Até validar `monitor.replay`, nenhuma ponta ao vivo, detalhe da ponta ou avanço de `seen`. Abas e batidas não cancelam nem substituem a restauração. Nova suspensão invalida pedidos e páginas e preserva a posição. Conferir época, alvo, edição, limite e prefixo conforme §25.6. Na divergência descartar a sequência. Em negação, perda de acesso ou troca de edição, limpar também dados visíveis e referências afetadas e ignorar respostas tardias.
+- **Player.** O controlador passa o limite congelado a `Views` pelo campo `replayThrough?: number` de `ViewProps`. Sem ele vale o cálculo anterior. Com ele, mostrar a geração de `shown` sobre esse limite, parar a reprodução e desabilitar **Próximo** e **Reproduzir** no fim. O controlador também impede avanço além do limite. **Voltar ao agora** libera o corte e exibe a ponta confirmada.
+- **Assinatura.** Tratar `UNAVAILABLE` como `UNSTABLE` no §25.10. Emitir erro sanitizado sem renovar a confirmação. Aguardar aviso ou batida, sem repetição imediata, e reconfirmar mesmo com selo igual. O sucesso de `monitor.read` pode encerrar a consulta periódica com hook `live`. A assinatura original continua entregando mudanças. Preservar fila comum de quatro leitores e limpeza por cancelamento, revogação ou descarte.
+- **Catálogo.** Revalidar o prefixo na ordem da consulta. Se as mesmas linhas, alvos completos e gerações retornarem com cursor diferente, descartar a continuação antiga e refazê-la com o cursor atual, no máximo uma vez por gesto. Reconferir o prefixo após a espera. Sem cursor, encerrar a paginação. Em nova rotação ou divergência conservar só o prefixo recém-autorizado. Nunca anexar resultados vencidos nem reutilizar totais ou cursores revogados. Manter `EXPIRED` para cursor inválido.

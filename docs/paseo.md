@@ -30,6 +30,17 @@ Se a reserva estiver ambígua, a sessão perder o vínculo ou o painel falhar, a
 
 O [vínculo explícito da 0.12.0](cli.md#acompanhar-pelo-progress) continua disponível em `run` e `resume` com avanço autorizado e painel na raiz do alvo. Nesse caminho, o aviso `PROGRESS_UNAVAILABLE` orienta a conferir o destino e consultar `report`.
 
+## Encontrar um bloqueio no Monitor
+
+Na [instalação](installation.md), decida a adesão individual ao Monitor no host do projeto. Se a chave global estiver desligada, avalie separadamente os outros plugins que poderão iniciar. No Android, confira **Configurações > Plugins > Permitir neste dispositivo**. Recusar no aparelho mantém a decisão do host. Acompanhe pela CLI se o painel estiver indisponível.
+
+1. No computador ou Android, entre no workspace do alvo e abra **Fábrica** pela aba, cabeçalho ou comando. Com uma demanda ativa, confira **Agora**. Com várias, escolha a demanda. Se não houver ativas, consulte o histórico. O selo só aparece após confirmação recente de um vínculo inequívoco.
+2. Em **Todos os projetos**, filtre por **Atenção**. No exemplo fictício, procure `nucleo` e abra **Ver bloqueio**. Decisões vêm antes dos bloqueios. Confira o projeto e a cobertura antes de interpretar a contagem. Use **Voltar** para recuperar busca, posição, foco e corte ainda válido. Trocar de host limpa o contexto.
+3. Em **Processo**, selecione D e siga B e C. Em **Agentes**, confira a mesma seleção. Reserva ocupa vaga mesmo sem atividade confirmada. **Abrir agente** depende de uma sessão vigente. Em **Tempo**, compare eventos, pause a reprodução e use **Voltar ao agora**. Pausar a tela deixa o motor em execução.
+4. Confira **O que mudou** antes de **Marcar como visto**. Essa referência vale só neste cliente e edição. Em **Balanço**, confira o recibo antes de concluir que houve entrega. Em queda, o indicador ao vivo some. Após 15 s sem confirmação, o tempo congela e a previsão desaparece. Aguarde nova leitura ao retornar.
+
+O [guia do Monitor](monitor.md) detalha a navegação. O [ensaio nativo](monitor-ensaio.md) continua pendente.
+
 ## Tutorial legado com planos que usam `options`
 
 Use este roteiro para experimentar a Fábrica com uma função pequena e dados fictícios. A primeira parte cria uma demanda local e permite consultar seu estado **sem solicitar uma sessão de agente**. A segunda envia trabalho real ao Paseo e pode consumir a cota do provedor.

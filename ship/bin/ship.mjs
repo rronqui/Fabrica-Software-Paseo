@@ -4,8 +4,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { extractServedVersion, flagValue, isValidSemVer, performBackup, requireBackupPrerequisites, resolveSchemaWatch, slugify, validateShipQuality } from "./lib.mjs";
-import { validateQualityReportFile } from "../../tdd-orchestrator/lib/quality.mjs";
+import { extractServedVersion, flagValue, isValidSemVer, performBackup, qualityOrigin, qualityPaths, requireBackupPrerequisites, resolveSchemaWatch, slugify, validateShipPlanning, validateShipQuality } from "./lib.mjs";
 import { verifyGitHandoff } from "../../core/handoff.mjs";
 import { openRun } from "../../core/store.mjs";
 import { delivery, prepareDelivery } from "../lib/f6-publish.mjs";
@@ -17,6 +16,7 @@ const gitEnv = cmd === "ship" || cmd === "reconcile" ? gitEnvironment() : proces
 const gitRoot = cmd === "plan" ? process.cwd() : execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env: gitEnv }).trim();
 const root = cmd === "ship" ? realpathSync(gitRoot) : gitRoot;
 const CONFIG = path.join(root, "ship.config.json");
+const defaults = qualityPaths();
 function readConfig() {
   const value = JSON.parse(readFileSync(CONFIG, "utf8"));
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -578,9 +578,13 @@ function cmdPlan(argv) {
   const values = parsePlanInput(argv);
   const workspace = path.resolve(values["--root"] ?? process.cwd());
   const runId = values["--run"];
-  const qualityDir = runId ? `.factory/runs/${runId}` : ".omp/state";
-  const reportPath = values["--report"] ?? `${qualityDir}/quality.json`;
-  const contextPath = values["--context"] ?? `${qualityDir}/quality-context.json`;
+  const directory = runId ? `.factory/runs/${runId}` : qualityOrigin(values["--report"]);
+  const paths = directory ? qualityPaths(directory) : {};
+  const reportPath = values["--report"] ?? paths.reportPath;
+  const contextPath = values["--context"] ?? paths.contextPath;
+  if (runId && (!reportPath.startsWith(directory + "/") || !contextPath.startsWith(directory + "/"))) {
+    throw new Error("Qualidade bloqueou o plano: caminhos fora da execução selecionada");
+  }
   const quality = validateShipQuality(workspace, {
     required: true,
     reportPath,
@@ -614,6 +618,7 @@ function normalizeGitignore() {
   while (lines.at(-1) === "") lines.pop();
   if (!lines.includes(".omp/")) lines.push(".omp/");
   if (!lines.includes("/.factory/runs/")) lines.push("/.factory/runs/");
+  if (!lines.includes("/.factory-install/") && !lines.includes(".factory-install/")) lines.push("/.factory-install/");
   const normalized = `${lines.join("\n")}\n`;
   if (!existed || normalized !== original) {
     writeFileSync(gi, normalized);
@@ -631,7 +636,7 @@ function setup() {
   writeFileSync(
     CONFIG,
     JSON.stringify(
-      { dbPath: null, buildCommand: null, stopCommand: null, startCommand: null, versionCheckUrl: null, qualityPolicyVersion: 1, qualityReport: ".omp/state/quality.json", qualityContext: ".omp/state/quality-context.json" },
+      { dbPath: null, buildCommand: null, stopCommand: null, startCommand: null, versionCheckUrl: null, qualityPolicyVersion: 1, qualityReport: defaults.reportPath, qualityContext: defaults.contextPath },
       null,
       2,
     ) + "\n",
@@ -642,12 +647,7 @@ function setup() {
 function resolveRunQuality(runId) {
   // Opening the store validates the ID. Checkpoint writes require an explicit save.
   openRun(root, runId);
-  const directory = `.factory/runs/${runId}`;
-  return {
-    runId,
-    reportPath: `${directory}/quality.json`,
-    contextPath: `${directory}/quality-context.json`,
-  };
+  return { runId, ...qualityPaths(`.factory/runs/${runId}`) };
 }
 
 function requireQualityRun(report, runId) {
@@ -702,22 +702,34 @@ function parseNewInput(argv) {
     runId: values["--run"],
   };
 }
-function validatePlanningQuality(qualityConfig, runQuality) {
-  const { qualityReport = ".omp/state/quality.json", qualityContext = ".omp/state/quality-context.json" } = qualityConfig;
-  const reportPath = runQuality?.reportPath ?? qualityReport;
-  const contextPath = runQuality?.contextPath ?? qualityContext;
-  if (!runQuality && qualityConfig.qualityPolicyVersion === undefined && qualityConfig.qualityReport === undefined && qualityConfig.qualityContext === undefined) {
-    try {
-      lstatSync(path.resolve(root, reportPath));
-    } catch (error) {
-      if (error?.code === "ENOENT") return { ok: true, errors: [], report: null, legacy: true };
-      throw error;
-    }
+// Only implicit selection (including the setup template) may consult the old
+// pair. Explicit paths stay pinned even when they spell the current defaults.
+function configuredQuality(config, runQuality, reportOverride, contextOverride) {
+  if (runQuality) return { ...runQuality, required: true };
+  const { qualityReport, qualityContext, qualityPolicyVersion } = config;
+  const configured = qualityReport !== undefined || qualityContext !== undefined;
+  const required = qualityPolicyVersion === 1 || configured;
+  if (reportOverride !== undefined || contextOverride !== undefined) {
+    // A single override must not borrow a proof from another origin.
+    const origin = qualityOrigin(reportOverride);
+    const sameOrigin = origin && origin === qualityOrigin(qualityContext);
+    return {
+      required,
+      reportPath: reportOverride,
+      contextPath: contextOverride ?? (sameOrigin ? qualityContext : undefined),
+    };
   }
-  const checked = validateQualityReportFile(root, reportPath, contextPath, "planning");
+  if (!configured || (qualityReport === defaults.reportPath && qualityContext === defaults.contextPath)) {
+    return { required };
+  }
+  return { required, reportPath: qualityReport, contextPath: qualityContext };
+}
+
+function validatePlanningQuality(qualityConfig, runQuality) {
+  const checked = validateShipPlanning(root, configuredQuality(qualityConfig, runQuality));
   if (!checked.ok) throw new Error(checked.errors.join("; "));
   if (runQuality) requireQualityRun(checked.report, runQuality.runId);
-  return { ...checked, legacy: false };
+  return checked;
 }
 
 function cmdNew(argv) {
@@ -958,16 +970,11 @@ function cmdShip(argv) {
   requireVersionSources();
   const qualityConfig = existsSync(CONFIG) ? readConfig() : {};
   if (qualityConfig.qualityPolicyVersion !== undefined && qualityConfig.qualityPolicyVersion !== 1) fail("E_QUALITY: qualityPolicyVersion não suportada");
-  const qualityPath = runQuality?.reportPath ?? qualityOverride ?? qualityConfig.qualityReport;
-  const qualityContext = runQuality?.contextPath ?? contextOverride ?? qualityConfig.qualityContext;
+  const qualityOptions = configuredQuality(qualityConfig, runQuality, qualityOverride, contextOverride);
   let approvedContext;
   let approvedProof;
   const checkQuality = () => {
-    const checked = validateShipQuality(root, {
-      reportPath: qualityPath,
-      contextPath: qualityContext,
-      required: runQuality !== undefined || qualityConfig.qualityPolicyVersion === 1,
-    });
+    const checked = validateShipQuality(root, qualityOptions);
     if (!checked.ok) fail(`E_QUALITY: ${checked.errors.join("; ")}`);
     if (runQuality) {
       try {
@@ -1042,10 +1049,11 @@ function cmdShip(argv) {
   const commitTitle = releaseTitle(type, normalized, n);
   checkQuality();
   // Existing repositories may not have rerun setup since adopting the factory.
-  if (git(["ls-files", "--", ".factory/runs", ".omp"])) fail("Remova o estado operacional do índice antes da entrega.");
+  const operational = [".factory/runs", ".omp", ".factory-install"];
+  if (git(["ls-files", "--", ...operational])) fail("Remova o estado operacional do índice antes da entrega.");
   // A literal ignored prefix makes git add fail even for a negative pathspec.
   // Match the entry itself and all descendants, including before setup.
-  const excluded = ["[.]factory/runs", "[.]omp"].flatMap(dir =>
+  const excluded = operational.map(dir => dir.replace(/^\./, "[.]")).flatMap(dir =>
     [":(exclude,top,glob)" + dir, ":(exclude,top,glob)" + dir + "/**"]);
   git(["add", "-A", "--", ".", ...excluded]);
   if (spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: root, env: gitEnv }).status === 0) {

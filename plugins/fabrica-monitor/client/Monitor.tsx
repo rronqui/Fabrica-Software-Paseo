@@ -1,0 +1,966 @@
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { AppState, Text } from 'react-native'
+import {
+  useRpc, useSubscription, useWorkspaceLayout,
+  type PluginScreenProps, type PluginWorkspacePanelProps, type PluginWorkspaceRowBadgeItemProps,
+  type PluginWorkspaceLayout,
+} from '@getpaseo/plugin/client'
+import { WorkspaceRowBadge } from '@getpaseo/plugin/client/ui'
+import {
+  monitorCatalog, monitorRead, monitorWatch, monitorEvents, monitorReplay, monitorDetail, monitorNavigate,
+  type Catalog, type Code, type Fact, type Point, type HistoryInput, type LiveReply, type ReplayPage, type Reply, type Row, type Target,
+} from '../shared/contract'
+import { changes, freshness, initialState, rankRows, reduceMonitor, type Location, type State } from '../shared/model'
+import { Views, type Intent, type ViewProps } from './Views'
+
+type Surface = PluginWorkspacePanelProps | PluginScreenProps
+type Snapshot = Omit<ViewProps, 'theme' | 'compact' | 'dispatch'> & {
+  hint?: string, catalogCheckedAt?: string, catalogStale?: boolean, catalogUnavailable?: number,
+}
+type Session = ReturnType<typeof createSession>
+type Position = { target: Target, generation: number, through: number, prefix?: string }
+type Saved = { state: State, selected: Target | null, positions: Position[] }
+const same = (a: Target, b: Target) =>
+  a.project === b.project && a.run === b.run && a.edition === b.edition
+const valid = (id: string) => !!id?.trim() && id.length <= 512 && !/[\u0000-\u001f\u007f-\u009f]/.test(id)
+const active = (row: Row) => row.summary.outcome === 'open' && row.summary.coverage !== 'legacy'
+const clock = () => Math.floor(performance.now())
+const ttl = 15000
+
+// Uma sessão por contribuição, sem estado de módulo, parâmetros de URL ou dados da aba.
+// Guardar somente a origem de leitura. Quadros precisam de nova autorização ao remontar.
+export function createSession(layout?: (workspace: string) => PluginWorkspaceLayout) {
+  const saved = new Map<string | null, Saved>()
+  const pages = new Map<ReplayPage, symbol>()
+  const clearBadges = new Set<() => void>()
+  const observers = new Set<(lost: boolean) => void>()
+  let workspaces: Set<string> | undefined
+  let host: string | null = null
+  // A instância estável de layout entrega a escolha uma única vez, sem reter o ID do destino.
+  let pending: WeakMap<PluginWorkspaceLayout, Target> | undefined
+  let disposed = false
+  const allowed = (id: string | null) => !disposed && (id === null || !workspaces || workspaces.has(id))
+
+  function forget() {
+    pending = undefined
+    saved.clear()
+    pages.clear()
+    for (const clear of clearBadges) clear()
+  }
+  return {
+    saved, pages, clearBadges, forget, allowed, observers,
+    reconcile(ids: Set<string>) {
+      const lost = !!workspaces && [...workspaces].some(id => !ids.has(id))
+      workspaces = ids
+      for (const id of saved.keys()) if (!allowed(id) || (lost && !id)) saved.delete(id)
+      if (lost) pending = undefined
+      for (const check of observers) check(lost)
+    },
+    enter(id: string | null) {
+      if (host !== null && host !== id) forget()
+      host = id
+    },
+    current: (id: string | null) => !disposed && id === host && id !== null,
+    deliver(workspace: string, target: Target) {
+      if (!layout || !allowed(workspace)) return false
+      pending = undefined
+      try {
+        const destination = layout(workspace)
+        pending = new WeakMap([[destination, target]])
+        destination.open({ panelId: 'fabrica' })
+        return true
+      } catch { return false }
+    },
+    take(workspace: string | null) {
+      if (!pending || !workspace || !layout) return
+      const target = pending.get(layout(workspace))
+      if (target) pending = undefined
+      return target
+    },
+    dispose() {
+      disposed = true
+      for (const check of observers) check(true)
+      observers.clear()
+      forget()
+      clearBadges.clear()
+    },
+  }
+}
+
+function useQueries() {
+  return {
+    catalog: useRpc(monitorCatalog), read: useRpc(monitorRead), detail: useRpc(monitorDetail),
+    events: useRpc(monitorEvents), replay: useRpc(monitorReplay), navigate: useRpc(monitorNavigate),
+  }
+}
+type Queries = ReturnType<typeof useQueries>
+type Operation = keyof Queries | 'gap' | 'record' | 'inspect'
+
+function failure(error: unknown): Code {
+  return error instanceof Error && error.name === 'ZodError' ? 'INCOMPATIBLE' : 'UNAVAILABLE'
+}
+
+function controller(host: string | null, workspace: string | null, session: Session) {
+  let state = initialState(host, workspace)
+  let snapshot: Snapshot = {
+    state, rows: [], events: [], detail: null, busy: false, partial: false, error: null, now: clock(),
+  }
+  let surface: Surface
+  let rpc: Queries
+  let visible = false
+  let openingProjects = false
+  let fallback = false
+  let polling: ReturnType<typeof setInterval> | undefined
+  let liveTimer: ReturnType<typeof setTimeout> | undefined
+  let catalogTimer: ReturnType<typeof setTimeout> | undefined
+  let catalogPages: Catalog[] = []
+  let catalogDeadline = 0
+  let liveDeadline = 0
+  let history: HistoryInput | null = null
+  let gaps = false
+  let historyMissing = false
+  let desired: Target | undefined
+  let positions: Position[] = []
+  let sequence: { through: number, prefix?: string, head: number } | undefined
+  const owner = Symbol()
+  const listeners = new Set<() => void>()
+  const pending = new Map<Operation, { timer: ReturnType<typeof setTimeout> }>()
+  const current = () => visible && session.current(host) && session.allowed(workspace) && surface.host.id === host
+  const listing = () => !state.target || state.location.view === 'catalog'
+  const time = () => Math.max(clock(), snapshot.now)
+
+  function currentPosition() {
+    const { target } = state
+    return target ? positions.find(p => same(p.target, target)) : undefined
+  }
+
+  function update(patch: Partial<Snapshot> = {}) {
+    const replayThrough = state.mode === 'replay' ? sequence?.through ?? currentPosition()?.through : undefined
+    snapshot = { ...snapshot, ...patch, state, replayThrough, busy: pending.size > 0 }
+    for (const listener of listeners) listener()
+  }
+
+  function cancel(kind: Operation) {
+    if (kind === 'detail') cancel('inspect')
+    clearTimeout(pending.get(kind)?.timer)
+    pending.delete(kind)
+  }
+
+  function cancelAll() {
+    for (const kind of pending.keys()) cancel(kind)
+  }
+
+  function retry(enabled: boolean) {
+    if (!enabled) {
+      clearInterval(polling)
+      polling = undefined
+    } else if (polling === undefined && current() && !listing()) {
+      polling = setInterval(read, 2000)
+    }
+  }
+
+  function discardReplay() {
+    cancel('replay')
+    sequence = undefined
+    for (const [page, token] of session.pages) if (token === owner) session.pages.delete(page)
+    state = reduceMonitor(state, { type: 'stop' })
+  }
+
+  function reset() {
+    cancelAll()
+    snapshot = { ...snapshot, record: undefined }
+    retry(false)
+    clearTimeout(liveTimer)
+    clearTimeout(catalogTimer)
+    catalogDeadline = liveDeadline = 0
+    catalogPages = []
+    discardReplay()
+    history = null
+    gaps = false
+    historyMissing = false
+    fallback = false
+  }
+
+  const emptyCatalog = {
+    rows: [], catalogCheckedAt: undefined, catalogStale: false, catalogUnavailable: 0,
+  }
+
+  function revoke(code: Code) {
+    reset()
+    positions = []
+    desired = undefined
+    state = reduceMonitor(state, { type: 'revoke' })
+    update({ ...emptyCatalog, events: [], detail: null, partial: false, error: code, hint: undefined })
+  }
+
+  function checkWorkspace(lost: boolean) {
+    if (!session.allowed(workspace) || (!workspace && lost)) revoke('DENIED')
+  }
+
+  function fail(code: Code) {
+    if (code === 'DENIED' || code === 'EXPIRED' || code === 'INCOMPATIBLE' || code === 'MISSING') {
+      session.forget()
+      return revoke(code)
+    }
+    if (code === 'UNAVAILABLE' || code === 'UNSTABLE' || code === 'INVALID') {
+      discardReplay()
+      state = reduceMonitor(state, { type: 'disconnect' })
+      retry(true)
+    }
+    update({ error: code })
+  }
+
+  // O prazo da confirmação alcança até um gesto iniciado imediatamente antes dele.
+  function expireLive() {
+    const { confirmed } = state
+    if (!liveDeadline || confirmed === null) return
+    liveDeadline = 0
+    clearTimeout(liveTimer)
+    cancelAll()
+    discardReplay()
+    state = reduceMonitor(state, { type: 'disconnect' })
+    retry(true)
+    update({ now: Math.max(time(), confirmed + ttl) })
+  }
+
+  function expireCatalog() {
+    if (!catalogDeadline) return
+    catalogDeadline = 0
+    clearTimeout(catalogTimer)
+    cancel('navigate')
+    cancel('catalog')
+    update({ catalogStale: true })
+  }
+
+  function checkDeadlines() {
+    if (liveDeadline && clock() >= liveDeadline) expireLive()
+    if (catalogDeadline && clock() >= catalogDeadline) expireCatalog()
+  }
+
+  // Cada tentativa tem prazo próprio, inclusive antes da primeira confirmação.
+  async function request<T>(kind: Operation, call: (valid: () => boolean) => Promise<Reply<T>>,
+      accept: (data: T) => void) {
+    if (!current()) return
+    checkDeadlines()
+    const { epoch, target } = state
+    const deadline = clock() + ttl
+    cancel(kind)
+    function timeout() {
+      if (pending.get(kind) !== ticket) return
+      cancel(kind)
+      if (current()) fail('UNAVAILABLE')
+    }
+    const ticket = { timer: setTimeout(timeout, ttl) }
+    pending.set(kind, ticket)
+    update()
+    const relevant = () => {
+      if (!current() || state.epoch !== epoch || state.target !== target || pending.get(kind) !== ticket) return false
+      checkDeadlines()
+      if (clock() >= deadline) timeout()
+      return pending.get(kind) === ticket
+    }
+    let reply: Reply<T>
+    try {
+      reply = await call(relevant)
+    } catch (error) {
+      if (relevant()) {
+        cancel(kind)
+        fail(failure(error))
+      }
+      return
+    }
+    if (!relevant()) return
+    cancel(kind)
+    if (!reply.ok) return fail(reply.code)
+    accept(reply.data)
+    update()
+  }
+
+  function catalog(more = false, initial = false) {
+    const prefix = more ? catalogPages : []
+    let receivedAt = 0
+    if (more && (!prefix.at(-1)?.cursor || pending.has('catalog'))) return
+    cancel('navigate')
+    const fetchPage = (after?: string | null) => rpc.catalog({
+      version: 1, filter: 'all', ...(workspace ? { workspaceId: workspace } : {}),
+      ...(after ? { cursor: after } : {}),
+    })
+    void request<Catalog[]>('catalog', async relevant => {
+      let previous = prefix
+      // O cursor pode girar na virada do minuto. Refazer a continuação uma
+      // única vez e reautorizar todo o prefixo após cada espera.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (!relevant()) return { version: 1, ok: false, code: 'EXPIRED' }
+        const next = await fetchPage(previous.at(-1)?.cursor)
+        if (!next.ok) return next
+        receivedAt = clock()
+        const pages: Catalog[] = []
+        let rotated = false
+        for (const prior of previous) {
+          if (!relevant()) return { version: 1, ok: false, code: 'EXPIRED' }
+          const fresh = await fetchPage(pages.at(-1)?.cursor)
+          if (!fresh.ok) return fresh
+          const page = fresh.data
+          pages.push(page)
+          if (!page.cursor || prior.rows.length !== page.rows.length ||
+              prior.rows.some((row, i) => !same(row.target, page.rows[i].target) ||
+                row.generation !== page.rows[i].generation)) {
+            return { version: 1, ok: true, data: pages }
+          }
+          rotated ||= prior.cursor !== page.cursor
+        }
+        if (!rotated) return { version: 1, ok: true, data: [...pages, next.data] }
+        previous = pages
+      }
+      return { version: 1, ok: true, data: previous }
+    }, pages => {
+      const rows = rankRows(pages.flatMap(page => page.rows), '', false)
+      const last = pages[pages.length - 1]
+      const unavailable = pages.reduce((total, page) => total + page.unavailable, 0)
+      const partial = unavailable > 0 || last.partial || !!last.cursor
+      // Uma lista parcial pode omitir a demanda, mas uma nova edição já invalida a anterior.
+      const retain = (target: Target, scope = workspace) => {
+        const row = rows.find(r => r.target.project === target.project && r.target.run === target.run)
+        // Só o catálogo global completo comprova uma ausência fora do próprio workspace.
+        return row ? same(row.target, target) : partial || (workspace !== null && scope !== workspace)
+      }
+      if ((state.target && !retain(state.target)) || (desired && !retain(desired))) return fail('EXPIRED')
+      positions = positions.filter(p => retain(p.target))
+      if (state.origins) state = { ...state, origins: state.origins.filter(o => retain(o.target)) }
+      // O catálogo geral também pode confirmar a troca enquanto o painel está oculto.
+      for (const [id, saved] of session.saved) {
+        const keep = ({ target }: { target: Target }) => retain(target, id)
+        if (saved.selected && !retain(saved.selected, id)) saved.selected = null
+        saved.positions = saved.positions.filter(keep)
+        saved.state = { ...saved.state, origins: saved.state.origins?.filter(keep) }
+      }
+      const opening = !partial && rows.length === 1 && last.initial &&
+        last.initial.frame.generation === rows[0].generation && last.initial.checkedAt === last.checkedAt
+        ? last.initial : undefined
+      catalogPages = pages.map(({ initial: _, ...page }) => page)
+      clearTimeout(catalogTimer)
+      catalogDeadline = receivedAt + ttl
+      catalogTimer = setTimeout(expireCatalog, Math.max(0, catalogDeadline - clock()))
+      const checkedAt = pages.reduce((a, p) => Date.parse(p.checkedAt) < Date.parse(a) ? p.checkedAt : a, last.checkedAt)
+      update({ rows, partial, error: null, catalogCheckedAt: checkedAt, catalogStale: false,
+        catalogUnavailable: unavailable })
+      if (!workspace) return
+      if (desired) {
+        const selected = rows.find(row => desired && same(row.target, desired))
+        if (selected && selected.summary.coverage !== 'legacy') return select(selected.target, opening)
+        if (!partial) return fail('EXPIRED')
+        return
+      }
+      const candidates = rows.filter(active)
+      if (initial && !state.target && !partial && candidates.length === 1) return select(candidates[0].target, opening)
+      if (!state.target) state = { ...state, location: { ...state.location, view: 'catalog' } }
+    })
+  }
+
+  function select(target: Target, initial?: import('../shared/contract').Live) {
+    desired = undefined
+    if (state.target && same(target, state.target)) {
+      if (listing()) leaveCatalog()
+      else read()
+      return
+    }
+    reset()
+    const origin = state.location
+    if (state.target && listing()) state = reduceMonitor(state, { type: 'back' })
+    state = reduceMonitor(state, { type: 'context', host, workspace, target })
+    if (origin.view === 'catalog') {
+      state = { ...state, stack: [origin], location: { ...state.location, search: '', attention: false } }
+    }
+    update({ events: [], detail: null, error: null, partial: false, hint: undefined })
+    if (initial && same(initial.target, target)) receive({ version: 1, ok: true, data: initial })
+    else read()
+  }
+
+  function read() {
+    const target = state.target
+    if (!current() || !target || listing() || pending.has('read')) return
+    void request('read', () => rpc.read({ version: 1, target }), live => receive({ version: 1, ok: true, data: live }))
+  }
+
+  function receive(reply: LiveReply) {
+    if (!current() || listing()) return
+    if (!reply.ok) return fail(reply.code)
+    checkDeadlines()
+    const live = reply.data
+    if (!state.target || !same(live.target, state.target)) return fail('EXPIRED')
+    const reconnect = !state.connected
+    const old = state.latest?.frame.generation
+    const generation = live.frame.generation
+    const now = time()
+    const next = reduceMonitor(state, { type: 'receive', epoch: state.epoch, value: live, now })
+    if (next === state) return
+    const saved = old === undefined || (reconnect && !sequence) ? currentPosition() : undefined
+    // A confirmação autoriza a ponta, mas só a página histórica libera o quadro.
+    if (saved) {
+      if (saved.through > generation) return fail('EXPIRED')
+      sequence = { through: saved.through, prefix: saved.prefix, head: generation }
+      state = { ...next, mode: 'replay', shown: null, playing: false }
+    } else state = next
+    retry(fallback)
+    clearTimeout(liveTimer)
+    liveDeadline = clock() + ttl
+    liveTimer = setTimeout(expireLive, ttl)
+    const changed = old !== generation
+    const lostRelation = changed && pending.has('inspect') && state.mode === 'live'
+    if (changed) cancel('navigate')
+    if (saved || (changed && state.mode === 'live')) {
+      cancel('detail')
+      cancel('events')
+      history = null
+      update({ detail: null, partial: false, events: [] })
+    }
+    update({ now, error: lostRelation ? 'UNSTABLE' :
+      !changed && snapshot.error === 'UNLINKED' ? snapshot.error : null })
+    if (saved) return replay(saved.generation)
+    if (!state.shown) return
+    if ((changed || reconnect) && state.mode === 'live') loadView()
+    if (old !== undefined && generation > old + 1 && (!wantsEvents() || state.mode !== 'live')) {
+      const target = live.target
+      void request('gap', () => rpc.events({ version: 1, target, after: old, through: generation }), page => {
+        if (!same(page.target, target) || page.through !== generation) return fail('EXPIRED')
+        if (state.mode !== 'live' || state.latest?.frame.generation !== generation || wantsEvents()) return
+        const result = changes([...snapshot.events, ...page.events], 0, generation, page.coverage)
+        update({ events: result.events, partial: !!page.cursor || result.partial })
+      })
+    }
+  }
+
+  function wantsEvents() {
+    const { detail, view } = state.location
+    return detail || view === 'changes' || view === 'time' || view === 'impact'
+  }
+
+  function events(more = false) {
+    const { target, shown, location: loc } = state
+    if (!target || !shown || (more && pending.has('events'))) return
+    if (more && !history?.cursor) {
+      if (!historyMissing) return
+      more = false
+    }
+    const through = shown.frame.generation
+    const after = loc.view === 'changes' && !loc.detail && state.seen !== null && state.seen <= through
+      ? state.seen : 0
+    const query: HistoryInput = more && history ? history : {
+      version: 1, target, after, through,
+      ...(loc.view === 'time' && !loc.detail ? { filters: loc.filters } : {}),
+    }
+    if (!more) {
+      gaps = false
+      history = null
+      update({ events: [], partial: true })
+    }
+    void request('events', () => rpc.events(query), page => {
+      if (!same(page.target, target) || page.through !== through) return fail('EXPIRED')
+      if (state.shown?.frame.generation !== through) return
+      const list = more ? [...snapshot.events, ...page.events] : page.events
+      const result = changes(list, query.after, through, page.coverage)
+      historyMissing = false
+      gaps ||= result.partial
+      history = page.cursor ? { ...query, cursor: page.cursor } : null
+      update({ events: result.events, partial: !!history || gaps })
+    })
+  }
+
+  function detail(loc: Location, inspect = false) {
+    const { target, shown } = state
+    if (!target || !shown) return
+    const generation = shown.frame.generation
+    const { slice, job, window } = loc
+    cancel('detail')
+    void request(inspect ? 'inspect' : 'detail', () => rpc.detail({
+      version: 1, target, generation, ...(slice ? { slice } : {}), ...(job ? { job } : {}),
+      ...(window ? { window } : {}),
+    }), data => {
+      if (state.shown?.frame.generation !== generation) return
+      if (!same(data.live.target, target) || data.live.frame.generation !== generation) return fail('EXPIRED')
+      if (inspect) {
+        state = reduceMonitor(state, { type: 'move', patch: loc, push: true })
+        events()
+      }
+      update({ detail: data, error: !inspect && snapshot.error === 'UNSTABLE' ? 'UNSTABLE' : null })
+    })
+  }
+
+  function loadView() {
+    const loc = state.location
+    if (loc.detail || loc.compare || ['impact', 'time', 'balance'].includes(loc.view)) detail(loc)
+    if (wantsEvents()) events()
+  }
+
+  function navigate(row?: Row) {
+    const target = row?.target ?? state.target
+    const generation = row?.generation ?? state.shown?.frame.generation
+    const job = row ? null : state.location.job
+    const navigation = surface.navigation
+    if (!host || !navigation || !target || !generation) return fail('UNLINKED')
+    if (!row && (!job || !state.location.detail || state.mode !== 'live' ||
+        freshness(state, time()) !== 'live' || !state.shown?.frame.jobs.some(j =>
+          j.key === job && j.state === 'active' && j.started && j.provider))) return fail('UNLINKED')
+    void request('navigate', () => rpc.navigate({
+      version: 1, target, generation, gesture: true, ...(job ? { job } : {}),
+    }), destination => {
+      const nav = surface.navigation
+      if (!nav || surface.host.id !== host) return fail('UNLINKED')
+      try {
+        if (row) {
+          if (destination.kind !== 'workspace' || !snapshot.rows.includes(row)) return fail('UNLINKED')
+          const { workspaceId } = destination
+          if (!session.allowed(workspaceId)) return fail('DENIED')
+          if (!session.deliver(workspaceId, target)) {
+            update({ hint: 'No projeto de destino, abra a aba Fábrica.' })
+          }
+          nav.openWorkspace({ workspaceId, serverId: host })
+        } else {
+          if (destination.kind !== 'agent' || state.location.job !== job || !state.location.detail ||
+              state.shown?.frame.generation !== generation || state.mode !== 'live' ||
+              freshness(state, time()) !== 'live') return fail('UNLINKED')
+          nav.openAgent({ agentId: destination.agentId, serverId: host })
+        }
+      } catch { fail('UNLINKED') }
+    })
+  }
+
+  // O símbolo delimita a montagem. reset elimina suas páginas antes de cada
+  // troca de época, seleção ou edição. A ordem de inserção é a ordem de uso.
+  function cached(first: number) {
+    for (const [page, token] of session.pages) {
+      if (token === owner && page.first === first && page.through === sequence?.through &&
+          page.prefix === sequence.prefix && state.target && same(page.target, state.target)) return page
+    }
+  }
+
+  function replay(generation: number, position?: number, fromRecord = false) {
+    const { latest, target, epoch } = state
+    if (!latest || !target || freshness(state, time()) !== 'live') return
+    const head = latest.frame.generation
+    const through = sequence?.through ?? head
+    if (generation < 1 || generation > through) {
+      state = reduceMonitor(state, { type: 'stop' })
+      return update()
+    }
+    const first = 1 + 50 * Math.floor((generation - 1) / 50)
+    const saved = cached(first)
+    const previous = state.shown?.frame.generation
+    const cursor = previous === first - 1 && position === undefined ? cached(first - 50)?.cursor : null
+    const prefix = sequence?.prefix
+    cancel('navigate')
+    cancel('detail')
+    cancel('replay')
+
+    function show(page: ReplayPage) {
+      const frame = page.frames[generation - first]
+      if (!frame || frame.generation !== generation) return fail('INVALID')
+      session.pages.delete(page)
+      session.pages.set(page, owner)
+      if (session.pages.size > 8) {
+        const oldest = session.pages.keys().next().value
+        if (oldest) session.pages.delete(oldest)
+      }
+      sequence = { through, prefix: page.prefix, head }
+      positions = positions.filter(p => !same(p.target, page.target))
+      positions.push({ target: page.target, generation, through, prefix: page.prefix })
+      state = reduceMonitor(state, {
+        type: 'replay', epoch, value: { target: page.target, frame, checkedAt: page.checkedAt, estimate: null },
+      })
+      if (position !== undefined) {
+        state = reduceMonitor(state, {
+          type: 'move', push: fromRecord && (state.location.view !== 'time' || state.location.detail),
+          patch: fromRecord
+            ? { view: 'time', detail: false, scroll: 0, focus: 'time' }
+            : { focus: 'point-' + generation + '.' + position },
+        })
+      }
+      if (generation === through) state = reduceMonitor(state, { type: 'stop' })
+      cancel('events')
+      history = null
+      historyMissing = wantsEvents()
+      update({ detail: null, partial: page.coverage !== 'full' || historyMissing, error: null })
+    }
+
+    if (saved && sequence?.head === head) return show(saved)
+    void request('replay', () => rpc.replay({
+      version: 1, target, first, through, ...(cursor ? { cursor } : {}),
+      ...(saved ? { prefix: saved.prefix } : {}),
+    }), page => {
+      if (freshness(state, time()) !== 'live') {
+        state = reduceMonitor(state, { type: 'stop' })
+        return
+      }
+      if (!same(target, page.target) || page.first !== first || page.through !== through ||
+          (prefix && page.prefix !== prefix)) return fail('EXPIRED')
+      if (page.reused && (!saved || cached(first) !== saved || saved.prefix !== page.prefix)) return fail('EXPIRED')
+      if (state.latest?.frame.generation !== head) {
+        // A ponta avançou durante a espera. Reconferir sem ampliar o corte.
+        sequence = { through, prefix: page.prefix, head }
+        return replay(generation, position, fromRecord)
+      }
+      if (page.reused && saved) {
+        session.pages.delete(saved)
+        show({ ...page, frames: saved.frames })
+      } else show(page)
+    })
+  }
+
+  function leaveCatalog() {
+    reset()
+    state = reduceMonitor(state, { type: 'back' })
+    if (listing()) state = { ...state, location: initialState(host, workspace).location }
+    state = reduceMonitor(state, { type: 'resume' })
+    update({ events: [], detail: null, partial: false, error: null })
+    read()
+  }
+
+  function move(action: Extract<Intent, { type: 'move' }> | { type: 'back' }) {
+    const origin = state
+    const before = state.location
+    const wasListing = listing()
+    cancel('navigate')
+    if (wasListing && action.type === 'back' && state.target) return leaveCatalog()
+    state = reduceMonitor(state, action)
+    const loc = state.location
+    if (listing()) {
+      if (!wasListing) {
+        reset()
+        // Abrir Demandas desliga o canal sem marcar a ponta como vista.
+        const detached = reduceMonitor(origin, { type: 'disconnect' })
+        const clean = reduceMonitor(detached, { type: 'context', host, workspace, target: null })
+        state = { ...clean, target: state.target, location: loc, stack: state.stack }
+        update({ ...emptyCatalog, detail: null, events: [], partial: false })
+        catalog()
+      } else update()
+      return
+    }
+    if (action.type === 'back' || loc.view !== before.view || loc.detail !== before.detail ||
+        loc.compare !== before.compare || loc.window !== before.window || (action.type === 'move' && action.patch.view !== undefined)) {
+      cancel('detail')
+      cancel('events')
+      // Sem quadro, a restauração pertence à demanda e independe da aba.
+      if (state.shown) cancel('replay')
+      history = null
+      update({ detail: null, events: [], partial: false, error: null })
+      loadView()
+    } else if (loc.filters !== before.filters && loc.view === 'time') events()
+    update()
+  }
+
+  // O registro é uma consulta pontual. A origem, inclusive janela e rolagem, permanece montada.
+  function openRecord(point: Point) {
+    const { target, shown } = state
+    if (!target || !shown || point.generation > shown.frame.generation) return
+    cancel('replay')
+    state = reduceMonitor(state, { type: 'stop' })
+    const through = point.generation
+    void request<Fact>('record', async valid => {
+      const cursors = new Set<string>()
+      let cursor: HistoryInput['cursor']
+      while (valid()) {
+        const page = await rpc.events({ version: 1, target, after: through - 1, through, ...(cursor ? { cursor } : {}) })
+        if (!page.ok) return page
+        if (!same(page.data.target, target) || page.data.through !== through) break
+        const fact = page.data.events.find(f => f.point.generation === through && f.point.position === point.position)
+        if (fact) return { version: 1, ok: true, data: fact }
+        if (!page.data.cursor || cursors.has(page.data.cursor)) break
+        cursor = page.data.cursor
+        cursors.add(cursor)
+      }
+      return { version: 1, ok: false, code: 'UNLINKED' }
+    }, record => update({ record, error: null }))
+  }
+
+  function dispatch(action: Intent) {
+    if (!current()) return
+    checkDeadlines()
+    openingProjects = false
+    cancel('record')
+    const fromRecord = !!snapshot.record
+    if (fromRecord) {
+      update({ record: undefined })
+      if (action.type === 'back') return
+    }
+    if (!state.shown && state.mode === 'replay' &&
+        ['inspect', 'jump', 'now', 'pause', 'stop'].includes(action.type)) return
+    switch (action.type) {
+      case 'all':
+        openingProjects = true
+        try {
+          surface.openScreen({ screenId: 'projetos' })
+        } catch {
+          openingProjects = false
+          fail('UNLINKED')
+        }
+        return
+      case 'choose': {
+        const row = snapshot.rows.find(r => same(r.target, action.target))
+        if (!row || row.summary.coverage === 'legacy') return
+        return workspace ? select(row.target) : navigate(row)
+      }
+      case 'openAgent': return navigate()
+      case 'refresh':
+        update({ error: null, hint: undefined })
+        if (listing()) return catalog(false, !state.target)
+        read()
+        if (state.shown && state.connected) loadView()
+        return
+      case 'more': return listing() ? catalog(true) : events(true)
+      case 'move': return move(action)
+      case 'back': return move({ type: 'back' })
+      case 'inspect':
+        cancel('navigate')
+        cancel('replay')
+        return detail({ ...state.location, job: action.job, slice: action.slice, detail: true }, true)
+      case 'jump': return action.record ? openRecord(action.point) : replay(action.point.generation, action.point.position, fromRecord)
+      case 'previous':
+      case 'next':
+        if (state.shown) replay(state.shown.frame.generation + (action.type === 'next' ? 1 : -1))
+        return
+      case 'now':
+        cancel('events')
+        cancel('detail')
+        cancel('navigate')
+        discardReplay()
+        positions = positions.filter(p => !state.target || !same(p.target, state.target))
+        state = reduceMonitor(state, action)
+        update({ detail: null, events: [], partial: false })
+        loadView()
+        return
+      case 'seen':
+        if (snapshot.partial || snapshot.error || snapshot.busy || state.location.view !== 'changes' ||
+            freshness(state, time()) !== 'live') return
+        break
+      case 'pause':
+        if (state.target && state.shown && state.latest && state.mode === 'live') {
+          positions = positions.filter(p => !state.target || !same(p.target, state.target))
+          positions.push({ target: state.target, generation: state.shown.frame.generation,
+            through: state.latest.frame.generation })
+        }
+        cancel('replay')
+        cancel('navigate')
+        break
+      case 'stop':
+        cancel('replay')
+        cancel('navigate')
+        break
+      case 'play':
+        if (sequence && state.shown && state.shown.frame.generation >= sequence.through) return
+        break
+      case 'rate': break
+      default: return // Eventos de transporte não são gestos da interface.
+    }
+    state = reduceMonitor(state, action)
+    update()
+  }
+
+  function hide() {
+    if (!visible) return
+    visible = false
+    session.observers.delete(checkWorkspace)
+    const readingRecord = !!snapshot.record
+    reset()
+    // A visita ao catálogo não consome novidades. Suspender o aplicativo ainda marca a leitura.
+    if (readingRecord || (openingProjects && AppState.currentState === 'active') || freshness(state, time()) === 'stale' ||
+        (state.location.view === 'changes' && snapshot.partial))
+      state = reduceMonitor(state, { type: 'disconnect' })
+    openingProjects = false
+    state = reduceMonitor(state, { type: 'suspend' })
+    const selected = listing() ? null : state.target
+    const clean = reduceMonitor(state, { type: 'context', host, workspace, target: null })
+    if (listing()) clean.location = state.location
+    if (session.current(host) && session.allowed(workspace)) {
+      session.saved.set(workspace, { state: clean, selected: desired ?? selected, positions })
+    }
+    positions = []
+    desired = undefined
+    state = { ...initialState(host, workspace), epoch: clean.epoch, suspended: true }
+    update({ ...emptyCatalog, detail: null, events: [], partial: false, error: null, hint: undefined })
+  }
+
+  function reveal() {
+    session.enter(host)
+    visible = true
+    session.observers.add(checkWorkspace)
+    if (!session.allowed(workspace)) return revoke('DENIED')
+    if (!current()) return
+    const saved = session.saved.get(workspace)
+    session.saved.delete(workspace)
+    if (saved) {
+      state = saved.state
+      positions = saved.positions
+    } else state = reduceMonitor(state, { type: 'resume' })
+    desired = session.take(workspace) ?? saved?.selected ?? undefined
+    update()
+    catalog(false, state.location.view !== 'catalog')
+  }
+
+  return {
+    subscribe(fn: () => void) {
+      listeners.add(fn)
+      return () => { listeners.delete(fn) }
+    },
+    get: () => snapshot,
+    bind(props: Surface, queries: Queries) { surface = props; rpc = queries },
+    reveal, hide, dispatch,
+    retarget() {
+      if (!current()) return
+      const target = session.take(workspace)
+      if (!target) return
+      reset()
+      desired = target
+      state = reduceMonitor(state, { type: 'context', host, workspace, target: null })
+      update({ ...emptyCatalog, detail: null, events: [], partial: false, error: null })
+      catalog()
+    },
+    status(epoch: number, status: 'live' | 'connecting' | 'closed' | 'error') {
+      if (!current() || epoch !== state.epoch || listing()) return
+      fallback = status === 'closed' || status === 'error'
+      if (fallback) {
+        discardReplay()
+        state = reduceMonitor(state, { type: 'disconnect' })
+        retry(true)
+        update()
+      } else if (status === 'live') {
+        if (state.connected) retry(false)
+        else if (state.latest) read()
+      }
+    },
+    push(epoch: number, reply: LiveReply) {
+      if (epoch === state.epoch && (!fallback || !reply.ok)) receive(reply)
+    },
+  }
+}
+
+type Controller = ReturnType<typeof controller>
+type WatchProps = { control: Controller, target: Target, epoch: number }
+
+function Watch({ control, target, epoch }: WatchProps) {
+  const input = useMemo(() => ({ version: 1 as const, target }), [target])
+  const { status } = useSubscription(monitorWatch, input, reply => control.push(epoch, reply))
+  useStatus(control, epoch, status)
+  return null
+}
+
+function useStatus(control: Controller, epoch: number, status: 'connecting' | 'live' | 'closed' | 'error') {
+  useEffect(() => {
+    control.status(epoch, status)
+  }, [control, epoch, status])
+}
+
+function Poll({ control, epoch }: WatchProps) {
+  useStatus(control, epoch, 'closed')
+  return null
+}
+
+function useForeground() {
+  const [active, setActive] = useState(() => AppState.currentState === 'active')
+  useEffect(() => {
+    const events = AppState.addEventListener('change', value => setActive(value === 'active'))
+    setActive(AppState.currentState === 'active')
+    return () => events.remove()
+  }, [])
+  return active
+}
+
+type Props = Surface & { session?: Session }
+
+export function Monitor(props: Props) {
+  const session = useMemo(() => props.session ?? createSession(), [props.session])
+  const foreground = useForeground()
+  if ('workspaceId' in props && valid(props.workspaceId)) {
+    return <Panel panel={props} foreground={foreground} session={session} />
+  }
+  return <Content surface={props} visible={foreground} session={session} />
+}
+
+function Panel({ panel, foreground, session }: {
+  panel: PluginWorkspacePanelProps, foreground: boolean, session: Session
+}) {
+  const shown = useWorkspaceLayout(panel.workspaceId, layout =>
+    layout.focusedTabId === panel.tab.id || layout.panes.some(p => p.activeTabId === panel.tab.id))
+  return <Content surface={panel} visible={foreground && shown} session={session} />
+}
+
+function Content({ surface, visible, session }: { surface: Surface, visible: boolean, session: Session }) {
+  const workspace = 'workspaceId' in surface ? surface.workspaceId : null
+  const revision = 'revision' in surface ? surface.revision : 0
+  const host = valid(surface.host.id) && (workspace === null || valid(workspace)) ? surface.host.id : null
+  const control = useMemo(() => controller(host, workspace, session), [host, workspace, session])
+  const queries = useQueries()
+  const { hint, ...view } = useSyncExternalStore(control.subscribe, control.get, control.get)
+  const { state } = view
+  const { epoch, target, playing, rate, shown } = state
+  const watching = visible && host && target && !state.suspended && state.location.view !== 'catalog'
+  const Channel = typeof useSubscription === 'function' ? Watch : Poll
+  useLayoutEffect(() => { control.bind(surface, queries) })
+  useLayoutEffect(() => {
+    if (!visible) return
+    control.reveal()
+    return control.hide
+  }, [control, visible])
+  useLayoutEffect(() => { control.retarget() }, [control, revision])
+  useEffect(() => {
+    if (!watching || !playing || !shown || view.busy) return
+    const timer = setTimeout(() => control.dispatch({ type: 'next' }), 1000 / rate)
+    return () => clearTimeout(timer)
+  }, [control, watching, playing, shown, rate, view.busy])
+  return <>
+    {watching && target && <Channel key={epoch} control={control} target={target} epoch={epoch} />}
+    {hint && <Text accessibilityRole="alert" style={{ color: surface.theme.colors.foreground }}>{hint}</Text>}
+    <Views {...view} events={state.mode === 'replay' && shown
+      ? view.events.filter(event => event.point.generation <= shown.frame.generation) : view.events} now={Math.max(view.now, clock())} theme={surface.theme} compact={surface.layout.compact}
+      dispatch={control.dispatch} />
+  </>
+}
+
+type BadgeProps = PluginWorkspaceRowBadgeItemProps & { session?: Session }
+
+export function Badge(props: BadgeProps) {
+  const activeApp = useForeground()
+  const { workspaceId, host, session } = props
+  if (!activeApp || !valid(host.id) || !valid(workspaceId)) return null
+  return <Status key={JSON.stringify([host.id, workspaceId])} workspace={workspaceId} session={session} />
+}
+
+function Status({ workspace, session }: { workspace: string, session?: Session }) {
+  const catalog = useRpc(monitorCatalog)
+  const [row, setRow] = useState<Row | null>(null)
+  useEffect(() => {
+    let closed = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function clear() {
+      closed = true
+      clearTimeout(timer)
+      setRow(null)
+    }
+    if (session && !session.allowed(workspace)) return
+    function checkWorkspace() {
+      if (session && !session.allowed(workspace)) clear()
+    }
+    session?.observers.add(checkWorkspace)
+    session?.clearBadges.add(clear)
+    timer = setTimeout(clear, ttl)
+    void catalog({ version: 1, workspaceId: workspace, filter: 'all' }).then(reply => {
+      if (closed || !reply.ok || reply.data.partial || reply.data.cursor || reply.data.unavailable) return
+      const candidates = reply.data.rows.filter(active)
+      if (candidates.length !== 1 || candidates[0].summary.coverage !== 'full') return
+      clearTimeout(timer)
+      setRow(candidates[0])
+      timer = setTimeout(clear, ttl)
+    }).catch(clear)
+    return () => {
+      closed = true
+      session?.observers.delete(checkWorkspace)
+      session?.clearBadges.delete(clear)
+      clearTimeout(timer)
+    }
+  }, [catalog, workspace, session])
+  if (!row) return null
+  const group = row.summary.group
+  if (group === 'decision') return <WorkspaceRowBadge icon="Clock" tone="warning" label="Decisão" />
+  if (group === 'blocked') return <WorkspaceRowBadge icon="Ban" tone="danger" label="Bloqueio" />
+  if (group === 'normal') return <WorkspaceRowBadge icon="Activity" tone="info" label="Em andamento" />
+  return null
+}

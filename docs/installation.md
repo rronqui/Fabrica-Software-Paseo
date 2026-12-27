@@ -57,6 +57,28 @@ Antes de instalar, registre a versão exibida pela origem e confira no [manifest
 
 Antes de atualizar um destino, use a origem da versão ainda instalada para medir a divergência. Preserve separadamente os arquivos locais, o manifesto e os backups de `.factory-install`. A atualização pode substituir arquivos gerenciados ainda distribuídos, guardando cópias de alterações locais nos caminhos de `backups` da saída. Para um arquivo retirado da distribuição, o instalador restaura o original salvo ou remove a cópia criada se o conteúdo ainda corresponder ao instalado. Se houver edição local nesse arquivo, ele mantém a edição. Depois da atualização, use a nova origem para conferir conteúdo e versão.
 
+## Atualizar sem preparar estado legado
+
+Use o mesmo procedimento em um destino novo ou existente, sem criar, copiar, alterar ou apagar `.omp`. Se houver dados legados, deixe-os intactos. As demandas ficam em `.factory/runs/<id>/` no projeto. Não mova transações antigas. Preserve a área privada `.factory-install/` fora do controle de versão.
+
+| Local no destino | O que preservar |
+|---|---|
+| `.factory-install/manifest.json` | Manifesto v1 com os arquivos gerenciados e a situação da reversão. |
+| `.factory-install/backups/` | Originais e cópias por lote. |
+| `.factory-install/transactions/install-<id>` | Área de trabalho da operação. A conferência não precisa criá-la. |
+| `.factory-install/monitor/` | Cópia por revisão e recibo por host em `receipts/`. Uma atualização dos arquivos pode deixar a revisão anterior em uso. |
+
+O instalador de hooks usa `.factory-install/transactions/` na raiz canônica do projeto para hooks internos. Para hooks externos já autorizados, a área fica no pai da pasta canônica de hooks. A opção `--allow-external-hooks` continua restrita aos destinos autorizados. Mantenha permissões comuns e resolva conflitos de caminho antes de repetir.
+
+## Decidir sobre o Monitor no host
+
+Use a distribuição completa, com o leitor já gerado. Na instalação ou atualização interativa acima, confira o host local, a origem e a versão. A adesão ao [Monitor](monitor.md) é opcional e permite executar código local. Na automação sem terminal interativo, o instalador cuida só dos arquivos, sem perguntar nem chamar o Paseo.
+
+1. Para a primeira adesão individual, digite `instalar` somente se concordar. Enter recusa. Silêncio, cancelamento ou uma resposta genérica não autorizam a mudança.
+2. Se o suporte global estiver desligado, confira a quantidade e os nomes dos outros plugins que poderão iniciar. Para autorizar essa mudança separada, digite `ligar plugins`. Recusar mantém os arquivos instalados. A chave pode permanecer ligada após falha ou reversão. Uma mudança no inventário exige nova decisão e uma troca de host encerra a integração.
+3. Na próxima instalação, `atualizar` autoriza a troca de uma cópia própria. Uma preferência individual desativada exige `reativar`. Se a mesma revisão já estiver ativa, recuse `desativar` para mantê-la. Uma origem divergente na consulta individual impede alterações mesmo com recibo e inventário aparentemente corretos. Siga a [recuperação](recovery.md).
+4. Confira separadamente arquivos, host, chave global, versão e execução. No Android, avalie **Configurações > Plugins > Permitir neste dispositivo**. Recusar no aparelho pode deixar o Monitor ativo no host e indisponível naquele cliente. Abra **Fábrica** no computador e no Android. Registre a primeira leitura v1 de cada um, inclusive uma lista vazia válida, conforme o [protocolo](monitor-ensaio.md).
+
 ## Proteger o perfil e a configuração
 
 Mantenha o cadastro pessoal em `.config/fabrica/routing.json` sob o diretório pessoal confiável do operador e fora do alvo. Use arquivos regulares sem links ou redirecionamentos no caminho. Em POSIX, mantenha o perfil e os componentes abaixo dele sob propriedade do operador, sem escrita de grupo ou de outros. No Windows, confira a ACL privada do perfil. Guarde cópia privada da configuração fora da distribuição e do alvo. A política padrão distribuída está em [config/routing.defaults.json](../config/routing.defaults.json). O plano e a configuração do projeto operam dentro dos limites do cadastro aprovado. [Contrato de configuração](../contracts/interface-contract.md#v090-routing-schema)
@@ -94,6 +116,8 @@ Use a mesma distribuição de origem. O comando abaixo corresponde ao destino de
 ```sh
 node install.mjs --dest "../fabrica-local" --rollback
 ```
+
+Antes da reversão de arquivos, o terminal pode oferecer `reverter` para desfazer o registro gerenciado do Monitor. Sem essa autorização separada, registro e cópias permanecem e a reversão dos arquivos continua. A chave global não é desligada automaticamente.
 
 O comando desfaz os efeitos registrados em `.factory-install/manifest.json`. Para arquivos que ainda correspondem ao conteúdo instalado, ele restaura o original registrado ou remove o arquivo criado pela instalação. Uma atualização mantém a referência ao original dos arquivos que continuam gerenciados. A versão imediatamente anterior pode já ter sido substituída e a CLI pode desaparecer se o destino começou vazio.
 

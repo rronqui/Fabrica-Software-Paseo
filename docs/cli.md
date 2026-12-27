@@ -4,6 +4,30 @@
 
 Execute a CLI da raiz da distribuição. Nas sintaxes abaixo, `ALVO` é a pasta original do projeto e `ID` é o identificador da demanda, igual a `runId` no plano. Coloque caminhos com espaços entre aspas. Use `node bin/factory.mjs --version` para ler a versão do [manifesto](../package.json).
 
+## Instalação e verificação
+
+Use `node install.mjs --dest "../fabrica-local"` com um [destino existente e separado](installation.md). O resultado dos arquivos continua em um único JSON em stdout. Diagnósticos, perguntas e o relatório humano opcional do Monitor usam stderr. Uma divergência ou erro devolve código 1. Em erro fatal, confira o diagnóstico antes de tentar interpretar a saída.
+
+| Modo | Resultado a conferir |
+|---|---|
+| Sem opção | `mode: "install"`, arquivos em `changed` e cópias em `backups`. A mesma forma atualiza o destino. |
+| `--check` | `mode: "check"`, `ok: true` e `drift: []` se houver correspondência com a origem. Não grava nem consulta o Paseo. |
+| `--rollback` | `mode: "rollback"`, originais em `restored`, remoções em `removed` e divergências mantidas em `preserved`. A reversão do registro depende de uma decisão própria. |
+
+Sem terminal interativo, a integração é omitida. Mesmo com o processo ativo no host, o cliente continua `unverified` para o instalador. A [primeira leitura v1](monitor-ensaio.md) do painel confirma a comunicação de cada cliente, inclusive sem demandas.
+
+## Simular a entrega com o Ship
+
+Na raiz da distribuição, substitua `../projeto` pelo projeto que já contém o relatório e o contexto independente da revisão.
+
+```sh
+node ship/bin/ship.mjs plan --root "../projeto" --target main
+```
+
+Com provas válidas, espere `PLANNED` e sete etapas `NOT_EXECUTED`. O plano não executa a entrega nem verifica a branch remota. Sem `--run` e sem seleção personalizada, o Ship procura `.factory/runs/release-bootstrap/quality.json` e `.factory/runs/release-bootstrap/quality-context.json`. Somente se ambos estiverem comprovadamente ausentes pode validar o par completo em `.omp/state/` em leitura. Um par parcial, inválido, inseguro ou inacessível bloqueia. Refaça a prova e obtenha o contexto independente da mesma revisão.
+
+Para uma execução específica, `--run ID` restringe a seleção a `.factory/runs/ID/` e exige o vínculo da execução. Para caminhos personalizados relativos à raiz, informe o par com `--report` e `--context` em `plan` ou `--quality-report` e `--quality-context` em `ship`. Em `ship`, use essas opções sem `--run`. O contexto isolado `.omp/approved.json` não identifica a execução. A simulação com apenas `--context .omp/approved.json` deve falhar com código 1 mesmo com digest coincidente.
+
 ## Execução local por fatias
 
 Na raiz da distribuição, use os [exemplos do guia](propostas/guia-0.11.0.md) com o cadastro `factory.json` e o plano com `routing.version = 2`. Planos com `options` ou roteamento anterior mantêm seus leitores. Para o exemplo de três fatias, confira a prévia antes de abrir o trabalho.

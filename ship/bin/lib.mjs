@@ -3,27 +3,89 @@
 // ship.mjs importa daqui; os testes em ship/bin/lib.test.mjs cobrem os contratos.
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, linkSync, mkdirSync, openSync, readFileSync, readSync, writeSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateQualityReportFile } from "../../tdd-orchestrator/lib/quality.mjs";
 const DEFAULT_SCHEMA_WATCH_PATH = "src/lib/db.ts";
 
-// The legacy CLI remains identifiable; new policy runs require a real report.
-export function validateShipQuality(root, { reportPath, required = false, contextPath, includeCause = false, onLosses } = {}) {
+export function qualityPaths(directory = ".factory/runs/release-bootstrap") {
+  return {
+    reportPath: `${directory}/quality.json`,
+    contextPath: `${directory}/quality-context.json`,
+  };
+}
+
+const currentQuality = qualityPaths();
+const oldQuality = qualityPaths(".omp/state");
+
+// Confirm absence component by component. A dangling parent, ambiguous spelling
+// or unreadable directory must never make a lower-priority pair eligible.
+function hasQualityEntry(root, { reportPath, contextPath }) {
+  let directory = path.resolve(root);
+  for (const part of path.posix.dirname(reportPath).split("/")) {
+    const next = path.join(directory, part);
+    const stat = lstatSync(next, { throwIfNoEntry: false });
+    const names = readdirSync(directory).filter(name => name.toLowerCase() === part);
+    if (!stat && !names.length) return false;
+    if (!stat || names.length !== 1 || names[0] !== part) throw Error("ambiguous quality directory");
+    if (stat.isSymbolicLink() || !stat.isDirectory()) throw Error("unsafe quality directory");
+    directory = next;
+  }
+  const files = [path.posix.basename(reportPath), path.posix.basename(contextPath)];
+  return files.some(name => lstatSync(path.join(directory, name), { throwIfNoEntry: false })) ||
+    readdirSync(directory).some(name => files.includes(name.toLowerCase()));
+}
+
+function defaultQuality(root) {
+  if (hasQualityEntry(root, currentQuality)) return currentQuality;
+  if (hasQualityEntry(root, oldQuality)) return oldQuality;
+  return null;
+}
+
+export function qualityOrigin(file) {
+  if (typeof file !== "string") return undefined;
+  return /^(\.omp\/state|\.factory\/runs\/[^/]+)\//.exec(file)?.[1];
+}
+
+export function validateShipQuality(root, options = {}) {
+  return checkQuality(root, options, "delivery");
+}
+
+export function validateShipPlanning(root, options) {
+  return checkQuality(root, options, "planning");
+}
+
+function checkQuality(root, { reportPath, required = false, contextPath, includeCause = false, onLosses }, stage) {
   try {
     if (typeof required !== "boolean") throw Error("quality required must be boolean");
-    if (reportPath === undefined) {
-      reportPath = ".omp/state/quality.json";
-      // lstat preserves dangling-link presence; only genuine absence is legacy.
-      try { lstatSync(path.resolve(root, reportPath)); }
-      catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-        if (required || contextPath !== undefined) throw Error("quality report required");
+    const automatic = reportPath === undefined && contextPath === undefined;
+    if (automatic) {
+      const pair = defaultQuality(root);
+      if (!pair) {
+        if (required) throw Error("quality report required", { cause: "missing" });
         return { ok: true, errors: [], report: null, legacy: true };
       }
+      ({ reportPath, contextPath } = pair);
+    } else {
+      const reportOrigin = qualityOrigin(reportPath);
+      const contextOrigin = qualityOrigin(contextPath);
+      if (reportOrigin && contextOrigin && reportOrigin !== contextOrigin) {
+        throw Error("quality report and context belong to different runs", { cause: "mismatch" });
+      }
+      if (reportPath === undefined) {
+        if (!contextOrigin) throw Error("explicit quality report required for custom context", { cause: "missing" });
+        reportPath = qualityPaths(contextOrigin).reportPath;
+      }
+      if (stage === "planning" && contextPath === undefined && reportOrigin) {
+        contextPath = qualityPaths(reportOrigin).contextPath;
+      }
     }
-    return { ...validateQualityReportFile(root, reportPath, contextPath, "delivery", { includeCause, onLosses }), legacy: false };
+    const checked = validateQualityReportFile(root, reportPath, contextPath, stage, { includeCause, onLosses });
+    if (automatic && checked.ok && defaultQuality(root)?.reportPath !== reportPath) {
+      throw Error("quality source changed during validation", { cause: "mismatch" });
+    }
+    return { ...checked, legacy: false };
   } catch (error) {
     const result = { ok: false, errors: [error.message], report: null, legacy: false };
     if (includeCause && ["missing", "mismatch", "rejected"].includes(error.cause)) result.cause = error.cause;

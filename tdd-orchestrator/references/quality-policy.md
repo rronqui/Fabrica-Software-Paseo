@@ -11,6 +11,10 @@ node tdd-orchestrator/bin/quality.mjs check <projeto> <relatorio.json> planning
 
 Preserve o JSON de captura como `baseline`, com arquivos e digest. O inventário inclui arquivos novos, testes, configuração e documentação. Reserve `.git`, `.omp`, `node_modules` e a árvore operacional `.factory/runs` para conteúdo fora do produto. Mantenha relatórios e provas em área operacional do projeto. Não recapture a base para ocultar mudanças. Se faltar a referência histórica, bloqueie a comparação até reconciliar o histórico.
 
+Mantenha manifesto, backups, transações e recibos em `.factory-install/` fora da entrega. O Ship bloqueia estado operacional rastreado e exclui essas árvores da preparação. Não use essa exclusão para dispensar a conferência da base.
+
+Sem seleção específica, o Ship valida `quality.json` e `quality-context.json` em `.factory/runs/release-bootstrap/`. Só quando ambos estão comprovadamente ausentes pode ler o par legado completo de `.omp/state/`. Não crie nem altere `.omp`. Um par parcial, inseguro ou inválido bloqueia. Não combine origens mesmo com digests iguais. Preserve a seleção explícita e exija o relatório correspondente para um contexto personalizado de origem desconhecida.
+
 Em `planning`, confira `schema_version` igual a 1, referência atual, `security.risk`, `security.rationale` e plano de documentação, segurança e revisão em `plan`. A aprovação final depende da revisão produzida.
 
 ## Mudanças e provas

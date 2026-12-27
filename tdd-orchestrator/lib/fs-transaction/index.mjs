@@ -441,8 +441,26 @@ function inspectTargetsPosix(operations, home) {
     }),
   };
 }
+const transactionParts = [".factory-install", "transactions"];
+
+function transactionRoot(home) {
+  let current = path.resolve(home);
+  for (const part of transactionParts) {
+    const parent = safeLstat(current);
+    if (parent.error || (parent.stat && !parent.stat.isDirectory())) throw failure("ancestral de transação inseguro");
+    if (parent.stat) {
+      const names = fs.readdirSync(current).filter(name => name.toLowerCase() === part);
+      if (names.length > 1 || (names.length && names[0] !== part)) throw failure("alias na área de transações");
+    }
+    current = path.join(current, part);
+  }
+  const conflict = ancestorConflict(home, current);
+  if (conflict) throw failure(conflict.kind + ": " + conflict.path);
+  return current;
+}
+
 function preflight(operations, home) {
-  const transactionParent = nearestExisting(path.join(home, ".omp", "install-transactions"));
+  const transactionParent = nearestExisting(transactionRoot(home));
   if (transactionParent.error || !transactionParent.stat?.isDirectory()) return { target: transactionParent.path, error: transactionParent.error ?? failure("transaction parent is not a directory") };
   const checked = new Set();
   for (const operation of operations) {
@@ -502,6 +520,7 @@ function applyPosix(operations, home, sourceScopes = []) {
   let retainedBackup = false;
   let committed = false;
   let transactionId;
+  let stagingDirectories = 0;
   const checkTransaction = () => {
     const conflict = ancestorConflict(home, transaction);
     const result = safeLstat(transaction);
@@ -519,12 +538,6 @@ function applyPosix(operations, home, sourceScopes = []) {
         assertState(operation.target, operation.previous);
       }
     }
-    const transactionRoot = path.join(home, ".omp", "install-transactions");
-    const transactionConflict = ancestorConflict(home, transactionRoot);
-    if (transactionConflict) throw failure(`${transactionConflict.kind}: ${transactionConflict.path}`);
-    fs.mkdirSync(transactionRoot, { recursive: true });
-    transaction = fs.mkdtempSync(path.join(transactionRoot, "install-"));
-    transactionId = identity(fs.lstatSync(transaction, { bigint: true }));
     const ensureDirectory = directory => {
       confined(home, directory);
       const conflict = ancestorConflict(home, directory);
@@ -539,6 +552,14 @@ function applyPosix(operations, home, sourceScopes = []) {
       fs.mkdirSync(directory);
       created.push({ path: directory, id: identity(fs.lstatSync(directory, { bigint: true })) });
     };
+
+    // Na instalação inicial, a área também cria o pai do manifesto.
+    // Registrar sua identidade sem incluí-lo na limpeza dos destinos.
+    const area = transactionRoot(home);
+    ensureDirectory(area);
+    stagingDirectories = created.length;
+    transaction = fs.mkdtempSync(path.join(area, "install-"));
+    transactionId = identity(fs.lstatSync(transaction, { bigint: true }));
 
     let index = 0;
     for (const operation of operations) {
@@ -630,6 +651,7 @@ function applyPosix(operations, home, sourceScopes = []) {
       if (operation.parentAnchor) assertParentAnchor(operation, operation.parentAnchor);
       else assertExpectedParent(operation, created);
     }
+    checkTransaction();
     committed = true;
     for (const operation of operations) {
       if (operation.directory || operation.retainBackup !== false) continue;
@@ -659,7 +681,7 @@ function applyPosix(operations, home, sourceScopes = []) {
         rollback.push(`${operation.target}: ${rollbackError.message}`);
       }
     }
-    rollback.push(...removeEmptyDirectories(created));
+    rollback.push(...removeEmptyDirectories(created.slice(stagingDirectories)));
     throw failure(`${error.message}; rollback ${rollback.length && rollback.every(item => item.endsWith("restored")) ? "concluído (backup retido)" : `parcial — conflitos preservados: ${rollback.join("; ")}`}`);
   } finally {
     closeParentHandles(ownedParentFds);
@@ -850,6 +872,11 @@ function OpenChain([string]$full,[bool]$directory,[bool]$allowMissing,[bool]$cre
     $parentPath = $prefix
   }
 }
+function CreatedParent([string]$base,[string]$actual) {
+  # OpenChain mantém abertos os ancestrais criados, inclusive o pai do manifesto.
+  $entry = $directoryCache[$actual.ToLowerInvariant()]
+  return ($entry.Created -and $actual.StartsWith($base.TrimEnd('\') + '\',[StringComparison]::OrdinalIgnoreCase))
+}
 function Stream($handle,$write) {
   $safe = [Microsoft.Win32.SafeHandles.SafeFileHandle]::new($handle,$false)
   [IO.FileStream]::new($safe, $(if ($write) { [IO.FileAccess]::ReadWrite } else { [IO.FileAccess]::Read }), 65536, $false)
@@ -971,15 +998,16 @@ try {
     if (-not $response.ok) { exit 1 }
     exit 0
   }
-  $txPath = [IO.Path]::Combine([string]$payload.home,'.omp','install-transactions','install-' + [Guid]::NewGuid().ToString('N'))
-  $tx = OpenChain $txPath $true $false $true $true
+  $txPath = [IO.Path]::Combine([string]$payload.home,'.factory-install','transactions')
+  $area = OpenChain $txPath $true $false $true $false
+  $tx = OpenNative $area.Handle ('install-' + [Guid]::NewGuid().ToString('N')) $true $true $true
   foreach ($record in $owned) {
     if ($record.Source -ne [IntPtr]::Zero) {
       if ((Identity $record.Source.Handle) -ne $record.SourceId) { Fail ('origem alterada: ' + $record.Op.source) }
     }
     if (-not $record.Target.Deferred -and $record.Target.Exists -and ((Identity $record.Target.Handle) -ne $record.TargetId -or (HashHandle $record.Target.Handle) -ne $record.Op.previousHash)) { Fail ('destino alterado: ' + $record.Op.target) }
     $stageName = ([string]$owned.IndexOf($record)) + '.stage'
-    $record.Stage = OpenNative $tx.Handle $stageName $false $true $true
+    $record.Stage = OpenNative $tx $stageName $false $true $true
     if ($record.Source -ne [IntPtr]::Zero) { CopyHandle $record.Source.Handle $record.Stage }
     else { WriteBytes ([Convert]::FromBase64String([string]$record.Op.contentBase64)) $record.Stage }
     if ((HashHandle $record.Stage) -ne $record.Op.sourceHash) { Fail ('staging divergente: ' + $record.Op.target) }
@@ -995,7 +1023,7 @@ try {
       if (-not $parentMatches) {
         $base = [IO.Path]::GetFullPath([string]$record.Op.expectedParent.path)
         $actual = [IO.Path]::GetFullPath([string]$probe.ParentPath)
-        $ownedParent = $directoryCreationLedger | Where-Object { $_.Path.Equals($actual,[StringComparison]::OrdinalIgnoreCase) -and $actual.StartsWith($base + '\',[StringComparison]::OrdinalIgnoreCase) }
+        $ownedParent = CreatedParent $base $actual
         if (-not $ownedParent) { Fail ('ancestral alterado: ' + $record.Op.target) }
       }
     }
@@ -1017,7 +1045,7 @@ try {
       if (-not $parentMatches) {
         $base = [IO.Path]::GetFullPath([string]$record.Op.expectedParent.path)
         $actual = [IO.Path]::GetFullPath([string]$resolved.ParentPath)
-        $ownedParent = $directoryCreationLedger | Where-Object { $_.Path.Equals($actual,[StringComparison]::OrdinalIgnoreCase) -and $actual.StartsWith($base + '\',[StringComparison]::OrdinalIgnoreCase) }
+        $ownedParent = CreatedParent $base $actual
         if (-not $ownedParent) { Fail ('ancestral alterado: ' + $record.Op.target) }
       }
     }
@@ -1029,7 +1057,7 @@ try {
   foreach ($record in $owned) {
     if ($record.Target.Exists) {
       if ((Identity $record.Target.Handle) -ne $record.TargetId -or (HashHandle $record.Target.Handle) -ne $record.Op.previousHash) { Fail ('destino alterado: ' + $record.Op.target) }
-      RenameHandle $record.Target.Handle $tx.Handle (([string]$owned.IndexOf($record)) + '.backup')
+      RenameHandle $record.Target.Handle $tx (([string]$owned.IndexOf($record)) + '.backup')
       $record.Previous = $record.Target
       if ($record.Op.retainBackup -ne $false) { $retainedBackup = $true }
     }
@@ -1054,7 +1082,7 @@ try {
       CloseNative $record.Previous.Handle
     }
   }
-  if (-not $retainedBackup) { DeleteHandle $tx.Handle }
+  if (-not $retainedBackup) { DeleteHandle $tx }
   $response = [ordered]@{ schema = 'fs-transaction.windows.v1'; nonce = [string]$payload.nonce; ok = $true; operationCount = [int]$payload.operationCount; hostVersion = 'WindowsPowerShell/' + $PSVersionTable.PSVersion.ToString(); architecture = [IntPtr]::Size * 8; event = 'commit-complete' }
 } catch {
   $failureMessage = $_.Exception.Message

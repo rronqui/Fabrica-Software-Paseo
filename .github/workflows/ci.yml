@@ -59,6 +59,10 @@ jobs:
           node-version: 22.23.2
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm --prefix plugins/fabrica-monitor ci --ignore-scripts
+      - run: npm run build:monitor
+      - run: npm --prefix plugins/fabrica-monitor run typecheck
+      - run: npm --prefix plugins/fabrica-monitor test
       - name: Run npm test
         # O TEMP do Windows pode usar um alias 8.3. A suíte exige caminhos reais.
         env:
@@ -73,9 +77,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          npm run build:monitor
+          node scripts/build-monitor.mjs --dist-dir "$RUNNER_TEMP/distribution"
           archive=$(npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP")
           (cd "$RUNNER_TEMP" && tar -xzf "$archive")
+          node --input-type=module - "$RUNNER_TEMP/distribution" "$RUNNER_TEMP/package" <<'NODE'
+          import { comparePackage } from './scripts/build-monitor.mjs';
+          comparePackage(process.argv[2], process.argv[3]);
+          NODE
           version=$(node "$RUNNER_TEMP/package/bin/factory.mjs" --version)
+          test "$version" = "$(node "$RUNNER_TEMP/distribution/bin/factory.mjs" --version)"
           test "$version" = "$(node -p "require('./package.json').version")"
           test "$version" = "$(node -p "require('./.release-please-manifest.json')['.']")"
 

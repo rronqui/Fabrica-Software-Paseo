@@ -2558,3 +2558,122 @@ Na segunda rodada, conferir as quatro regressões do [§24](contracts/interface-
 - **T18, T20 e T21.** Comparar vínculo explícito sem ticket ou com chave duplicada, reserva automática parcial e contexto ausente. Exigir zero chamadas ao painel e aviso somente no caminho explícito elegível.
 
 Em T22, o núcleo também executa `node --test tests/documentation.test.mjs tests/package.test.mjs tests/package-routing.test.mjs tests/v012-distribuicao.test.mjs` e reproduz os exemplos da CLI com o pacote. Requisitos confere a orientação e os limites nos dois idiomas. Revisão técnica confere exemplos, links, permissões comuns, Windows e Linux, privacidade e compatibilidade. Registrar evidência, limitações e impacto por caminho no relatório de qualidade. A coordenação responde pela validação conjunta e pela demonstração autorizada.
+
+
+<a id="monitor-014"></a>
+## Monitor · trabalho e prova por fatia
+
+Os IDs seguem a ordem dos [critérios](spec.md#monitor-014). A coluna de predecessoras rege a integração. O dono de RED é test-author e o de GREEN é o implementador autorizado pelo plano, backend-developer por padrão. Cada linha reserva exclusivamente os arquivos de RED e GREEN indicados. A coordenação conserva o aceite independente e a ordem das integrações. `@` expande para `plugins/fabrica-monitor/`. O [contrato §25](contracts/interface-contract.md#monitor-014) é a fonte comum para fixtures e interfaces.
+
+| Nº e ID | Predecessoras | RED | GREEN |
+|---|---|---|---|
+| 1 · leitura | — | `tests/v014-leitura.test.mjs` | `core/monitor-reader.mjs` `core/store.mjs` |
+| 2 · instalacao | — | `tests/v014-instalacao.test.mjs` | `core/monitor-install.mjs` `install.mjs` |
+| 3 · modelo | — | `tests/v014-modelo.test.mjs` | `@shared/model.ts` `@shared/contract.ts` `@shared/checks.ts` |
+| 4 · projecao | leitura | `tests/v014-projecao.test.mjs` | `core/monitor.mjs` |
+| 5 · tempo | leitura | `tests/v014-tempo.test.mjs` | `core/monitor-history.mjs` |
+| 6 · visual | modelo | `tests/v014-visual.test.mjs` | `@client/Views.tsx` `@client/Flow.tsx` `@client/theme.ts` |
+| 7 · servidor | projecao, tempo, modelo | `tests/v014-servidor.test.mjs` | `@index.server.ts` `@server/service.ts` `@server/reader.d.ts` |
+| 8 · cliente | visual, servidor | `tests/v014-cliente.test.mjs` | `@index.client.tsx` `@client/Monitor.tsx` |
+| 9 · guia | instalacao, modelo | `tests/v014-guia.test.mjs` | `README.md` `README.en.md` `docs/arquitetura.md` `docs/catalogo.md` `docs/installation.md` `docs/cli.md` `docs/paseo.md` `docs/recovery.md` `docs/metrics.md` `ROADMAP.md` `docs/monitor-ensaio.md` `@OVERVIEW.md` |
+| 10 · pacote | cliente, guia | `tests/v014-pacote.test.mjs` `tests/v013-distribuicao.test.mjs` | `@server/reader.js` `package.json` `scripts/build-monitor.mjs` `@paseo-plugin.json` `@package.json` `.github/workflows/ci.yml` |
+
+### RED e GREEN
+
+1. Cada teste novo usa `node:test` e `node:assert/strict`. Copiar exatamente a frase do critério como título literal em `test('…', …)`, sem número, prefixo, variável ou ponto adicional. O teste deve carregar mesmo quando o módulo ainda não existe. Verificar o arquivo dentro do teste e usar `assert.fail` se faltar. Importar dinamicamente depois da verificação. Propagar erros internos. Demonstrar falha funcional antes do aceite de RED e êxito com as mesmas asserções em GREEN.
+2. Para TS e TSX resolver esbuild por `createRequire(new URL('../plugins/fabrica-monitor/package.json', import.meta.url))('esbuild')`. Usar `build({entryPoints:[entry],bundle:true,write:false,format:'cjs',platform:'node',jsx:'automatic',plugins:[mocks]})`. Resolver via plugin de teste as fronteiras do host, hooks, JSX, primitivas React Native e leitor gerado quando ainda ausente. Avaliar outputFiles em memória com dependências controladas. Exercitar funções, árvore, eventos, limpeza e integrações reais da fatia. Nunca carregar RN real em Node. Zod e seletores reais. Sem atalhos por inspeção de fonte onde há comportamento.
+3. Pacote e modelo compartilham Vitest da raiz. Em `@shared/checks.ts` exportar por padrão a configuração `{test:{include:['shared/checks.ts'],globals:true,passWithNoTests:false}}` e registrar casos de esquemas e seletores apenas sob globais de teste disponíveis, tipadas via import de tipo. Assim o mesmo arquivo funciona como configuração e suíte, sem importar runtime Vitest na configuração ou no plugin. Executar a partir do pacote com `vitest run --config shared/checks.ts --no-cache` pelo script npm de §25. Preservar a descoberta anterior da raiz.
+4. Usar transições legais e adaptadores determinísticos das bases P, G, H, M da matriz. Falhas apenas em cópia temporária ou por injeção. Rede, CLI real do Paseo, escrita no host, mensagens e instalações reais são proibidas nos testes. Simular somente as fronteiras, nunca o resultado a provar. Descartar temporários e cancelar todos os recursos. Para GREEN entregar o comportamento completo, sem stubs, dados do protótipo, testes ignorados ou afrouxamento de validadores.
+5. Iniciar leitura, instalacao e modelo independentemente. Projecao e tempo podem avançar em paralelo sem importação mútua. Visual usa o modelo e callbacks. Guia não espera o pacote para definir o roteiro. Servidor consome a declaração do leitor e o adaptador em memória até o build. Cliente usa os contratos compartilhados. O pacote entrega o leitor gerado como payload explícito de GREEN. O teste regenera somente em temporário (§25.8).
+
+Exemplo mínimo para a primeira fatia, a completar com os casos adversos abaixo. `root` é um diretório temporário vazio criado no próprio teste.
+
+```js
+test('Lista e lê somente cortes íntegros autorizados sem criar arquivos e isola legado e corrupção', async () => {
+  const url = new URL('../core/monitor-reader.mjs', import.meta.url)
+  if (!existsSync(url)) assert.fail('Falta core/monitor-reader.mjs')
+  const { listMonitorRuns } = await import(url.href)
+  assert.deepEqual(listMonitorRuns(root), [])
+  assert.deepEqual(readdirSync(root), [])
+})
+```
+
+### Provas cruzadas da revisão de arquitetura
+
+Cada dono acrescenta as asserções no teste já reservado. O RED usa apenas o contrato e fixtures locais. Em GREEN integrar consumidores reais quando as predecessoras estiverem disponíveis. Os nomes de função, entradas, saídas e limites estão no §25 em vigor. Não criar arquivo auxiliar, mudar outra fatia ou usar o plugin instalado como dependência do teste.
+
+| Donos e casos | Prova a reproduzir |
+|---|---|
+| leitura e projecao · C11 C15 | Na cópia compatível com versão 7, conferir `frames.length === 1`, `frames[0].version === 7`, edição nula, zero transições e resumo de 7 por padrão e explicitamente. Pedir 1 resulta em MISSING. Na cadeia full quente, recuperar todas as versões inclusive além do orçamento de bytes. Não aceitar elo adulterado. |
+| modelo e servidor · C03 C13 C16 C34 | No SDK local real verificar nomes minúsculos e `permissions:['workspace.read']` em cada RPC e assinatura. Usar simuladores para o host. Provar êxito sem conta ou sessão, objetos de contexto recriados, alteração irrelevante da lista, enumeração paginada e negativa sem API autorizada. Dois contextos disjuntos trocam alvos e cursores sem obter qualquer linha, total ou destino alheio. Revogar entre as duas enumerações, em batida inalterada e antes do gesto. Variar conta, sessão, chave de instância, filtros e prazo. A outra assinatura continua íntegra. |
+| modelo, servidor e cliente · C11 C13 C16 C23 C24 C27 | Contar chamadas ao leitor, confirmações, RPCs, páginas e descartes. Em 101 gerações estáveis, 1–50, 51–100 e 101 exigem três obtenções de Cut e três confirmações finais no replay. Avançar e voltar localmente não gera leitura por passo. No nono bloco expulsar o menos usado. Distinguir 500 eventos de 500 gerações. Provar reuso só com prefixo conferido, adição de ponta sem deslocamento, rejeição de troca de prefixo ou cursor, suspensão, expiração e limpeza isolada. Zod e Vitest rejeitam página fora de ordem, maior que 50, vazia sem reuso ou com campo privado. |
+| tempo, modelo, servidor, visual e cliente · C10–C12 C29 | Montar H com D já em espera. Para W2 selecionar B e C às 14h09, integrar às 14h24 e comparar `monitorWaveWindow`, `monitorTiming`, `monitorBalance` e o detalhe do mesmo corte. Exigir `900000` ms de dependência parcial, só início truncado, dois links corretos e pausa humana separada. Variar término posterior, espera aberta, marco ausente, relógio regressivo, término adverso e corte anterior à integração. Impedir uso de fato futuro e ranking de espera aberta. |
+| guia, instalacao e pacote · C17 C18 C31–C34 | Provar que o manifesto omite permissões e o instalador não responde pelo dispositivo. No pacote temporário comparar também `listRunIds`, janelas, balanço e projeções paginadas com as fontes. Registrar o alcance restrito da extensão de exemplo e manter decisões humanas pendentes. |
+
+### Oráculos mínimos
+
+1. **leitura** (C03 C13 C15 C17). Em P e H, comparar inventários antes e depois de listar vazio, abrir corte e reler com cache quente. Trocar ponta e edição, inserir temporário, elo inválido e atalho. Conservar outro alvo válido e restringir legado a resumo.
+2. **instalacao** (C17 C18 C31–C34). Simular terminal, inventário mutável, recusa em cada pergunta, registro alheio, ausência de versão, timeout antes e depois de cada efeito, reversão própria e automação. Comparar argv, ordem, stdout, stderr e códigos com install.
+3. **modelo** (C01 C02 C13–C16 C25–C27). Usar dois clientes e dois hosts homônimos. Ordenar empates e nulos, buscar nucleo, deduplicar razões, avançar relógio até 15 s, pausar, trocar edição, perder acesso e voltar com resposta antiga. Recusar campo extra em profundidade.
+4. **projecao** (C04–C09 C15–C17 C25 C28). Comparar G completo e curto com reportView. Verificar reserva, incerteza, coleta, reabertura, promoção interrompida e recibo após mudança do alvo. Injetar sentinelas privadas. D conta uma vez.
+5. **tempo** (C07 C08 C10–C13 C26 C28 C29). Comparar cada prefixo de H com os marcos do motor, cruzar página 50, refutar fato e regredir relógio. Em M comparar 4 e 5 ciclos com estimateRemaining. Conferir intervalos de 10, 20, 3 e 15 min conforme §25.
+6. **visual** (C04–C12 C19–C22 C24–C30). Inspecionar árvore e acionar controles com host simulado nas 11 larguras, temas e fonte dupla. Percorrer junção, comparação, foco, legenda, pausa, filtro, detalhe e retorno. Medir uso e acessibilidade separadamente no cliente.
+7. **servidor** (C02 C03 C09 C11 C13–C18 C23 C24 C27 C28 C34). Capturar handlers e injetar dois contextos, relógio e observador. Revogar entre leitura e push sem mudar geração, trocar cursor e sessão, perder aviso, abortar durante configuração, comprovar zero recursos e nenhuma fuga.
+8. **cliente** (C01–C03 C09 C11 C13–C16 C18–C28 C30 C34). Exercitar contribuições registradas, 0/1/várias ativas, troca de host durante replay e gesto, tela suspensa por 2 min, fallback sem sobreposição, expiração do selo, ausência de navegação e limpeza ao desmontar.
+9. **guia** (C01–C34). Conferir caminhos, exemplos, equivalência PT/EN e registro por caso e plataforma, inclusive recusas e provas técnicas de C22 e C30. Separar roteiro, medição e decisão.
+10. **pacote** (C15–C18 C23 C24 C31–C34). Em RED, preservar título e provas de `tests/v013-distribuicao.test.mjs`. A única edição permitida nesse arquivo é acrescentar ao `publicJson` de `assemble()` os três caminhos literais de §25.8. Executar juntos os dois testes da linha 10. A regressão deve passar e o título literal do critério 10 deve falhar com `ERR_ASSERTION` em `tests/v014-pacote.test.mjs` (`assert.fail` se faltar o script ou o leitor). Em GREEN ambos devem passar diretamente sobre a revisão aplicada, antes de qualquer regeneração no produto. Na prova temporária, comparar os bytes do leitor versionado e o comportamento das fontes e do artefato, inclusive em falhas. Exercitar a montagem por `--dist-dir` e conferir versões, dependências, lock, inventário, links e CLI. Verificar também a sequência do CI.
+
+### Integração e aceite
+
+O núcleo executa `node --test tests/v014-leitura.test.mjs` e o equivalente de cada ID. Para pacote usar `node --test tests/v013-distribuicao.test.mjs tests/v014-pacote.test.mjs`. Após a prova direta de GREEN, na preparação da distribuição, regenerar o leitor, executar typecheck, ambas as suítes Vitest, `npm test` e `node --test tests/documentation.test.mjs tests/package.test.mjs tests/package-routing.test.mjs tests/v012-distribuicao.test.mjs`. Incluir regressões de install, v011-waves, v011-correction, v012-relatorio, v012-vinculo, v013-painel e v013-distribuicao. Validar links e CLI em distribuição limpa temporária, conferir equivalência com e sem painel, comparar o delta de consumidores e revalidar dependentes após correção.
+
+Fora da automação, registrar por caso C01–C34 revisão, base, passos, esperado, observado, prova sanitizada, limites, falhas, repetição e responsável pela decisão. C31 e C34 exigem demonstração autorizada separada em host de ensaio com o Monitor da revisão entregue. No Android Emulator registrar separadamente o consentimento em **Configurações > Plugins > Permitir neste dispositivo** e a primeira leitura v1. A decisão sempre cabe à pessoa. Para o ensaio da 0.14.0, o responsável autorizou expressamente o Monitor e a execução do toque no emulador de laboratório. Essa autorização se limita a esse ambiente e não vale para outros dispositivos. Registrar a decisão separada da execução do toque. O ensaio da extensão adaptada de [plan.md](plan.md#monitor-014) não encerra esses casos. C19–C24 e C30 pedem as verificações específicas da [experiência](docs/monitor.md). Não misturar medição nativa, teste técnico de percurso e simulação determinística. Estado inicial de cada prova sem observação é pendente. Não declarar aceite por cobertura documental.
+
+<a id="consolidacao-014"></a>
+## Adendo de consolidação local 0.14.0
+
+Usar os [títulos literais 1–6](spec.md#consolidacao-014) e o [§25](contracts/interface-contract.md#consolidacao-014). A ordem abaixo rege esta consolidação. Preservar as provas anteriores, salvo a adição estrita da linha 6. Permanecem os donos de RED e GREEN e os oráculos anteriores, com 3–6 correspondendo a 7–10. `@` indica `plugins/fabrica-monitor/`.
+
+| Nº e dono da fatia | Após | RED | GREEN |
+|---|---|---|---|
+| 1 · shipfix | insumos locais | `tests/v014-shipfix.test.mjs` | `ship/bin/ship.mjs` `ship/bin/lib.mjs` |
+| 2 · posse | 1 | `tests/v014-posse.test.mjs` | `core/monitor-install.mjs` |
+| 3 · servidor | 2 e leitura, projeção, tempo e modelo preservados | `tests/v014-servidor.test.mjs` | `@index.server.ts` `@server/service.ts` `@server/reader.d.ts` |
+| 4 · cliente | 3 e vistas preservadas | `tests/v014-cliente.test.mjs` | `@index.client.tsx` `@client/Monitor.tsx` |
+| 5 · guia | 4 | `tests/v014-guia.test.mjs` | `README.md` `README.en.md` `docs/arquitetura.md` `docs/catalogo.md` `docs/installation.md` `docs/cli.md` `docs/paseo.md` `docs/recovery.md` `docs/metrics.md` `ROADMAP.md` `docs/monitor-ensaio.md` `@OVERVIEW.md` `ship/SKILL.md` `tdd-orchestrator/references/quality-policy.md` `docs/propostas/operacao-014/plan.md` |
+| 6 · pacote | 5 | `tests/v014-pacote.test.mjs` `tests/v013-distribuicao.test.mjs` | `package.json` `scripts/build-monitor.mjs` `@paseo-plugin.json` `@package.json` `.github/workflows/ci.yml` `@server/reader.js` |
+
+Os proponentes entregam propostas. Só o núcleo aplica e executa provas. Cada RED novo usa `node:test`, título literal, `node:assert/strict` e `assert.fail` para módulo ausente antes da importação dinâmica. Demonstrar falha por asserção no RED e êxito com as mesmas verificações no GREEN. Usar fixtures descartáveis, sem rede, Git real, instalação, alteração de host ou publicação. Prova rápida por fatia em menos de 25 s. Para TSX, usar esbuild local em memória com mocks do SDK e primitivas nativas, sem importar React Native real no Node.
+
+1. **shipfix** — Reproduzir o adaptador de `tests/v014-ship.test.mjs`. Duplicar o contexto válido em `.omp/approved.json`, omitir o relatório na API e no plano e exigir bloqueio. Conferir pares explícitos, ausência dupla, legado, configuração, exclusão de setup e argumentos de índice antes de setup, incluindo entrada e descendentes.
+2. **posse** — Usar o formato de `tests/v014-cli.test.mjs`. Com recibo legítimo, manter o inventário próprio e trocar só a origem individual em atualização e rollback. Variar também bytes e inventário após a pergunta. Conferir ordem das consultas, zero efeitos na divergência inicial, registro e recibo intactos e bloqueio do próximo efeito em troca tardia. Repetir desativação e casos válidos.
+3. **servidor** — Exercitar os sete handlers, dois chamadores sem conta exposta, paginação, revogação sem escrita, gesto inválido, prefixos de replay, perda de aviso e cancelamento. Medir leitores, batidas e limpeza em até 5 s.
+4. **cliente** — Exercitar as cinco contribuições, seleção e retorno, host homônimo, resposta atrasada, selo, suspensão, consulta de 2 s sem sobreposição, perda de frescor em 15 s e descarte de páginas conforme §§25.6–25.7 e as provas cruzadas.
+5. **guia** — Conferir todos os casos C01–C34, paridade PT/EN e o percurso de instalação, hooks, migração sem escrita legada, qualidade, recusas, recuperação e prova por plataforma. Corrigir o padrão antigo no Ship e o mapa do plano complementar.
+6. **pacote** — Rodar juntos os dois arquivos do RED. Em `assemble()` acrescentar exclusivamente os três JSON públicos literais de §25.8 a `publicJson`. A regressão passa e o novo critério falha com `ERR_ASSERTION`. No GREEN incluir no payload de `@server/reader.js` os bytes reais de `outputFiles[0].contents` do esbuild local em memória. Provar diretamente antes de regenerar em temporário. Comparar leitor, tipos, versões, inventário, lock e links locais da distribuição limpa.
+
+Na revisão integrada, o núcleo repete as regressões da seção anterior, inclusive as seis fatias preservadas, `tests/v014-transacoes.test.mjs`, `tests/v014-ship.test.mjs`, `tests/v014-cli.test.mjs`, `tests/v014-instalacao.test.mjs` e as seis provas novas. Registrar duração e resultado por grupo, eventuais conflitos e lacunas. Manter separadas as decisões de revisão, validação, promoção local e aceite humano.
+
+## Adendo SDD · Correções finais do Monitor 0.14.0
+
+Acrescentar apenas regressões com `node:test` nos arquivos abaixo, preservando as provas existentes. Cada RED usa o título literal da respectiva linha final de [spec.md](spec.md) e deve falhar por `ERR_ASSERTION` da lacuna real. Reutilizar os simuladores e o esbuild local em memória. Só o núcleo aplica e executa RED e GREEN com as mesmas asserções, offline, sem instalação ou alteração do host. Caminhos GREEN relativos a `plugins/fabrica-monitor/`.
+
+1. **conexao** — `tests/v014-servidor.test.mjs` → `server/service.ts`. Provocar disputa na confirmação, observar 101 → `UNSTABLE` → 103 no mesmo canal e conferir 103 por `monitor.read`. Revogar e cancelar em casos separados. Conferir limpeza em até 5 s. Reter quatro de cinco operações na barreira de leitura da mesma instância, verificar que a quinta só entra ao liberar uma vaga e que todas terminam. Medir operações, nunca pushes.
+2. **painel** — `tests/v014-cliente.test.mjs` → `client/Monitor.tsx` e `index.client.tsx`. Simular ambos os erros transitórios com hook `live`, falha inicial e consulta retida. Cruzar 15 s com leitura iniciada antes do prazo, detalhe e navegação pendentes. Conferir retomada sem sobreposição nem efeito tardio. Repetir A → B → A com suspensão, catálogo oculto e ponta 111. Exigir 50 de 101 só em A. Em **Tempo**, saltar e paginar 51 fatos (50 + 1), contando RPCs. Revogar a primeira página durante a segunda, perder o workspace durante consulta e verificar confirmação, defasagem e indisponíveis nas duas listas sem seleção.
+3. **lista** — `tests/v014-visual.test.mjs` → `client/Views.tsx`. Renderizar diretamente por props, sem Monitor. Conferir data, aviso textual, contagem positiva e ausência da contagem em zero ou sem props, nos dois layouts e temas, com leitura acessível e resumo preservado.
+
+Revisão técnica e de requisitos na Fábrica. Pareceres sintéticos no esquema aceito, com título de até 80 caracteres e intervalo de até 10 linhas por achado. Revalidar os achados anteriores na candidata. A integração segue sem promoção.
+
+## Monitor 0.14.0 · Fatia única de continuidade
+
+**Critério 1 — Conserva novidades e o limite de replay durante a retomada e recupera o canal após erro transitório**
+
+Após o aceite do adendo, o autor RED amplia os três harnesses com asserções específicas. Usar o título literal acima, sem número, em pelo menos um teste. Reutilizar o preparo existente, sem infraestrutura nova. Manter provas anteriores salvo expectativa contraditória demonstrada. O núcleo confirma falha por `ERR_ASSERTION` atribuível à lacuna.
+
+| RED | Prova adicional | GREEN em `plugins/fabrica-monitor/` |
+|---|---|---|
+| `tests/v014-cliente.test.mjs` | C02/C03/C11/C14/C27. Conferir 101 → 111 em **Demandas**, retorno e marcação válida. Com hook `live`, receber push após o primeiro RPC de recuperação. Em A → B → A e na retomada, reter `monitor.replay` após confirmar 111. Observar também estados intermediários, abas, batidas e nova suspensão. Liberar a resposta e conferir 50 de 101, sem avanço além de 101, ou descarte após negação ou perda do workspace. Girar o cursor, contar consultas e revogar durante a continuação. | `client/Monitor.tsx` |
+| `tests/v014-visual.test.mjs` | C11. Renderizar 50 e 101 com ponta 111 nos dois layouts. Conferir denominador, ações disponíveis antes do limite, bloqueio no fim e compatibilidade sem a propriedade. | `client/Views.tsx` |
+| `tests/v014-servidor.test.mjs` | C03/C14. Na mesma assinatura, provocar `UNAVAILABLE`, obter sucesso por RPC e observar nova geração por push sem reinscrição. Conferir espera sem repetição imediata, revogação, cancelamento e teto de quatro. | `server/service.ts` |
+
+Após RED confirmado, o autor GREEN usa os mecanismos existentes nos três arquivos, com tipagem e sem editar testes. Autores entregam só propostas no diretório atribuído, sem executar a suíte. O núcleo aplica e verifica offline tipagem, regressões, retomada com hook `live`, C23 e exemplos do guia. Revisores independentes de requisitos e técnica conferem transições, regressões e limites das provas. Todo achado segue `deep-review/lib/protocol.mjs`, inclusive em recusa, com título de até 80 caracteres e trecho de até 10 linhas.
