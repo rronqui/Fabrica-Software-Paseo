@@ -133,6 +133,11 @@ test('Lista e lê somente cortes íntegros autorizados sem criar arquivos e isol
     }
     // Alterar valores devolvidos nunca deve contaminar os prefixos do cache.
     const detached = readRunFrames(root, runId);
+    // Enquanto o corte está vivo, a confirmação reaproveita o ancestral
+    // já decodificado apenas depois de comparar identidade e bytes.
+    assert.equal(detached[0], cut.frames[0]);
+    assert.ok(Object.isFrozen(detached[0]) && Object.isFrozen(detached[0].value.alignment));
+    assert.ok(Object.isFrozen(detached[0].value.transition.facts));
     Reflect.set(detached[0].value.alignment, 'goal', 'mutação');
     Reflect.set(cut.transitions[0].facts[0], 'type', 'mutação');
     Reflect.set(cut.frames[0].value.alignment, 'goal', 'mutação');

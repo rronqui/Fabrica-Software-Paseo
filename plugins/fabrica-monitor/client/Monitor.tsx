@@ -8,7 +8,7 @@ import {
 import { WorkspaceRowBadge } from '@getpaseo/plugin/client/ui'
 import {
   monitorCatalog, monitorRead, monitorWatch, monitorEvents, monitorReplay, monitorDetail, monitorNavigate,
-  type Catalog, type Code, type HistoryInput, type LiveReply, type ReplayPage, type Reply, type Row, type Target,
+  type Catalog, type Code, type Fact, type Point, type HistoryInput, type LiveReply, type ReplayPage, type Reply, type Row, type Target,
 } from '../shared/contract'
 import { changes, freshness, initialState, rankRows, reduceMonitor, type Location, type State } from '../shared/model'
 import { Views, type Intent, type ViewProps } from './Views'
@@ -94,7 +94,7 @@ function useQueries() {
   }
 }
 type Queries = ReturnType<typeof useQueries>
-type Operation = keyof Queries | 'gap'
+type Operation = keyof Queries | 'gap' | 'record' | 'inspect'
 
 function failure(error: unknown): Code {
   return error instanceof Error && error.name === 'ZodError' ? 'INCOMPATIBLE' : 'UNAVAILABLE'
@@ -141,6 +141,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
   }
 
   function cancel(kind: Operation) {
+    if (kind === 'detail') cancel('inspect')
     clearTimeout(pending.get(kind)?.timer)
     pending.delete(kind)
   }
@@ -167,6 +168,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
 
   function reset() {
     cancelAll()
+    snapshot = { ...snapshot, record: undefined }
     retry(false)
     clearTimeout(liveTimer)
     clearTimeout(catalogTimer)
@@ -404,6 +406,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
     liveDeadline = clock() + ttl
     liveTimer = setTimeout(expireLive, ttl)
     const changed = old !== generation
+    const lostRelation = changed && pending.has('inspect') && state.mode === 'live'
     if (changed) cancel('navigate')
     if (saved || (changed && state.mode === 'live')) {
       cancel('detail')
@@ -411,7 +414,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
       history = null
       update({ detail: null, partial: false, events: [] })
     }
-    update({ now, error: !changed && snapshot.error === 'UNLINKED' ? snapshot.error : null })
+    update({ now, error: lostRelation ? 'UNSTABLE' :
+      !changed && snapshot.error === 'UNLINKED' ? snapshot.error : null })
     if (saved) return replay(saved.generation)
     if (!state.shown) return
     if ((changed || reconnect) && state.mode === 'live') loadView()
@@ -467,7 +471,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
     if (!target || !shown) return
     const generation = shown.frame.generation
     const { slice, job, window } = loc
-    void request('detail', () => rpc.detail({
+    cancel('detail')
+    void request(inspect ? 'inspect' : 'detail', () => rpc.detail({
       version: 1, target, generation, ...(slice ? { slice } : {}), ...(job ? { job } : {}),
       ...(window ? { window } : {}),
     }), data => {
@@ -477,13 +482,13 @@ function controller(host: string | null, workspace: string | null, session: Sess
         state = reduceMonitor(state, { type: 'move', patch: loc, push: true })
         events()
       }
-      update({ detail: data, error: null })
+      update({ detail: data, error: !inspect && snapshot.error === 'UNSTABLE' ? 'UNSTABLE' : null })
     })
   }
 
   function loadView() {
     const loc = state.location
-    if (loc.detail || ['impact', 'time', 'balance'].includes(loc.view)) detail(loc)
+    if (loc.detail || loc.compare || ['impact', 'time', 'balance'].includes(loc.view)) detail(loc)
     if (wantsEvents()) events()
   }
 
@@ -628,7 +633,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
       return
     }
     if (action.type === 'back' || loc.view !== before.view || loc.detail !== before.detail ||
-        loc.window !== before.window || (action.type === 'move' && action.patch.view !== undefined)) {
+        loc.compare !== before.compare || loc.window !== before.window || (action.type === 'move' && action.patch.view !== undefined)) {
       cancel('detail')
       cancel('events')
       // Sem quadro, a restauração pertence à demanda e independe da aba.
@@ -640,10 +645,37 @@ function controller(host: string | null, workspace: string | null, session: Sess
     update()
   }
 
+  // O registro é uma consulta pontual. A origem, inclusive janela e rolagem, permanece montada.
+  function openRecord(point: Point) {
+    const { target, shown } = state
+    if (!target || !shown || point.generation > shown.frame.generation) return
+    const through = point.generation
+    void request<Fact>('record', async valid => {
+      const cursors = new Set<string>()
+      let cursor: HistoryInput['cursor']
+      while (valid()) {
+        const page = await rpc.events({ version: 1, target, after: through - 1, through, ...(cursor ? { cursor } : {}) })
+        if (!page.ok) return page
+        if (!same(page.data.target, target) || page.data.through !== through) break
+        const fact = page.data.events.find(f => f.point.generation === through && f.point.position === point.position)
+        if (fact) return { version: 1, ok: true, data: fact }
+        if (!page.data.cursor || cursors.has(page.data.cursor)) break
+        cursor = page.data.cursor
+        cursors.add(cursor)
+      }
+      return { version: 1, ok: false, code: 'UNLINKED' }
+    }, record => update({ record, error: null }))
+  }
+
   function dispatch(action: Intent) {
     if (!current()) return
     checkDeadlines()
     openingProjects = false
+    cancel('record')
+    if (snapshot.record) {
+      update({ record: undefined })
+      if (action.type === 'back') return
+    }
     if (!state.shown && state.mode === 'replay' &&
         ['inspect', 'jump', 'now', 'pause', 'stop'].includes(action.type)) return
     switch (action.type) {
@@ -675,7 +707,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
         cancel('navigate')
         cancel('replay')
         return detail({ ...state.location, job: action.job, slice: action.slice, detail: true }, true)
-      case 'jump': return replay(action.point.generation, action.point.position)
+      case 'jump': return action.record ? openRecord(action.point) : replay(action.point.generation, action.point.position)
       case 'previous':
       case 'next':
         if (state.shown) replay(state.shown.frame.generation + (action.type === 'next' ? 1 : -1))
@@ -723,7 +755,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
     session.observers.delete(checkWorkspace)
     reset()
     // A visita ao catálogo não consome novidades. Suspender o aplicativo ainda marca a leitura.
-    if ((openingProjects && AppState.currentState === 'active') || freshness(state, time()) === 'stale')
+    if ((openingProjects && AppState.currentState === 'active') || freshness(state, time()) === 'stale' ||
+        (state.location.view === 'changes' && snapshot.partial))
       state = reduceMonitor(state, { type: 'disconnect' })
     openingProjects = false
     state = reduceMonitor(state, { type: 'suspend' })

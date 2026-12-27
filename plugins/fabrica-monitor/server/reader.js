@@ -2271,6 +2271,13 @@ function generationFile(directory, n, scratch) {
   const folder = path3.join(directory, String(n));
   return readPinned(folder, checkpointName, fs.lstatSync(folder, { bigint: true }), scratch);
 }
+function freezeFrame(value) {
+  if (value && typeof value === "object") {
+    for (const child of Object.values(value)) freezeFrame(child);
+    Object.freeze(value);
+  }
+  return value;
+}
 function verifyChain(location, root, runId, snapshot, bytes, openedIdentity, monitor) {
   const { version: version2, value } = snapshot;
   const history3 = historyFor(location);
@@ -2304,7 +2311,15 @@ function verifyChain(location, root, runId, snapshot, bytes, openedIdentity, mon
       const current = decodeCheckpoint(entry.bytes, runId, n, root).value;
       append(current, entry.identity, entry.bytes);
     }
-    if (monitor?.frames) monitor.frames.push({ version: n, value: JSON.parse(decoder3.decode(entry.bytes)).value });
+    if (monitor?.frames) {
+      const signature = chain[n - 1];
+      let frame = signature.frame?.deref();
+      if (!frame) {
+        frame = freezeFrame({ version: n, value: JSON.parse(decoder3.decode(entry.bytes)).value });
+        signature.frame = new WeakRef(frame);
+      }
+      monitor.frames.push(frame);
+    }
   }
   const folder = path3.join(location.directory, String(version2));
   const identity2 = fileId(fs.lstatSync(folder, { bigint: true })) + "/" + fileId(fs.lstatSync(path3.join(folder, checkpointName), { bigint: true }));
@@ -2482,8 +2497,953 @@ function listMonitorRuns(root) {
 
 // core/monitor.mjs
 init_execution_identity();
+import { isDeepStrictEqual as same8 } from "node:util";
+
+// core/monitor-history.mjs
+import { isDeepStrictEqual as same7 } from "node:util";
+
+// core/factory-report.mjs
 import { isDeepStrictEqual as same6 } from "node:util";
-var phases = ["preparation", "implementation", "integration", "review", "validation", "promotion", "closed"];
+
+// core/summary.mjs
+init_execution_identity();
+
+// core/factory-report.mjs
+init_routing_schema();
+var measure = (value, unit, source, coverage = value == null ? "unknown" : "complete") => ({ value, unit, source, coverage });
+var time = (value, coverage) => measure(value, "ms", "transitions", coverage);
+var causes = /* @__PURE__ */ new Set(["assertion", "invalid_test", "transient", "tool"]);
+var usable = (job) => job?.executionId && !job.refuted && !job.executionProof?.invalidated;
+function history2({ version: version2, value }, transitions, view2) {
+  ensure(value.routing.rule === 2, "ROUTING_RUN_INELIGIBLE");
+  ensure(view2.runId === value.runId && view2.phase === value.phase && view2.generation === version2 && transitions.length === version2 && same6(transitions.at(-1), value.transition), "RECOVERY_REQUIRED");
+  const unique = /* @__PURE__ */ new Map(), withdrawn = /* @__PURE__ */ new Set();
+  let finishRow;
+  let previous = -Infinity, reliable = true;
+  for (const [i, row] of transitions.entries()) {
+    ensure(row.generation === i + 1, "RECOVERY_REQUIRED");
+    const at = Date.parse(row.at);
+    if (!(at >= previous)) reliable = false;
+    previous = at;
+    for (const fact of row.facts) {
+      const key = JSON.stringify([fact.type, fact.id]);
+      if (unique.has(key)) ensure(same6(unique.get(key), fact), "RECOVERY_REQUIRED");
+      else unique.set(key, fact);
+      if (fact.type === "finish") finishRow ??= row;
+      if (fact.type === "refute") withdrawn.add(fact.refId);
+    }
+  }
+  const facts2 = [...unique.values()];
+  const confirmed = facts2.filter((f) => !withdrawn.has(f.id));
+  const started = confirmed.find((f) => f.type === "open")?.at ?? null;
+  const cutoff = value.transition.at;
+  const finish = confirmed.find((f) => f.type === "finish")?.at;
+  const finished = finish && Date.parse(finish) <= previous && Date.parse(finish) >= Date.parse(started) ? finish : null;
+  reliable &&= Date.parse(started) <= previous && (!finish || !!finished);
+  const window = { started, cutoff, finished: reliable ? finished : null };
+  const promotionResume = window.finished && finishRow.facts.find((f) => f.type === "resume" && f.kind === "human" && f.at === finishRow.at);
+  return { facts: facts2, confirmed, withdrawn, window, reliable, promotionResume };
+}
+function intervals(history3, jobs, start, stop) {
+  const events = [], running = /* @__PURE__ */ new Map(), waiting = /* @__PURE__ */ new Map(), seen = /* @__PURE__ */ new Set();
+  let partial = false;
+  function add(kind, a, b) {
+    if (a < start || b > stop || !(a <= b)) {
+      partial = true;
+      return;
+    }
+    if (a === b) return;
+    events.push({ at: a, kind, delta: 1 }, { at: b, kind, delta: -1 });
+  }
+  function close(id2, end) {
+    const span = running.get(id2);
+    running.delete(id2);
+    if (span?.executor != null && end >= span.executor) {
+      add("active", span.executor, end);
+    } else if (span) {
+      partial = true;
+      add("active", span.first, span.at);
+    } else partial = true;
+  }
+  for (const fact of history3.facts) {
+    const { type, assignmentId: assignmentId2, source, waitId, kind } = fact;
+    const at = Date.parse(fact.at);
+    const removed = history3.withdrawn.has(fact.id);
+    if (type === "wait" || type === "resume") {
+      const prior2 = waiting.get(waitId);
+      if (removed) partial = true;
+      else if (type === "wait") {
+        if (!prior2) waiting.set(waitId, { at, kind });
+        continue;
+      } else if (prior2 && prior2.kind === kind) {
+        const end = fact === history3.promotionResume && at > stop ? stop : at;
+        add(kind, prior2.at, end);
+      } else partial = true;
+      waiting.delete(waitId);
+      continue;
+    }
+    if (!["active", "gap", "end"].includes(type)) continue;
+    const job = jobs.get(assignmentId2);
+    const prior = running.get(assignmentId2);
+    if (removed || type === "gap" || !usable(job) || job.revision !== fact.revision || !(at >= start && at <= stop) || prior && at < prior.at) {
+      partial = true;
+      close(assignmentId2);
+      continue;
+    }
+    if (type === "end") {
+      close(assignmentId2, source === "executor" ? at : void 0);
+      continue;
+    }
+    const span = prior ?? { first: at };
+    if (source === "executor" && span.executor == null) {
+      if (prior) {
+        add("active", span.first, span.at);
+        partial = true;
+      }
+      span.first = span.executor = at;
+    }
+    span.at = at;
+    running.set(assignmentId2, span);
+    seen.add(assignmentId2);
+  }
+  for (const id2 of running.keys()) close(id2);
+  for (const { at, kind } of waiting.values()) add(kind, at, stop);
+  for (const job of jobs.values()) {
+    if (job.executionId && !seen.has(job.assignmentId)) partial = true;
+  }
+  return { events, partial };
+}
+function durations(history3, jobs) {
+  const { window: { started, cutoff, finished }, reliable } = history3;
+  const start = Date.parse(started), stop = Date.parse(finished ?? cutoff);
+  const observed = reliable ? stop - start : null;
+  const { events, partial } = intervals(history3, jobs, start, stop);
+  const count = { active: 0, human: 0, operational: 0 };
+  const totals = { active: 0, human: 0, operational: 0, unclassified: 0 };
+  let last2 = start, effort = 0, peak = 0;
+  function advance(at) {
+    const kind = count.active ? "active" : count.human ? "human" : count.operational ? "operational" : "unclassified";
+    totals[kind] += at - last2;
+    effort += count.active * (at - last2);
+    last2 = at;
+  }
+  for (const { at, kind, delta: delta2 } of events.sort((a, b) => a.at - b.at || a.delta - b.delta)) {
+    advance(at);
+    count[kind] += delta2;
+    peak = Math.max(peak, count.active);
+  }
+  advance(stop);
+  const coveredMs = reliable ? observed - totals.unclassified : null;
+  const coverage = !reliable ? "unknown" : partial || totals.unclassified ? "partial" : "complete";
+  const metric = (value, unit = "ms") => coveredMs === 0 && (partial || observed > 0) ? measure(null, unit, "transitions") : measure(reliable ? value : null, unit, "transitions", coverage);
+  return {
+    observedMs: time(observed),
+    localMs: time(finished ? observed : null, !finished && reliable ? "pending" : void 0),
+    activeMs: metric(totals.active),
+    effortMs: metric(effort),
+    peak: metric(peak, "executions"),
+    average: { ...measure(
+      coveredMs > 0 ? effort / coveredMs : null,
+      "executions",
+      "transitions",
+      coveredMs > 0 ? coverage : "unknown"
+    ), coveredMs },
+    humanMs: metric(totals.human),
+    operationalMs: metric(totals.operational),
+    unclassifiedMs: time(reliable ? totals.unclassified : null)
+  };
+}
+function globalReason(state, link, facts2) {
+  const reasons = /* @__PURE__ */ new Set();
+  for (const job of state.jobs) {
+    if (job.sliceId !== "global" || job.revision !== link.revision || job.diagnostic?.failureKind !== "QUALITY_BLOCKED" || !same6(job.stale, { ...link, previousAssignmentId: job.assignmentId })) continue;
+    const target2 = blockingTarget(state, job);
+    const decision2 = confirmedFailure(job, facts2)?.classification;
+    if (!decision2 || target2?.sliceId !== link.sliceId || decision2.cause !== (target2.origin === "TESTE" ? "invalid_test" : "assertion") || !same6(decision2, failureClass(state, { ...job, stale: void 0 }))) return null;
+    reasons.add(decision2.cause);
+  }
+  return reasons.size === 1 ? [...reasons][0] : null;
+}
+function reasonFor(state, jobs, origin, retries, facts2) {
+  if (!usable(origin) || !retries.length || retries.some((j) => j.phase !== origin.phase || j.retryReason?.diagnostic !== origin.diagnostic?.evidenceDigest)) return null;
+  const link = origin.stale;
+  if (!link) {
+    const cause = confirmedFailure(origin, facts2)?.classification.cause;
+    return causes.has(cause) ? cause : null;
+  }
+  if (link.sliceId !== origin.sliceId || link.policyDigest !== state.routing.digest) return null;
+  if (link.origin === "request" && origin.valid && link.previousAssignmentId === origin.assignmentId)
+    return globalReason(state, link, facts2);
+  const failed = jobs.get(link.assignmentId);
+  if (!failed || !same6(failed.stale, link) || failed.revision !== link.revision || !state.waves.some((w) => w.repairs?.some((repair) => same6(repair, link))) || origin.assignmentId !== (origin.phase === "RED" ? link.previousAssignmentId : link.assignmentId)) return null;
+  const fact = confirmedFailure(failed, facts2);
+  return fact?.incidentId === link.incidentId && fact?.classification.cause === "invalid_test" ? "invalid_test" : null;
+}
+function corrections(state, jobs, facts2) {
+  if (!Array.isArray(state.progress)) return null;
+  const tasks = /* @__PURE__ */ new Map(), rows = [];
+  for (const { taskId, reentryIds } of state.progress) {
+    if (!Array.isArray(reentryIds)) return null;
+    if (!tasks.has(taskId)) tasks.set(taskId, /* @__PURE__ */ new Set());
+    for (const id2 of reentryIds) tasks.get(taskId).add(id2);
+  }
+  for (const [i, [taskId, ids2]] of [...tasks].entries()) {
+    for (const [j, id2] of [...ids2].entries()) {
+      const origin = jobs.get(id2);
+      const retries = state.jobs.filter((job) => job.taskId === taskId && job.reentryId === id2);
+      const reason = origin?.taskId === taskId ? reasonFor(state, jobs, origin, retries, facts2) : null;
+      rows.push({ taskId: "t" + (i + 1), reentryId: "r" + (i + 1) + "_" + (j + 1), reason });
+    }
+  }
+  if (!rows.length && state.jobs.some((j) => j.taskId !== "global" && j.reentryId)) return null;
+  return rows;
+}
+function firstPass(state) {
+  let numerator = 0, denominator = 0;
+  for (const { id: id2 } of state.slices) {
+    const attempts = state.jobs.filter((j) => j.taskId === id2 && j.state !== "absent" && !j.refuted);
+    const first = attempts.find((j) => j.routingKey === "GREEN");
+    if (first?.valid && first.proof && !first.attempt) {
+      numerator++;
+      denominator++;
+    } else if (attempts.some((j) => j.reentryId || j.processed && j.diagnostic)) denominator++;
+  }
+  const pending = state.slices.length - denominator;
+  return { ...measure(
+    denominator ? numerator / denominator : null,
+    "ratio",
+    "jobs",
+    !denominator ? "pending" : pending ? "partial" : "complete"
+  ), numerator, denominator, pending };
+}
+function recovery(history3, failures, jobs) {
+  const { confirmed, reliable, window } = history3;
+  const restored = /* @__PURE__ */ new Map();
+  for (const f of confirmed) {
+    if (f.type !== "restore" || !f.incidentId || restored.has(f.incidentId)) continue;
+    const job = jobs.get(f.assignmentId);
+    if (f.assignmentId && (!job?.valid || job.refuted || job.revision !== f.revision)) continue;
+    restored.set(f.incidentId, f.at);
+  }
+  const incidents = [], seen = /* @__PURE__ */ new Set();
+  for (const { at: failed, incidentId } of failures) {
+    if (!incidentId || seen.has(incidentId)) continue;
+    seen.add(incidentId);
+    const end = restored.get(incidentId);
+    const valid = reliable && Date.parse(failed) >= Date.parse(window.started) && Date.parse(failed) <= Date.parse(window.cutoff);
+    const closed = valid && Date.parse(end) >= Date.parse(failed) && Date.parse(end) <= Date.parse(window.cutoff);
+    incidents.push({
+      failed,
+      restored: closed ? end : null,
+      recoveryMs: time(
+        closed ? Date.parse(end) - Date.parse(failed) : null,
+        !valid || end && !closed ? "unknown" : closed ? "complete" : "pending"
+      )
+    });
+  }
+  const none = window.finished && reliable && !failures.length && !history3.withdrawn.size && [...jobs.values()].every((j) => j.valid && !j.refuted);
+  const recoveryMs = incidents.length === 1 ? incidents[0].recoveryMs : time(null, none ? "na" : incidents.length ? "partial" : "unknown");
+  return { incidents, recoveryMs };
+}
+function costOf(jobs) {
+  const seen = /* @__PURE__ */ new Set();
+  let total = 0, currency;
+  for (const job of jobs) {
+    if (job.state === "absent") continue;
+    const cost2 = job.observed?.usage?.cost;
+    if (!usable(job) || seen.has(job.executionId) || !Number.isFinite(cost2?.amount) || cost2.amount < 0 || cost2.coverage !== "complete" || !cost2.source || typeof cost2.currency !== "string" || !/^[A-Z]{3}$/.test(cost2.currency) || currency && currency !== cost2.currency)
+      return measure(null, "currency", "usage");
+    currency = cost2.currency;
+    total += cost2.amount;
+    seen.add(job.executionId);
+  }
+  return measure(currency && Number.isFinite(total) ? total : null, currency ?? "currency", "usage");
+}
+function situation(view2, facts2) {
+  if (view2.nextAction === "done") return "delivered";
+  if (facts2.some((f) => f.type === "interrupt")) return "interrupted";
+  if (["blocked", "request", "retry-absent"].includes(view2.nextAction)) return "blocked";
+  if (view2.phase === "promotion" && view2.pending.some((p) => p.kind === "file") && !view2.pending.some((p) => p.kind === "attempt")) return "waiting_decision";
+  return view2.nextAction === "wave resume" ? "waiting_execution" : "waiting_decision";
+}
+var synthetic = /* @__PURE__ */ Symbol("synthetic");
+function factoryReport(snapshot, transitions, view2) {
+  const state = snapshot.value;
+  const historyAtTip = history2(snapshot, transitions, view2);
+  const { confirmed, window } = historyAtTip;
+  const jobs = new Map(state.jobs.map((job) => [job.assignmentId, job]));
+  const failures = confirmed.filter((f) => f.type === "failure" && !f.confirmation && !jobs.get(f.assignmentId)?.refuted);
+  if (state.finished) {
+    for (const wave of state.waves) {
+      if (wave.conflict) failures.push({ incidentId: "integration-" + wave.id, at: state.finished });
+    }
+  }
+  const { incidents, recoveryMs } = recovery(historyAtTip, failures, jobs);
+  const rework = corrections(state, jobs, historyAtTip.facts);
+  const interventions = confirmed.filter((f) => f.type === "decision" && f.unplanned === true && !["accept", "promote"].includes(f.action));
+  const metrics2 = {
+    ...durations(historyAtTip, jobs),
+    firstPass: firstPass(state),
+    rework: measure(
+      rework?.length ?? null,
+      "pairs",
+      "progress",
+      rework?.some((row) => !row.reason) ? "partial" : void 0
+    ),
+    interventions: measure(interventions.length || null, "decisions", "transitions"),
+    deliveryMs: measure(null, "ms", "external"),
+    defects: measure(null, "defects", "external"),
+    recoveryMs,
+    cost: costOf(state.jobs)
+  };
+  const { runId, generation, phase, nextAction } = view2;
+  const pending = view2.pending.map(({ kind, id: id2, reason }) => ({ kind, id: id2, reason }));
+  const report = {
+    version: 1,
+    runId,
+    generation,
+    kind: state.routing.kind ?? null,
+    phase,
+    status: situation(view2, state.transition.facts),
+    pending,
+    nextAction,
+    window,
+    metrics: metrics2,
+    rework,
+    incidents
+  };
+  return Object.defineProperty(report, synthetic, { value: state.routing.dataClass === "synthetic" });
+}
+function remainingSample(cycle, phase, integrated2) {
+  const { value: s, version: generation, transitions } = cycle;
+  if (s.phase !== "closed" || !hash(s.delivery?.revision) || !s.finished || s.refutation || s.pending.length || s.slices.some((row) => row.state !== "integrated") || s.jobs.some((j) => j.refuted || j.executionProof?.invalidated || ["active", "unknown", "intent"].includes(j.state))) return;
+  const { confirmed, withdrawn, window, reliable } = history2(
+    cycle,
+    transitions,
+    { runId: s.runId, phase: s.phase, generation }
+  );
+  if (!reliable || withdrawn.size || window.finished !== s.finished) return;
+  const entry = confirmed.find((f) => f.type === "phase" && f.phase === phase && f.integrated === integrated2);
+  const start = Date.parse(entry?.at), end = Date.parse(window.finished);
+  if (Date.parse(window.started) <= start && start <= end) return end - start;
+}
+function estimateRemaining({ value: current }, cycles) {
+  const r = current.routing;
+  if (current.finished || current.refutation || !current.root || !r.risk || !r.parallelism?.workspace || r.version !== 3 || r.rule !== 2 || r.kind !== "real" || !r.dataClass || r.dataClass === "synthetic") return;
+  const integrated2 = current.slices.filter((row) => row.state === "integrated").length;
+  const samples = /* @__PURE__ */ new Map();
+  for (const cycle of cycles ?? []) {
+    const s = cycle?.value, route = s?.routing;
+    if (!s?.runId || s.runId === current.runId || s.root !== current.root || !same6(s.rootId, current.rootId) || route?.version !== r.version || route.kind !== "real" || !route.dataClass || route.dataClass === "synthetic" || route.rule !== r.rule || route.risk !== r.risk || route.parallelism?.workspace !== r.parallelism.workspace || s.slices?.length !== current.slices.length) continue;
+    let ms;
+    try {
+      ms = remainingSample(cycle, current.phase, integrated2);
+    } catch {
+      ms = void 0;
+    }
+    if (samples.has(s.runId) && samples.get(s.runId) !== ms) ms = void 0;
+    samples.set(s.runId, ms);
+  }
+  const times = [...samples.values()].filter(Number.isFinite).sort((a, b) => a - b);
+  const count = times.length;
+  if (count < 5) return;
+  const medianMs = (times[Math.floor((count - 1) / 2)] + times[Math.floor(count / 2)]) / 2;
+  return { medianMs, minMs: times[0], maxMs: times.at(-1), count };
+}
+
+// core/monitor-history.mjs
+function fail2(code = "INVALID") {
+  throw Object.assign(new Error(code), { code });
+}
+var natural = (n) => Number.isSafeInteger(n) && n >= 0;
+var iso = (ms) => new Date(ms).toISOString();
+var time2 = (s) => typeof s === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(s) && Number.isFinite(Date.parse(s)) && iso(Date.parse(s)).slice(0, 19) === s.slice(0, 19) ? s : null;
+var phases = /* @__PURE__ */ new Set(["preparation", "implementation", "integration", "review", "validation", "promotion", "closed"]);
+var pauses = /* @__PURE__ */ new Set(["operational", "human"]);
+var byPoint = (a, b) => a.generation - b.generation || a.position - b.position;
+var usable2 = (j) => j?.executionId && !j.refuted && !j.executionProof?.invalidated;
+function alias(i) {
+  let key = "";
+  do {
+    key = String.fromCharCode(65 + i % 26) + key;
+    i = Math.floor(i / 26) - 1;
+  } while (i >= 0);
+  return key;
+}
+function prefix(cut, g) {
+  if (cut?.coverage === "legacy") fail2("INCOMPATIBLE");
+  const tip = cut?.snapshot?.version;
+  if (cut?.coverage !== "full" || !natural(tip) || !tip || !cut.edition || !Array.isArray(cut.frames) || !Array.isArray(cut.transitions) || cut.frames.length !== tip || cut.transitions.length !== tip) fail2();
+  if (!natural(g) || !g || g > tip) fail2("MISSING");
+  const snapshot = cut.frames[g - 1];
+  if (g === tip && !same7(snapshot, cut.snapshot)) fail2();
+  const transitions = cut.transitions.slice(0, g);
+  const state = snapshot?.value;
+  if (!state?.routing || !Array.isArray(state.routing.graph)) fail2();
+  for (let i = 0; i < g; i++) {
+    const frame = cut.frames[i], s = frame?.value, t = transitions[i];
+    if (frame?.version !== i + 1 || s?.generation !== i + 1 || t?.generation !== i + 1 || !Array.isArray(t.facts) || !same7(s.transition, t) || s.routing?.version !== 3 || s.routing.rule !== 2 || s.runId !== state.runId || s.routing.digest !== state.routing.digest || !same7(s.rootId, state.rootId) || s.root !== state.root) fail2();
+  }
+  try {
+    const report = factoryReport(snapshot, transitions, reportView(snapshot));
+    return { snapshot, transitions, report, state };
+  } catch {
+    fail2();
+  }
+}
+function factType(f) {
+  switch (f.type) {
+    case "open":
+    case "phase":
+    case "finish":
+    case "refute":
+    case "decision":
+    case "wait":
+    case "resume":
+      return f.type;
+    case "failure":
+      return f.confirmation ? "attempt" : "failure";
+    case "restore":
+      return "resolved";
+    case "active":
+    case "gap":
+    case "end":
+      return "attempt";
+    default:
+      return "unknown";
+  }
+}
+function reasonFor2(f) {
+  switch (f.type) {
+    case "failure":
+      switch (f.classification?.cause) {
+        case "absent":
+          return "absence";
+        case "conflict":
+          return "conflict";
+        case "assertion":
+        case "invalid_test":
+          return "proof";
+        case "tool":
+          return "resource";
+        default:
+          return "uncertain";
+      }
+    case "gap":
+    case "interrupt":
+      return "gap";
+    case "refute":
+      return "conflict";
+    case "restore":
+      return "correction";
+    default:
+      return null;
+  }
+}
+function event(point, at, type, owner, reason = null, related = null) {
+  return { point, at: time2(at), type, slice: owner?.slice ?? null, job: owner?.job ?? null, reason, related };
+}
+function nativeFacts(index, row) {
+  const { jobs, seen, ids: ids2, incidents, failures, withdrawn, emit, facts: facts2, gaps } = index;
+  for (const [position, f] of row.facts.entries()) {
+    const key = JSON.stringify([f.type, f.id]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const point = { generation: row.generation, position };
+    const owner = jobs.get(f.assignmentId);
+    const type = factType(f);
+    let related = null;
+    if (f.type === "failure") {
+      if (f.confirmation) related = failures.get(f.assignmentId)?.point ?? null;
+      else failures.set(f.assignmentId, { point, f });
+      incidents.set(f.incidentId, failures.get(f.assignmentId));
+    } else if (f.type === "restore") {
+      const incident = incidents.get(f.incidentId);
+      const job = owner?.value;
+      if (!incident || !job?.valid || job.revision !== f.revision || job.refuted || withdrawn.has(incident.f.id) || withdrawn.has(f.id) || withdrawn.has(f.incidentId) || !index.report.incidents.some((i) => i.failed === incident.f.at && i.restored === f.at)) {
+        gaps.add("gap");
+        continue;
+      }
+      if (incident.restored) continue;
+      incident.restored = point;
+      related = incident.point;
+    } else if (f.type === "refute") {
+      related = ids2.get(f.refId) ?? null;
+      gaps.add("gap");
+    } else if (f.type === "wait") {
+      if (!pauses.has(f.kind) || index.waits.has(f.waitId)) gaps.add("gap");
+      index.waits.set(f.waitId, { point, kind: f.kind });
+    } else if (f.type === "resume") {
+      const start = index.waits.get(f.waitId);
+      if (start && start.kind === f.kind) related = start.point;
+      else gaps.add("gap");
+      index.waits.delete(f.waitId);
+    }
+    if (!time2(f.at) || f.type === "gap" || type === "unknown") gaps.add("gap");
+    const e = event(point, f.at, type, pauses.has(f.kind) ? null : owner, reasonFor2(f), related);
+    emit(e);
+    facts2.push({ f, point });
+    ids2.set(f.id, point);
+    if (owner) owner.last = point;
+    if (type === "decision" && !withdrawn.has(f.id)) {
+      index.decisions.push(point);
+      if (f.id === index.receiptId) index.receipt = point;
+    }
+  }
+}
+function monitorRowPoints(row, state) {
+  const start = row.facts.length;
+  const slices = start + 2 * state.waves.length;
+  const point = (position) => ({ generation: row.generation, position });
+  return {
+    wave: (i, integrated2 = false) => point(start + 2 * i + Number(integrated2)),
+    slice: (i) => point(slices + i),
+    job: (i) => point(slices + state.slices.length + i)
+  };
+}
+function waveMarks(index, s, row, defect, points) {
+  const { waves, emit, gaps } = index;
+  if (s.waves.length < waves.length) fail2();
+  let release = null;
+  for (const [i, w] of s.waves.entries()) {
+    const wave = "W" + (i + 1);
+    let record2 = waves[i];
+    if (!record2) {
+      if (waves.some((r) => r.id === w.id)) fail2();
+      const point = points.wave(i);
+      const window2 = {
+        wave,
+        from: defect ? null : row.at,
+        to: null,
+        selected: point,
+        integrated: null,
+        coverage: "partial",
+        gaps: []
+      };
+      record2 = { id: w.id, ids: w.ids, window: window2 };
+      waves.push(record2);
+      emit({ ...event(point, window2.from, "waveSelected"), wave });
+    }
+    const { window } = record2;
+    if (w.id !== record2.id || !same7(w.ids, record2.ids) || window.integrated && !w.integrated) fail2();
+    if (window.integrated) continue;
+    if (defect && !window.gaps.includes(defect)) window.gaps.push(defect);
+    if (!w.integrated) continue;
+    const integrated2 = points.wave(i, true);
+    window.integrated = integrated2;
+    if (!w.proof?.revision || w.proof.revision !== s.current?.digest || w.conflict || !w.ids.every((id2) => s.slices.some((r) => r.id === id2 && r.state === "integrated"))) {
+      if (!window.gaps.includes("gap")) window.gaps.push("gap");
+      gaps.add("gap");
+    }
+    if (!window.gaps.length) {
+      window.to = row.at;
+      window.coverage = "full";
+      release = integrated2;
+    }
+    emit({ ...event(integrated2, window.to, "waveIntegrated", null, null, window.selected), wave });
+  }
+  return release;
+}
+function changes2(index, s, prior, row, defect) {
+  const { jobs, emit, slices, waiting, intervals: intervals2, gaps } = index;
+  const points = monitorRowPoints(row, s);
+  const release = waveMarks(index, s, row, defect, points);
+  function add(point, type, owner, reason, related) {
+    emit(event(point, row.at, type, owner, reason, related));
+    return point;
+  }
+  const done = new Set(s.slices.filter((r) => r.state === "integrated").map((r) => r.id));
+  for (const [i, spec] of s.routing.graph.entries()) {
+    const current = s.slices[i], old = prior?.slices[i];
+    const slice = slices.get(spec.id);
+    if (!slice || current?.id !== spec.id) fail2();
+    const held = spec.dependsOn.some((id2) => !done.has(id2));
+    const start = waiting.get(slice);
+    const entered = current.state === "integrated" && old?.state !== "integrated";
+    const stale = old?.state === "integrated" && !done.has(spec.id);
+    const point = points.slice(i);
+    if (entered) add(point, "integration", { slice }, old?.state === "stale" ? "revalidation" : null, release);
+    else if (stale) add(point, "refute", { slice }, "revalidation");
+    else if (held !== !!start) add(point, "phase", { slice }, "dependency", start?.point);
+    else if (old && (current.state !== old.state || current.reason !== old.reason)) add(point, "phase", { slice }, null);
+    if (held && !start) waiting.set(slice, { point, at: defect ? null : row.at, initial: !prior });
+    if (!held && start) {
+      waiting.delete(slice);
+      if (!release || !start.at) gaps.add("gap");
+      else intervals2.push({
+        kind: "dependency",
+        slice,
+        job: null,
+        from: start.point,
+        to: release,
+        start: start.at,
+        end: row.at,
+        initial: start.initial
+      });
+    }
+  }
+  for (const [i, j] of s.jobs.entries()) {
+    const owner = jobs.get(j.assignmentId), old = prior?.jobs[i];
+    if (!owner || owner.job !== "J" + (i + 1)) fail2();
+    const previous = jobs.get(j.previousAssignmentId ?? j.reentryId);
+    if (!old && previous) {
+      const link = index.failures.get(previous.value.assignmentId)?.point ?? previous.last;
+      owner.reentry = owner.last = add(points.job(i), "reentry", owner, j.reentryId ? "correction" : "uncertain", link);
+    } else if (j.revalidated && !old?.revalidated) {
+      owner.last = add(points.job(i), "integration", owner, "revalidation", owner.last);
+    } else if (j.stale && !old?.stale) {
+      owner.last = add(points.job(i), "refute", owner, "revalidation", owner.last);
+    } else if ((!old || j.state !== old.state || j.valid !== old.valid) && owner.last?.generation !== row.generation) {
+      owner.last = add(points.job(i), "attempt", owner, j.state === "absent" ? "absence" : null, owner.last);
+    }
+  }
+}
+function buildIndex(cut, g, emit = () => {
+}) {
+  const data = prefix(cut, g);
+  const { state, transitions } = data;
+  const slices = new Map(state.routing.graph.map(({ id: id2 }, i) => [id2, alias(i)]));
+  const jobs = new Map(state.jobs.map((value, i) => [
+    value.assignmentId,
+    { value, job: "J" + (i + 1), slice: slices.get(value.sliceId) ?? null }
+  ]));
+  const withdrawn = /* @__PURE__ */ new Set();
+  for (const t of transitions) {
+    for (const f of t.facts) if (f.type === "refute") withdrawn.add(f.refId);
+  }
+  const index = {
+    ...data,
+    slices,
+    jobs,
+    withdrawn,
+    emit,
+    facts: [],
+    waves: [],
+    intervals: [],
+    decisions: [],
+    receiptId: state.delivery ? digest(state.delivery) : null,
+    receipt: null,
+    gaps: /* @__PURE__ */ new Set(),
+    seen: /* @__PURE__ */ new Set(),
+    ids: /* @__PURE__ */ new Map(),
+    incidents: /* @__PURE__ */ new Map(),
+    failures: /* @__PURE__ */ new Map(),
+    waiting: /* @__PURE__ */ new Map(),
+    waits: /* @__PURE__ */ new Map()
+  };
+  let prior, clock = -Infinity;
+  for (const row of transitions) {
+    const s = cut.frames[row.generation - 1].value;
+    const at = Date.parse(time2(row.at));
+    const defect = !Number.isFinite(at) ? "gap" : at < clock ? "clock" : null;
+    if (defect) index.gaps.add(defect);
+    else clock = at;
+    nativeFacts(index, row);
+    const refuted = row.facts.some((f) => (f.type === "phase" || f.type === "open") && withdrawn.has(f.id));
+    changes2(index, s, prior, row, refuted ? "gap" : defect);
+    prior = s;
+  }
+  for (const [slice, start] of index.waiting) {
+    index.intervals.push({
+      kind: "dependency",
+      slice,
+      job: null,
+      from: start.point,
+      to: null,
+      start: start.at,
+      end: null,
+      initial: start.initial
+    });
+  }
+  for (const { f, restored } of index.failures.values()) {
+    if (!restored && !withdrawn.has(f.id) && (state.finished || state.jobs.some((j) => j.valid && j.previousAssignmentId === f.assignmentId))) index.gaps.add("gap");
+  }
+  return index;
+}
+function monitorHistory(cut, { after, through, limit, offset, filters = {} }) {
+  if (!natural(after) || after > through || !natural(offset) || !natural(limit) || !limit || limit > 50) fail2();
+  const events = [];
+  let skipped = 0, nextOffset = null;
+  const index = buildIndex(cut, through, (e) => {
+    const g = e.point.generation;
+    if (g <= after || nextOffset !== null) return;
+    const phase = cut.frames[g - 1].value.phase;
+    if (filters.phase !== void 0 && filters.phase !== (phases.has(phase) ? phase : "unknown") || filters.slice !== void 0 && filters.slice !== e.slice || filters.job !== void 0 && filters.job !== e.job || filters.incident !== void 0 && filters.incident !== e.reason) return;
+    if (skipped++ < offset) return;
+    if (events.length === limit) nextOffset = offset + limit;
+    else events.push(e);
+  });
+  return { events, nextOffset, coverage: index.gaps.size ? "partial" : "full" };
+}
+function findWave(index, wave) {
+  if (typeof wave !== "string" || !/^W[1-9]\d*$/.test(wave)) fail2("MISSING");
+  const record2 = index.waves[Number(wave.slice(1)) - 1];
+  if (record2?.window.wave !== wave) fail2("MISSING");
+  return record2.window;
+}
+function monitorWaveWindow(cut, generation, wave) {
+  return findWave(buildIndex(cut, generation), wave);
+}
+function collectIntervals(index) {
+  const { facts: facts2, withdrawn, report, intervals: intervals2, jobs, gaps } = index;
+  const { started, finished, cutoff } = report.window;
+  const lo = Date.parse(started), hi = Date.parse(finished ?? cutoff);
+  const running = /* @__PURE__ */ new Map(), waiting = /* @__PURE__ */ new Map();
+  function record2(kind, owner, start, end, partial = false) {
+    const a = Date.parse(start.f.at), b = end ? Date.parse(end.f.at) : hi;
+    if (!time2(start.f.at) || end && !time2(end.f.at) || !(lo <= a && a <= b && b <= hi)) {
+      gaps.add(a > b ? "clock" : "gap");
+      return;
+    }
+    if (end && a === b) return;
+    intervals2.push({
+      kind,
+      slice: owner?.slice ?? null,
+      job: owner?.job ?? null,
+      partial,
+      start: start.f.at,
+      end: end?.f.at ?? null,
+      from: start.point,
+      to: end?.point ?? null
+    });
+  }
+  function close(id2, end) {
+    const span = running.get(id2);
+    running.delete(id2);
+    if (!span) return gaps.add("gap");
+    const owner = jobs.get(id2);
+    if (end && span.executor) record2("execution", owner, span.first, end);
+    else {
+      gaps.add("gap");
+      record2("execution", owner, span.first, span.last, true);
+    }
+  }
+  for (const entry of facts2) {
+    const { f, point } = entry;
+    const { type, assignmentId: id2, kind, waitId } = f;
+    const removed = withdrawn.has(f.id);
+    if (type === "wait" || type === "resume") {
+      const prior = waiting.get(waitId);
+      waiting.delete(waitId);
+      if (removed || !pauses.has(kind)) gaps.add("gap");
+      else if (type === "wait" && !prior) waiting.set(waitId, entry);
+      else if (type === "resume" && prior?.f.kind === kind) {
+        const row = index.transitions[point.generation - 1];
+        const promotion = finished && kind === "human" && row.at === f.at && row.facts.some((item) => item.type === "finish") && Date.parse(f.at) > hi;
+        record2(kind, null, prior, promotion ? { point, f: { at: finished } } : entry);
+      } else gaps.add("gap");
+      continue;
+    }
+    if (!["active", "gap", "end"].includes(type)) continue;
+    const job = jobs.get(id2)?.value, span = running.get(id2);
+    const at = Date.parse(f.at);
+    if (removed || type === "gap" || !usable2(job) || job.revision !== f.revision || !(at >= lo && at <= hi) || span && at < Date.parse(span.last.f.at)) {
+      close(id2);
+      continue;
+    }
+    const executor = f.source === "executor";
+    if (type === "end") close(id2, executor ? entry : null);
+    else if (!span || executor && !span.executor) {
+      if (span) close(id2);
+      running.set(id2, { executor, first: entry, last: entry });
+    } else span.last = entry;
+  }
+  for (const [id2, span] of running) {
+    close(id2);
+    if (jobs.get(id2)?.value.state === "active") record2("execution", jobs.get(id2), span.last, null, true);
+  }
+  for (const item of waiting.values()) record2(item.f.kind, null, item, null);
+  for (const { f, point, restored } of index.failures.values()) {
+    const owner = jobs.get(f.assignmentId);
+    if (withdrawn.has(f.id) || owner?.value.refuted || owner?.value.executionProof?.invalidated) continue;
+    const end = restored && {
+      point: restored,
+      f: index.transitions[restored.generation - 1].facts[restored.position]
+    };
+    record2("correction", owner, { f, point }, end);
+  }
+}
+function bounds(index, selector2) {
+  const { window, metrics: metrics2 } = index.report;
+  let from = Date.parse(window.started), to = Date.parse(window.finished ?? window.cutoff);
+  let wave;
+  if (selector2 !== void 0) {
+    if (!selector2 || typeof selector2 !== "object" || Array.isArray(selector2)) fail2();
+    const keys = Object.keys(selector2);
+    if (keys.length === 1 && keys[0] === "wave" && typeof selector2.wave === "string" && /^W[1-9]\d*$/.test(selector2.wave)) {
+      wave = findWave(index, selector2.wave);
+      from = Date.parse(wave.from);
+      if (wave.integrated || wave.gaps.length) to = Date.parse(wave.to);
+    } else if (keys.length === 2 && keys.includes("from") && keys.includes("to") && time2(selector2.from) && time2(selector2.to) && Date.parse(selector2.from) < Date.parse(selector2.to)) {
+      from = Math.max(from, Date.parse(selector2.from));
+      to = Math.min(to, Date.parse(selector2.to));
+    } else fail2();
+  }
+  const complete = !wave || !!wave.to;
+  const reliable = metrics2.observedMs.value !== null && from <= to;
+  return { from, to, wave, complete, reliable };
+}
+function clip(span, from, to, stop) {
+  const a = Date.parse(span.start), b = span.end ? Date.parse(span.end) : Infinity;
+  const left = Math.max(a, from), right = Math.min(b, to);
+  const justOpened = span.end === null && a === to && to === stop && from <= a;
+  if (!(left < right) && !justOpened) return null;
+  const leftClipped = a < from || !!span.initial;
+  const rightClipped = (span.end === null ? stop : b) > to;
+  const partial = !span.end || span.partial || leftClipped || rightClipped;
+  const observed = span.kind !== "execution" || span.end !== null;
+  return {
+    kind: span.kind,
+    slice: span.slice,
+    job: span.job,
+    start: iso(left),
+    end: span.end ? iso(right) : null,
+    from: span.from,
+    to: span.to,
+    ms: observed && right > left ? right - left : null,
+    leftClipped,
+    rightClipped,
+    coverage: partial ? "partial" : "full"
+  };
+}
+function activeTotals(spans) {
+  let union = 0, effort = 0, end = -Infinity;
+  for (const span of spans) {
+    if (span.kind !== "execution") continue;
+    const next = Date.parse(span.end);
+    union += Math.max(0, next - Math.max(end, Date.parse(span.start)));
+    end = Math.max(end, next);
+    effort += span.ms;
+  }
+  return { union, effort };
+}
+function timing(index, selector2) {
+  const { from, to, wave, complete, reliable } = bounds(index, selector2);
+  const { metrics: metrics2 } = index.report;
+  const gaps = new Set(index.gaps), spans = [], open = [];
+  if (!reliable && !gaps.size) gaps.add("gap");
+  if (reliable) {
+    const { finished, cutoff } = index.report.window;
+    const stop = Date.parse(finished ?? cutoff);
+    for (const span of index.intervals) {
+      if (!complete && span.end !== null) continue;
+      const part = clip(span, from, to, stop);
+      if (part) (part.end ? spans : open).push(part);
+    }
+  }
+  spans.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || byPoint(a.from, b.from));
+  open.sort((a, b) => b.ms - a.ms || byPoint(a.from, b.from));
+  const best = /* @__PURE__ */ new Map();
+  for (const span of spans) {
+    if (span.kind === "execution") continue;
+    const previous = best.get(span.kind);
+    if (!previous || span.ms > previous.ms || span.ms === previous.ms && byPoint(span.from, previous.from) < 0) best.set(span.kind, span);
+  }
+  const longest = [...best.values()].sort((a, b) => b.ms - a.ms || byPoint(a.from, b.from));
+  const elapsedMs = reliable && complete ? to - from : null;
+  let unionMs = null, effortMs = null;
+  if (elapsedMs !== null) {
+    if (selector2 === void 0) {
+      unionMs = metrics2.activeMs.value;
+      effortMs = metrics2.effortMs.value;
+    } else {
+      const { union, effort } = activeTotals(spans);
+      if (union || spans.some((s) => pauses.has(s.kind)) || !elapsedMs) {
+        unionMs = union;
+        effortMs = effort;
+      }
+    }
+  }
+  const partial = gaps.size || open.length || spans.some((s) => s.coverage !== "full") || (selector2 === void 0 ? metrics2.activeMs.coverage !== "complete" : unionMs !== elapsedMs) || wave?.coverage === "partial";
+  return {
+    spans,
+    elapsedMs,
+    unionMs,
+    effortMs,
+    longest,
+    open,
+    coverage: !reliable ? "unknown" : partial ? "partial" : "full",
+    gaps: [...gaps]
+  };
+}
+function monitorTiming(cut, generation, selector2) {
+  const index = buildIndex(cut, generation);
+  collectIntervals(index);
+  return timing(index, selector2);
+}
+function correctionPairs(index) {
+  const { report, state, jobs } = index;
+  const pairs = [];
+  const tasks = /* @__PURE__ */ new Map();
+  for (const { taskId, reentryIds } of state.progress ?? []) {
+    if (!tasks.has(taskId)) tasks.set(taskId, /* @__PURE__ */ new Set());
+    for (const id2 of reentryIds ?? []) tasks.get(taskId).add(id2);
+  }
+  const reasons = new Map(report.rework?.map((r) => [r.reentryId, r.reason]));
+  for (const [i, [taskId, ids2]] of [...tasks].entries()) {
+    for (const [j, id2] of [...ids2].entries()) {
+      const before = jobs.get(id2);
+      const after = state.jobs.find((job) => job.taskId === taskId && job.reentryId === id2);
+      const retry = jobs.get(after?.assignmentId);
+      if (!before || before.value.taskId !== taskId || !retry?.reentry || before === retry) {
+        index.gaps.add("gap");
+        continue;
+      }
+      const cause = reasons.get("r" + (i + 1) + "_" + (j + 1));
+      const reason = cause === "tool" ? "resource" : cause === "transient" ? "uncertain" : cause === "assertion" || cause === "invalid_test" ? "correction" : null;
+      pairs.push({ before: before.job, after: retry.job, reason, point: retry.reentry });
+    }
+  }
+  return pairs;
+}
+function monitorBalance(cut, generation, selector2) {
+  const index = buildIndex(cut, generation);
+  if (!index.state.finished) {
+    bounds(index, selector2);
+    return null;
+  }
+  const delivered = index.report.status === "delivered";
+  if (delivered && !index.receipt) fail2();
+  collectIntervals(index);
+  const selected = timing(index, selector2);
+  const records = selector2 === void 0 ? index.waves : index.waves.filter((r) => r.window.wave === selector2.wave);
+  const waves = records.map(({ window }) => {
+    const { longest: longest2, open, coverage } = selector2 ? selected : timing(index, { wave: window.wave });
+    return { window, longest: longest2, open, coverage };
+  });
+  const corrections2 = correctionPairs(index);
+  const { longest } = selected;
+  const question = longest.some((s) => s.kind === "dependency") ? "dependency" : corrections2.length ? "correction" : longest.length ? "wait" : "coverage";
+  const partial = index.gaps.size || corrections2.some((c) => !c.reason) || waves.some((r) => r.coverage !== "full") || !index.report.rework;
+  return {
+    waves,
+    outcome: delivered ? "delivered" : "adverse",
+    receipt: delivered ? index.receipt : null,
+    decisions: index.decisions,
+    corrections: corrections2,
+    longest,
+    question,
+    coverage: partial && selected.coverage === "full" ? "partial" : selected.coverage
+  };
+}
+function monitorEstimate(cut, cycles, mode) {
+  if (mode !== "live" || cut?.coverage !== "full" || !Array.isArray(cycles)) return null;
+  const { snapshot, state } = prefix(cut, cut.snapshot.version);
+  if (state.finished || state.refutation || state.routing.kind !== "real" || state.routing.dataClass === "synthetic") return null;
+  const samples = [];
+  for (const cycle of cycles) {
+    if (cycle?.coverage !== "full") continue;
+    try {
+      const sample = prefix(cycle, cycle.snapshot.version);
+      samples.push({ ...sample.snapshot, transitions: sample.transitions });
+    } catch {
+    }
+  }
+  return estimateRemaining(snapshot, samples) ?? null;
+}
+
+// core/monitor.mjs
+var phases2 = ["preparation", "implementation", "integration", "review", "validation", "promotion", "closed"];
 var localStages = ["RED", "accept", "GREEN", "integration"];
 var stages2 = [
   "draft",
@@ -2512,11 +3472,11 @@ var verbs = new Map([
   ["retry-absent", "retry"],
   ...["answer", "accept", "promote", "request", "blocked", "done"].map((v) => [v, v])
 ]);
-function fail2(code = "INVALID") {
+function fail3(code = "INVALID") {
   throw Object.assign(new Error(code), { code });
 }
 function check(ok) {
-  if (!ok) fail2();
+  if (!ok) fail3();
 }
 var known = (list2, value) => list2.includes(value) ? value : "unknown";
 var kindOf = (state) => known(["real", "drill"], state.routing?.kind);
@@ -2532,7 +3492,7 @@ function topology(rows, identity2 = rows) {
   const saved = indexes.get(identity2);
   if (saved && saved.size === rows.length && rows.every((r, i) => {
     const node = saved.get(r.key);
-    return node?.order === i && same6(node.parents, r.dependsOn);
+    return node?.order === i && same8(node.parents, r.dependsOn);
   })) return saved;
   const nodes = new Map(rows.map(({ key, dependsOn }, order) => {
     check(typeof key === "string" && /^[A-Z]{1,32}$/.test(key) && Array.isArray(dependsOn) && new Set(dependsOn).size === dependsOn.length);
@@ -2567,12 +3527,12 @@ function pendingBranch(nodes, rows, key) {
   return [...seen].filter((id2) => rows[nodes.get(id2).order].state !== "integrated").sort((a, b) => nodes.get(a).order - nodes.get(b).order);
 }
 function monitorImpact(frame, slice) {
-  if (frame?.summary?.coverage === "legacy") fail2("INCOMPATIBLE");
+  if (frame?.summary?.coverage === "legacy") fail3("INCOMPATIBLE");
   check(Array.isArray(frame?.slices));
   const rows = frame.slices;
   const nodes = topology(rows);
   const node = nodes.get(slice);
-  if (!node) fail2("MISSING");
+  if (!node) fail3("MISSING");
   return {
     predecessors: [...node.ordered],
     successors: [...node.children],
@@ -2594,7 +3554,7 @@ function plan(state, opening) {
   };
   const rows = graph.map((s) => ({ key: keyOf(s.id), dependsOn: s.dependsOn.map(keyOf) }));
   const original = opening.routing.graph;
-  check(graph.length === original.length && graph.every((s, i) => s.id === original[i].id && same6(s.dependsOn, original[i].dependsOn)));
+  check(graph.length === original.length && graph.every((s, i) => s.id === original[i].id && same8(s.dependsOn, original[i].dependsOn)));
   const nodes = topology(rows, original);
   const eligible2 = new Set(eligibility.map((e) => JSON.stringify([e.assignment, e.sliceId])));
   const applicable = stages2.slice(route === "short" ? 3 : 0);
@@ -2603,43 +3563,50 @@ function plan(state, opening) {
     for (const id2 of localStages.includes(stage2) ? aliases.keys() : ["global"])
       check(eligible2.has(JSON.stringify([stage2, id2])));
   }
-  return { nodes, rows, keyOf, route: phases.slice(route === "short" ? 1 : 0), stages: applicable };
+  return { nodes, rows, keyOf, route: phases2.slice(route === "short" ? 1 : 0), stages: applicable };
 }
 function evidence2(cut, generation, state, gaps) {
   const selected = [], attempts = [], changes3 = [], facts2 = [];
-  const withdrawn = /* @__PURE__ */ new Set();
+  const withdrawn = /* @__PURE__ */ new Set(), seen = /* @__PURE__ */ new Set();
   let lastTime = null, prior;
   for (let i = 0; i < generation; i++) {
     const { version: version2, value } = cut.frames[i];
     const row = cut.transitions[i];
-    check(version2 === i + 1 && value.generation === version2 && row.generation === version2 && value.routing.version === 3 && value.routing.rule === 2 && value.routing.digest === state.routing.digest && same6(value.transition, row) && Array.isArray(row.facts) && value.slices.length === state.slices.length);
+    check(version2 === i + 1 && value.generation === version2 && row.generation === version2 && value.routing.version === 3 && value.routing.rule === 2 && value.routing.digest === state.routing.digest && same8(value.transition, row) && Array.isArray(row.facts) && value.slices.length === state.slices.length);
     const at = utc2(row.at);
     if (!at || lastTime && at < lastTime) gaps.add("clock");
     lastTime = at;
-    const point = (position) => ({ generation: version2, position });
+    const points = monitorRowPoints(row, value);
+    const native = /* @__PURE__ */ new Map();
     for (const [p, fact] of row.facts.entries()) {
-      facts2.push({ fact, point: point(p) });
+      const id2 = JSON.stringify([fact.type, fact.id]);
+      if (seen.has(id2)) continue;
+      seen.add(id2);
+      const point = { generation: version2, position: p };
+      facts2.push({ fact, point });
+      if (fact.assignmentId && fact.type !== "restore" && !native.has(fact.assignmentId))
+        native.set(fact.assignmentId, point);
       if (fact.type === "refute") withdrawn.add(fact.refId);
     }
-    const base = row.facts.length;
     check(value.waves.length >= selected.length && value.jobs.length >= attempts.length);
     for (const [w, wave] of value.waves.entries()) {
       const final = state.waves[w];
-      check(wave.id === final.id && same6(wave.ids, final.ids) && (!wave.integrated || final.integrated));
-      selected[w] ??= point(base + 2 * w);
+      check(wave.id === final.id && same8(wave.ids, final.ids) && (!wave.integrated || final.integrated));
+      selected[w] ??= points.wave(w);
     }
-    const start = base + 2 * value.waves.length;
     for (const [s, slice] of value.slices.entries()) {
       check(slice.id === state.slices[s].id);
       const old = prior?.slices[s];
-      if (!old || old.state !== slice.state || old.reason !== slice.reason)
-        changes3[s] = point(start + s);
+      if (!old) {
+        changes3[s] = slice.state === "integrated" || value.routing.graph[s].dependsOn.length ? points.slice(s) : null;
+      } else if (old.state !== slice.state || old.reason !== slice.reason) changes3[s] = points.slice(s);
     }
     for (let j = attempts.length; j < value.jobs.length; j++) {
       const job = value.jobs[j];
       check(job.assignmentId === state.jobs[j].assignmentId);
       const w = job.sliceId === "global" ? -1 : value.waves.findIndex((wave) => !wave.integrated && wave.ids.includes(job.sliceId));
-      attempts.push({ wave: w < 0 ? null : "W" + (w + 1), point: point(start + value.slices.length + j) });
+      const point = job.previousAssignmentId || job.reentryId ? points.job(j) : native.get(job.assignmentId) ?? points.job(j);
+      attempts.push({ wave: w < 0 ? null : "W" + (w + 1), point });
     }
     prior = value;
   }
@@ -2808,7 +3775,7 @@ function action(verb, reason = null, slice = null, point = null) {
   return { verb, role, slice, reason, point };
 }
 function summary(alias2, state, view2, slices, batch, nodes, marks, gaps) {
-  const phase = known(phases, view2.phase);
+  const phase = known(phases2, view2.phase);
   const verb = verbs.get(view2.nextAction) ?? "unknown";
   const outcome = state.delivery ? "delivered" : state.finished ? "adverse" : "open";
   if (phase === "unknown" || verb === "unknown") gaps.add("unknown");
@@ -2829,7 +3796,7 @@ function summary(alias2, state, view2, slices, batch, nodes, marks, gaps) {
   }
   if (verb === "request" && !reasons.some((a) => a.verb === verb)) {
     const target2 = slices.find((s) => s.reason === "correction");
-    reasons.push(action(verb, "correction", target2?.key ?? null, target2?.point ?? marks.phase));
+    reasons.push(action(verb, "correction", target2?.key ?? null, target2 ? target2.point : marks.phase));
   }
   const next = reasons.find((a) => a.verb === verb) ?? action(verb, verb === "blocked" ? "unknown" : null, null, marks.finish ?? marks.phase);
   const decision2 = reasons.some((a) => ["accept", "answer", "promote"].includes(a.verb));
@@ -2877,7 +3844,7 @@ function legacyFrame(snapshot, alias2) {
       alias: alias2,
       kind: routed ? kindOf(state) : "unknown",
       opened: null,
-      phase: known(phases, view2?.phase),
+      phase: known(phases2, view2?.phase),
       outcome,
       group,
       impact: null,
@@ -2906,14 +3873,14 @@ function project(cut, alias2, generation) {
   check(typeof alias2 === "string" && /^D[1-9][0-9]{0,30}$/.test(alias2));
   check(Number.isSafeInteger(tip) && tip > 0 && Array.isArray(frames) && Array.isArray(transitions));
   if (coverage === "legacy") {
-    check(frames.length === 1 && same6(frames[0], snapshot) && !transitions.length && cut.edition === null);
-    if (generation !== tip) fail2("MISSING");
+    check(frames.length === 1 && same8(frames[0], snapshot) && !transitions.length && cut.edition === null);
+    if (generation !== tip) fail3("MISSING");
     return legacyFrame(frames[0], alias2);
   }
   check(coverage === "full" && typeof cut.edition === "string" && cut.edition.length && frames.length === tip && transitions.length === tip);
-  if (!Number.isSafeInteger(generation) || generation < 1 || generation > tip) fail2("MISSING");
+  if (!Number.isSafeInteger(generation) || generation < 1 || generation > tip) fail3("MISSING");
   const selected = frames[generation - 1];
-  if (generation === tip) check(same6(selected, snapshot));
+  if (generation === tip) check(same8(selected, snapshot));
   const state = selected.value;
   const gaps = /* @__PURE__ */ new Set();
   const marks = evidence2(cut, generation, state, gaps);
@@ -2956,943 +3923,8 @@ function projectMonitor(cut, options) {
   try {
     return project(cut, options.alias, options.generation === void 0 ? cut.snapshot.version : options.generation);
   } catch (error) {
-    fail2(error?.code === "MISSING" ? "MISSING" : "INVALID");
+    fail3(error?.code === "MISSING" ? "MISSING" : "INVALID");
   }
-}
-
-// core/monitor-history.mjs
-import { isDeepStrictEqual as same8 } from "node:util";
-
-// core/factory-report.mjs
-import { isDeepStrictEqual as same7 } from "node:util";
-
-// core/summary.mjs
-init_execution_identity();
-
-// core/factory-report.mjs
-init_routing_schema();
-var measure = (value, unit, source, coverage = value == null ? "unknown" : "complete") => ({ value, unit, source, coverage });
-var time = (value, coverage) => measure(value, "ms", "transitions", coverage);
-var causes = /* @__PURE__ */ new Set(["assertion", "invalid_test", "transient", "tool"]);
-var usable = (job) => job?.executionId && !job.refuted && !job.executionProof?.invalidated;
-function history2({ version: version2, value }, transitions, view2) {
-  ensure(value.routing.rule === 2, "ROUTING_RUN_INELIGIBLE");
-  ensure(view2.runId === value.runId && view2.phase === value.phase && view2.generation === version2 && transitions.length === version2 && same7(transitions.at(-1), value.transition), "RECOVERY_REQUIRED");
-  const unique = /* @__PURE__ */ new Map(), withdrawn = /* @__PURE__ */ new Set();
-  let finishRow;
-  let previous = -Infinity, reliable = true;
-  for (const [i, row] of transitions.entries()) {
-    ensure(row.generation === i + 1, "RECOVERY_REQUIRED");
-    const at = Date.parse(row.at);
-    if (!(at >= previous)) reliable = false;
-    previous = at;
-    for (const fact of row.facts) {
-      const key = JSON.stringify([fact.type, fact.id]);
-      if (unique.has(key)) ensure(same7(unique.get(key), fact), "RECOVERY_REQUIRED");
-      else unique.set(key, fact);
-      if (fact.type === "finish") finishRow ??= row;
-      if (fact.type === "refute") withdrawn.add(fact.refId);
-    }
-  }
-  const facts2 = [...unique.values()];
-  const confirmed = facts2.filter((f) => !withdrawn.has(f.id));
-  const started = confirmed.find((f) => f.type === "open")?.at ?? null;
-  const cutoff = value.transition.at;
-  const finish = confirmed.find((f) => f.type === "finish")?.at;
-  const finished = finish && Date.parse(finish) <= previous && Date.parse(finish) >= Date.parse(started) ? finish : null;
-  reliable &&= Date.parse(started) <= previous && (!finish || !!finished);
-  const window = { started, cutoff, finished: reliable ? finished : null };
-  const promotionResume = window.finished && finishRow.facts.find((f) => f.type === "resume" && f.kind === "human" && f.at === finishRow.at);
-  return { facts: facts2, confirmed, withdrawn, window, reliable, promotionResume };
-}
-function intervals(history3, jobs, start, stop) {
-  const events = [], running = /* @__PURE__ */ new Map(), waiting = /* @__PURE__ */ new Map(), seen = /* @__PURE__ */ new Set();
-  let partial = false;
-  function add(kind, a, b) {
-    if (a < start || b > stop || !(a <= b)) {
-      partial = true;
-      return;
-    }
-    if (a === b) return;
-    events.push({ at: a, kind, delta: 1 }, { at: b, kind, delta: -1 });
-  }
-  function close(id2, end) {
-    const span = running.get(id2);
-    running.delete(id2);
-    if (span?.executor != null && end >= span.executor) {
-      add("active", span.executor, end);
-    } else if (span) {
-      partial = true;
-      add("active", span.first, span.at);
-    } else partial = true;
-  }
-  for (const fact of history3.facts) {
-    const { type, assignmentId: assignmentId2, source, waitId, kind } = fact;
-    const at = Date.parse(fact.at);
-    const removed = history3.withdrawn.has(fact.id);
-    if (type === "wait" || type === "resume") {
-      const prior2 = waiting.get(waitId);
-      if (removed) partial = true;
-      else if (type === "wait") {
-        if (!prior2) waiting.set(waitId, { at, kind });
-        continue;
-      } else if (prior2 && prior2.kind === kind) {
-        const end = fact === history3.promotionResume && at > stop ? stop : at;
-        add(kind, prior2.at, end);
-      } else partial = true;
-      waiting.delete(waitId);
-      continue;
-    }
-    if (!["active", "gap", "end"].includes(type)) continue;
-    const job = jobs.get(assignmentId2);
-    const prior = running.get(assignmentId2);
-    if (removed || type === "gap" || !usable(job) || job.revision !== fact.revision || !(at >= start && at <= stop) || prior && at < prior.at) {
-      partial = true;
-      close(assignmentId2);
-      continue;
-    }
-    if (type === "end") {
-      close(assignmentId2, source === "executor" ? at : void 0);
-      continue;
-    }
-    const span = prior ?? { first: at };
-    if (source === "executor" && span.executor == null) {
-      if (prior) {
-        add("active", span.first, span.at);
-        partial = true;
-      }
-      span.first = span.executor = at;
-    }
-    span.at = at;
-    running.set(assignmentId2, span);
-    seen.add(assignmentId2);
-  }
-  for (const id2 of running.keys()) close(id2);
-  for (const { at, kind } of waiting.values()) add(kind, at, stop);
-  for (const job of jobs.values()) {
-    if (job.executionId && !seen.has(job.assignmentId)) partial = true;
-  }
-  return { events, partial };
-}
-function durations(history3, jobs) {
-  const { window: { started, cutoff, finished }, reliable } = history3;
-  const start = Date.parse(started), stop = Date.parse(finished ?? cutoff);
-  const observed = reliable ? stop - start : null;
-  const { events, partial } = intervals(history3, jobs, start, stop);
-  const count = { active: 0, human: 0, operational: 0 };
-  const totals = { active: 0, human: 0, operational: 0, unclassified: 0 };
-  let last2 = start, effort = 0, peak = 0;
-  function advance(at) {
-    const kind = count.active ? "active" : count.human ? "human" : count.operational ? "operational" : "unclassified";
-    totals[kind] += at - last2;
-    effort += count.active * (at - last2);
-    last2 = at;
-  }
-  for (const { at, kind, delta: delta2 } of events.sort((a, b) => a.at - b.at || a.delta - b.delta)) {
-    advance(at);
-    count[kind] += delta2;
-    peak = Math.max(peak, count.active);
-  }
-  advance(stop);
-  const coveredMs = reliable ? observed - totals.unclassified : null;
-  const coverage = !reliable ? "unknown" : partial || totals.unclassified ? "partial" : "complete";
-  const metric = (value, unit = "ms") => coveredMs === 0 && (partial || observed > 0) ? measure(null, unit, "transitions") : measure(reliable ? value : null, unit, "transitions", coverage);
-  return {
-    observedMs: time(observed),
-    localMs: time(finished ? observed : null, !finished && reliable ? "pending" : void 0),
-    activeMs: metric(totals.active),
-    effortMs: metric(effort),
-    peak: metric(peak, "executions"),
-    average: { ...measure(
-      coveredMs > 0 ? effort / coveredMs : null,
-      "executions",
-      "transitions",
-      coveredMs > 0 ? coverage : "unknown"
-    ), coveredMs },
-    humanMs: metric(totals.human),
-    operationalMs: metric(totals.operational),
-    unclassifiedMs: time(reliable ? totals.unclassified : null)
-  };
-}
-function globalReason(state, link, facts2) {
-  const reasons = /* @__PURE__ */ new Set();
-  for (const job of state.jobs) {
-    if (job.sliceId !== "global" || job.revision !== link.revision || job.diagnostic?.failureKind !== "QUALITY_BLOCKED" || !same7(job.stale, { ...link, previousAssignmentId: job.assignmentId })) continue;
-    const target2 = blockingTarget(state, job);
-    const decision2 = confirmedFailure(job, facts2)?.classification;
-    if (!decision2 || target2?.sliceId !== link.sliceId || decision2.cause !== (target2.origin === "TESTE" ? "invalid_test" : "assertion") || !same7(decision2, failureClass(state, { ...job, stale: void 0 }))) return null;
-    reasons.add(decision2.cause);
-  }
-  return reasons.size === 1 ? [...reasons][0] : null;
-}
-function reasonFor(state, jobs, origin, retries, facts2) {
-  if (!usable(origin) || !retries.length || retries.some((j) => j.phase !== origin.phase || j.retryReason?.diagnostic !== origin.diagnostic?.evidenceDigest)) return null;
-  const link = origin.stale;
-  if (!link) {
-    const cause = confirmedFailure(origin, facts2)?.classification.cause;
-    return causes.has(cause) ? cause : null;
-  }
-  if (link.sliceId !== origin.sliceId || link.policyDigest !== state.routing.digest) return null;
-  if (link.origin === "request" && origin.valid && link.previousAssignmentId === origin.assignmentId)
-    return globalReason(state, link, facts2);
-  const failed = jobs.get(link.assignmentId);
-  if (!failed || !same7(failed.stale, link) || failed.revision !== link.revision || !state.waves.some((w) => w.repairs?.some((repair) => same7(repair, link))) || origin.assignmentId !== (origin.phase === "RED" ? link.previousAssignmentId : link.assignmentId)) return null;
-  const fact = confirmedFailure(failed, facts2);
-  return fact?.incidentId === link.incidentId && fact?.classification.cause === "invalid_test" ? "invalid_test" : null;
-}
-function corrections(state, jobs, facts2) {
-  if (!Array.isArray(state.progress)) return null;
-  const tasks = /* @__PURE__ */ new Map(), rows = [];
-  for (const { taskId, reentryIds } of state.progress) {
-    if (!Array.isArray(reentryIds)) return null;
-    if (!tasks.has(taskId)) tasks.set(taskId, /* @__PURE__ */ new Set());
-    for (const id2 of reentryIds) tasks.get(taskId).add(id2);
-  }
-  for (const [i, [taskId, ids2]] of [...tasks].entries()) {
-    for (const [j, id2] of [...ids2].entries()) {
-      const origin = jobs.get(id2);
-      const retries = state.jobs.filter((job) => job.taskId === taskId && job.reentryId === id2);
-      const reason = origin?.taskId === taskId ? reasonFor(state, jobs, origin, retries, facts2) : null;
-      rows.push({ taskId: "t" + (i + 1), reentryId: "r" + (i + 1) + "_" + (j + 1), reason });
-    }
-  }
-  if (!rows.length && state.jobs.some((j) => j.taskId !== "global" && j.reentryId)) return null;
-  return rows;
-}
-function firstPass(state) {
-  let numerator = 0, denominator = 0;
-  for (const { id: id2 } of state.slices) {
-    const attempts = state.jobs.filter((j) => j.taskId === id2 && j.state !== "absent" && !j.refuted);
-    const first = attempts.find((j) => j.routingKey === "GREEN");
-    if (first?.valid && first.proof && !first.attempt) {
-      numerator++;
-      denominator++;
-    } else if (attempts.some((j) => j.reentryId || j.processed && j.diagnostic)) denominator++;
-  }
-  const pending = state.slices.length - denominator;
-  return { ...measure(
-    denominator ? numerator / denominator : null,
-    "ratio",
-    "jobs",
-    !denominator ? "pending" : pending ? "partial" : "complete"
-  ), numerator, denominator, pending };
-}
-function recovery(history3, failures, jobs) {
-  const { confirmed, reliable, window } = history3;
-  const restored = /* @__PURE__ */ new Map();
-  for (const f of confirmed) {
-    if (f.type !== "restore" || !f.incidentId || restored.has(f.incidentId)) continue;
-    const job = jobs.get(f.assignmentId);
-    if (f.assignmentId && (!job?.valid || job.refuted || job.revision !== f.revision)) continue;
-    restored.set(f.incidentId, f.at);
-  }
-  const incidents = [], seen = /* @__PURE__ */ new Set();
-  for (const { at: failed, incidentId } of failures) {
-    if (!incidentId || seen.has(incidentId)) continue;
-    seen.add(incidentId);
-    const end = restored.get(incidentId);
-    const valid = reliable && Date.parse(failed) >= Date.parse(window.started) && Date.parse(failed) <= Date.parse(window.cutoff);
-    const closed = valid && Date.parse(end) >= Date.parse(failed) && Date.parse(end) <= Date.parse(window.cutoff);
-    incidents.push({
-      failed,
-      restored: closed ? end : null,
-      recoveryMs: time(
-        closed ? Date.parse(end) - Date.parse(failed) : null,
-        !valid || end && !closed ? "unknown" : closed ? "complete" : "pending"
-      )
-    });
-  }
-  const none = window.finished && reliable && !failures.length && !history3.withdrawn.size && [...jobs.values()].every((j) => j.valid && !j.refuted);
-  const recoveryMs = incidents.length === 1 ? incidents[0].recoveryMs : time(null, none ? "na" : incidents.length ? "partial" : "unknown");
-  return { incidents, recoveryMs };
-}
-function costOf(jobs) {
-  const seen = /* @__PURE__ */ new Set();
-  let total = 0, currency;
-  for (const job of jobs) {
-    if (job.state === "absent") continue;
-    const cost2 = job.observed?.usage?.cost;
-    if (!usable(job) || seen.has(job.executionId) || !Number.isFinite(cost2?.amount) || cost2.amount < 0 || cost2.coverage !== "complete" || !cost2.source || typeof cost2.currency !== "string" || !/^[A-Z]{3}$/.test(cost2.currency) || currency && currency !== cost2.currency)
-      return measure(null, "currency", "usage");
-    currency = cost2.currency;
-    total += cost2.amount;
-    seen.add(job.executionId);
-  }
-  return measure(currency && Number.isFinite(total) ? total : null, currency ?? "currency", "usage");
-}
-function situation(view2, facts2) {
-  if (view2.nextAction === "done") return "delivered";
-  if (facts2.some((f) => f.type === "interrupt")) return "interrupted";
-  if (["blocked", "request", "retry-absent"].includes(view2.nextAction)) return "blocked";
-  if (view2.phase === "promotion" && view2.pending.some((p) => p.kind === "file") && !view2.pending.some((p) => p.kind === "attempt")) return "waiting_decision";
-  return view2.nextAction === "wave resume" ? "waiting_execution" : "waiting_decision";
-}
-var synthetic = /* @__PURE__ */ Symbol("synthetic");
-function factoryReport(snapshot, transitions, view2) {
-  const state = snapshot.value;
-  const historyAtTip = history2(snapshot, transitions, view2);
-  const { confirmed, window } = historyAtTip;
-  const jobs = new Map(state.jobs.map((job) => [job.assignmentId, job]));
-  const failures = confirmed.filter((f) => f.type === "failure" && !f.confirmation && !jobs.get(f.assignmentId)?.refuted);
-  if (state.finished) {
-    for (const wave of state.waves) {
-      if (wave.conflict) failures.push({ incidentId: "integration-" + wave.id, at: state.finished });
-    }
-  }
-  const { incidents, recoveryMs } = recovery(historyAtTip, failures, jobs);
-  const rework = corrections(state, jobs, historyAtTip.facts);
-  const interventions = confirmed.filter((f) => f.type === "decision" && f.unplanned === true && !["accept", "promote"].includes(f.action));
-  const metrics2 = {
-    ...durations(historyAtTip, jobs),
-    firstPass: firstPass(state),
-    rework: measure(
-      rework?.length ?? null,
-      "pairs",
-      "progress",
-      rework?.some((row) => !row.reason) ? "partial" : void 0
-    ),
-    interventions: measure(interventions.length || null, "decisions", "transitions"),
-    deliveryMs: measure(null, "ms", "external"),
-    defects: measure(null, "defects", "external"),
-    recoveryMs,
-    cost: costOf(state.jobs)
-  };
-  const { runId, generation, phase, nextAction } = view2;
-  const pending = view2.pending.map(({ kind, id: id2, reason }) => ({ kind, id: id2, reason }));
-  const report = {
-    version: 1,
-    runId,
-    generation,
-    kind: state.routing.kind ?? null,
-    phase,
-    status: situation(view2, state.transition.facts),
-    pending,
-    nextAction,
-    window,
-    metrics: metrics2,
-    rework,
-    incidents
-  };
-  return Object.defineProperty(report, synthetic, { value: state.routing.dataClass === "synthetic" });
-}
-function remainingSample(cycle, phase, integrated2) {
-  const { value: s, version: generation, transitions } = cycle;
-  if (s.phase !== "closed" || !hash(s.delivery?.revision) || !s.finished || s.refutation || s.pending.length || s.slices.some((row) => row.state !== "integrated") || s.jobs.some((j) => j.refuted || j.executionProof?.invalidated || ["active", "unknown", "intent"].includes(j.state))) return;
-  const { confirmed, withdrawn, window, reliable } = history2(
-    cycle,
-    transitions,
-    { runId: s.runId, phase: s.phase, generation }
-  );
-  if (!reliable || withdrawn.size || window.finished !== s.finished) return;
-  const entry = confirmed.find((f) => f.type === "phase" && f.phase === phase && f.integrated === integrated2);
-  const start = Date.parse(entry?.at), end = Date.parse(window.finished);
-  if (Date.parse(window.started) <= start && start <= end) return end - start;
-}
-function estimateRemaining({ value: current }, cycles) {
-  const r = current.routing;
-  if (current.finished || current.refutation || !current.root || !r.risk || !r.parallelism?.workspace || r.version !== 3 || r.rule !== 2 || r.kind !== "real" || !r.dataClass || r.dataClass === "synthetic") return;
-  const integrated2 = current.slices.filter((row) => row.state === "integrated").length;
-  const samples = /* @__PURE__ */ new Map();
-  for (const cycle of cycles ?? []) {
-    const s = cycle?.value, route = s?.routing;
-    if (!s?.runId || s.runId === current.runId || s.root !== current.root || !same7(s.rootId, current.rootId) || route?.version !== r.version || route.kind !== "real" || !route.dataClass || route.dataClass === "synthetic" || route.rule !== r.rule || route.risk !== r.risk || route.parallelism?.workspace !== r.parallelism.workspace || s.slices?.length !== current.slices.length) continue;
-    let ms;
-    try {
-      ms = remainingSample(cycle, current.phase, integrated2);
-    } catch {
-      ms = void 0;
-    }
-    if (samples.has(s.runId) && samples.get(s.runId) !== ms) ms = void 0;
-    samples.set(s.runId, ms);
-  }
-  const times = [...samples.values()].filter(Number.isFinite).sort((a, b) => a - b);
-  const count = times.length;
-  if (count < 5) return;
-  const medianMs = (times[Math.floor((count - 1) / 2)] + times[Math.floor(count / 2)]) / 2;
-  return { medianMs, minMs: times[0], maxMs: times.at(-1), count };
-}
-
-// core/monitor-history.mjs
-function fail3(code = "INVALID") {
-  throw Object.assign(new Error(code), { code });
-}
-var natural = (n) => Number.isSafeInteger(n) && n >= 0;
-var iso = (ms) => new Date(ms).toISOString();
-var time2 = (s) => typeof s === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(s) && Number.isFinite(Date.parse(s)) && iso(Date.parse(s)).slice(0, 19) === s.slice(0, 19) ? s : null;
-var phases2 = /* @__PURE__ */ new Set(["preparation", "implementation", "integration", "review", "validation", "promotion", "closed"]);
-var pauses = /* @__PURE__ */ new Set(["operational", "human"]);
-var byPoint = (a, b) => a.generation - b.generation || a.position - b.position;
-var usable2 = (j) => j?.executionId && !j.refuted && !j.executionProof?.invalidated;
-function alias(i) {
-  let key = "";
-  do {
-    key = String.fromCharCode(65 + i % 26) + key;
-    i = Math.floor(i / 26) - 1;
-  } while (i >= 0);
-  return key;
-}
-function prefix(cut, g) {
-  if (cut?.coverage === "legacy") fail3("INCOMPATIBLE");
-  const tip = cut?.snapshot?.version;
-  if (cut?.coverage !== "full" || !natural(tip) || !tip || !cut.edition || !Array.isArray(cut.frames) || !Array.isArray(cut.transitions) || cut.frames.length !== tip || cut.transitions.length !== tip) fail3();
-  if (!natural(g) || !g || g > tip) fail3("MISSING");
-  const snapshot = cut.frames[g - 1];
-  if (g === tip && !same8(snapshot, cut.snapshot)) fail3();
-  const transitions = cut.transitions.slice(0, g);
-  const state = snapshot?.value;
-  if (!state?.routing || !Array.isArray(state.routing.graph)) fail3();
-  for (let i = 0; i < g; i++) {
-    const frame = cut.frames[i], s = frame?.value, t = transitions[i];
-    if (frame?.version !== i + 1 || s?.generation !== i + 1 || t?.generation !== i + 1 || !Array.isArray(t.facts) || !same8(s.transition, t) || s.routing?.version !== 3 || s.routing.rule !== 2 || s.runId !== state.runId || s.routing.digest !== state.routing.digest || !same8(s.rootId, state.rootId) || s.root !== state.root) fail3();
-  }
-  try {
-    const report = factoryReport(snapshot, transitions, reportView(snapshot));
-    return { snapshot, transitions, report, state };
-  } catch {
-    fail3();
-  }
-}
-function factType(f) {
-  switch (f.type) {
-    case "open":
-    case "phase":
-    case "finish":
-    case "refute":
-    case "decision":
-    case "wait":
-    case "resume":
-      return f.type;
-    case "failure":
-      return f.confirmation ? "attempt" : "failure";
-    case "restore":
-      return "resolved";
-    case "active":
-    case "gap":
-    case "end":
-      return "attempt";
-    default:
-      return "unknown";
-  }
-}
-function reasonFor2(f) {
-  switch (f.type) {
-    case "failure":
-      switch (f.classification?.cause) {
-        case "absent":
-          return "absence";
-        case "conflict":
-          return "conflict";
-        case "assertion":
-        case "invalid_test":
-          return "proof";
-        case "tool":
-          return "resource";
-        default:
-          return "uncertain";
-      }
-    case "gap":
-    case "interrupt":
-      return "gap";
-    case "refute":
-      return "conflict";
-    case "restore":
-      return "correction";
-    default:
-      return null;
-  }
-}
-function event(point, at, type, owner, reason = null, related = null) {
-  return { point, at: time2(at), type, slice: owner?.slice ?? null, job: owner?.job ?? null, reason, related };
-}
-function nativeFacts(index, row) {
-  const { jobs, seen, ids: ids2, incidents, failures, withdrawn, emit, facts: facts2, gaps } = index;
-  for (const [position, f] of row.facts.entries()) {
-    const key = JSON.stringify([f.type, f.id]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const point = { generation: row.generation, position };
-    const owner = jobs.get(f.assignmentId);
-    const type = factType(f);
-    let related = null;
-    if (f.type === "failure") {
-      if (f.confirmation) related = failures.get(f.assignmentId)?.point ?? null;
-      else failures.set(f.assignmentId, { point, f });
-      incidents.set(f.incidentId, failures.get(f.assignmentId));
-    } else if (f.type === "restore") {
-      const incident = incidents.get(f.incidentId);
-      const job = owner?.value;
-      if (!incident || !job?.valid || job.revision !== f.revision || job.refuted || withdrawn.has(incident.f.id) || withdrawn.has(f.id) || withdrawn.has(f.incidentId) || !index.report.incidents.some((i) => i.failed === incident.f.at && i.restored === f.at)) {
-        gaps.add("gap");
-        continue;
-      }
-      if (incident.restored) continue;
-      incident.restored = point;
-      related = incident.point;
-    } else if (f.type === "refute") {
-      related = ids2.get(f.refId) ?? null;
-      gaps.add("gap");
-    } else if (f.type === "wait") {
-      if (!pauses.has(f.kind) || index.waits.has(f.waitId)) gaps.add("gap");
-      index.waits.set(f.waitId, { point, kind: f.kind });
-    } else if (f.type === "resume") {
-      const start = index.waits.get(f.waitId);
-      if (start && start.kind === f.kind) related = start.point;
-      else gaps.add("gap");
-      index.waits.delete(f.waitId);
-    }
-    if (!time2(f.at) || f.type === "gap" || type === "unknown") gaps.add("gap");
-    const e = event(point, f.at, type, pauses.has(f.kind) ? null : owner, reasonFor2(f), related);
-    emit(e);
-    facts2.push({ f, point });
-    ids2.set(f.id, point);
-    if (owner) owner.last = point;
-    if (type === "decision" && !withdrawn.has(f.id)) {
-      index.decisions.push(point);
-      if (f.id === index.receiptId) index.receipt = point;
-    }
-  }
-}
-function waveMarks(index, s, row, defect) {
-  const { waves, emit, gaps } = index;
-  if (s.waves.length < waves.length) fail3();
-  let release = null;
-  for (const [i, w] of s.waves.entries()) {
-    const wave = "W" + (i + 1);
-    const position = row.facts.length + 2 * i;
-    const point = { generation: row.generation, position };
-    let record2 = waves[i];
-    if (!record2) {
-      if (waves.some((r) => r.id === w.id)) fail3();
-      const window2 = {
-        wave,
-        from: defect ? null : row.at,
-        to: null,
-        selected: point,
-        integrated: null,
-        coverage: "partial",
-        gaps: []
-      };
-      record2 = { id: w.id, ids: w.ids, window: window2 };
-      waves.push(record2);
-      emit({ ...event(point, window2.from, "waveSelected"), wave });
-    }
-    const { window } = record2;
-    if (w.id !== record2.id || !same8(w.ids, record2.ids) || window.integrated && !w.integrated) fail3();
-    if (window.integrated) continue;
-    if (defect && !window.gaps.includes(defect)) window.gaps.push(defect);
-    if (!w.integrated) continue;
-    const integrated2 = { ...point, position: position + 1 };
-    window.integrated = integrated2;
-    if (!w.proof?.revision || w.proof.revision !== s.current?.digest || w.conflict || !w.ids.every((id2) => s.slices.some((r) => r.id === id2 && r.state === "integrated"))) {
-      if (!window.gaps.includes("gap")) window.gaps.push("gap");
-      gaps.add("gap");
-    }
-    if (!window.gaps.length) {
-      window.to = row.at;
-      window.coverage = "full";
-      release = integrated2;
-    }
-    emit({ ...event(integrated2, window.to, "waveIntegrated", null, null, window.selected), wave });
-  }
-  return release;
-}
-function changes2(index, s, prior, row, defect) {
-  const { jobs, emit, slices, waiting, intervals: intervals2, gaps } = index;
-  const release = waveMarks(index, s, row, defect);
-  let position = row.facts.length + 2 * s.waves.length;
-  function add(type, owner, reason, related) {
-    const point = { generation: row.generation, position: position++ };
-    emit(event(point, row.at, type, owner, reason, related));
-    return point;
-  }
-  const done = new Set(s.slices.filter((r) => r.state === "integrated").map((r) => r.id));
-  for (const [i, spec] of s.routing.graph.entries()) {
-    const current = s.slices[i], old = prior?.slices[i];
-    const slice = slices.get(spec.id);
-    if (!slice || current?.id !== spec.id) fail3();
-    const held = spec.dependsOn.some((id2) => !done.has(id2));
-    const start = waiting.get(slice);
-    const entered = current.state === "integrated" && old?.state !== "integrated";
-    const stale = old?.state === "integrated" && !done.has(spec.id);
-    let point;
-    if (entered) point = add("integration", { slice }, old?.state === "stale" ? "revalidation" : null, release);
-    else if (stale) point = add("refute", { slice }, "revalidation");
-    else if (held !== !!start) point = add("phase", { slice }, "dependency", start?.point);
-    else if (old && current.state !== old.state) add("phase", { slice }, null);
-    if (held && !start) waiting.set(slice, { point, at: defect ? null : row.at, initial: !prior });
-    if (!held && start) {
-      waiting.delete(slice);
-      if (!release || !start.at) gaps.add("gap");
-      else intervals2.push({
-        kind: "dependency",
-        slice,
-        job: null,
-        from: start.point,
-        to: release,
-        start: start.at,
-        end: row.at,
-        initial: start.initial
-      });
-    }
-  }
-  for (const [i, j] of s.jobs.entries()) {
-    const owner = jobs.get(j.assignmentId), old = prior?.jobs[i];
-    if (!owner || owner.job !== "J" + (i + 1)) fail3();
-    const previous = jobs.get(j.previousAssignmentId ?? j.reentryId);
-    if (!old && previous) {
-      const link = index.failures.get(previous.value.assignmentId)?.point ?? previous.last;
-      owner.reentry = owner.last = add("reentry", owner, j.reentryId ? "correction" : "uncertain", link);
-    } else if (j.revalidated && !old?.revalidated) {
-      owner.last = add("integration", owner, "revalidation", owner.last);
-    } else if (j.stale && !old?.stale) {
-      owner.last = add("refute", owner, "revalidation", owner.last);
-    } else if ((!old || j.state !== old.state || j.valid !== old.valid) && owner.last?.generation !== row.generation) {
-      owner.last = add("attempt", owner, j.state === "absent" ? "absence" : null, owner.last);
-    }
-  }
-}
-function buildIndex(cut, g, emit = () => {
-}) {
-  const data = prefix(cut, g);
-  const { state, transitions } = data;
-  const slices = new Map(state.routing.graph.map(({ id: id2 }, i) => [id2, alias(i)]));
-  const jobs = new Map(state.jobs.map((value, i) => [
-    value.assignmentId,
-    { value, job: "J" + (i + 1), slice: slices.get(value.sliceId) ?? null }
-  ]));
-  const withdrawn = /* @__PURE__ */ new Set();
-  for (const t of transitions) {
-    for (const f of t.facts) if (f.type === "refute") withdrawn.add(f.refId);
-  }
-  const index = {
-    ...data,
-    slices,
-    jobs,
-    withdrawn,
-    emit,
-    facts: [],
-    waves: [],
-    intervals: [],
-    decisions: [],
-    receiptId: state.delivery ? digest(state.delivery) : null,
-    receipt: null,
-    gaps: /* @__PURE__ */ new Set(),
-    seen: /* @__PURE__ */ new Set(),
-    ids: /* @__PURE__ */ new Map(),
-    incidents: /* @__PURE__ */ new Map(),
-    failures: /* @__PURE__ */ new Map(),
-    waiting: /* @__PURE__ */ new Map(),
-    waits: /* @__PURE__ */ new Map()
-  };
-  let prior, clock = -Infinity;
-  for (const row of transitions) {
-    const s = cut.frames[row.generation - 1].value;
-    const at = Date.parse(time2(row.at));
-    const defect = !Number.isFinite(at) ? "gap" : at < clock ? "clock" : null;
-    if (defect) index.gaps.add(defect);
-    else clock = at;
-    nativeFacts(index, row);
-    const refuted = row.facts.some((f) => (f.type === "phase" || f.type === "open") && withdrawn.has(f.id));
-    changes2(index, s, prior, row, refuted ? "gap" : defect);
-    prior = s;
-  }
-  for (const [slice, start] of index.waiting) {
-    index.intervals.push({
-      kind: "dependency",
-      slice,
-      job: null,
-      from: start.point,
-      to: null,
-      start: start.at,
-      end: null,
-      initial: start.initial
-    });
-  }
-  for (const { f, restored } of index.failures.values()) {
-    if (!restored && !withdrawn.has(f.id) && (state.finished || state.jobs.some((j) => j.valid && j.previousAssignmentId === f.assignmentId))) index.gaps.add("gap");
-  }
-  return index;
-}
-function monitorHistory(cut, { after, through, limit, offset, filters = {} }) {
-  if (!natural(after) || after > through || !natural(offset) || !natural(limit) || !limit || limit > 50) fail3();
-  const events = [];
-  let skipped = 0, nextOffset = null;
-  const index = buildIndex(cut, through, (e) => {
-    const g = e.point.generation;
-    if (g <= after || nextOffset !== null) return;
-    const phase = cut.frames[g - 1].value.phase;
-    if (filters.phase !== void 0 && filters.phase !== (phases2.has(phase) ? phase : "unknown") || filters.slice !== void 0 && filters.slice !== e.slice || filters.job !== void 0 && filters.job !== e.job || filters.incident !== void 0 && filters.incident !== e.reason) return;
-    if (skipped++ < offset) return;
-    if (events.length === limit) nextOffset = offset + limit;
-    else events.push(e);
-  });
-  return { events, nextOffset, coverage: index.gaps.size ? "partial" : "full" };
-}
-function findWave(index, wave) {
-  if (typeof wave !== "string" || !/^W[1-9]\d*$/.test(wave)) fail3("MISSING");
-  const record2 = index.waves[Number(wave.slice(1)) - 1];
-  if (record2?.window.wave !== wave) fail3("MISSING");
-  return record2.window;
-}
-function monitorWaveWindow(cut, generation, wave) {
-  return findWave(buildIndex(cut, generation), wave);
-}
-function collectIntervals(index) {
-  const { facts: facts2, withdrawn, report, intervals: intervals2, jobs, gaps } = index;
-  const { started, finished, cutoff } = report.window;
-  const lo = Date.parse(started), hi = Date.parse(finished ?? cutoff);
-  const running = /* @__PURE__ */ new Map(), waiting = /* @__PURE__ */ new Map();
-  function record2(kind, owner, start, end, partial = false) {
-    const a = Date.parse(start.f.at), b = end ? Date.parse(end.f.at) : hi;
-    if (!time2(start.f.at) || end && !time2(end.f.at) || !(lo <= a && a <= b && b <= hi)) {
-      gaps.add(a > b ? "clock" : "gap");
-      return;
-    }
-    if (end && a === b) return;
-    intervals2.push({
-      kind,
-      slice: owner?.slice ?? null,
-      job: owner?.job ?? null,
-      partial,
-      start: start.f.at,
-      end: end?.f.at ?? null,
-      from: start.point,
-      to: end?.point ?? null
-    });
-  }
-  function close(id2, end) {
-    const span = running.get(id2);
-    running.delete(id2);
-    if (!span) return gaps.add("gap");
-    const owner = jobs.get(id2);
-    if (end && span.executor) record2("execution", owner, span.first, end);
-    else {
-      gaps.add("gap");
-      record2("execution", owner, span.first, span.last, true);
-    }
-  }
-  for (const entry of facts2) {
-    const { f, point } = entry;
-    const { type, assignmentId: id2, kind, waitId } = f;
-    const removed = withdrawn.has(f.id);
-    if (type === "wait" || type === "resume") {
-      const prior = waiting.get(waitId);
-      waiting.delete(waitId);
-      if (removed || !pauses.has(kind)) gaps.add("gap");
-      else if (type === "wait" && !prior) waiting.set(waitId, entry);
-      else if (type === "resume" && prior?.f.kind === kind) {
-        const row = index.transitions[point.generation - 1];
-        const promotion = finished && kind === "human" && row.at === f.at && row.facts.some((item) => item.type === "finish") && Date.parse(f.at) > hi;
-        record2(kind, null, prior, promotion ? { point, f: { at: finished } } : entry);
-      } else gaps.add("gap");
-      continue;
-    }
-    if (!["active", "gap", "end"].includes(type)) continue;
-    const job = jobs.get(id2)?.value, span = running.get(id2);
-    const at = Date.parse(f.at);
-    if (removed || type === "gap" || !usable2(job) || job.revision !== f.revision || !(at >= lo && at <= hi) || span && at < Date.parse(span.last.f.at)) {
-      close(id2);
-      continue;
-    }
-    const executor = f.source === "executor";
-    if (type === "end") close(id2, executor ? entry : null);
-    else if (!span || executor && !span.executor) {
-      if (span) close(id2);
-      running.set(id2, { executor, first: entry, last: entry });
-    } else span.last = entry;
-  }
-  for (const [id2, span] of running) {
-    close(id2);
-    if (jobs.get(id2)?.value.state === "active") record2("execution", jobs.get(id2), span.last, null, true);
-  }
-  for (const item of waiting.values()) record2(item.f.kind, null, item, null);
-  for (const { f, point, restored } of index.failures.values()) {
-    const owner = jobs.get(f.assignmentId);
-    if (withdrawn.has(f.id) || owner?.value.refuted || owner?.value.executionProof?.invalidated) continue;
-    const end = restored && {
-      point: restored,
-      f: index.transitions[restored.generation - 1].facts[restored.position]
-    };
-    record2("correction", owner, { f, point }, end);
-  }
-}
-function bounds(index, selector2) {
-  const { window, metrics: metrics2 } = index.report;
-  let from = Date.parse(window.started), to = Date.parse(window.finished ?? window.cutoff);
-  let wave;
-  if (selector2 !== void 0) {
-    if (!selector2 || typeof selector2 !== "object" || Array.isArray(selector2)) fail3();
-    const keys = Object.keys(selector2);
-    if (keys.length === 1 && keys[0] === "wave" && typeof selector2.wave === "string" && /^W[1-9]\d*$/.test(selector2.wave)) {
-      wave = findWave(index, selector2.wave);
-      from = Date.parse(wave.from);
-      if (wave.integrated || wave.gaps.length) to = Date.parse(wave.to);
-    } else if (keys.length === 2 && keys.includes("from") && keys.includes("to") && time2(selector2.from) && time2(selector2.to) && Date.parse(selector2.from) < Date.parse(selector2.to)) {
-      from = Math.max(from, Date.parse(selector2.from));
-      to = Math.min(to, Date.parse(selector2.to));
-    } else fail3();
-  }
-  const complete = !wave || !!wave.to;
-  const reliable = metrics2.observedMs.value !== null && from <= to;
-  return { from, to, wave, complete, reliable };
-}
-function clip(span, from, to, stop) {
-  const a = Date.parse(span.start), b = span.end ? Date.parse(span.end) : Infinity;
-  const left = Math.max(a, from), right = Math.min(b, to);
-  const justOpened = span.end === null && a === to && to === stop && from <= a;
-  if (!(left < right) && !justOpened) return null;
-  const leftClipped = a < from || !!span.initial;
-  const rightClipped = (span.end === null ? stop : b) > to;
-  const partial = !span.end || span.partial || leftClipped || rightClipped;
-  const observed = span.kind !== "execution" || span.end !== null;
-  return {
-    kind: span.kind,
-    slice: span.slice,
-    job: span.job,
-    start: iso(left),
-    end: span.end ? iso(right) : null,
-    from: span.from,
-    to: span.to,
-    ms: observed && right > left ? right - left : null,
-    leftClipped,
-    rightClipped,
-    coverage: partial ? "partial" : "full"
-  };
-}
-function activeTotals(spans) {
-  let union = 0, effort = 0, end = -Infinity;
-  for (const span of spans) {
-    if (span.kind !== "execution") continue;
-    const next = Date.parse(span.end);
-    union += Math.max(0, next - Math.max(end, Date.parse(span.start)));
-    end = Math.max(end, next);
-    effort += span.ms;
-  }
-  return { union, effort };
-}
-function timing(index, selector2) {
-  const { from, to, wave, complete, reliable } = bounds(index, selector2);
-  const { metrics: metrics2 } = index.report;
-  const gaps = new Set(index.gaps), spans = [], open = [];
-  if (!reliable && !gaps.size) gaps.add("gap");
-  if (reliable) {
-    const { finished, cutoff } = index.report.window;
-    const stop = Date.parse(finished ?? cutoff);
-    for (const span of index.intervals) {
-      if (!complete && span.end !== null) continue;
-      const part = clip(span, from, to, stop);
-      if (part) (part.end ? spans : open).push(part);
-    }
-  }
-  spans.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || byPoint(a.from, b.from));
-  open.sort((a, b) => b.ms - a.ms || byPoint(a.from, b.from));
-  const best = /* @__PURE__ */ new Map();
-  for (const span of spans) {
-    if (span.kind === "execution") continue;
-    const previous = best.get(span.kind);
-    if (!previous || span.ms > previous.ms || span.ms === previous.ms && byPoint(span.from, previous.from) < 0) best.set(span.kind, span);
-  }
-  const longest = [...best.values()].sort((a, b) => b.ms - a.ms || byPoint(a.from, b.from));
-  const elapsedMs = reliable && complete ? to - from : null;
-  let unionMs = null, effortMs = null;
-  if (elapsedMs !== null) {
-    if (selector2 === void 0) {
-      unionMs = metrics2.activeMs.value;
-      effortMs = metrics2.effortMs.value;
-    } else {
-      const { union, effort } = activeTotals(spans);
-      if (union || spans.some((s) => pauses.has(s.kind)) || !elapsedMs) {
-        unionMs = union;
-        effortMs = effort;
-      }
-    }
-  }
-  const partial = gaps.size || open.length || spans.some((s) => s.coverage !== "full") || (selector2 === void 0 ? metrics2.activeMs.coverage !== "complete" : unionMs !== elapsedMs) || wave?.coverage === "partial";
-  return {
-    spans,
-    elapsedMs,
-    unionMs,
-    effortMs,
-    longest,
-    open,
-    coverage: !reliable ? "unknown" : partial ? "partial" : "full",
-    gaps: [...gaps]
-  };
-}
-function monitorTiming(cut, generation, selector2) {
-  const index = buildIndex(cut, generation);
-  collectIntervals(index);
-  return timing(index, selector2);
-}
-function correctionPairs(index) {
-  const { report, state, jobs } = index;
-  const pairs = [];
-  const tasks = /* @__PURE__ */ new Map();
-  for (const { taskId, reentryIds } of state.progress ?? []) {
-    if (!tasks.has(taskId)) tasks.set(taskId, /* @__PURE__ */ new Set());
-    for (const id2 of reentryIds ?? []) tasks.get(taskId).add(id2);
-  }
-  const reasons = new Map(report.rework?.map((r) => [r.reentryId, r.reason]));
-  for (const [i, [taskId, ids2]] of [...tasks].entries()) {
-    for (const [j, id2] of [...ids2].entries()) {
-      const before = jobs.get(id2);
-      const after = state.jobs.find((job) => job.taskId === taskId && job.reentryId === id2);
-      const retry = jobs.get(after?.assignmentId);
-      if (!before || before.value.taskId !== taskId || !retry?.reentry || before === retry) {
-        index.gaps.add("gap");
-        continue;
-      }
-      const cause = reasons.get("r" + (i + 1) + "_" + (j + 1));
-      const reason = cause === "tool" ? "resource" : cause === "transient" ? "uncertain" : cause === "assertion" || cause === "invalid_test" ? "correction" : null;
-      pairs.push({ before: before.job, after: retry.job, reason, point: retry.reentry });
-    }
-  }
-  return pairs;
-}
-function monitorBalance(cut, generation, selector2) {
-  const index = buildIndex(cut, generation);
-  if (!index.state.finished) {
-    bounds(index, selector2);
-    return null;
-  }
-  const delivered = index.report.status === "delivered";
-  if (delivered && !index.receipt) fail3();
-  collectIntervals(index);
-  const selected = timing(index, selector2);
-  const records = selector2 === void 0 ? index.waves : index.waves.filter((r) => r.window.wave === selector2.wave);
-  const waves = records.map(({ window }) => {
-    const { longest: longest2, open, coverage } = selector2 ? selected : timing(index, { wave: window.wave });
-    return { window, longest: longest2, open, coverage };
-  });
-  const corrections2 = correctionPairs(index);
-  const { longest } = selected;
-  const question = longest.some((s) => s.kind === "dependency") ? "dependency" : corrections2.length ? "correction" : longest.length ? "wait" : "coverage";
-  const partial = index.gaps.size || corrections2.some((c) => !c.reason) || waves.some((r) => r.coverage !== "full") || !index.report.rework;
-  return {
-    waves,
-    outcome: delivered ? "delivered" : "adverse",
-    receipt: delivered ? index.receipt : null,
-    decisions: index.decisions,
-    corrections: corrections2,
-    longest,
-    question,
-    coverage: partial && selected.coverage === "full" ? "partial" : selected.coverage
-  };
-}
-function monitorEstimate(cut, cycles, mode) {
-  if (mode !== "live" || cut?.coverage !== "full" || !Array.isArray(cycles)) return null;
-  const { snapshot, state } = prefix(cut, cut.snapshot.version);
-  if (state.finished || state.refutation || state.routing.kind !== "real" || state.routing.dataClass === "synthetic") return null;
-  const samples = [];
-  for (const cycle of cycles) {
-    if (cycle?.coverage !== "full") continue;
-    try {
-      const sample = prefix(cycle, cycle.snapshot.version);
-      samples.push({ ...sample.snapshot, transitions: sample.transitions });
-    } catch {
-    }
-  }
-  return estimateRemaining(snapshot, samples) ?? null;
 }
 
 // reader.mjs

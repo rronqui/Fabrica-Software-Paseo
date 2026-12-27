@@ -1414,3 +1414,47 @@ test('Visitar Todos os projetos a partir da ponta não consome as novidades da d
     await c.close();
   }
 });
+
+test('Acesso à evidência consulta o ponto exato, mantém a origem e avisa se a relação mudou', async () => {
+  const c = client(await compile(), [row(A)]);
+  await c.mount();
+  await c.send(move({ compare: true }));
+  assert.ok(c.view().detail?.timing);
+  const loc = c.state().location;
+  const fact = { point: point(49, 50), at: at(49), type: 'phase', slice: 'B', job: null, reason: null, related: null };
+  c.override.events = q => ok({ ...c.replies.events(q).data, events: q.cursor ? [fact] :
+    Array.from({ length: 50 }, (_, i) => ({ ...fact, point: point(49, i) })),
+    cursor: q.cursor ? null : ref(41) });
+  await c.send({ ...jump(49, 50), record: true });
+  assert.deepEqual(c.view().record, fact);
+  assert.equal(c.requests('events').at(-1).after, 48);
+  assert.equal(c.requests('events').at(-1).through, 49);
+  await c.send('back');
+  assert.ok(!c.view().record);
+  assert.deepEqual(c.state().location, loc);
+  const resume = c.hold('detail');
+  await c.send({ type: 'inspect', slice: 'B', job: null });
+  delete c.override.detail;
+  await c.push(ok(c.live(A, 102)));
+  resume(c.replies.detail({ target: A, generation: 101 }));
+  await c.settle();
+  assert.ok(!c.state().location.detail);
+  assert.equal(c.view().error, 'UNSTABLE');
+  await c.close();
+});
+
+test('Suspender uma leitura incompleta conserva o marcador anterior', async () => {
+  const c = client(await compile(), [row(A)]);
+  await c.mount();
+  await markCurrent(c);
+  c.data.head = 111;
+  await c.push(ok(c.live(A, 111)));
+  c.override.events = q => ok({ ...c.replies.events(q).data, coverage: 'partial' });
+  await c.send(move({ view: 'changes' }, true));
+  assert.equal(c.view().partial, true);
+  await c.app('background');
+  await c.app('active');
+  assert.equal(c.state().seen, 101);
+  assert.equal(c.requests('events').at(-1).after, 101);
+  await c.close();
+});

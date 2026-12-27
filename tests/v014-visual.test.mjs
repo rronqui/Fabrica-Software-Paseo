@@ -274,6 +274,8 @@ function scenarios({ api, host, reduceMonitor, live, move, current, base, view }
           const tab = tabs.find(n => label(n).includes(name));
           assert.ok(tab && enabled(tab), 'Aba ' + name);
           assert.equal(!!selected(tab), name === 'processo');
+          assert.equal(tab.p['aria-selected'], name === 'processo');
+          assert.equal(tab.p.tabIndex, name === 'processo' ? 0 : -1);
           assert.ok(Math.max(tab.style.minHeight ?? 0, Number(tab.style.height) || 0) >= 48, 'Alvo da aba');
         }
         assert.ok(ui.nodes.some(n => Object.values(n.style).includes(theme.colors.foreground)), 'Texto segue o tema');
@@ -487,6 +489,8 @@ function scenarios({ api, host, reduceMonitor, live, move, current, base, view }
         slice: null, job: null, related: null };
     }),
   }));
+  const pendingHistory = view(move(base, { view: 'changes' }), { events: [fact(2, 'failure')] });
+  expectText(pendingHistory, /fatia d depende (?:da fatia |de )?b/);
   const firstPage = view(history, { partial: true, events: pages[0].events });
   firstPage.intent(/mais|proxima pagina/, 'more');
   const allPages = view(history, { events: pages.flatMap(p => p.events) });
@@ -494,7 +498,9 @@ function scenarios({ api, host, reduceMonitor, live, move, current, base, view }
     (n.p.data?.length ?? n.p.sections?.flatMap(s => s.data).length) >= 50), 'Histórico virtualizado');
   const changed = move({ ...finished, seen: 17 }, { view: 'changes' });
   const changes = view(changed, { events });
-  expectText(changes, /falha/, /resol|soluc/);
+  expectText(changes, /falha/, /resol|soluc/, /falha resolvida/, /falhas no intervalo/);
+  assert.ok(changes.text.indexOf('falhas no intervalo') < changes.text.indexOf('marcar como visto'));
+  assert.doesNotMatch(changes.text, /vagas ocupadas/);
   assert.deepEqual(changes.intent(/falha|abert/, 'jump').point, point(18));
   assert.deepEqual(changes.intent(/resol|soluc/, 'jump').point, point(23));
   assert.equal(changes.intent(/marcar.*vist/, 'seen').complete, true);
@@ -581,6 +587,13 @@ function scenarios({ api, host, reduceMonitor, live, move, current, base, view }
     [/decisao|aceite/, point(13)]]) {
     assert.deepEqual(resultWave.intent(name, 'jump').point, expected);
   }
+  const original = resultWave.intent(/selecao/, 'jump');
+  assert.equal(original.record, true);
+  const evidence = { point: selection, type: 'phase', at: at(9), slice: 'D', reason: null, job: null, related: null };
+  resultWave.render({ record: evidence });
+  expectText(resultWave, /registro/, /fatia d/);
+  assert.ok(resultWave.nodes.includes(resultWave.focused));
+  resultWave.intent(/voltar a origem/, 'back');
   const clipped = structuredClone(report);
   for (const s of [clipped.timing.spans[0], clipped.timing.longest[0], clipped.balance.longest[0],
     clipped.balance.waves[0].longest[0]]) Object.assign(s, { rightClipped: true, to: point(25) });
@@ -598,9 +611,15 @@ function scenarios({ api, host, reduceMonitor, live, move, current, base, view }
   const open = { ...dependency, end: null, to: null, rightClipped: false };
   ongoing.balance.waves[0].open = [open];
   ongoing.balance.longest = ongoing.balance.waves[0].longest = [human];
-  ongoing.timing.spans = [human, open];
+  ongoing.timing.spans = [human];
   ongoing.timing.open = [open];
   ongoing.timing.longest = [human];
+  for (const display of ['list', 'gantt']) {
+    const pending = view(move(finished, { view: 'time', display, filters: { slice: 'D' } }), { detail: ongoing });
+    expectText(pending, /em curso/, /depend/, /fim em aberto/);
+    assert.doesNotMatch(pending.text, /sem intervalos/);
+    if (display === 'gantt') expectText(pending, /gantt .*utc/);
+  }
   const openView = view(scoped, { detail: ongoing });
   expectText(openView, /em curso|abert|andamento/, /human/);
   assert.doesNotMatch(openView.text, /maior espera (fechada|concluida).{0,20}15\s*m/);

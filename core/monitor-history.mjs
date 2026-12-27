@@ -140,17 +140,28 @@ function nativeFacts(index, row) {
   }
 }
 
-function waveMarks(index, s, row, defect) {
+// Endereços estáveis na geração. Os lugares sem evento não contam para a paginação.
+export function monitorRowPoints(row, state) {
+  const start = row.facts.length;
+  const slices = start + 2 * state.waves.length;
+  const point = position => ({ generation: row.generation, position });
+  return {
+    wave: (i, integrated = false) => point(start + 2 * i + Number(integrated)),
+    slice: i => point(slices + i),
+    job: i => point(slices + state.slices.length + i),
+  };
+}
+
+function waveMarks(index, s, row, defect, points) {
   const { waves, emit, gaps } = index;
   if (s.waves.length < waves.length) fail();
   let release = null;
   for (const [i, w] of s.waves.entries()) {
     const wave = 'W' + (i + 1);
-    const position = row.facts.length + 2 * i;
-    const point = { generation: row.generation, position };
     let record = waves[i];
     if (!record) {
       if (waves.some(r => r.id === w.id)) fail();
+      const point = points.wave(i);
       const window = { wave, from: defect ? null : row.at, to: null, selected: point,
         integrated: null, coverage: 'partial', gaps: [] };
       record = { id: w.id, ids: w.ids, window };
@@ -162,7 +173,7 @@ function waveMarks(index, s, row, defect) {
     if (window.integrated) continue;
     if (defect && !window.gaps.includes(defect)) window.gaps.push(defect);
     if (!w.integrated) continue;
-    const integrated = { ...point, position: position + 1 };
+    const integrated = points.wave(i, true);
     window.integrated = integrated;
     if (!w.proof?.revision || w.proof.revision !== s.current?.digest || w.conflict ||
         !w.ids.every(id => s.slices.some(r => r.id === id && r.state === 'integrated'))) {
@@ -181,10 +192,9 @@ function waveMarks(index, s, row, defect) {
 
 function changes(index, s, prior, row, defect) {
   const { jobs, emit, slices, waiting, intervals, gaps } = index;
-  const release = waveMarks(index, s, row, defect);
-  let position = row.facts.length + 2 * s.waves.length;
-  function add(type, owner, reason, related) {
-    const point = { generation: row.generation, position: position++ };
+  const points = monitorRowPoints(row, s);
+  const release = waveMarks(index, s, row, defect, points);
+  function add(point, type, owner, reason, related) {
     emit(event(point, row.at, type, owner, reason, related));
     return point;
   }
@@ -199,11 +209,11 @@ function changes(index, s, prior, row, defect) {
     const start = waiting.get(slice);
     const entered = current.state === 'integrated' && old?.state !== 'integrated';
     const stale = old?.state === 'integrated' && !done.has(spec.id);
-    let point;
-    if (entered) point = add('integration', { slice }, old?.state === 'stale' ? 'revalidation' : null, release);
-    else if (stale) point = add('refute', { slice }, 'revalidation');
-    else if (held !== !!start) point = add('phase', { slice }, 'dependency', start?.point);
-    else if (old && current.state !== old.state) add('phase', { slice }, null);
+    const point = points.slice(i);
+    if (entered) add(point, 'integration', { slice }, old?.state === 'stale' ? 'revalidation' : null, release);
+    else if (stale) add(point, 'refute', { slice }, 'revalidation');
+    else if (held !== !!start) add(point, 'phase', { slice }, 'dependency', start?.point);
+    else if (old && (current.state !== old.state || current.reason !== old.reason)) add(point, 'phase', { slice }, null);
     if (held && !start) waiting.set(slice, { point, at: defect ? null : row.at, initial: !prior });
     if (!held && start) {
       waiting.delete(slice);
@@ -218,14 +228,14 @@ function changes(index, s, prior, row, defect) {
     const previous = jobs.get(j.previousAssignmentId ?? j.reentryId);
     if (!old && previous) {
       const link = index.failures.get(previous.value.assignmentId)?.point ?? previous.last;
-      owner.reentry = owner.last = add('reentry', owner, j.reentryId ? 'correction' : 'uncertain', link);
+      owner.reentry = owner.last = add(points.job(i), 'reentry', owner, j.reentryId ? 'correction' : 'uncertain', link);
     } else if (j.revalidated && !old?.revalidated) {
-      owner.last = add('integration', owner, 'revalidation', owner.last);
+      owner.last = add(points.job(i), 'integration', owner, 'revalidation', owner.last);
     } else if (j.stale && !old?.stale) {
-      owner.last = add('refute', owner, 'revalidation', owner.last);
+      owner.last = add(points.job(i), 'refute', owner, 'revalidation', owner.last);
     } else if ((!old || j.state !== old.state || j.valid !== old.valid) &&
         owner.last?.generation !== row.generation) {
-      owner.last = add('attempt', owner, j.state === 'absent' ? 'absence' : null, owner.last);
+      owner.last = add(points.job(i), 'attempt', owner, j.state === 'absent' ? 'absence' : null, owner.last);
     }
   }
 }

@@ -15,14 +15,14 @@ import {
 } from './theme'
 
 export type Intent = Event | { type: 'all' | 'more' | 'refresh' | 'previous' | 'next' | 'openAgent' }
-  | { type: 'choose', target: Target } | { type: 'jump', point: Point }
+  | { type: 'choose', target: Target } | { type: 'jump', point: Point, record?: boolean }
   | { type: 'inspect', slice: Key | null, job: Key | null }
 
 export type ViewProps = {
   state: State, rows: Row[], detail: Detail | null, events: Fact[], partial: boolean,
   error: Code | null, busy: boolean, theme: PluginTheme, compact: boolean, now: N,
   catalogCheckedAt?: string, catalogStale?: boolean, catalogUnavailable?: number,
-  replayThrough?: number,
+  record?: Fact, replayThrough?: number,
   dispatch: (action: Intent) => void
 }
 
@@ -79,7 +79,12 @@ function Button({ ui, label, press, id, selected, disabled, icon, tab, keys, exp
   const [focus, setFocus] = useState(false)
   const { colors } = ui
   const color = selected ? colors.accentForeground : colors.foreground
-  const keyboard = Platform.OS === 'web' && keys ? { onKeyDown: keys } : {}
+  // O renderizador web do Paseo não traduz accessibilityState.selected.
+  const keyboard = Platform.OS === 'web' && keys ? {
+    onKeyDown: keys, 'aria-selected': !!selected,
+    tabIndex: selected || (id === 'process' && !tabs.some(([view]) => view === ui.state.location.view))
+      ? 0 as const : -1 as const,
+  } : {}
   return <Pressable {...keyboard} accessibilityRole={tab ? 'tab' : 'button'}
     accessibilityState={{ selected, disabled, expanded }} accessibilityLabel={label}
     ref={node => { if (id) ui.bind(id, node) }}
@@ -103,7 +108,7 @@ function Button({ ui, label, press, id, selected, disabled, icon, tab, keys, exp
 function Jump({ ui, point, label }: { ui: Current, point: Point | null, label: string }) {
   if (!point || point.generation > ui.frame.generation) return null
   return <Button ui={ui} icon="History" label={label + ' · ' + pointId(point)}
-    id={'point-' + pointId(point)} press={() => ui.dispatch({ type: 'jump', point })} />
+    id={'point-' + pointId(point)} press={() => ui.dispatch({ type: 'jump', point, record: true })} />
 }
 
 function Notice({ ui }: Props) {
@@ -225,9 +230,17 @@ function Tabs({ ui }: Props) {
   </View>
 }
 
+function Dependents({ ui, slice }: { ui: Current, slice: Key | null }) {
+  if (!slice) return null
+  const affected = ui.frame.slices.filter(row => row.dependsOn.includes(slice) && row.state !== 'integrated')
+  if (!affected.length) return null
+  return <Line ui={ui} muted>{affected.map(row => 'Fatia ' + row.key + ' depende de ' + slice).join(' · ')}</Line>
+}
+
 function ActionLine({ ui, action }: { ui: Current, action: Action }) {
   return <View style={rowStyle}>
     <Line ui={ui}>{describe(action)}</Line>
+    <Dependents ui={ui} slice={action.slice} />
     {action.slice && <Button ui={ui} label={'Ver fatia ' + action.slice} press={() => ui.inspect(action.slice)} />}
     <Jump ui={ui} point={action.point} label="Ver registro" />
   </View>
@@ -407,26 +420,51 @@ function historyRows(ui: Current, history: Fact[]): Entry[] {
       <Jump ui={ui} point={f.point} label={join(facts[f.type], f.wave, f.slice && 'Fatia ' + f.slice, f.job, stamp(f.at))} />
       {f.reason && <Line ui={ui} muted>{reasons[f.reason]}</Line>}
       {f.related && <Jump ui={ui} point={f.related} label="Ver fato de origem" />}
-      {f.type === 'failure' && !resolved.has(pointId(f.point)) &&
-        <Line ui={ui}>Sem resolução comprovada neste intervalo.</Line>}
+      {f.type === 'failure' && (resolved.has(pointId(f.point))
+        ? <Line ui={ui}>Falha resolvida neste intervalo.</Line>
+        : <>
+          <Line ui={ui}>Sem resolução comprovada neste intervalo.</Line>
+          <Dependents ui={ui} slice={f.slice} />
+        </>)}
     </Card>,
   }))
 }
 
-function Changes({ ui, overview }: { ui: Current, overview: React.ReactElement }) {
+function Changes({ ui }: { ui: Current }) {
   const { state, frame } = ui
   const seen = state.seen !== null && state.seen <= frame.generation ? state.seen : null
   const page = changes(ui.events, seen ?? 0, frame.generation, frame.summary.coverage)
+  const project = ui.rows.find(r => same(r.target, ui.live.target))
+  const failures = page.events.filter(e => e.type === 'failure')
+  const fixes = new Set(page.events.flatMap(e => e.type === 'resolved' && e.related ? [pointId(e.related)] : []))
+  const pending = failures.filter(e => !fixes.has(pointId(e.point)))
   const complete = !ui.partial && !page.partial && !ui.error && !ui.busy
   const canMark = complete && state.mode === 'live' && freshness(state, ui.now) === 'live' &&
     frame.generation === state.latest?.frame.generation
   return <List ui={ui} entries={historyRows(ui, page.events)} more
     empty={complete ? 'Sem eventos registrados no intervalo.' : 'Histórico incompleto.'}
     header={<>
-      {overview}
+      <View style={rowStyle}>
+        <Button ui={ui} label="Voltar" icon="ArrowLeft" press={() => ui.dispatch({ type: 'back' })} />
+        <Line ui={ui} heading>{join(project?.projectName, frame.summary.alias, phases[frame.summary.phase])}</Line>
+        <Button ui={ui} label="Todos os projetos" press={() => ui.dispatch({ type: 'all' })} />
+      </View>
+      <Notice ui={ui} />
       <Line ui={ui} heading>{seen === null ? 'Histórico datado' : 'O que mudou'}</Line>
       <Line ui={ui}>{seen === null ? 'Desde a abertura' : 'Após a geração ' + seen} até {frame.generation} · {stamp(frame.at)}</Line>
       {!complete && <Line ui={ui}>Histórico parcial · podem faltar fatos e resoluções.</Line>}
+      {!!failures.length && <Card ui={ui}>
+        <Line ui={ui} heading>Falhas no intervalo · {failures.length}</Line>
+        {[...pending, ...failures.filter(e => fixes.has(pointId(e.point)))].slice(0, 4).map(e => {
+          const fixed = fixes.has(pointId(e.point))
+          return <View key={pointId(e.point)}>
+            <Line ui={ui}>{join(e.slice && 'Fatia ' + e.slice, fixed ? 'Resolvida' : 'Sem resolução comprovada', pointId(e.point))}</Line>
+            {!fixed && <Dependents ui={ui} slice={e.slice} />}
+          </View>
+        })}
+        {failures.length > 4 && <Line ui={ui} muted>Consulte as demais na lista de registros.</Line>}
+      </Card>}
+      <ActionLine ui={ui} action={frame.summary.next} />
       {canMark && <Button ui={ui} label="Marcar como visto" press={() => ui.dispatch({ type: 'seen', complete: true })} />}
     </>} />
 }
@@ -459,9 +497,9 @@ function axisFor(ui: Current, spans: Span[]): Axis | null {
   const step = units[ui.state.location.scale]
   let first = Infinity, last = -Infinity
   for (const s of spans) {
-    if (!s.start || !s.end || s.ms === null) continue
+    if (!s.start || s.ms === null) continue
     first = Math.min(first, Date.parse(s.start))
-    last = Math.max(last, Date.parse(s.end))
+    last = Math.max(last, s.end ? Date.parse(s.end) : Date.parse(s.start) + s.ms)
   }
   if (!(first < last)) return null
   const start = Math.floor(first / step) * step
@@ -471,7 +509,7 @@ function axisFor(ui: Current, spans: Span[]): Axis | null {
 function Interval({ ui, span: s, axis }: { ui: Current, span: Span, axis?: Axis | null }) {
   const length = s.ms
   const open = !s.end
-  const bar = axis && s.start && s.end && length !== null && <View accessible={false}
+  const bar = axis && s.start && length !== null && <View accessible={false}
     style={{ height: 12, borderRadius: 6, backgroundColor: ui.colors.surface2 }}>
     <View style={{ height: 12, borderRadius: 6, position: 'absolute',
       left: `${100 * (Date.parse(s.start) - axis.start) / axis.length}%`,
@@ -553,7 +591,7 @@ function Timeline({ ui, overview }: { ui: Current, overview: React.ReactElement 
   const events = history.events.filter(e => (!slice || e.slice === slice) && (!job || e.job === job) &&
     (!incident || e.reason === incident))
   const points = new Set(events.map(f => pointId(f.point)))
-  const spans = (timing?.spans ?? []).filter(s => (!slice || s.slice === slice) && (!job || s.job === job) &&
+  const spans = (timing ? [...timing.spans, ...timing.open] : []).filter(s => (!slice || s.slice === slice) && (!job || s.job === job) &&
     (!(incident || phase) || (s.from && points.has(pointId(s.from))) || (s.to && points.has(pointId(s.to)))))
     .sort((a, b) => (a.start ? Date.parse(a.start) : Infinity) - (b.start ? Date.parse(b.start) : Infinity))
   const axis = loc.display === 'gantt' ? axisFor(ui, spans) : null
@@ -629,7 +667,7 @@ function Workspace({ ui }: { ui: Current }) {
   const { frame, state, layout } = ui
   const loc = state.location
   const overview = <Overview ui={ui} expanded={expanded} />
-  if (loc.view === 'changes') return <Changes ui={ui} overview={overview} />
+  if (loc.view === 'changes') return <Changes ui={ui} />
   if (loc.view === 'time') return <Timeline ui={ui} overview={overview} />
   if (loc.view === 'balance') return <List ui={ui} entries={[]} header={<>{overview}<Balance ui={ui} /></>} />
   const agents = loc.view === 'agents'
@@ -686,8 +724,9 @@ export function Views(props: ViewProps): React.ReactElement {
   const layout = layoutFor(panel ?? width, fontScale, compact)
   const loc = s.location
   const hasDetail = loc.detail || loc.view === 'impact'
-  const canReturn = hasDetail || s.stack.length > 0
+  const canReturn = !!props.record || hasDetail || s.stack.length > 0
   const refs = useRef(new Map<string, View>())
+  const previousRecord = useRef<Fact | undefined>(undefined)
   const previous = useRef({ detail: false, depth: 0 })
   const pending = useRef<string | null>(null)
   function focus(id: string) {
@@ -725,13 +764,17 @@ export function Views(props: ViewProps): React.ReactElement {
     return () => subscription.remove()
   }, [dispatch, canReturn])
   useLayoutEffect(() => {
+    const last = previousRecord.current
+    previousRecord.current = props.record
+    if (props.record) return focus('close-record')
+    if (last && s.target && s.shown) return focus('point-' + pointId(last.point))
     const old = previous.current
     if (hasDetail && (!old.detail || old.depth < s.stack.length)) focus('close')
     else if (old.depth > s.stack.length || (old.detail && !hasDetail)) {
       if (loc.focus) focus(loc.focus)
     }
     previous.current = { detail: hasDetail, depth: s.stack.length }
-  }, [hasDetail, s.stack.length, loc.focus])
+  }, [hasDetail, s.stack.length, loc.focus, props.record])
 
   const keyboard = Platform.OS === 'web' ? {
     onKeyDown: (e: KeyEvent) => {
@@ -777,7 +820,18 @@ export function Views(props: ViewProps): React.ReactElement {
       props.detail.live.frame.generation === frame.generation ? props.detail : null
     const current: Current = { ...ui, live, frame, detail }
     const side = layout === 'wide' && loc.view !== 'impact'
-    return <View key={s.epoch} style={{ flex: 1, flexDirection: side ? 'row' : 'column' }}>
+    const fact = props.record
+    return <View key={s.epoch} style={{ flex: 1 }}>
+      {fact && <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+        <Button ui={ui} label="Voltar à origem" id="close-record" press={() => dispatch({ type: 'back' })} />
+        <Line ui={ui} heading>Registro · {pointId(fact.point)}</Line>
+        <Line ui={ui}>{join(facts[fact.type], fact.wave, fact.slice && 'Fatia ' + fact.slice, fact.job)}</Line>
+        <Line ui={ui}>{stamp(fact.at)}</Line>
+        {fact.reason && <Line ui={ui}>{reasons[fact.reason]}</Line>}
+        <Line ui={ui} muted>Registro histórico · não altera a execução.</Line>
+      </ScrollView>}
+      <View style={{ flex: 1, display: fact ? 'none' : 'flex', flexDirection: side ? 'row' : 'column' }}
+        importantForAccessibility={fact ? 'no-hide-descendants' : 'auto'}>
       <View style={{ flex: 1, minWidth: 0, display: hasDetail && !side ? 'none' : 'flex' }}
         importantForAccessibility={hasDetail && !side ? 'no-hide-descendants' : 'auto'}>
         <Workspace ui={current} />
@@ -785,6 +839,7 @@ export function Views(props: ViewProps): React.ReactElement {
       {hasDetail && <View style={side ? { width: 320, borderLeftWidth: 1, borderColor: ui.colors.border } : { flex: 1 }}>
         <Inspector ui={current} />
       </View>}
+      </View>
     </View>
   }
   return <View {...keyboard} onLayout={e => measure(e.nativeEvent.layout.width)}

@@ -28,7 +28,7 @@ function prefix(c, g) {
 function history({ split = false, clarify = true, runId = 'privado-H', finish = 42,
   adverse = false, reopen = false, withdraw = false } = {}) {
   const graph = [[], [0], [0], [1, 2]].map((parents, i) => ({
-    id: id(i), dependsOn: parents.map(id), tests: [id(i) + '.test.mjs'], sources: [id(i) + '.mjs'],
+    id: id(i), dependsOn: parents.map(id), resources: [], tests: [id(i) + '.test.mjs'], sources: [id(i) + '.mjs'],
   }));
   const tests = graph.flatMap(r => r.tests), sources = graph.flatMap(r => r.sources);
   const files = [...tests, ...sources].sort();
@@ -37,7 +37,10 @@ function history({ split = false, clarify = true, runId = 'privado-H', finish = 
   const state = {
     runId, root: '/privado-raiz', rootId: ['1', '42'], phase: 'implementation',
     routing: { version: 3, rule: 2, kind: 'real', risk: 'high', route: 'short', dataClass: 'internal',
-      graph, parallelism: { workspace: 'shared' } },
+      graph, eligibility: [
+        ...graph.flatMap(({ id: sliceId }) => ['RED', 'GREEN'].map(assignment => ({ assignment, sliceId }))),
+        ...['review-technical', 'review-requirements', 'validate'].map(assignment => ({ assignment, sliceId: 'global' })),
+      ], parallelism: { workspace: 'shared' } },
     alignment: { status: 'READY', decisions: [] }, scheduler: { capacity: 2 }, limit: 100,
     baseline: { files: {}, digest: digest({}) }, current: { files: hashes, digest: revision },
     files, tests, sources, documents: [], jobs: [], pending: [], waves: [],
@@ -258,6 +261,41 @@ function pages(read, c, { through = end(c), after = 0, limit = 50, filters } = {
   assert.doesNotMatch(JSON.stringify(all), /privado-/);
   return all;
 }
+
+test('Cada salto do quadro identifica o mesmo fato na comparação paginada e no histórico filtrado', async () => {
+  const { projectMonitor } = await import('../core/monitor.mjs');
+  const { monitorHistory } = await import('../core/monitor-history.mjs');
+  const { c, marks } = history();
+  const frame = generation => projectMonitor(c, { alias: 'D1', generation });
+  const all = pages(monitorHistory, c);
+  const byPoint = new Map(all.map(e => [key(e.point), e]));
+  const review = frame(marks.selected + 1);
+  const actions = review.summary.reasons.filter(a => a.verb === 'accept');
+  assert.deepEqual(actions.map(a => a.slice), ['B', 'C']);
+  for (const { slice, point } of actions) {
+    const event = byPoint.get(key(point));
+    assert.deepEqual([event?.type, event?.slice, event?.job], ['phase', slice, null], key(point));
+    const filtered = pages(monitorHistory, c, { after: marks.selected, through: review.generation,
+      filters: { slice }, limit: 1 });
+    assert.deepEqual(filtered.find(e => key(e.point) === key(point)), event);
+  }
+  for (const s of frame(marks.integrated).slices.slice(1, 3)) {
+    const e = byPoint.get(key(s.point));
+    assert.deepEqual([e?.type, e?.slice, e?.job], ['integration', s.key, null]);
+  }
+  for (let g = 1; g <= end(c); g++) {
+    const f = frame(g);
+    for (const j of f.jobs) {
+      const e = byPoint.get(key(j.point));
+      assert.deepEqual([e?.job, e?.slice], [j.key, j.slice], 'Tentativa ' + j.key + ' em ' + g);
+    }
+    for (const s of f.slices) {
+      if (s.point === null) continue;
+      const e = byPoint.get(key(s.point));
+      assert.deepEqual([e?.slice, e?.job], [s.key, null], 'Fatia ' + s.key + ' em ' + g);
+    }
+  }
+});
 
 test('Reconstrói cortes, mudanças, dependências e tempos comprovados com cobertura e estimativa elegível', async () => {
   const url = new URL('../core/monitor-history.mjs', import.meta.url);

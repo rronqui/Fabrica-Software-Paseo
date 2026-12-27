@@ -464,6 +464,16 @@ function generationFile(directory,n,scratch) {
   return readPinned(folder,checkpointName,fs.lstatSync(folder,{bigint:true}),scratch);
 }
 
+// Somente objetos oriundos de JSON.parse. Nenhuma referência mutável é
+// compartilhada com quem lê o quadro ou com o estado interno da cadeia.
+function freezeFrame(value) {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freezeFrame(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 function verifyChain(location,root,runId,snapshot,bytes,openedIdentity,monitor) {
   const {version,value}=snapshot;
   const history=historyFor(location);
@@ -497,9 +507,17 @@ function verifyChain(location,root,runId,snapshot,bytes,openedIdentity,monitor) 
       const current=decodeCheckpoint(entry.bytes,runId,n,root).value;
       append(current,entry.identity,entry.bytes);
     }
-    // Tanto um acerto por digest como um por bytes tem o arquivo em mãos.
-    // Decodificar outra vez a frio para não devolver o objeto retido no cache.
-    if (monitor?.frames) monitor.frames.push({version:n,value:JSON.parse(decoder.decode(entry.bytes)).value});
+    if (monitor?.frames) {
+      // matches já reconferiu a identidade e todo o conteúdo. A referência
+      // fraca não mantém o histórico decodificado vivo após o uso do corte.
+      const signature=chain[n-1];
+      let frame=signature.frame?.deref();
+      if (!frame) {
+        frame=freezeFrame({version:n,value:JSON.parse(decoder.decode(entry.bytes)).value});
+        signature.frame=new WeakRef(frame);
+      }
+      monitor.frames.push(frame);
+    }
   }
   const folder=path.join(location.directory,String(version));
   const identity=fileId(fs.lstatSync(folder,{bigint:true}))+'/'+

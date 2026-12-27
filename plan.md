@@ -1916,7 +1916,7 @@ Impacto funcional nos três critérios. Conferir no [guia](docs/monitor.md) o re
 
 ## Monitor 0.14.0 · Continuidade da leitura
 
-Rota completa, risco alto, entrega local sem publicação. A integração de `ajustes-014` ficou bloqueada em dois arquivos do mesmo fluxo. Nenhuma fatia anterior cobre sozinha a correção. Uma única fatia atômica liga a assinatura, o controlador e o Player pelo estado de confirmação e pelo corte exibido. Manter o desenho de [aceite](docs/propostas/monitor-aceite.md), o contrato v1, a fila e os temporizadores atuais. Sem serviço, migração, isolamento ou permissões especiais. Em regressão, reter a base e retirar a mudança inteira.
+Rota completa, risco alto, entrega local sem publicação. A integração de `ajustes-014` ficou bloqueada em dois arquivos do mesmo fluxo. Nenhuma fatia anterior cobre sozinha a correção. Uma única fatia atômica liga a assinatura, o controlador e o Player pelo estado de confirmação e pelo corte exibido. Manter o desenho de [aceite](docs/monitor-ensaio.md), o contrato v1, a fila e os temporizadores atuais. Sem serviço, migração, isolamento ou permissões especiais. Em regressão, reter a base e retirar a mudança inteira.
 
 ### Fronteira de ameaças (threat-model)
 

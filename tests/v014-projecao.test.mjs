@@ -237,6 +237,7 @@ test('Projeta grafo, fases, agentes, capacidade e ações por lista positiva sem
   short.plan.demand.questions = [question];
   short.begin();
   const opening = project(read(short), 1);
+  assert.equal(opening.slices[0].point, null, 'A fatia pronta desde a abertura ainda não tem evento próprio');
   assert.deepEqual([opening.summary.group, opening.summary.next.verb, opening.summary.next.reason,
     opening.summary.next.slice], ['decision', 'answer', 'requirement', null]);
   assert.notEqual(opening.summary.next.role, 'unknown');

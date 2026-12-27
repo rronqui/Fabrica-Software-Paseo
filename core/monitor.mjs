@@ -2,6 +2,7 @@ import { isDeepStrictEqual as same } from 'node:util';
 import { hasExecutionProof, executionKey } from './execution-identity.mjs';
 import { active } from './factory-scheduler.mjs';
 import { reportView } from './factory-wave.mjs';
+import { monitorRowPoints } from './monitor-history.mjs';
 
 const phases = ['preparation', 'implementation', 'integration', 'review', 'validation', 'promotion', 'closed'];
 const localStages = ['RED', 'accept', 'GREEN', 'integration'];
@@ -130,7 +131,7 @@ function plan(state, opening) {
 // que existia no despacho, mesmo após reabertura da mesma fatia em outra onda.
 function evidence(cut, generation, state, gaps) {
   const selected = [], attempts = [], changes = [], facts = [];
-  const withdrawn = new Set();
+  const withdrawn = new Set(), seen = new Set();
   let lastTime = null, prior;
   for (let i = 0; i < generation; i++) {
     const { version, value } = cut.frames[i];
@@ -141,31 +142,42 @@ function evidence(cut, generation, state, gaps) {
     const at = utc(row.at);
     if (!at || lastTime && at < lastTime) gaps.add('clock');
     lastTime = at;
-    const point = position => ({ generation: version, position });
+    const points = monitorRowPoints(row, value);
+    const native = new Map();
     for (const [p, fact] of row.facts.entries()) {
-      facts.push({ fact, point: point(p) });
+      const id = JSON.stringify([fact.type, fact.id]);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const point = { generation: version, position: p };
+      facts.push({ fact, point });
+      if (fact.assignmentId && fact.type !== 'restore' && !native.has(fact.assignmentId))
+        native.set(fact.assignmentId, point);
       if (fact.type === 'refute') withdrawn.add(fact.refId);
     }
-    const base = row.facts.length;
     check(value.waves.length >= selected.length && value.jobs.length >= attempts.length);
     for (const [w, wave] of value.waves.entries()) {
       const final = state.waves[w];
       check(wave.id === final.id && same(wave.ids, final.ids) && (!wave.integrated || final.integrated));
-      selected[w] ??= point(base + 2 * w);
+      selected[w] ??= points.wave(w);
     }
-    const start = base + 2 * value.waves.length;
     for (const [s, slice] of value.slices.entries()) {
       check(slice.id === state.slices[s].id);
       const old = prior?.slices[s];
-      if (!old || old.state !== slice.state || old.reason !== slice.reason)
-        changes[s] = point(start + s);
+      if (!old) {
+        // À abertura, só uma espera de dependência ou integração tem fato de fatia.
+        changes[s] = slice.state === 'integrated' || value.routing.graph[s].dependsOn.length
+          ? points.slice(s) : null;
+      } else if (old.state !== slice.state || old.reason !== slice.reason) changes[s] = points.slice(s);
     }
     for (let j = attempts.length; j < value.jobs.length; j++) {
       const job = value.jobs[j];
       check(job.assignmentId === state.jobs[j].assignmentId);
       const w = job.sliceId === 'global' ? -1 :
         value.waves.findIndex(wave => !wave.integrated && wave.ids.includes(job.sliceId));
-      attempts.push({ wave: w < 0 ? null : 'W' + (w + 1), point: point(start + value.slices.length + j) });
+      // Uma reserva observada no mesmo corte usa o fato nativo. Reentradas têm marco próprio.
+      const point = job.previousAssignmentId || job.reentryId ? points.job(j) :
+        native.get(job.assignmentId) ?? points.job(j);
+      attempts.push({ wave: w < 0 ? null : 'W' + (w + 1), point });
     }
     prior = value;
   }
@@ -331,7 +343,7 @@ function summary(alias, state, view, slices, batch, nodes, marks, gaps) {
   }
   if (verb === 'request' && !reasons.some(a => a.verb === verb)) {
     const target = slices.find(s => s.reason === 'correction');
-    reasons.push(action(verb, 'correction', target?.key ?? null, target?.point ?? marks.phase));
+    reasons.push(action(verb, 'correction', target?.key ?? null, target ? target.point : marks.phase));
   }
   const next = reasons.find(a => a.verb === verb) ??
     action(verb, verb === 'blocked' ? 'unknown' : null, null, marks.finish ?? marks.phase);
