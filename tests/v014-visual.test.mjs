@@ -269,6 +269,11 @@ function scenarios({ api, host, reduceMonitor, live, move, current, base, view }
         const ui = view(base, { theme }, width, font);
         ui.layout(width, font);
         expectText(ui, /estaleiro/, /\bd8\b/, /implementa/, /onda\s*2|\bw2\b/, /agora/);
+        if (width === 320 && font === 2) {
+          const title = ui.nodes.find(n => n.p.accessibilityRole === 'header' && /agora.*implementa/.test(n.text));
+          assert.equal(title?.style.minWidth, 0, 'O título ampliado pode quebrar dentro do cartão');
+          assert.equal(title?.style.maxWidth, '100%');
+        }
         const tabs = ui.nodes.filter(n => role(n) === 'tab');
         for (const name of ['processo', 'agentes', 'tempo']) {
           const tab = tabs.find(n => label(n).includes(name));

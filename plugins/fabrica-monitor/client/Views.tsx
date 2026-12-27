@@ -60,7 +60,7 @@ function Line({ ui, children, heading, muted, color }: Props & { heading?: boole
   return <Text accessibilityRole={heading ? 'header' : undefined} style={{
     color: color ?? (muted ? ui.colors.foregroundMuted : ui.colors.foreground),
     fontSize: heading ? ui.title : muted ? ui.meta : ui.body, fontWeight: heading ? '700' : '400',
-    flexShrink: 1, fontVariant: ['tabular-nums'],
+    flexShrink: 1, minWidth: 0, maxWidth: '100%', fontVariant: ['tabular-nums'],
   }}>{children}</Text>
 }
 
