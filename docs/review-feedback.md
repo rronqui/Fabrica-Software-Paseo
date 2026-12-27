@@ -73,3 +73,5 @@
 - 2026-12-26 [P1] Recusa de onda manual: vincular o bloqueio da árvore à própria gravação e orientar reconciliação no ticket sem atribuir a recusa a uma geração concorrente. (arquivo: core/factory-cli.mjs)
 - 2026-12-26 [P1] Repetição manual sem mudança de geração: conferir o vínculo ao retomar e associar a recusa à leitura protegida mesmo quando não há nova gravação. (arquivo: core/factory-cli.mjs)
 - 2026-12-26 [P1] Divergência de inventário: conferir a base e as árvores da onda com as verificações da execução antes de recomendar avanço na retomada manual. (arquivo: core/factory-run.mjs)
+- 2026-12-26 [P1] Retomada da onda: conferir o estado na publicação comum para que wave resume preserve o bloqueio vigente da fatia. (arquivo: core/factory-run.mjs)
+- 2026-12-26 [P1] Saída coletada: conferir a saída autorizada ainda não processada antes de classificar uma mudança como divergência. (arquivo: core/factory-run.mjs)
