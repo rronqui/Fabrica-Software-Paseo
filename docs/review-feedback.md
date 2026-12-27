@@ -75,3 +75,4 @@
 - 2026-12-26 [P1] Divergência de inventário: conferir a base e as árvores da onda com as verificações da execução antes de recomendar avanço na retomada manual. (arquivo: core/factory-run.mjs)
 - 2026-12-26 [P1] Retomada da onda: conferir o estado na publicação comum para que wave resume preserve o bloqueio vigente da fatia. (arquivo: core/factory-run.mjs)
 - 2026-12-26 [P1] Saída coletada: conferir a saída autorizada ainda não processada antes de classificar uma mudança como divergência. (arquivo: core/factory-run.mjs)
+- 2026-12-26 [P1] Veto sem gravação: verificar a primeira operação após a divergência, a paridade entre wave next e wave resume e o descarte de decisão superada antes de escrever no ticket. (arquivo: core/factory-cli.mjs)
