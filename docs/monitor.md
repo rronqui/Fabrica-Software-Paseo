@@ -8,10 +8,10 @@ O Monitor mostra a última posição confirmada de cada demanda acessível no ho
 
 Use a distribuição conferida da Fábrica no computador que hospeda as demandas. A instalação é única por host. O Android usa o mesmo host já conectado no Paseo. Para o ensaio desta entrega, use o Android Emulator oficial. Não é preciso copiar o plugin para os projetos observados.
 
-Na pasta da distribuição, com um diretório de destino já existente, o exemplo usa o nome fictício `destino`.
+Na pasta da distribuição, escolha um diretório de destino existente, separado da origem. O exemplo usa a pasta vizinha `../fabrica-local` para instalar e conferir os arquivos.
 
 ```sh
-node install.mjs --dest destino
+node install.mjs --dest ../fabrica-local
 node install.mjs --dest ../fabrica-local --check
 ```
 

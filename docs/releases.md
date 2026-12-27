@@ -11,8 +11,12 @@ Use Node compatível com `package.json`. A referência do CI é Node 22.23.2. No
 ```sh
 git remote set-head origin --auto
 npm ci --ignore-scripts
+npm --prefix plugins/fabrica-monitor ci --ignore-scripts
 npm run hooks:install
 node bin/factory.mjs --version
+npm run build:monitor
+npm --prefix plugins/fabrica-monitor run typecheck
+npm --prefix plugins/fabrica-monitor test
 npm test
 npm run test:bootstrap
 ```
@@ -27,7 +31,7 @@ Este guia trata de contribuir com a própria Fábrica. Para entregar mudanças e
 2. Inclua `Closes #N` na descrição, substituindo N pelo número da issue local. O [CI](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/.github/workflows/ci.yml) verifica a referência e executa a auditoria de dependências, a busca de segredos, as suítes e a verificação do pacote no Linux e no Windows. A prova do instalador roda no Linux e pode ser reproduzida no Windows homologado.
 3. Confira o resultado de `quality` na revisão atualizada com a base. O [ruleset](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/.github/ruleset.json) exige PR, vincula o check ao GitHub Actions e bloqueia exclusão e atualização sem avanço direto de `main`. Com a [governança ativa](governance.md), confirme também `fabrica/review` e `fabrica/validation`. O Ship solicita o auto-merge para PRs comuns elegíveis. Reserve o merge de versão para decisão humana.
 
-O projeto não tem banco, servidor ou build compilado. A CLI lê a versão de `package.json`. O CI verifica a CLI extraída de `npm pack` e o manifesto de versão. Um plano ou uma execução verde do CI não substitui o parecer independente da entrega.
+A CLI lê a versão de `package.json`. O comando `npm run build:monitor` gera o leitor do plugin e atualiza seus metadados com a versão da raiz. Execute essa etapa em uma cópia de construção para preservar a árvore revisada. O CI compara a distribuição com o conteúdo extraído de `npm pack` e confere a CLI e o manifesto de versão. A entrega também exige parecer independente.
 
 ### Selecionar as provas da demanda
 
