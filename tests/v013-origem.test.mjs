@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { renameSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import { prove } from '../core/proof.mjs';
+import { assertion, green, phase, sliceId, spec } from './v011-integration.test.mjs';
 import { view } from '../core/factory-wave.mjs';
 import { inventory } from '../core/store.mjs';
 import { disposable, worktreeBatch } from './v011-compat.test.mjs';
@@ -199,6 +202,11 @@ for (const target of ['origem', 'fatia']) {
     assert.equal(view(saved).remaining, view(before).remaining);
     assert.match(first.writes[0], /bloqueio.*reconcili.*retom/i);
     const resumed = invoke(run('resume'), binding, 'lost');
+    if (target === 'fatia') {
+      const wave = invoke(c.wave('resume'), binding, 'lost');
+      assert.equal(wave.result.code, 0);
+      assert.deepEqual(wave.writes, first.writes);
+    }
     const retry = invoke(c.wave('next'));
     assert.deepEqual(resumed.result, invoke(run('resume'), null).result);
     assert.deepEqual(retry.result, first.result);
@@ -212,6 +220,61 @@ for (const target of ['origem', 'fatia']) {
     renameSync(extra, join(f.dir, 'removido.mjs'));
     const restored = invoke(run('resume'));
     assert.match(restored.writes[0], /avan[cç]ar .*wave next/i);
+    assert.deepEqual(f.starts(), starts);
+  });
+}
+
+for (const key of ['RED', 'GREEN', 'draft']) {
+  test('Saída coletada antes de processar a onda em ' + key, t => {
+    const c = coordinator(t, 'manual', 2);
+    const { f, invoke, run, binding } = c;
+    f.mock.panel = { runId: f.runId };
+    f.env.PATH = [f.env.PATH, process.env.PATH].join(delimiter);
+    f.config.autonomy = 'manual';
+    if (key === 'draft') f.full();
+    disposable(f);
+    if (key === 'draft') {
+      const git = (...args) => execFileSync(f.mock.gitExe ?? 'git', args,
+        { cwd: f.root, env: f.env, windowsHide: true });
+      git('add', '--', ...f.plan.documents);
+      git('-c', 'user.name=Offline', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'Documentos');
+    }
+    f.begin();
+    if (key === 'GREEN') worktreeBatch(f, 'RED', ['filtro', 'ordem']);
+    f.wave('next');
+    c.pin();
+    const jobs = phase(f, key);
+    let collected;
+    for (const job of jobs) {
+      if (key === 'draft') {
+        put(join(job.cwd, f.plan.documents[0]), '# Documento atualizado\n');
+        f.reply(job, 'COMPLETE', { sources: f.plan.documents });
+      } else {
+        const id = sliceId(job);
+        const row = spec(f, id);
+        if (key === 'RED') put(join(job.cwd, row.tests[0]), assertion(f, id));
+        else put(join(job.cwd, row.sources[0]), green);
+        f.reply(job, key, { evidence: prove(job.cwd, row.tests, key).evidence });
+      }
+      collected = invoke(run('collect', job.assignmentId));
+      assert.equal(collected.result.code, 0);
+    }
+    const saved = reader(f).read();
+    const starts = f.starts();
+    const resumed = invoke(run('resume'));
+    assert.equal(resumed.result.code, 0);
+    assert.match(collected.writes.at(-1), /avan[cç]ar .*wave next/i);
+    assert.deepEqual(resumed.writes, collected.writes);
+    assert.deepEqual(reader(f).read(), saved);
+
+    const extra = join(jobs[0].cwd, 'alteracao-externa.mjs');
+    put(extra, 'export const externo = true;\n');
+    const changed = invoke(run('resume'), binding, 'lost');
+    assert.doesNotMatch(changed.writes.join(' '), /wave next|avan[cç]|alteracao-externa/i);
+    assert.deepEqual(reader(f).read(), saved);
+    renameSync(extra, join(f.dir, 'removido.mjs'));
+    assert.deepEqual(invoke(run('resume')).writes, resumed.writes);
+    assert.equal(invoke(c.wave('resume')).result.code, 0);
     assert.deepEqual(f.starts(), starts);
   });
 }

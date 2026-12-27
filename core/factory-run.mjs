@@ -15,7 +15,7 @@ import { livePolicy } from './factory-plan.mjs';
 import { active, last } from './factory-scheduler.mjs';
 import { blockingTarget, confirmedFailure, failureClass } from './factory-recovery.mjs';
 import { collectWave, next, request, resume, retryAbsent, retryGlobal, view } from './factory-wave.mjs';
-import { checkBase, separate, verifyTree } from './factory-worktree.mjs';
+import { captureTree, checkBase, separate, verifyTree } from './factory-worktree.mjs';
 
 const decisions={
   answer:['REQUIREMENT_OPEN','requirements-reader'],
@@ -132,6 +132,8 @@ export function progressObserver(run,binding,{opening,warnings,signal}={}) {
         }
       },snapshot);
       current??=view(snapshot);
+      if (automatic && !blocked && current.nextAction==='wave next' && waveDiverged(snapshot.value))
+        projectionOptions={...options,block:'resume'};
       const project=estimate=>factoryProjection(snapshot,summary,current,estimate,projectionOptions);
       const projection=project();
       if (automatic) confirmed=snapshot.value.integrity;
@@ -329,17 +331,25 @@ function verifyIdle(s) {
   return true;
 }
 
-// checkBase registra a origem na execução. A observação usa uma cópia e não prepara árvores.
-function manualWaveBlock(snapshot,current) {
-  const {value:s}=snapshot;
-  if (!separate(s)) return;
+// Usar as verificações do despacho em cópias, sem avançar a base nem as árvores.
+function waveDiverged(s) {
+  if (!separate(s)) return false;
   const wave=s.waves.find(w=>!w.integrated);
   try {
     checkBase({...s});
-    for (const tree of s.trees)
-      if (tree.id==='global' || wave?.ids.includes(tree.id)) verifyTree(tree);
+    for (const tree of s.trees) {
+      const global=tree.id==='global';
+      if (!global && !wave?.ids.includes(tree.id)) continue;
+      // Entre collect e o processamento da onda, a referência é a saída autorizada.
+      const job=last(s,global?'draft':wave.key,tree.id);
+      if (job?.state==='completed' && !job.stale && !job.processed && !job.diagnostic &&
+          job.result?.status===(global?'COMPLETE':wave.key))
+        captureTree({trees:[{...tree}]},job);
+      else verifyTree(tree);
+    }
+    return false;
   } catch {
-    return outcome(snapshot,current,'blocked','WORKTREE_BASE_MISMATCH',coordinator,'resume');
+    return true;
   }
 }
 
@@ -365,11 +375,8 @@ export async function conduct(run,snapshot,signal,observer) {
     if (observer && (observer.automatic || mode!=='manual')) {
       // A ação elegível ainda pode ser vetada pelo despacho. Em condução
       // automática, aguardar a geração resultante ou a pausa confirmada.
-      const advance=observer.automatic && action==='wave next';
-      if (!advance || mode==='manual') {
-        const blocked=advance?manualWaveBlock(snapshot,current):undefined;
-        await observer.publish(snapshot,current,{allowed:()=>policy.mode(s)!=='manual',remaining:wait.remaining,blocked});
-      }
+      if (!observer.automatic || action!=='wave next' || mode==='manual')
+        await observer.publish(snapshot,current,{allowed:()=>policy.mode(s)!=='manual',remaining:wait.remaining});
       if (mode!=='manual') mode=policy.mode(s);
     }
     if (signal.aborted) return interrupt(run,snapshot,policy);
