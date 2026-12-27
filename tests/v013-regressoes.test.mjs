@@ -55,7 +55,7 @@ function inventory(root) {
 }
 
 // Uma única fatia em shared. A decisão vincula a obrigação que não exige edição.
-function freeze(root, { sources, tests, criterion, decision, contracts = [], behaviors = [] }) {
+function freeze(root, { sources, tests, criterion, decision, contracts = [], manual = [], behaviors = [] }) {
   const { component, question, answer } = decision;
   const path = 'decisao.md';
   write(root, path, question + '\n' + answer);
@@ -68,10 +68,11 @@ function freeze(root, { sources, tests, criterion, decision, contracts = [], beh
     runId: 'cadastro', routing: { version: 2, dataClass: 'synthetic', kind: 'drill' },
     demand, slices: [slice]
   };
+  const declarations = [...contracts, ...manual].filter(entry => entry.ref);
   const { impact } = prepareImpact(root, {
     version: 1, goal, seeds: [{ path: api }], proposedPlan,
-    scope: { ...scope, files: [path, ...contracts.map(c => c.ref.path)] },
-    writes: [...sources, ...tests], contracts, tests: behaviors,
+    scope: { ...scope, files: [path, ...declarations.map(entry => entry.ref.path)] },
+    writes: [...sources, ...tests], contracts, manual, tests: behaviors,
     coverage: [...behaviors.map(b => ({ component: b.component, slice: slice.id, test: b.path })),
       { component, ref, question },
       ...(decision.also ?? []).map(subject => ({ component: subject, ref: { ...ref, subject }, question }))]
@@ -132,6 +133,52 @@ test('Comparação mantém o consumidor anterior e identifica o novo em contrato
   assert.equal(added.ref?.path, path);
   assert.equal(added.ref.sha256, state.current.files[path]);
   assert.equal(verifyReference(readSourceFile(root, path, [path]), added.ref), edited);
+});
+
+test('Vínculo manual editado preserva a origem e alcança o importador do novo consumidor', t => {
+  const path = 'vinculo.json';
+  const link = { consumer: form, provider: api };
+  const root = project(t, {
+    [api]: 'export const Cliente = {};',
+    [form]: 'export const form = 1;',
+    [path]: JSON.stringify(link),
+    'novo.mjs': 'export const novo = 2;',
+    'uso.mjs': "import './novo.mjs';"
+  });
+  const ref = reference(root, path, 'architecture', 'Cliente', form);
+  const base = freeze(root, {
+    sources: [path], tests: ['vinculo.test.mjs'], criterion: 'Preservar o cadastro no formulário',
+    manual: [{ ...link, ref }],
+    decision: { component: form, question: 'O formulário permanece compatível?',
+      answer: 'Sim, o identificador foi preservado.' }
+  });
+  function compare(text) {
+    write(root, path, text);
+    const state = candidate(base);
+    const report = compareImpact(state, state.current);
+    assert.deepEqual(report.delta, [path]);
+    assert.equal(report.partial, true);
+    assert.equal(item(report, path).status, 'unknown');
+    const previous = item(report, form);
+    assert.equal(previous.status, 'unknown');
+    assert.deepEqual(previous.origin, { component: form, via: api, relation: 'manual',
+      path, startLine: 1, endLine: 1, sha256: ref.sha256 });
+    return report;
+  }
+
+  const ambiguous = compare('{"consumer":"form.mjs","consumer":"novo.mjs","provider":"api.mjs"}');
+  assert.deepEqual(ambiguous.items.map(i => i.component).sort(), [form, path]);
+
+  const edited = JSON.stringify({ ...link, consumer: 'novo.mjs' }, null, 2);
+  const report = compare(edited);
+  assert.deepEqual(report.items.map(i => i.component).sort(), [form, 'novo.mjs', 'uso.mjs', path]);
+  const added = item(report, 'novo.mjs');
+  assert.equal(added.status, 'unknown');
+  assert.equal(added.origin, undefined);
+  assert.equal(added.ref?.path, path);
+  assert.equal(added.ref.sha256, sha(Buffer.from(edited)));
+  assert.equal(verifyReference(readSourceFile(root, path, [path]), added.ref), edited);
+  assert.equal(item(report, 'uso.mjs').status, 'uncovered');
 });
 
 // Projeção da prova consumida por compareImpact. As duas fases e a onda

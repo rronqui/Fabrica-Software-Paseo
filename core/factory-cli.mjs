@@ -17,7 +17,7 @@ import { decisions, digest, ensure, input, validate } from './factory-config.mjs
 import { beginFactory, preview } from './factory-plan.mjs';
 import { candidate, exclusive, openingStatus, verifyPrefix } from './factory-journal.mjs';
 import { acceptRed } from './factory-proof.mjs';
-import { collect, context, stable } from './factory-dispatch.mjs';
+import { collect, context, stable, stableImpact } from './factory-dispatch.mjs';
 import { last, active } from './factory-scheduler.mjs';
 import { next, resume, request, retryGlobal, retryAbsent, view, reportView, promote } from './factory-wave.mjs';
 
@@ -52,11 +52,8 @@ function comparisonInventory(snapshot) {
   }
   try {
     const tree=s.trees.find(t=>t.id==='global');
-    ensure(s.origin && tree?.owned && tree.workspaceId && !tree.removed && !tree.archived &&
-      tree.cwd===candidate(s) && tree.current.digest===s.current.digest &&
-      tree.binding.head===s.origin.head && tree.binding.index===s.origin.index && tree.binding.branch==='HEAD');
     // checkBase refreshes origin on its argument. Keep the checkpoint untouched.
-    return stable({...s},tree);
+    return stableImpact({...s},tree);
   } catch { throw Error('WORKTREE_BASE_MISMATCH'); }
 }
 

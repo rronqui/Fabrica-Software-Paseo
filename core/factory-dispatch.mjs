@@ -21,7 +21,7 @@ import { assignmentId, proposalPath, scopeFor, taskAttempt } from './factory-sta
 import { negativeResult, recordFailure, rejectionErrors, verifyResponse, discardInterval, refute } from './factory-proof.mjs';
 import { checkLocalCorrections, checkReopening, checkReviewRetry, confirmedFailure, recoveryBudget } from './factory-recovery.mjs';
 import { observedPeak, recordTerminal } from './factory-optimization.mjs';
-import { separate, checkBase, verifyBinding, verifyTree, prepareTree } from './factory-worktree.mjs';
+import { separate, checkBase, verifyBinding, verifyTree, verifyGlobalRegistration, prepareTree } from './factory-worktree.mjs';
 import { candidate, changes, verifyPrefix, verifyProposal, verifySuccession } from './factory-journal.mjs';
 
 export function context(state) {
@@ -43,13 +43,19 @@ export function stable(state,tree) {
   return tree && tree.cwd!==cwd ? verifyTree(tree) : current;
 }
 
+export function stableImpact(state,tree) {
+  if (separate(state) && !state.delivery) verifyGlobalRegistration(state,tree);
+  return stable(state,tree);
+}
+
+const usesImpact=(state,j)=>(j.phase==='REVIEW' || j.phase==='VALIDATE') && Object.hasOwn(state.routing.plan,'impact');
+
 // Only send the comparison's identifiers and line locations. Leave source text,
 // reasons and the full set of proofs with the local coordinator.
 function impactSummary(state,j,tree,remaining) {
   const {routing}=state;
-  ensure(j.cwd===candidate(state) && (!separate(state) || tree?.id==='global' && tree.owned &&
-    !tree.removed && !tree.archived && state.origin),'WORKTREE_BASE_MISMATCH');
-  const current=stable(state,tree);
+  ensure(j.cwd===candidate(state),'WORKTREE_BASE_MISMATCH');
+  const current=stableImpact(state,tree);
   ensure(current.digest===j.revision,'IMPACT_STALE');
   const {revision,items}=compareImpact({...state,mode:routing.parallelism.workspace,slices:routing.graph},current);
   ensure(revision===j.revision,'IMPACT_STALE');
@@ -154,7 +160,7 @@ function instruction(state,j,tree) {
       '. Preserve o mapa de critérios e demonstre novamente a falha.');
   }
   const ending=['Escolha um dos formatos exatos.',...formats.map(f=>JSON.stringify(f))];
-  if ((j.phase==='REVIEW' || j.phase==='VALIDATE') && Object.hasOwn(state.routing.plan,'impact')) {
+  if (usesImpact(state,j)) {
     const remaining=29999-JSON.stringify([...details,...ending].join('\n')).length;
     details.push(...impactSummary(state,j,tree,remaining));
   }
@@ -303,7 +309,8 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
         prior && state.routing.rule===2?{uniqueRoot:true}:undefined);
     }
     ensure(context(state).hostId===hostId,'ROUTING_CONTEXT_INVALID');
-    ensure(stable(state,tree).digest===j.revision,'ROUTING_STALE');
+    const current=usesImpact(state,j) ? stableImpact(state,tree) : stable(state,tree);
+    ensure(current.digest===j.revision,'ROUTING_STALE');
     verifyPrefix(state);
     checkReopening(ctx);
     checkRetry?.();

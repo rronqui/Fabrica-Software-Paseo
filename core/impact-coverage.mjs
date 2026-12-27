@@ -1,7 +1,7 @@
 import { align } from './alignment.mjs';
 import { digest } from './factory-config.mjs';
 import { candidate } from './factory-journal.mjs';
-import { mapImpact, mapWithPendingContracts } from './impact.mjs';
+import { mapImpact, mapWithPendingDeclarations } from './impact.mjs';
 import { projectId } from './references.mjs';
 import { parseRoutingJson } from './routing-schema.mjs';
 
@@ -349,12 +349,16 @@ function scan(root, impact, current) {
   for (const file of request.scope.files) if (!present(file)) uncertain.add(file);
   // Only declarations already bound to these bytes may assert links.
   // An edited declaration requires a new decision, even if still valid JSON.
-  function replay(entries, consumers) {
+  const edited = [];
+  function replay(collection) {
     const valid = [];
-    for (const entry of entries ?? []) {
+    for (const entry of request[collection] ?? []) {
       const { ref, provider } = entry;
-      if (!present(provider) || ref && (ref.project !== project || ref.sha256 !== current.files[ref.path])) {
-        for (const component of consumers(entry)) uncertain.add(component);
+      const changed = ref && ref.sha256 !== current.files[ref.path];
+      if (!present(provider) || changed || ref && ref.project !== project) {
+        if (changed && ref.project === project && present(ref.path)) edited.push({ collection, ref });
+        const consumers = collection === 'manual' ? [entry.consumer] : entry.consumers;
+        for (const component of consumers) uncertain.add(component);
         uncertain.add(ref?.path ?? provider);
         continue;
       }
@@ -363,10 +367,8 @@ function scan(root, impact, current) {
     return valid;
   }
   for (const c of request.contracts ?? []) declared.set(c.id, c.provider);
-  const edited = (request.contracts ?? []).filter(({ ref }) =>
-    ref.project === project && present(ref.path) && ref.sha256 !== current.files[ref.path]);
-  const contracts = replay(request.contracts, c => c.consumers);
-  const manual = replay(request.manual, m => [m.consumer]);
+  const contracts = replay('contracts');
+  const manual = replay('manual');
   const seeds = new Map();
   for (const seed of request.seeds) {
     const resolved = seed.contract ? { path: declared.get(seed.contract) } : seed;
@@ -378,7 +380,7 @@ function scan(root, impact, current) {
   }
   const known = new Set((request.tests ?? []).filter(t => t.ref).map(t => t.path));
   const assertions = new Map();
-  const map = mapWithPendingContracts(root, {
+  const map = mapWithPendingDeclarations(root, {
     version: 1, goal: request.goal, scope, contracts, manual, seeds: [...seeds.values()],
     esm: (request.esm ?? []).filter(present)
   }, edited, (file, stream) => {
@@ -410,8 +412,8 @@ function obligations(map, impact, delta) {
   for (const gap of map.gaps) {
     // Follow dependents of newly declared consumers too. Keep their
     // declaration visible even when the same module has an ESM gap.
-    if (gap.ref?.kind === 'contract') components.add(gap.component);
-    if (gaps.get(gap.component)?.ref?.kind !== 'contract') gaps.set(gap.component, gap);
+    if (gap.pendingDeclaration) components.add(gap.component);
+    if (!gaps.get(gap.component)?.pendingDeclaration) gaps.set(gap.component, gap);
   }
   const visited = new Set([...delta, ...components]);
   for (const provider of visited) {
@@ -468,11 +470,10 @@ function evaluate(context, component) {
   const gap = gaps.get(component);
   const item = { component };
   if (old) item.origin = { ...old, sha256: base.get(old.path) };
-  const pendingContract = gap?.ref?.kind === 'contract';
-  const ref = pendingContract ? gap.ref : now?.ref ?? gap?.ref;
+  const ref = gap?.pendingDeclaration ? gap.ref : now?.ref ?? gap?.ref;
   if (ref) item.ref = { ...ref, project: impact.project };
   const result = (status, evidence, action) => ({ ...item, status, evidence, action });
-  if (pendingContract) return result('unknown', gap.reason, gap.action);
+  if (gap?.pendingDeclaration) return result('unknown', gap.reason, gap.action);
   const reason = entry?.ref;
   const currentDecision = reason && entry.question && current.files[reason.path] === reason.sha256;
   const sameLink = old && now && old.via === now.via && old.relation === now.relation &&

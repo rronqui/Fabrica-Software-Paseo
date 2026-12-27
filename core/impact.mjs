@@ -174,18 +174,21 @@ function declaration(raw, expected) {
 
 // An edited declaration can raise questions, never authorize an edge.
 // Try the bound interval and allow a standalone JSON object to change height.
-function pendingContracts(edited, sources, gap) {
+function pendingDeclarations(edited, sources, gap) {
   const whole = new Set();
-  for (const { ref } of edited) {
+  for (const { collection, ref } of edited) {
     const source = sources.get(ref.path);
     if (!source?.size) continue;
+    const manual = collection === 'manual';
+    const key = collection + ':' + ref.path;
     function read(startLine, endLine) {
       try {
-        const location = { startLine, endLine, kind: 'contract', subject: ref.subject };
+        const location = { startLine, endLine, kind: ref.kind, subject: ref.subject };
         const current = makeReference(source, location);
         const raw = verifyReference(source, current);
-        const { id, provider, consumers } = parseDeclaration(raw, ['id', 'provider', 'consumers']);
-        check(identifier(id) && sources.has(provider));
+        const entry = parseDeclaration(raw, manual ? ['consumer', 'provider'] : ['id', 'provider', 'consumers']);
+        check((manual || identifier(entry.id)) && sources.has(entry.provider));
+        const consumers = manual ? [entry.consumer] : entry.consumers;
         list(consumers, c => portable(c) && (sources.has(c) || identifier(c)));
         return { consumers, current };
       } catch (error) {
@@ -197,17 +200,17 @@ function pendingContracts(edited, sources, gap) {
       }
     }
     let found = read(ref.startLine, ref.endLine);
-    if (!found && !whole.has(ref.path)) {
-      whole.add(ref.path);
+    if (!found && !whole.has(key)) {
+      whole.add(key);
       let lines = 0;
       for (const _ of source.text.matchAll(/\r\n?|\n/g)) lines++;
       if (!/[\r\n]$/.test(source.text)) lines++;
       if (ref.startLine !== 1 || ref.endLine !== lines) found = read(1, lines);
     }
     if (!found) continue;
+    const reason = manual ? 'Consumidor indicado por vínculo manual alterado.' : 'Consumidor indicado por contrato alterado.';
     for (const component of found.consumers) {
-      gap(component, 'Consumidor indicado por contrato alterado.',
-        'Conferir a declaração atual e confirmar o vínculo.', found.current);
+      gap(component, reason, 'Conferir a declaração atual e confirmar o vínculo.', found.current, true);
     }
   }
 }
@@ -780,12 +783,12 @@ function emptyMap(project) {
 }
 
 export function mapImpact(root, request) {
-  return mapWithPendingContracts(root, request, []);
+  return mapWithPendingDeclarations(root, request, []);
 }
 
 // Internal comparison path. Keep historical declarations outside the request
 // and inspect them against the same bounded capture as the current graph.
-export function mapWithPendingContracts(root, request, edited, inspectTest) {
+export function mapWithPendingDeclarations(root, request, edited, inspectTest) {
   const project = projectId(root);
   const result = emptyMap(project);
   let remaining = maxBytes - Buffer.byteLength(JSON.stringify(result));
@@ -795,8 +798,11 @@ export function mapWithPendingContracts(root, request, edited, inspectTest) {
     check(remaining >= 0, limit);
     result[key].push(item);
   }
-  function gap(component, reason, action, ref) {
-    append('gaps', ref ? { component, reason, action, ref } : { component, reason, action });
+  function gap(component, reason, action, ref, pendingDeclaration = false) {
+    const item = { component, reason, action };
+    if (ref) item.ref = ref;
+    if (pendingDeclaration) item.pendingDeclaration = true;
+    append('gaps', item);
     result.partial = true;
   }
   try {
@@ -804,7 +810,7 @@ export function mapWithPendingContracts(root, request, edited, inspectTest) {
     const sources = capture(root, r.scope, project);
     for (const { path, sha256, identity } of sources.values()) append('files', { path, sha256, identity });
     const roots = analyze(r, sources, e => append('edges', e), gap);
-    pendingContracts(edited, sources, gap);
+    pendingDeclarations(edited, sources, gap);
     // Inspect known tests against these exact bytes, without another read
     // or retaining test contents in the graph or receipt.
     if (inspectTest) {

@@ -1,5 +1,6 @@
 import { attachPanel } from './v013-conducao.test.mjs';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -276,42 +277,46 @@ test('Abertura e retomada preservam o vínculo de impacto antes da reserva e inf
   await raceAtOpening(t);
 });
 
-// Dublê do executável do cenário worktree. O adaptador offline intercepta os
-// processos e encaminha somente as operações simuladas para este identificador.
-function repository(cp, fs, path, options) {
-  const { root, gitExe, sources, bound, faultAt } = options;
-  const known = new Set(bound);
-  const head = 'a'.repeat(40);
+// Injetar os desvios no filho offline. O Git, o índice e a árvore são reais.
+function repository(cp, fs, { cwd, faultAt, link, source, bound, root }) {
+  if (link) {
+    const { openSync, readSync } = fs;
+    let target;
+    fs.openSync = (file, ...args) => {
+      const fd = openSync(file, ...args);
+      if (file === source) target = fd;
+      else if (fd === target) target = undefined;
+      return fd;
+    };
+    fs.readSync = (fd, buffer, offset, size, position) => {
+      // A captura da referência usa posição explícita, após o inventário.
+      if (fd === target && position === 0) {
+        fs.openSync = openSync;
+        fs.readSync = readSync;
+        fs.writeFileSync(cwd + '/.git', link);
+        if (faultAt === 'erro') throw Error('Leitura interrompida');
+      }
+      return readSync(fd, buffer, offset, size, position);
+    };
+    return;
+  }
   const spawn = cp.spawnSync;
   let observations = 0;
   cp.spawnSync = (exe, args, opts) => {
-    if (exe !== gitExe) return spawn(exe, args, opts);
-    const { cwd } = opts;
-    if (cwd !== root && !known.has(cwd)) throw Error('Árvore desconhecida');
-    const [, , op, arg] = args;
-    const ok = (stdout = '') => ({ status: 0, stderr: '', stdout });
-    if (op === 'status' && arg === '--porcelain=v2') {
-      const changed = cwd !== root && ++observations === faultAt;
-      const branch = cwd === root ? 'main' : changed ? 'outra' : '(detached)';
-      return ok('# branch.oid ' + head + '\0# branch.head ' + branch + '\0');
+    // Só na promoção, conservar a simulação de árvores limpas e arquivadas.
+    if (exe === 'git' && bound) {
+      if (bound.includes(opts.cwd) && args[2] === 'status' && args[3] === '--porcelain=v1')
+        return { status: 0, stdout: '', stderr: '' };
+      if (opts.cwd === root && args[2] === 'worktree' && args[3] === 'remove' && bound.includes(args.at(-1))) {
+        fs.renameSync(args.at(-1), args.at(-1) + '.retirada');
+        return { status: 0, stdout: '', stderr: '' };
+      }
     }
-    if (op === 'ls-files' && arg === '--stage') return ok(sources.join('\0') + '\0');
-    if (op === 'status' && arg === '--porcelain=v1') return ok();
-    if (op === 'rev-parse' && arg === '--show-toplevel') return ok(cwd);
-    const dir = args.at(-2);
-    if (op === 'worktree' && arg === 'add' && cwd === root && args.at(-1) === head &&
-        path.dirname(dir) === path.dirname(root) && /^\.fabrica-[a-f0-9-]{36}$/.test(path.basename(dir))) {
-      fs.mkdirSync(dir);
-      fs.writeFileSync(path.join(dir, '.git'), 'fixture');
-      for (const name of sources) fs.copyFileSync(path.join(root, name), path.join(dir, name));
-      known.add(dir);
-      return ok();
-    }
-    if (op === 'worktree' && arg === 'remove' && cwd === root && known.delete(args.at(-1))) {
-      fs.renameSync(args.at(-1), args.at(-1) + '.retirada');
-      return ok();
-    }
-    throw Error('Operação não prevista');
+    const result = spawn(exe, args, opts);
+    if (exe === 'git' && opts.cwd === cwd && args[2] === 'status' &&
+        args[3] === '--porcelain=v2' && ++observations === faultAt)
+      result.stdout = result.stdout.replace('# branch.head (detached)', '# branch.head outra');
+    return result;
   };
 }
 
@@ -321,12 +326,15 @@ function treeCommand(f, action, faultAt = 0, row) {
   if (drive) put(join(f.dir, 'bin/factory.mjs'),
     'import { simulate } from "' + new URL('./v012-conducao.test.mjs', import.meta.url).href + '";\n' +
     'simulate("normal");\nawait import("' + new URL('../bin/factory.mjs', import.meta.url).href + '");');
-  const script = 'import cp from "node:child_process";import fs from "node:fs";import path from "node:path";' +
-    'if(fs.existsSync("offline.json"))(' + repository.toString() + ')(cp,fs,path,JSON.parse(fs.readFileSync("offline.json")));';
-  const mock = { dist: launch, git: true, gitExe: join(f.dir, 'git-offline'), faultAt,
-    sources: ['filtro.mjs', consumer, 'regra.md'], bound: f.state().trees.map(t => t.cwd) };
-  Object.assign(f.mock, mock);
-  f.env.NODE_OPTIONS = '--import=data:text/javascript;base64,' + Buffer.from(script).toString('base64');
+  f.mock.dist = launch;
+  if (faultAt || action === 'promote') {
+    const cwd = f.state().trees.find(t => t.id === 'global').cwd;
+    const options = action === 'promote' ? { bound: f.state().trees.map(t => t.cwd), root: f.root } :
+      { cwd, faultAt, link: row, source: join(cwd, consumer) };
+    const script = 'import cp from "node:child_process";import fs from "node:fs";' +
+      'if(fs.existsSync("offline.json"))(' + repository.toString() + ')(cp,fs,' + JSON.stringify(options) + ');';
+    f.env.NODE_OPTIONS = '--import=data:text/javascript;base64,' + Buffer.from(script).toString('base64');
+  }
   try {
     if (action === 'accept') {
       const { assignmentId, proofDigest, id } = row;
@@ -336,8 +344,50 @@ function treeCommand(f, action, faultAt = 0, row) {
     }
     return action === 'compare' ? f.cli('impact', 'compare', f.root, f.runId) : f.run(action);
   } finally {
-    for (const key of Object.keys(mock)) delete f.mock[key];
+    delete f.mock.dist;
     delete f.env.NODE_OPTIONS;
+  }
+}
+
+// Repetir o despacho sobre cópias do checkpoint da fase. Observar as publicações
+// em memória para manter a mesma candidata disponível para a próxima guarda.
+async function ownershipGuards(t, f, phase, metadata, link) {
+  const original = read(metadata);
+  for (const [point, guard] of ['resumo', 'reserva', 'envio'].entries()) {
+    await t.test(phase + ' rejeita vínculo trocado antes de ' + guard, async () => {
+      const saved = process.env;
+      const state = f.state();
+      const count = state.jobs.length;
+      const publications = [];
+      let checks = 0, sends = 0;
+      const adapter = {
+        listProviders: () => [{ provider: 'provedor-a', status: 'available', enabled: 'Enabled', defaultMode: 'modo-a' }],
+        listModels: () => [{ id: 'modelo-a', thinkingOptionIds: ['medium', 'high'] }],
+        authority: () => ({ authority: 'local-a' }),
+        lookupWorkspace(cwd, workspaceId) {
+          if (++checks === point) put(metadata, link);
+          return { cwd, workspaceId };
+        },
+        start() { sends++; }
+      };
+      const ctx = { state, version: state.generation, beforeEffect() {}, durable() {},
+        save() { publications.push(state.jobs.at(-1).state); } };
+      try {
+        process.env = { ...f.env };
+        if (!point) put(metadata, link);
+        const error = await next(ctx, adapter).then(() => null, e => e.message);
+        assert.deepEqual({ checks, sends, error, publications }, { checks: point, sends: 0,
+          error: 'WORKTREE_BASE_MISMATCH', publications: point === 2 ? ['intent', 'absent'] : [] });
+        assert.equal(state.jobs.length, count + Number(point === 2));
+        if (point === 2) {
+          assert.equal(state.jobs.at(-1).phase, phase);
+          assert.equal(state.jobs.at(-1).absenceProof.kind, 'not-invoked');
+        }
+      } finally {
+        process.env = saved;
+        put(metadata, original);
+      }
+    });
   }
 }
 
@@ -345,10 +395,16 @@ async function worktree(t) {
   const f = fixture(t);
   f.config.parallelism.workspace = 'worktree';
   put(f.configFile, { ...f.config, autonomy: 'recover' });
-  fs.mkdirSync(product(f, '.git'));
   put(product(f, consumer), "export { value } from './filtro.mjs';\n");
   const reason = 'A exportação mantém o nome value.';
   put(product(f, 'regra.md'), reason);
+  const git = (cwd, ...args) => execFileSync('git',
+    ['-c', 'user.name=Offline', '-c', 'user.email=fixture@example.invalid', ...args],
+    { cwd, env: f.env, windowsHide: true, encoding: 'utf8' }).trim();
+  git(f.root, 'init', '--quiet');
+  git(f.root, 'add', '--', 'filtro.mjs', consumer, 'regra.md');
+  git(f.root, 'commit', '--quiet', '-m', 'base fictícia');
+  f.mock.git = true;
   Object.assign(f.plan.demand, { questions: [question], decisions: [decision] });
   const { projectId } = await import('../core/references.mjs');
   const ref = { version: 1, project: projectId(f.root), path: 'regra.md', sha256: hash(reason),
@@ -358,6 +414,30 @@ async function worktree(t) {
   f.begin();
   assert.equal(treeCommand(f, 'resume').body?.result?.nextAction, 'accept');
   assert.equal(treeCommand(f, 'accept', 0, f.wave().slices[0]).code, 0);
+  f.wave('next');
+  const [author] = phase(f, 'GREEN');
+  put(join(author.cwd, author.writes[0]), green);
+  f.reply(author, 'GREEN');
+  f.wave('resume');
+  const cwd = f.state().trees.find(tree => tree.id === 'global').cwd;
+  const metadata = join(cwd, '.git');
+  const original = read(metadata);
+  // O ponteiro criado pelo Git pode estar oculto no Windows. Trabalhar com uma cópia.
+  const held = join(f.dir, 'vinculo');
+  fs.renameSync(metadata, held);
+  put(metadata, original);
+  const other = join(f.dir, 'separado');
+  git(f.dir, 'clone', '--quiet', '--no-local', f.root, other);
+  git(other, 'checkout', '--quiet', '--detach', 'HEAD');
+  const link = 'gitdir: ' + join(other, '.git') + '\n';
+  assert.equal(f.state().phase, 'review');
+  await ownershipGuards(t, f, 'REVIEW', metadata, link);
+  f.wave('next');
+  for (const job of f.state().jobs.filter(j => j.phase === 'REVIEW'))
+    f.reply(job, 'PASS', { findings: [] });
+  f.wave('resume');
+  assert.equal(f.state().phase, 'validation');
+  await ownershipGuards(t, f, 'VALIDATE', metadata, link);
   assert.equal(treeCommand(f, 'resume').body?.result?.nextAction, 'promote');
   const saved = snapshot(f);
   const { trees, current, baseline } = saved.value;
@@ -373,16 +453,35 @@ async function worktree(t) {
     response(treeCommand(f, 'compare', at), 'impact compare', 'WORKTREE_BASE_MISMATCH');
     assert.equal(inventory(global.cwd).digest, current.digest);
   }
-  const metadata = join(global.cwd, '.git');
-  const held = join(f.dir, 'vinculo');
-  fs.renameSync(metadata, held);
+  const common = () => fs.realpathSync(git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
+  const identity = () => [git(cwd, 'rev-parse', 'HEAD'), git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD'),
+    git(cwd, 'ls-files', '--stage'), fs.lstatSync(cwd, { bigint: true }).ino, inventory(cwd).digest];
+  const repo = common(), before = identity();
+  assert.equal(before[1], 'HEAD');
+  for (const at of ['antes', 'durante', 'erro']) {
+    await t.test('impact compare rejeita outro repositório com a mesma candidata · ' + at, sub => {
+      try {
+        if (at === 'antes') put(metadata, link);
+        const out = at === 'antes' ? treeCommand(f, 'compare') : treeCommand(f, 'compare', at, link);
+        assert.notEqual(common(), repo);
+        assert.deepEqual(identity(), before);
+        if (out.body?.result) sub.diagnostic(JSON.stringify(out.body.result.items?.map(i => [i.component, i.status])));
+        response(out, 'impact compare', 'WORKTREE_BASE_MISMATCH');
+      } finally { put(metadata, original); }
+    });
+  }
+  assert.equal(common(), repo);
+  assert.deepEqual(response(treeCommand(f, 'compare'), 'impact compare'), result);
+  fs.unlinkSync(metadata);
   try {
     assert.equal(inventory(global.cwd).digest, current.digest);
     response(treeCommand(f, 'compare'), 'impact compare', 'WORKTREE_BASE_MISMATCH');
   } finally { fs.renameSync(held, metadata); }
   const reads = f.calls().slice(calls);
   assert.ok(reads.some(c => c.op === 'git'));
-  assert.ok(reads.every(c => c.op === 'git' && ['status', 'ls-files'].includes(c.args[2])));
+  assert.ok(reads.every(c => c.op === 'git' && (['status', 'ls-files'].includes(c.args[2]) ||
+    ['rev-parse --git-common-dir', 'rev-parse --absolute-git-dir', 'worktree list --porcelain -z']
+      .includes(c.args.slice(2).join(' ')))));
   assert.deepEqual(snapshot(f), saved);
   // Encerrar as sessões simuladas e manter os workspaces para o núcleo arquivar.
   const sessions = read(f.mock.sessions).trim().split('\n').map(line => JSON.parse(line));
@@ -393,6 +492,7 @@ async function worktree(t) {
   assert.equal(delivered.value.delivery.revision, current.digest);
   assert.ok(trees.every(tree => !fs.existsSync(tree.cwd)));
   const effects = f.calls();
+  delete f.mock.git;
   const final = local(f, 'impact compare', f.runId);
   assert.equal(final.revision, current.digest);
   assert.deepEqual(final.items, result.items);
