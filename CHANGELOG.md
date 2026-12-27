@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.12.0...v0.13.0) (2026-12-27)
+
+
+### Features
+
+* mapear impactos, consultar memória e acompanhar a execução no paseo ([#60](https://github.com/rronqui/Fabrica-Software-Paseo/issues/60)) ([#80](https://github.com/rronqui/Fabrica-Software-Paseo/issues/80)) ([e686706](https://github.com/rronqui/Fabrica-Software-Paseo/commit/e686706f945f90c35d34402054a1a1b9a20b90ef))
+
 ## [0.12.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.11.2...v0.12.0) (2026-12-25)
 
 
