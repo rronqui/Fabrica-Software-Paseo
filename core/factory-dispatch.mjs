@@ -15,12 +15,13 @@ import { parseRoutingJson } from './routing-schema.mjs';
 import { gateNames } from './validation.mjs';
 import { digest, ensure, sha, text } from './factory-config.mjs';
 import { livePolicy } from './factory-plan.mjs';
+import { compareImpact, verifyImpactDecisions } from './impact-coverage.mjs';
 import { active, fits, last, advanceCapacity } from './factory-scheduler.mjs';
 import { assignmentId, proposalPath, scopeFor, taskAttempt } from './factory-state.mjs';
 import { negativeResult, recordFailure, rejectionErrors, verifyResponse, discardInterval, refute } from './factory-proof.mjs';
 import { checkLocalCorrections, checkReopening, checkReviewRetry, confirmedFailure, recoveryBudget } from './factory-recovery.mjs';
 import { observedPeak, recordTerminal } from './factory-optimization.mjs';
-import { separate, checkBase, verifyBinding, verifyTree, prepareTree } from './factory-worktree.mjs';
+import { separate, checkBase, verifyBinding, verifyTree, verifyGlobalRegistration, prepareTree } from './factory-worktree.mjs';
 import { candidate, changes, verifyPrefix, verifyProposal, verifySuccession } from './factory-journal.mjs';
 
 export function context(state) {
@@ -42,7 +43,58 @@ export function stable(state,tree) {
   return tree && tree.cwd!==cwd ? verifyTree(tree) : current;
 }
 
-function instruction(state,j) {
+export function stableImpact(state,tree) {
+  if (separate(state) && !state.delivery) verifyGlobalRegistration(state,tree);
+  return stable(state,tree);
+}
+
+const usesImpact=(state,j)=>(j.phase==='REVIEW' || j.phase==='VALIDATE') && Object.hasOwn(state.routing.plan,'impact');
+
+// Only send the comparison's identifiers and line locations. Leave source text,
+// reasons and the full set of proofs with the local coordinator.
+function impactSummary(state,j,tree,remaining) {
+  const {routing}=state;
+  ensure(j.cwd===candidate(state),'WORKTREE_BASE_MISMATCH');
+  const current=stableImpact(state,tree);
+  ensure(current.digest===j.revision,'IMPACT_STALE');
+  const {revision,items}=compareImpact({...state,mode:routing.parallelism.workspace,slices:routing.graph},current);
+  ensure(revision===j.revision,'IMPACT_STALE');
+  const counts={covered:0,justified:0,uncovered:0,unknown:0};
+  const pending=[];
+  for (const item of items) {
+    counts[item.status]++;
+    if (item.status==='uncovered' || item.status==='unknown') pending.push(item);
+  }
+  const lines=[
+    'Cobertura de impacto da revisão '+revision+' '+JSON.stringify(counts),
+    'A prova integral é o resultado de impact compare para esta demanda e revisão, disponível com o coordenador.',
+    j.axis ?
+      'Julgue seu eixo. Em quebra comprovada, aponte file_path e linhas causais do delta e cite consumidor e prova no corpo. '+
+      'Se faltar apenas prova de cobertura, registre a pendência e a revisão em evidence. Sem outro impedimento cabe PASS. Não invente achado nem use ACCESS_UNAVAILABLE para dúvida.' :
+      'Reconfira impacto em traceability e contract. Obrigação material sem prova exige BLOCKED com os dez controles, '+
+      'traceability em FAIL, origin SPEC-CONTRATO e evidence. Em defeito demonstrado use controle e origem comprovados. Não atribua culpa sem prova.'
+  ];
+  // Include escaped newlines and keep space for an explicit omission count.
+  const cost=line=>JSON.stringify(line).length;
+  let budget=Math.min(4096,remaining)-lines.reduce((n,line)=>n+cost(line),0);
+  const omitted=n=>'Pendências omitidas do resumo '+n+'.';
+  ensure(budget>=(pending.length?cost(omitted(pending.length)):0),'IMPACT_LIMIT');
+  let skipped=0;
+  for (const {component,status,ref,origin} of pending) {
+    const source=ref??origin;
+    const line=JSON.stringify({component,status,...(source && {
+      [ref?'ref':'origin']:[source.path,source.startLine,source.endLine]
+    })});
+    const size=cost(line);
+    if (size+cost(omitted(pending.length))>budget) { skipped++; continue; }
+    lines.push(line);
+    budget-=size;
+  }
+  if (skipped) lines.push(omitted(skipped));
+  return lines;
+}
+
+function instruction(state,j,tree) {
   const s=state.routing.graph.find(s=>s.id===j.sliceId);
   const proposal=j.proposalDir;
   const base={assignment:j.assignmentId,revision:j.revision,status:'BLOCKED',evidence:'...'};
@@ -107,7 +159,12 @@ function instruction(state,j) {
     if (incident && j.phase==='RED') details.push('Teste inválido confirmado na revisão '+incident.revision+
       '. Preserve o mapa de critérios e demonstre novamente a falha.');
   }
-  return [...details,'Escolha um dos formatos exatos.',...formats.map(f=>JSON.stringify(f))].join('\n');
+  const ending=['Escolha um dos formatos exatos.',...formats.map(f=>JSON.stringify(f))];
+  if (usesImpact(state,j)) {
+    const remaining=29999-JSON.stringify([...details,...ending].join('\n')).length;
+    details.push(...impactSummary(state,j,tree,remaining));
+  }
+  return [...details,...ending].join('\n');
 }
 
 // Only preparation and the first entry require the integrated input.
@@ -189,6 +246,8 @@ export async function authorizeCorrection(ctx,adapter,tree,job,home=paseoHome())
 
 export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry) {
   const {state}=ctx;
+  const checkImpact=()=>verifyImpactDecisions(state.routing.plan,state.alignment);
+  checkImpact();
   const {hostId,dataClass}=context(state);
   const prior=last(state,key,sliceId);
   const n=(prior?.executionAttempt??0)+1;
@@ -237,7 +296,7 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
   }
   if (!tree && j.writes.length) j.proposalDir=proposalPath(j);
   j.modeReceipt=modeReceipt(target,hostId,{id:workspaceId,root:cwd},rule.test,j.writes);
-  const prompt=instruction(state,j);
+  const prompt=instruction(state,j,tree);
   ensure(process.platform!=='win32' || JSON.stringify(prompt).length<30000,'ROUTING_REQUEST_INVALID');
   const repair=state.waves.at(-1)?.repairs?.find(r=>r.sliceId===sliceId);
   const correcting=tree && state.reopening?.sliceId===sliceId && !repair;
@@ -250,7 +309,8 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
         prior && state.routing.rule===2?{uniqueRoot:true}:undefined);
     }
     ensure(context(state).hostId===hostId,'ROUTING_CONTEXT_INVALID');
-    ensure(stable(state,tree).digest===j.revision,'ROUTING_STALE');
+    const current=usesImpact(state,j) ? stableImpact(state,tree) : stable(state,tree);
+    ensure(current.digest===j.revision,'ROUTING_STALE');
     verifyPrefix(state);
     checkReopening(ctx);
     checkRetry?.();
@@ -263,6 +323,7 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
   await guard();
   ctx.durable();
   ctx.beforeEffect?.(effect);
+  checkImpact();
   state.jobs.push(j);
   if (sliceId!=='global') {
     const row=state.slices.find(s=>s.id===sliceId);
@@ -290,8 +351,10 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
   }
   // A failed confirmation is not a veto: leave the intention reserved.
   ctx.durable(j);
-  try { ctx.beforeEffect?.(effect); }
-  catch (error) { return notInvoked(error); }
+  try {
+    ctx.beforeEffect?.(effect);
+    checkImpact();
+  } catch (error) { return notInvoked(error); }
   let handle;
   try { handle=await adapter.start({...j.choice,runId:j.runId,assignmentId:j.assignmentId,correlation:j.correlation,workspaceId,prompt}); }
   catch { /* Missing acknowledgement never proves absence. */ }

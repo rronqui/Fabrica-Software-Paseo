@@ -23,13 +23,23 @@ A [matriz de paridade](../spec.md#matriz-de-paridade) registra cada identificado
 | CAP-038 a CAP-040 | Como preparar o ambiente e orientar agentes? | Controles de release, operação autorizada de host e escrita de instruções. |
 | CAP-041 e CAP-042 | Como tratar defeitos e conflitos? | Reprodução com regressão e reconciliação da intenção das mudanças. |
 
+### Antes de alterar uma API
+
+| Pergunta | Onde conferir | Decisão |
+|---|---|---|
+| Quem depende da API? | `impact map` mostra a origem, a linha e a distância de cada consumidor no recorte autorizado. | Confira o caminho de dependências, os contratos declarados e os testes sugeridos. Investigue lacunas antes de dividir o trabalho. |
+| Qual decisão ainda vale? | A memória opcional recupera fatos e decisões com origem e vigência. Hipóteses aparecem separadas quando solicitadas. | Confira a autorização do projeto em cada sessão. Resolva conflitos antes de usar a resposta. Sem índice, examine as fontes permitidas diretamente. |
+| Algum consumidor ficou sem prova? | `impact compare` confronta o mapa original com a candidata integrada da mesma demanda. | Confira o teste ou a justificativa de compatibilidade de cada consumidor. Suspenda a entrega se faltar prova material. |
+
+O [exemplo do cadastro](cli.md#v013-analise-local) funciona com o mapa sozinho. O leitor cobre imports estáticos, efeitos laterais e reexportações ESM com caminho relativo literal e extensão explícita em `.mjs` e em `.js` declarado ESM. Um plugin carregado dinamicamente pede investigação. Valide a relação manualmente com uma referência. Uma sugestão de escrita fora do escopo exige autorização própria.
+
 ### Decisões na execução local por fatias
 
 | Necessidade | Ação e responsável |
 |---|---|
 | Abrir ou continuar | A coordenação confere o [modo de autonomia](installation.md#configurar-a-condução-local), abre com `run` e retoma com `resume` pelo ID. O padrão é `manual`. |
 | Corrigir uma falha | O diagnóstico indica o responsável. O [procedimento de TDD](../tdd-orchestrator/SKILL.md#correções) preserva provas independentes e exige outro aceite se o teste mudar. |
-| Acompanhar e conferir | O [Progress](paseo.md#acompanhar-uma-demanda-por-fatias) mostra as fatias. `report` permite conferir a geração local e [exportar para o balanço](metrics.md). |
+| Acompanhar e conferir | O [Progress](paseo.md#acompanhar-uma-demanda-por-fatias) atualiza automaticamente o ticket reservado pela coordenação, inclusive em `manual`. Mostra fatias, dependências, saldo e próxima ação. Sem vínculo seguro, o acompanhamento é local. `report` permite conferir a geração local e [exportar para o balanço](metrics.md). |
 | Entregar | Após dois pareceres independentes e validação atual, o responsável decide sobre `promote`. Ship e publicação têm autorização própria. |
 
 ## As dez skills

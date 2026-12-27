@@ -1767,3 +1767,73 @@ Duas invocações têm filas de memória distintas. Coordenar a publicação no 
 ### Compatibilidade e retorno
 
 Conservar planos anteriores, cadastro sem o campo opcional, comandos manuais, diagnósticos, `summary`, F9, retrospectiva e Ship. Sem migração em massa. Usar cadastro compatível separado na convivência. Demonstrar que o leitor 0.11.2 recusa a regra 2 antes de produzir efeitos. Em regressão reduzir a autonomia para `manual`, suspender novos envios e reconciliar as intenções com leitor compatível. Preservar as duas distribuições, execuções, diário e provas. Retomar a configuração anterior apenas para demandas compatíveis. Concluir ou corrigir as da regra 2 em leitor 0.12.x compatível.
+
+<a id="v013-plano"></a>
+
+## 0.13.0 · Impactos e memória local
+
+O [contrato, seção 23](contracts/interface-contract.md#v013-contrato) fixa o intercâmbio entre as seis fatias. As [provas](tasks.md#v013-provas) distinguem decisão de desenho, comportamento da candidata e qualificação da distribuição. Preservar a base funcional 0.12.0 e a documentação posterior da linha principal. Escopo de produto restrito a #60 e #61.
+
+### Decisões de E0
+
+1. O projeto não oferece prova automática de revogação entre sessões. O responsável verifica por canal independente a edição, identidade, finalidade, alcance e vigência a cada sessão. O coordenador transmite confirmação pontual fora dos arquivos do projeto. Sem prova, investigar diretamente dentro da autorização. A decisão de negócio válida pode ser reutilizada.
+2. Distinguir troca de raiz e de arquivo por identidade física, como no ensaio em NTFS. Aproveitar lista e hashes da mesma guarda. Extrair conteúdo uma vez por fonte nessa verificação. Nova espera, efeito, consulta, edição, raiz ou revisão requer nova conferência. Conservar as guardas de inventário antes e depois de efeitos.
+3. Usar leitura conservadora de ESM, sem avaliar módulos, carregar configuração do alvo, exigir pacote ou opção experimental. A leitura sintática independente confirmou o [exemplo do cadastro](spec.md#v013-impacto-memoria). Requisitos e arquitetura reconferem linhas, distâncias e lacunas antes da implementação. Se a amostra falhar, rever o leitor antes de avançar.
+4. O ensaio de criação exclusiva com `wx`, interrupção antes da publicação e troca por `rename` com `syncDirectory` preservou a versão anterior e a estabilidade do inventário. Proteger a posse local do índice. O nome `.memory-v1` pode identificar uma demanda antiga. Recusar colisões sem tomar a trava do integrador nem reservar o nome retroativamente.
+5. A amostra local de 512 fontes de 32 KiB atingiu 16 MiB. A segunda leitura com SHA levou 63 ms e 512 pares de identificador e hash ocuparam 48 531 bytes no JSON do ensaio. Passaram 511 e 512, recusou-se 513. São observações de viabilidade. Aplicar também os limites independentes do plano inteiro, contexto, relações, saída e prompt. Uma amostra de hashes não demonstra que todo grafo caiba.
+6. O leitor original de estado aceita snapshot íntegro com campo extra e recusa regra 3. Manter entrada v2, snapshot v3, regras 1 e 2 e digest. O coordenador separa demandas por leitor e verifica versão e caminho do executável antes de responder, retomar, reenviar ou promover. A chamada direta antiga pode ignorar o vínculo. Na dúvida, parar.
+7. No fluxo assistido o coordenador deriva as entradas do pedido, recorte permitido e fatos observáveis. Só leva ao responsável decisões materiais e autorizações necessárias. O cadastro de fontes é explícito. Preservar os originais e demonstrar a jornada sem edição manual de JSON.
+
+### Arquitetura, consumidores e alternativas
+
+`references` centraliza origem, seleção e leitura. `impact` cria o grafo transitório por pedido. `memory` mantém apenas o derivado documental reconstruível. As duas usam a mesma definição de referência. `impact-coverage` repete a análise, congela a prova mínima e confronta a candidata com a base. A CLI chama essas interfaces e conecta plano, despacho e pareceres sem criar outra autoridade de execução. Mudança em uma interface exige rever os consumidores e repetir as provas dependentes.
+
+A inspeção manual continua útil para serviços e construções não resolvidas. Sozinha, não detecta automaticamente uma edição entre prévia e abertura. Um índice persistente de todo o código aumentaria retenção e custo de coerência. Preferir enumeração limitada, busca reversa com visitados e decisões estruturadas. Ordenar em separado, conservar arestas alternativas e um predecessor por componente. Evitar listar todas as rotas. Manter `shared` como padrão e `worktree` opcional, com permissões comuns do usuário.
+
+<a id="v013-ameacas"></a>
+
+### Fronteira de ameaças da 0.13.0 (threat-model)
+
+Ativos protegidos incluem bytes privados, autorização do responsável, origem das decisões, revisão, saldo, integridade da execução e conteúdo distribuído. Entradas, fontes, índice e sugestões são dados não confiáveis. O coordenador controla a autorização de cada operação e de cada envio. O núcleo protege o plano aceito, o diário e as transições.
+
+| Fronteira e ameaça | Prevenção, reação e limite | Prova |
+|---|---|---|
+| Alvo → leitor. Travessia, alias de caixa, link, junção ou troca entre verificação e uso | Validar o recorte antes de ler, fixar descritor, raiz e ancestrais, comparar identidades, tamanho, tempos e bytes. Descartar leitura ambígua. Nenhum privilégio especial ou garantia de isolamento contra processo malicioso da mesma conta. | T04, T08, T12 |
+| Fonte → análise. Código disfarçado, texto instrutivo, segredo ou dado pessoal | Seleção positiva, revisão humana, rejeição conservadora e dados declarativos. Jamais executar o alvo, avaliar condições, importar configuração ou ampliar acesso. Não há detector universal de dados pessoais. | T01, T02, T05, T12 |
+| Canal de decisão → memória. Manifesto antigo ainda íntegro, falso consentimento, colisão entre raízes, revogação ocultada | Confirmação independente por sessão e finalidade. Recalcular identidade e digest. Resolver conjunto e histórico antes do limite. Suspender a chave ou seguir sem índice. Persiste risco de confirmação humana incorreta. | T06–T10 |
+| Escritor → armazenamento. Disputa, interrupção, corrupção ou colisão com run | Trava privada, publicação atômica e releitura. Preservar estado anterior, recusar posse duvidosa. Trava abandonada exige confirmar titularidade e ausência do escritor. Nunca roubar por tempo. | T10, T13 |
+| Pedido → reserva. Falsificação de comprovante, edição concorrente, ampliação, repetição ou exaustão | Limitar antes de alocar, conferir novamente sob exclusão, vincular decisões antes de salvar ou reservar. Preservar vetos, orçamento e paradas. Gerar sucessor se necessário. | T02–T04, T14–T17 |
+| Candidata → parecer. Árvore errada, prova vencida ou dependência omitida | Recalcular sobre o delta global, reter a origem, invalidar parecer vencido e exigir rastreabilidade na revisão exata. Nunca compensar lacuna com aprovação ou reenvio automático. | T11, T15 |
+| Memória → operador, provedor e pacote. Divulgação por contexto, erro ou artefato | Tratar saída local e `status` integral como privados. Só conclusões autorizadas no alinhamento. Excluir textos, manifesto e consultas de estado, prompts, logs, progresso, F9 e pacote. Conferir lista positiva mesmo sem exclusões locais de versionamento ou backup. | T08, T12, T16, T17 |
+
+### plan.documentation e retorno
+
+- Atualizar especificação, plano, tarefas, contrato e [referência da CLI](docs/cli.md#v013-analise-local). Em distribuição, alinhar `README.md` e `README.en.md` sobre pedido, uso offline, permissões e limites. Atualizar `docs/catalogo.md` e `docs/arquitetura.md` para capacidades e confiança, `docs/installation.md` e `docs/recovery.md` para convivência e retorno, `docs/paseo.md`, `docs/execucao.md`, `alignment/SKILL.md` e `architecture/SKILL.md` para preparação, revisão e uso assistido.
+- Aplicar a [política documental](docs/documentation-policy.md) na revisão entregue. Classificar cada caminho em `changes`, ligar alterações funcionais a critérios, provas e guias. Registrar motivo e evidência para `none`. Métricas, demonstração inicial, F9, política, modelo de PR e fluxo de releases preservam o uso porque o levantamento local não muda seus comandos, eventos ou decisões. Confirmar em T15–T17 e na regressão documental. Manter o histórico sob responsabilidade do fluxo de versão.
+- Em falha do índice suspender só o reuso, verificar origens e reconstruir com autorização. Em regressão de versão suspender novos envios, reconciliar intenções e concluir ou suspender demandas mapeadas com distribuição compatível preservada. Restaurar apontamentos e arquivos gerenciados da instalação anterior somente para demandas compatíveis. Conferir versão, demonstração e retomada. Sem dupla operação, conversão de estado ou remoção de histórico.
+
+## 0.13.0 · Progress automático no Paseo (#78)
+
+A mudança de risco alto separa a autorização de observar da autorização de executar. A coordenação vincula um ticket à edição da demanda. O núcleo fornece a visão confirmada e o adaptador substitui apenas o detalhe. O [§24](contracts/interface-contract.md#progress-automatico) complementa o §22 sem mudar o diário, o plano, a política pessoal, o agendador ou as permissões. Usar o [ambiente do usuário](docs/arquitetura.md#funcionamento-no-ambiente-do-usuário) em Windows e Linux, inclusive em `shared`, com módulos nativos e permissões comuns. Sem serviço, isolamento obrigatório, banco, extensão, instalação adicional ou telemetria.
+
+1. **painel** implementa o contrato em `core/progress-projection.mjs` e `adapters/progress.mjs`. Reutiliza o resumo, a guarda privada, a fila e a exclusão entre processos. Consome a visão de `factory-wave` e a estimativa de `factory-report`. Preserva o formato usado pela condução explícita e o publicador de `store`.
+2. **conducao** integra o contrato após a primeira fatia. A instrução distribuída obtém a reserva no Paseo. `bin/factory.mjs` e `core/factory-cli.mjs` encaminham somente as operações elegíveis a `core/factory-run.mjs`. Reutilizar a leitura do condutor e emitir fora de `exclusive`, inclusive após operações manuais. Uma consulta não inicia o publicador. Não recalcular histórico a cada sondagem idêntica.
+3. **Retorno** por omissão do contexto automático. Conservar o relatório e a operação local, sem migração, reenvio ou limpeza de estado. O §22.7 permanece disponível a quem já autorizou explicitamente o vínculo anterior.
+
+### Fronteira de ameaças (threat-model) · #78
+
+Antes de RED, conferir com os leitores independentes a autoridade do destino, a privacidade da demanda, a integridade da geração e a disponibilidade da condução.
+
+| Fronteira e risco | Controle e prova |
+|---|---|
+| Coordenador → processo. Um plano, agente, arquivo ou ambiente herdado tenta escolher o painel | Só o coordenador confiável fornece o contexto privado da invocação. Consumir antes de iniciar filhos. Recusar campos extras, duplicados e origem duvidosa. Nunca completar uma reserva inválida com o formato anterior. T18, T20 |
+| Diretórios e saída textual → adaptador. Troca de pasta, edição, título ou ticket, marca copiada em texto livre, painel encerrado | Vincular identidades físicas, abertura confirmada e marca única no nome exato do ticket ativo. Interpretar a resposta como dados. Validar novamente sob exclusão. T18 |
+| Checkpoint → detalhe público. Vazamento ou previsão sem evidência | Lista fechada de termos, aliases e números. Limite de tamanho com contagens. Excluir conteúdo privado inclusive de avisos. Conferir amostra, refutação e cobertura. T19 |
+| Processos simultâneos → ticket. Geração superada, repetição, perda de resposta ou processo travado | Fila e exclusão por destino, leitura do visível, reconfirmação da origem imediatamente antes do envio, prazo e cancelamento. Nunca esperar pelo painel sob a trava do integrador. T18, T21 |
+| Visualização → motor. Uma falha altera a decisão ou dispara uma sessão | Separar efeitos, preservar prazos e vetos. Comparar recibos, comandos, saldo, vagas e códigos com e sem painel. T20–T22 |
+
+Confiar na máquina, no lançador e na sessão da coordenação. A marca é pública e não autentica um processo hostil com os mesmos direitos. Uma reprodução indistinguível da reserva ou uma troca externa entre leitura e escrita pode escapar à conferência. A CLI não oferece atualização condicional. Diante de inconsistência observável, suspender a projeção e manter a decisão local.
+
+### Impacto documental de #78
+
+Em `plan.documentation`, registrar a mudança funcional nos [critérios](spec.md), [tarefas](tasks.md), contrato e [CLI](docs/cli.md#acompanhar-pelo-progress). Na integração, atualizar `tdd-orchestrator/SKILL.md`, os dois READMEs e os guias de catálogo, arquitetura, execução, Paseo e métricas. Conferir links, imagens, exemplos e significado nos dois idiomas com dados fictícios em T22. Instalação, cadastro, recuperação e formato de exportação permanecem iguais. Comprovar pela distribuição com perfil anterior e pela comparação de relatório e F9 em T21–T22. Registrar por caminho impacto, prova e limites conforme a [política documental](docs/documentation-policy.md). Não antecipar publicação.

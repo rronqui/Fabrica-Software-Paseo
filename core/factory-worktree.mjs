@@ -110,6 +110,15 @@ function verifyRegistration(state,tree) {
   return String(stat.dev)+':'+stat.ino;
 }
 
+export function verifyGlobalRegistration(state,tree) {
+  try {
+    ensure(state.origin && tree?.id==='global' && tree.owned && tree.workspaceId && tree.creation &&
+      !tree.removed && !tree.archived && tree.cwd===candidate(state) && tree.current.digest===state.current.digest &&
+      tree.binding.head===state.origin.head && tree.binding.index===state.origin.index && tree.binding.branch==='HEAD' &&
+      verifyRegistration(state,tree)===tree.binding.identity,mismatch);
+  } catch { throw Error(mismatch); }
+}
+
 // Registration can change after binding, even while HEAD and the index match.
 export function verifyPendingTrees(state) {
   for (const tree of state.trees) {

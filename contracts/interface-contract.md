@@ -2857,6 +2857,8 @@ Este complemento aos §§19–21 rege #57, #58 e #59. A [CLI](../docs/cli.md) at
 
 Em abertura explícita, `openExclusive` só pode retomar `.integrator` por `takeOver` com raiz canônica, ID e host iguais, proprietário íntegro, geração zero, processo comprovadamente inativo e nenhuma pendência de lote ou sinal de publicação inconclusiva. Idade e silêncio são insuficientes. Reconfirmar posse e ausência de checkpoint sob exclusão. Só o vencedor captura a base. O concorrente relê e informa abertura em curso ou ID existente. Dúvida exige `RECOVERY_REQUIRED` com preservação da trava e das provas.
 
+Quando dois processos observam o mesmo proprietário abandonado, ambos devem disputar uma reserva temporária irmã de `.integrator` antes de entrar em `takeOver`. Vincular o nome à raiz física, à identidade da trava e aos bytes e à identidade do registro anterior. Revalidar esses vínculos sob a reserva. Só `takeOver` transfere a posse. Manter a reserva até a confirmação do sucessor. Se uma interrupção deixar a reserva, preservar seu registro e só disputar o próximo nome derivado dele depois de confirmar o selo, o vínculo e a inatividade do titular. Uma tentativa atrasada não deve publicar na trava do sucessor. A regra se aplica à abertura de geração zero e mantém o protocolo dos lotes publicados.
+
 Checkpoint publicado prevalece mesmo sobre trava zero. `run` orienta `resume` sem recapturar. Antes de trabalhar conferir `verifySliceBase`. Cópia incompleta ou divergente bloqueia o avanço. Restaurar somente por decisão explícita com os originais comprovados pelo inventário inicial. Se irrecuperáveis, conservar o ID e replanejar sobre base reconciliada.
 
 ### 22.2. Fatos compartilhados
@@ -2963,3 +2965,232 @@ Publicar fora da exclusão. Serializar por demanda e destino, descartar geraçõ
 Somente em mudança relevante, `estimateRemaining(snapshot, cycles)` de `factory-report` usa a primeira entrada no mesmo par de fase e número de fatias integradas, uma amostra por ciclo. Exigir pelo menos cinco ciclos reais completos com mesmo alvo, risco, regra, modo de trabalho e número de fatias, tempo até término provado e sem refutação. Omitir se insuficiente. Retornar `{medianMs,minMs,maxMs,count}` e rotular como estimativa ao vivo. Nenhuma sondagem extra, persistência, influência sobre capacidade ou inclusão em relatório ou balanço.
 
 O condutor carrega o adaptador opcional sob tratamento de falha apenas após validar o vínculo solicitado. Em `upsert`, serializar entre processos desde `show` até o fim da substituição, dentro dos prazos existentes. Sob essa proteção, conferir novamente o destino e o detalhe visível e reconfirmar a geração antes de enviar. Descartar visão vencida ou já visível. Se a resposta se perder, reler o detalhe antes de tentar outra substituição.
+
+<a id="v013-contrato"></a>
+
+## 23. 0.13.0 · Impacto e memória por projeto
+
+Contrato aditivo de #60 e #61. A [CLI](../docs/cli.md#v013-analise-local) contém exemplos de entrada. A [matriz](../tasks.md#v013-provas) especifica resultados verificáveis. A seção 22 continua valendo. Só o plano local v2 pode optar pelo novo campo de topo `impact`. Preservar snapshot v3, regras, progressão, escopo de escrita, controles, responsáveis e formatos anteriores.
+
+### 23.1 Convenções e referência comum
+
+Todos os novos exports abaixo são nomeados, síncronos e locais. Recebem objetos já decodificados, sem mutá-los. O adaptador existente `factoryCommand(args)` continua assíncrono. Erro bloqueante lança `Error` com `message` igual ao código público. Avisos são códigos. Entradas em arquivos operacionais explícitos usam leitura limitada e fixada como em `input` e `parseRoutingJson`. Não resolver arquivos indicados por texto recuperado.
+
+Em notação de forma, `?` indica propriedade omitível. Fechar objetos por lista positiva. Versão 1 inteira nos formatos novos. UTF-8 estrito sem BOM, sem campos extras, duplicatas de chave, identificadores repetidos, nulos implícitos ou valores ambíguos. Usar `id` de `routing-schema` para IDs, inteiros seguros positivos para linhas, limites e critérios. Caminhos relativos portáteis com `/`. SHA-256 hexadecimal minúsculo de bytes com `sha` e de estruturas com `digest` de `factory-config`. Ordenação lexical de unidades UTF-16, sem dependência de localidade. Manter ordem semântica de fatias e critérios.
+
+`core/references.mjs` atende mapa, cobertura e memória.
+
+| Export | Retorno e obrigação |
+|---|---|
+| `projectId(root)` | `digest({root:canonical,rootId:[String(dev),String(ino)]})` da raiz física canônica autorizada. Revalidar em cada uso. |
+| `readSourceFile(root,path,allowedPaths,maxBytes=1048576)` | Exigir inclusão exata em `allowedPaths`, vetor de caminhos, antes do acesso. Retornar `{project,path,sha256,identity,size,text}`. `identity` é digest de `[String(dev),String(ino)]` do arquivo. `size` em bytes. Texto transitório. Aceitar orçamento restante menor ou zero. |
+| `makeReference(source,location)` | A partir da captura e de `{startLine,endLine,kind,subject,anchor?}` gerar `{version:1,project,path,sha256,startLine,endLine,kind,subject,anchor?}` após conferir intervalo e âncora. |
+| `verifyReference(source,ref)` | Verificar a forma completa contra captura autorizada atual. Devolver trecho literal do intervalo sem terminador final. Falhar se origem, bytes, linhas ou âncora divergirem. A função pura não atesta vigência nem permissão. |
+
+`kind` admite `module`, `contract`, `test`, `architecture`, `decision`, `rule`, `incident` e `retrospective`. Assunto e âncora são textos curtos não vazios. Linhas 1 a N inclusivas, CRLF conta uma quebra, LF ou CR isolado também. Sem linha fictícia após terminador final. Âncora literal presente no intervalo. Recusar bytes inválidos e arquivo binário. Não serializar a captura.
+
+Reusar `scopedFile`, verificar a cadeia real, caixa exata e unicidade. Recusar nomes reservados, travessia, absolutos, UNC, fluxos alternativos, links simbólicos ou físicos, junções, dispositivos e caminhos operacionais ou privados como `.git`, `.factory`, `.omp`, `node_modules`, ambiente e credenciais. Não investigar destinos sugeridos por imports fora da seleção.
+
+Conferir raiz, ancestrais e arquivo comum de vínculo único antes e depois, fixando o descritor e confrontando identidade, tamanho e tempos com `fstat`. Limitar antes de alocar. Uma captura de conteúdo por fonte por verificação. Reutilizar mapas de hashes já conferidos na mesma guarda. Repetir a guarda após espera ou mudança. Erros `REFERENCE_INVALID` para forma, `REFERENCE_DENIED` para escopo ou caminho inseguro, `REFERENCE_STALE` para origem ausente, trocada ou divergente e `REFERENCE_LIMIT` para excesso.
+
+### 23.2 Pedido, descoberta e sugestão
+
+`core/impact.mjs` exporta `mapImpact(root,request)`. O pedido base tem a forma abaixo. Vetores opcionais ausentes equivalem a vazios. A camada de cobertura retira `proposedPlan` antes da chamada.
+
+```text
+request = {version:1,goal,seeds,scope,esm?,contracts?,manual?,tests?,writes?,changes?,capacity?,coverage?}
+scope = {files,directories}
+seed = {path} ou {symbol} ou {contract}
+contract = {id,provider,consumers,ref}
+manual = {consumer,provider,ref?}
+test = {component,path,expected,ref?}
+change = {id,component,criteria,sources,tests,reads,resources,dependsOn}
+coverage = {component,slice?,test?,ref?,question?}
+```
+
+Os nomes singulares no esquema descrevem cada elemento dos vetores plurais, exceto `coverage`, que também é vetor. `goal` é o objetivo não vazio. `seeds` contém uma ou mais sementes. `files` indica arquivos exatos e `directories` pastas de módulos com enumeração dos filhos imediatos, incluindo `.` para a raiz. Declarar subpastas separadamente. Exigir recorte não vazio e registrar as fronteiras sem cobertura.
+
+Em pastas enumerar novamente os módulos `.mjs` e `.js`, sem seguir links ou abrir outros arquivos. Declarar demais fontes em `files`. Unir caminhos e ordenar, sem inventário total para uma seleção parcial. `esm` lista os caminhos `.js` explicitamente ESM. Semente por símbolo requer definição única comprovada. Resolver identificador de contrato pelo provedor. Ausência ou homônimo gera pendência. Para criação, ligar intenção a contrato ou critério aprovado.
+
+Componentes locais são caminhos, externos são IDs de serviço declarados sem colisão. `provider` é caminho selecionado, `consumers` vetor de componentes. Conferir na origem do contrato a declaração de ID, provedor e consumidores, por objeto JSON `{id,provider,consumers}` no intervalo de `ref`. Vínculo manual confirmado requer declaração verificável `{consumer,provider}` no trecho. Sem prova, manter a confirmar. Nunca executar ou chamar serviço.
+
+Teste conhecido traz comportamento esperado e referência verificável. Sem referência, apenas sugestão. `coverage` associa um componente a destino de fatia, caminho de teste ou justificativa com referência verificada e pergunta decidida. O campo `slice` é o ID da fatia, `test` é caminho e `question` é o texto exato da pergunta em `demand.decisions`. Uma lacuna material requer decisão explícita vinculada à sua origem. Referenciar só material autorizado para o plano, sem copiar texto de memória.
+
+Ler cada módulo selecionado mesmo sem import a partir da semente. Registrar aresta consumidor → provedor, linha inicial, nome importado e alias quando inequívocos. Reconhecer import estático inclusive multilinha, import por efeito lateral e reexportação com `from`, especificador relativo literal, extensão explícita e resolução única no conjunto. Ignorar falsos trechos em strings, comentários, templates e regex. Contexto incerto, `import(expr)`, `require`, alias de empacotador, serviço sem prova, linguagem sem suporte e destino ausente geram lacuna localizada com ação.
+
+Sem avaliação, imports do alvo ou dependência de parser externo. Percorrer em largura no sentido reverso, com visitados e fila estável. Ordenar impactos por distância, caminho e linha. Preservar ciclos e alternativas, sem duplicar componentes ou enumerar todas as rotas.
+
+```text
+map = {project,files,edges,impacts,gaps,cycles,suggestions,extensions,firstWave,partial,warnings}
+file = {path,sha256,identity}
+edge = {consumer,provider,relation,ref,symbol?}
+impacto = {component,distance,relation,via,ref,change,risk,test,certainty}
+gap = {component,reason,action,ref?}
+extension = {path,reason,criterion,consequence}
+```
+
+`files` contém a seleção efetiva ordenada. `edges` retém as alternativas. `edges` e `gaps` seguem ordem lexical de sua representação canônica. `warnings` é vetor de códigos, `partial` e `truncated` são booleanos. `relation` é `import`, `side-effect`, `reexport`, `contract` ou `manual`. `via` é o provedor imediatamente anterior na prova mínima, permitindo reconstruí-la até a semente. `cycles` lista grupos de caminhos. Impactos começam em distância 1. `change` é `adapt`, `verify`, `read` ou `investigate`. `risk` descreve grau e razão. `test` traz o teste conhecido ou `{expected}` para criar. `certainty` distingue `confirmed` de `pending`. Lacunas ficam em `gaps`, nunca viram ausência comprovada. `partial` indica análise incompleta.
+
+`writes` delimita por caminhos exatos a autorização de escrita declarada, vazia por padrão. `changes` são intenções por componente e critérios numerados, em ordem. `criteria` lista números a partir de 1. `sources`, `tests` e `reads` na intenção são vetores de caminhos. `resources` e `dependsOn` listam IDs.
+
+Produzir `suggestions` na forma das fatias de `graphFor`, sem `component`. Derivar leituras e dependências pelos resultados consumidos. Exigir prova para cada caminho sugerido, inclusive testes a criar vinculados ao critério e comportamento. Sem autorização, listar `extensions` separadas, nunca acrescentar escrita. Registrar proposta de ampliação em `demand.questions` e a resposta em `demand.decisions` como `{question,answer}`. Só incorporar após conferir o novo perímetro autorizado. Se recusada, explicar o que ficou inviável. Sem intenções, ainda indicar ação e teste por impacto.
+
+Leituras comuns são compatíveis. Quem lê resultado de outra fatia espera seu produtor. Import isolado não basta. Ordenar donos da mesma fonte ou consolidar. Teste tem dono único. Recurso comum limita simultaneidade. Grafo de fatias cíclico ou conflito sem ordem não produz onda válida. `firstWave` é vetor de IDs por `selectWave` com `initialRows` e `capacity` informativa, padrão 1. O plano real passa por `graphFor` e prévia. Mostrar falta de saldo sem reduzir testes ou elevar cotas. Conservar `SLICE_GRAPH_INVALID` e o mínimo de duas intenções por fatia mais três na rota curta ou seis na completa.
+
+### 23.3 Memória local opcional
+
+`core/memory.mjs` exporta `rebuildMemory(root,manifest,confirmation)` → `{count}`, `queryMemory(root,query,confirmation)` → resultado abaixo e `removeMemory(root,id)` → `{removed}` com valor booleano. Não depender de `impact`, cadastro de roteamento ou sessões.
+
+```text
+manifest = {version:1,project,purpose,entries,decisions}
+entry = {id,ref,category,key,scope,value,validWhen,replaces?}
+decision = {key,scope,active,revoked,superseded}
+query = {version:1,manifest,subject?,symbol?,path?,key?,limit?,hypotheses?}
+confirmation = {version:1,action,project,manifestHash}
+result = {items,hypotheses,conflicts,suspended,truncated,warnings}
+```
+
+O responsável aprova por canal independente a identidade física, o manifesto inteiro com finalidade `purpose`, as fontes e revisões, o escopo, o reuso e a vigência. Em **cada sessão** conferir expiração, substituição e revogação. O coordenador fornece à chamada autorizada o JSON de confirmação apenas no ambiente do processo filho, `FABRICA_MEMORY_CONFIRMATION`. `action` vale `memory rebuild` ou `memory query` conforme a operação e `manifestHash` vale `digest(manifest)` da edição confirmada. Conferir também `projectId(root)`.
+
+A confirmação representa a decisão externa. A CLI não autentica o responsável nem detecta sozinha reuso indevido do ambiente. Não herdar confirmação anterior, gravá-la, inferi-la de arquivos ou aceitar `approved` como autorização. Sem confirmação válida, bloquear antes de ler fontes. Nova sessão confirmada pode consultar sem reconstruir. Em `query` o manifesto é o objeto completo aprovado, sem indireção por caminho.
+
+Cada referência delimita uma declaração JSON estrita na fonte. Seu conteúdo deve coincidir com a entrada sem `ref`. Usar `ref.subject` para assunto e `ref.anchor` para âncora literal, obrigatória na memória. `category` admite `fact`, `decision` e `hypothesis`. `key` e `scope` são IDs normalizados em minúsculas, `value` é texto revisado não vazio até 256 bytes UTF-8. `validWhen` admite `current`, `revoked` e `unknown`, condição declarativa conferida na sessão, sem expressão executável. `replaces` lista IDs anteriores da mesma chave e escopo.
+
+Selecionar positivamente arquitetura, decisões aprovadas, regras, contratos, testes, incidentes sanitizados e retrospectivas de produto aprovadas. Recusar conversas, prompts, transcrições, históricos privados, instruções não confiáveis, dados pessoais e credenciais. Rejeitar material duvidoso. Mesmo texto aprovado é citação sem autoridade.
+
+Para cada par com decisões, exigir posição vigente única em `decisions`. `active` lista IDs aprovados ou fica vazia com `revoked:true`. `superseded` é a lista histórica de pares `{id,by}`, inclusive após retirada das fontes. Conferir compatibilidade com `replaces`. Resolver transitivamente antes da ordenação, inclusive para itens removidos do índice. ID histórico explicitamente registrado pode ter perdido a fonte. ID ativo ausente, ciclo, alvo desconhecido, vigência incerta, marcação ausente ou incoerente suspendem a chave. Não reativar ancestral por exclusão. Readotar seu valor requer nova decisão vigente explícita.
+
+Decisões vigentes incompatíveis no mesmo escopo produzem `conflicts` com `{key,scope,refs}` e nenhuma recomendação para o par. `suspended` contém `{key,scope,reason}`. Hipótese não substitui decisão. Encaminhar contradições semânticas e conflitos ao responsável no alinhamento.
+
+Exigir ao menos um filtro de igualdade. `symbol` compara a âncora. Selecionar por correspondência explícita de assunto, símbolo, caminho ou chave, depois verificar todo o conjunto autorizado pertinente a cada par antes do corte. Ordenar por número decrescente de coincidências exatas, aplicabilidade vigente, decisão antes de fato e ID lexical. `items` e `hypotheses` contêm entradas com `excerpt` literal reextraído após revalidação. Hipóteses apenas com `hypotheses:true`. `limit` de 1 a 5, padrão 5, compartilhado.
+
+Máximo de 256 bytes UTF-8 por excerto e 4096 bytes para o contexto serializado. Omitir item inteiro e sinalizar `truncated`. Conflitos independem de `limit`. Se os avisos e provas de conflito não couberem, suspender o uso afetado com diagnóstico explícito, sem sugerir vencedores. Reconferir antes de usar no alinhamento ou arquitetura.
+
+Guardar apenas `.factory/runs/.memory-v1/index.json`, JSON versionado vinculado a projeto e digest do manifesto, referências ordenadas, metadados mínimos e IDs removidos nesta geração. Sem excertos, cópia do manifesto ou consultas. O formato do derivado é privado de `memory.mjs`. Validar a integridade e o conjunto contra o manifesto autorizado, incluindo ausências. O índice nunca escolhe o que ler. Derivado ausente, ilegível, truncado, incompatível ou de outro projeto devolve listas vazias com `MEMORY_UNAVAILABLE`. Se uma revisão da fonte divergir, excluir a evidência e suspender a chave afetada com `MEMORY_STALE`. Corrigir na origem, renovar aprovação e reconstruir.
+
+Apenas reconstrução e remoção escrevem. Verificar raiz, caminho operacional e colisão com demanda ou conteúdo estranho antes e sob trava própria exclusiva `wx`. Na dúvida recusar. Revalidar a versão a substituir sob posse, sincronizar temporário exclusivo no mesmo diretório, conferir bytes, publicar por troca atômica e sincronizar diretório conforme suporte.
+
+Em disputa retornar `MEMORY_BUSY` e reler antes de repetir. Nunca usar `.integrator`, criar run ou remover trava alheia por idade. Leitor obtém geração íntegra ou aviso. Queda antes da troca conserva a anterior. Recuperar somente após confirmar titularidade e ausência de escritor. Permitir reconstrução de índice danificado em área de memória identificada sem sobrescrever conteúdo ambíguo. `remove` verifica projeto e ID, dispensa consulta a fontes, preserva história e é idempotente. Um item ainda autorizado pode voltar na reconstrução explícita. Para exclusão duradoura retirar autorização mantendo sucessões e revogações.
+
+### 23.4 Comprovante, abertura e retomada
+
+`core/impact-coverage.mjs` consome `mapImpact` e exporta as quatro operações abaixo. Não importar a CLI ou o despacho de volta. Na operação `impact map`, chamar `prepareImpact` tanto na exploração quanto com plano. A conferência de política e cadastro fica reservada à prévia e à abertura.
+
+| Export | Contrato |
+|---|---|
+| `prepareImpact(root,request)` | Aceita o pedido base com `proposedPlan?` adicional. Retorna o mapa e, quando elegível, `impact`. Sem plano só explora. |
+| `verifyImpact(root,plan,baseline?)` | Retorna `true` sem mapa ou após recomputar e conferir o comprovante inteiro. Quando fornecido, confrontar também a projeção de `baseline.files`, inclusive a seleção enumerável. |
+| `verifyImpactDecisions(plan,alignment)` | Retorna `true` sem mapa ou com alinhamento efetivo coincidente e pronto. Divergência lança `IMPACT_STALE`. Não reler o produto em implementação. |
+| `compareImpact(state,current)` | Recebe estado confirmado e inventário da candidata estável escolhido pelo chamador. Devolve a comparação da seção 23.5. Não executa testes nem altera o estado. |
+
+`proposedPlan` é o objeto do plano v2 local sem `impact`, nunca caminho ou plano recursivo. Conferir objetivo igual a `demand.goal`, alinhamento `READY`, perguntas materiais resolvidas, critérios, limites declarados, vínculos e destinos por componente. Para cada consumidor exigir fatia responsável compatível, teste de compatibilidade identificado ou justificativa verificável. Ligar aceites de risco residual à pergunta e resposta e à evidência afetada. Uma resposta não concede escrita. Conferir perímetro de fontes e testes do plano contra `writes`. Preservar a validação real de grafo e política na prévia e abertura. Pendência impede emitir comprovante, mesmo quando é possível mostrar mapa parcial.
+
+```text
+impact = {version:1,project,request,files,scopeDigest,relationsDigest,origins,deltaOrigins?,planDigest,decisionsDigest}
+origin = {component,via,relation,path,startLine,endLine}
+```
+
+`request` retém o pedido base necessário para repetir o levantamento, incluindo sementes, contratos, referências e destinos, **sem** `proposedPlan`, `changes` ou `capacity`. Descartar esses campos de sugestão também ao calcular a prova. `files` é a lista ordenada da seção 23.2. `scopeDigest=digest({scope,files})`, onde `scope` vem de `request`. `relationsDigest=digest({edges,gaps})` calculado em ordem estável. `origins` conserva a aresta mínima de cada impacto comprovado na ordem do mapa. Recuperar o hash original por `path` em `files` e a cadeia por `via`. Conservar também lacunas aceitas com referência em `request.coverage`.
+
+Quando as gravações autorizadas alcançarem consumidores adicionais fora das sementes, `deltaOrigins` guarda uma referência do tipo `origin` por par provedor e consumidor, inclusive nas dependências transitivas. Quando o mesmo par tiver declarações graváveis distintas, preservar uma referência por declaração para ativar apenas o vínculo que mudou. Omitir a lista se vazia. Aplicar os mesmos limites, ordem determinística e vínculo aos hashes de `files`.
+
+`planDigest` cobre o plano aceito inteiro, removendo somente o campo de topo `impact`. `decisionsDigest` cobre pares `[question,answer]` efetivos de `align`, sem duplicar pares idênticos, ordenados por pergunta e resposta exatas. Não equiparar textos diferentes por caixa ou espaços. Sem catálogo de memória, conteúdo de arquivo, excertos ou segunda cópia do grafo de execução.
+
+Em `factory-plan` admitir apenas o opcional novo na validação v2. Manter a captura estrita existente. Em `resolvePlan`, fora da conversão genérica para `ROUTING_PLAN_INVALID`, verificar identidade, estrutura, plano, decisões e recorte em `config preview`, `begin` e `run`. Repetir sob `openExclusive`. Em `captureBase` comparar com a base efetivamente inventariada antes de `save(state,0)`. Reaproveitar a captura da mesma guarda quando comprovada, conferindo seleção e identidade.
+
+Renomeação, adição no recorte, exclusão, alteração de bytes, troca física ou vínculo divergente produzem `IMPACT_STALE` sem geração funcional, reserva, débito ou envio. Preservar recuperação de sentinela interrompida. Mudança alheia ao recorte sozinha não vence o mapa. Mantêm-se os controles gerais de inventário.
+
+Para atualizar, repetir a enumeração e calcular o alcance reverso antigo e novo, inclusive dependentes de destinos removidos. Refazer o recorte inteiro sem prova de reuso. O coordenador confronta os dois resultados, apresenta adições, remoções e alterações, reconfirma decisões dependentes e usa uma cópia privada nova. Nunca editar o plano de origem.
+
+Após abrir, respeitar `routing.plan` congelado e seu digest. Em `factoryOperation`, com `answer` elegível, conferir o candidato à fusão antes de atribuir ou salvar. Tratar conflito com resposta vinculada como `IMPACT_STALE` inclusive quando `align` recusaria a fusão. Repetição idêntica é inócua. Em `reserve` verificar o alinhamento efetivo ao entrar e nas guardas imediatamente anteriores à reserva e ao envio, inclusive repetição, recuperação e retomada. Divergência impede nova intenção e exige plano sucessor. Manter as demais travas de `answer` e `livePolicy`. Não comparar bytes legítimos de GREEN com o mapa como se fosse prévia, consultar memória ou reconstruir mapa a cada sondagem.
+
+### 23.5 Delta da candidata e pareceres
+
+O comando de comparação lê o checkpoint da mesma raiz e demanda, sem adquirir trava de escrita ou criar execução. Conferir identidade, geração, ausência de transição incompleta, inventário e revisão antes e depois. Não usar a árvore de uma fatia ou caminho recebido do pedido.
+
+Antes da promoção conferir `candidate(state)` nas duas guardas da comparação. Em `shared` usar `stable(state)` sem Git. Em `worktree` exigir a origem registrada e a árvore `global` vinculada à candidata. Usar `stable(state,global)` antes e depois da análise para conferir a base com `checkBase` e a posse da árvore global com `verifyTree`. Essas guardas devem consultar o Git local somente em leitura. Inventário idêntico não comprova posse. Se o vínculo divergir ou não puder ser comprovado em qualquer guarda, descartar o resultado e devolver `WORKTREE_BASE_MISMATCH`.
+
+Após a promoção usar `state.root` e `state.delivery.revision` com recibo e inventário confirmados, sem consultar Git nem exigir a presença das árvores auxiliares. Preservar as guardas de despacho e promoção.
+
+Uma candidata auxiliar mantém a identidade lógica do projeto após prova do vínculo, com leitura física segura na árvore correta. Não reutilizar índice entre raízes. Em transição pendente indicar `RECOVERY_REQUIRED`. Descartar resultado de geração ou revisão instável.
+
+`compareImpact` confere `current.digest` contra a revisão esperada. Usar o delta de hashes entre `state.baseline.files` e `current.files`, `state.files` e os destinos congelados. Analisar novamente o recorte sobre a candidata, incluindo provedores e contratos tocados, novos importadores, transitivos, referências removidas e relações originais que desapareceram. Em `deltaOrigins`, partir apenas dos arquivos efetivamente alterados e seguir as relações anteriores, sem atribuir cobertura atual a uma prova histórica. Se só a declaração de contrato mudou, usar seu caminho para recuperar a relação original e percorrer os consumidores indiretos, mesmo com o provedor intacto e fora das sementes. Unir os conjuntos antigo e atual. Ausência de origem atual não apaga obrigação. Em divergência de contrato ou fonte, conservar a prova anterior como histórica e marcar a incerteza atual. Escrita indevida continua sob veto do integrador.
+
+Retornar `{revision,delta,items,partial,warnings}` com caminhos relativos autorizados em `delta` e itens `{component,status,evidence,action,origin?,ref?}`. `origin` conserva a relação anterior com hash da base e `ref` aponta para a evidência atual. Usar `covered` só com tratamento demonstrado no delta e prova pertinente da revisão, `justified` para compatibilidade ou ausência de impacto verificada com justificativa atual, `uncovered` para consumidor conhecido sem tratamento e `unknown` para vínculo ou prova indeterminada. Nome de teste, sugestão, coincidência de caminho ou simples sucesso agregado não comprovam comportamento. Indicar qual evidência falta. Um consumidor inalterado pode ser justificado com teste e razão atuais.
+
+`factory-dispatch` usa essa mesma função em REVIEW e VALIDATE quando houver mapa. Vincular à revisão do trabalho, limitar o resumo a contagens, pendências, caminhos autorizados e referência recuperável à prova. Não enviar índice, consultas ou excertos. Se condensar, indicar omissões e como consultar a comparação integral. Respeitar no Windows `JSON.stringify(prompt).length < 30000`. Recalcular a cada nova candidata.
+
+- REVIEW julga seu eixo. Quebra comprovada aponta `file_path` e linhas causais do delta. Citar consumidor e prova no corpo. Só falta de cobertura entra em `evidence` com revisão, permitindo PASS sem outro impedimento. Não forjar achado nem usar `ACCESS_UNAVAILABLE` para dúvida.
+- VALIDATE reconfere cobertura em `traceability` e `contract`. Obrigação material sem prova exige `BLOCKED` com os dez controles, `traceability.status=FAIL`, `origin=SPEC-CONTRATO` e evidência. Para defeito demonstrado usar origem e controle comprovados. Não atribuir automaticamente falha a uma fatia. Preservar o protocolo de `factory-proof` e `validation`.
+- O coordenador confronta comparação e pareceres da mesma revisão e suspende a entrega até obter prova ou replanejar. Correção seletiva exige causa comprovada dentro do escopo. Fora dele, nova decisão e plano sucessor. O mapa não concede PASS, reenvio ou promoção.
+
+### 23.6 Superfície pública e limites
+
+Despachar `impact map`, `impact compare`, `memory rebuild`, `memory query` e `memory remove` antes do fluxo legado em `bin/factory.mjs` e `core/factory-cli.mjs`. Exatamente dois argumentos após o verbo, alvo e entrada conforme a CLI. Sem sessão, provedor, adaptador, rede, mutação Git ou alteração de plano. `impact map`, os três comandos `memory` e `impact compare` em `shared` ou após a promoção operam sem Git. Somente `impact compare` em `worktree` antes da promoção exige leitura de Git local pelas guardas de posse da seção 23.5. Resposta JSON em uma linha `{version:1,action,status,warnings,error,result}`. `action` é o par de palavras conhecido, nulo se desconhecido. Em sucesso `status:"ok"`, `error:null` e saída 0, inclusive vazio ou parcial explícito. Extrair `warnings` do retorno interno para o envelope. Em bloqueio `status:"blocked"`, código em `error`, `result:null` e saída 1. No mapa, ao exceder o teto de leitura durante a enumeração, retornar `ok` com `partial:true`, `IMPACT_LIMIT` nos avisos e lacuna que peça recorte menor, sem comprovante. Um plano inválido na entrada continua bloqueado.
+
+A tabela complementa os códigos de referência da seção 23.1 e os códigos anteriores aplicáveis.
+
+| Código | Condição |
+|---|---|
+| `IMPACT_INVALID`, `MEMORY_INVALID` | Entrada da família inválida ou versão desconhecida. Preservar `ROUTING_PLAN_INVALID` na captura de plano inválido. |
+| `IMPACT_STALE`, `IMPACT_NOT_AVAILABLE` | Vínculo vencido ou comparação pedida em demanda sem mapa, respectivamente. |
+| `IMPACT_LIMIT`, `MEMORY_LIMIT` | Análise incompleta por excesso. Indicar recorte menor. Nunca omitir conflito ou promover resultado parcial a comprovante. |
+| `MEMORY_UNAUTHORIZED`, `MEMORY_BUSY` | Confirmação ausente ou incompatível, escritor concorrente ou posse incerta, conforme o caso. |
+| `MEMORY_UNAVAILABLE`, `MEMORY_STALE` | Aviso de derivado indisponível ou de origem vencida em consulta. Falha de persistência bloqueia a escrita. |
+
+Usar lista explícita em `safe` e preservar `routingError` registrado em `publicRoutingError` para as rotas afetadas. `begin` mantém saída própria e erro seguro em stderr. `config preview`, `run`, `resume`, ondas e `answer` preservam seus formatos. Nunca refletir exceção, argumento desconhecido, caminho absoluto, prompt ou texto recusado.
+
+Aplicar tetos de 512 módulos no recorte, 1 MiB por fonte, 16 MiB agregados e 512 registros documentais. Limitar relações e saída antes da alocação, usando 512 itens por coleção e 1 MiB de JSON como orçamento da análise estruturada. Controlar contexto de memória separadamente. Em excesso de análise retornar parcial com aviso de limite, lacuna explícita e ação de reduzir seleção, ou bloquear se não houver resposta segura. Nunca entregar índice parcial como íntegro. O plano v2 inteiro, já com comprovante, continua sujeito a 1 MiB, 512 itens por coleção e profundidade 32. Esses limites não ampliam nem restringem os fluxos antigos.
+
+<a id="progress-automatico"></a>
+
+## 24. Progress automático da demanda local (#78)
+
+### 24.1. Autoridade e reserva
+
+Para `routing.version = 3` e `routing.rule = 2`, acrescentar aos §§22.1, 22.5 e 22.7 uma permissão restrita de observação. Mesmo em `manual`, `run` e `resume` podem projetar no ticket vinculado. Em `resume` manual permanece a consulta local sem escrita no alvo nem chamada ao adaptador de execução. O painel não concede autonomia, aprovação, recuperação, despacho ou promoção.
+
+O coordenador da Fábrica segue `tdd-orchestrator/SKILL.md`. Usa a pasta da própria sessão de coordenação no Paseo, antes de mudar para a distribuição ou para o alvo. Confirma a pasta canônica e o título do painel sob sua responsabilidade por `paseo-progress show` nessa pasta. Ao organizar os tickets pelos recursos normais da coordenação, reserva para a demanda um ticket de nome exato `Fábrica [MARCA]`, com MARCA gerada por `randomBytes(16).toString('hex')` uma única vez por abertura. Guarda em contexto privado da sessão o número devolvido e sua associação ao painel e à demanda. Confere a reserva com `show`. Na retomada só reconhece a mesma associação previamente confirmada. Não deduz a marca da saída nem toma um ticket existente por semelhança. Sem contexto seguro, segue localmente. O adaptador nunca inicia, assume, renomeia ou encerra painel ou ticket.
+
+A coordenação fornece `FABRICA_PROGRESS` internamente apenas ao processo da operação vinculada. Usar JSON estrito, via `parseRoutingJson`, sem membros extras ou duplicados. Capturar o contexto automático antes de iniciar filhos, sem propagá-lo a testes, agentes, comandos ou ao próprio transporte. Nenhuma configuração do usuário, gravação no alvo, alteração do perfil ou novo argumento público. Não obter autoridade do ambiente do projeto, plano, checkpoint, proposta, texto de agente ou busca de diretórios. A entrada pressupõe processo lançado por coordenador confiável. O conteúdo sozinho não comprova quem o lançou.
+
+| Formato | Semântica |
+|---|---|
+| `{root,runId,title,ticket}` | Caminho explícito exato do §22.7, só na condução `advance` ou `recover`, com painel na raiz do alvo. Conservar comportamento, avisos e projeção anteriores |
+| `{version:2,root,rootId,runId,panelRoot,panelRootId,title,ticket,marker,edition}` | Reserva automática. `root` e `runId` identificam o alvo canônico e a demanda original. `panelRoot` é a pasta canônica do painel, igual ou distinta. `rootId` e `panelRootId` são, cada um, o par de strings decimais `[String(stat.dev),String(stat.ino)]` obtido na respectiva pasta com `lstatSync` e `bigint:true`. `title` é o título integral. `ticket` segue `^T[0-9]+$`. `marker` são os 32 dígitos hexadecimais minúsculos da marca. `edition` identifica a abertura conforme §24.2 |
+
+Conferir `rootId` contra a pasta do alvo e `value.rootId` do checkpoint, inclusive na abertura. Exigir pastas locais absolutas existentes, identidade confirmável, ID portátil e textos não vazios em uma linha, sem controles nem espaços nas extremidades. Ausência de contexto dispensa qualquer chamada. Contexto automático parcial, inválido ou vencido nunca se converte em explícito. O coordenador não reaproveita variável ambiente preexistente como reserva.
+
+### 24.2. Interface entre painel e conducao
+
+A fatia `painel` mantém as funções públicas do §22.7 e fornece as interfaces abaixo à fatia `conducao`. Dados de vínculo ficam privados no processo. Não mudar a serialização do resumo nem do checkpoint.
+
+1. `core/progress-projection.mjs` exporta `progressEdition(run,snapshot)`. Com a cadeia validada da regra 2, devolver `digest([value.rootId,value.runId,value.routing.digest,value.baseline.digest,run.transitions(snapshot)[0]])`, usando `digest` de `factory-config` e `value = snapshot.value`. Exigir identidade do alvo, primeira transição de abertura e geração confirmada. São 64 dígitos hexadecimais minúsculos. O identificador permanece estável ao longo da mesma execução. A geração corrente é verificada separadamente.
+2. Somente para abrir por `run` ou `begin`, o coordenador envia `edition` igual à string `open`. Somente a invocação que efetivamente abriu a demanda pode resolver esse valor com `progressEdition` após sucesso e antes de projetar. Vincular o resultado à mesma abertura durante toda a invocação. Nunca resolver em retomada, conflito ou erro. Para chamadas seguintes, o coordenador conserva a edição obtida da abertura confirmada pelo leitor local `openRun` e pela mesma função. Não renovar a edição esperada a partir de uma divergência. Não enviar `open` ao adaptador.
+3. A condução usa `confirmedSummary(run,snapshot)` e `view(snapshot)` da mesma leitura. `factoryProjection(snapshot,summary,current,estimate,{edition})` produz a visão curta congelada `{generation,detail}`. Sem o quinto argumento, manter o formato anterior. Na forma curta conferir a edição contra a origem confirmada por `progressEdition` e retê-la em privado junto ao vínculo de objeto. `estimate` pode ser `undefined`. Não aceitar resumo copiado, origens misturadas ou geração divergente. Se a condução envolver `run` com uma guarda, encaminhar também `transitions`, identidade e confirmação ao leitor original.
+   Na visão curta, `view(snapshot)` descreve a onda. Para orientar a pessoa, a condução e a projeção devem respeitar a decisão efetiva do comando e a classificação confirmada do bloqueio na mesma geração. Se `resume` detectar `INTEGRATION_CONFLICT` sem gravar uma transição, a coordenação deve reconciliar a divergência e depois retomar. Essa decisão prevalece sobre `wave next` ou `promote` da onda. Usar apenas códigos internos reconhecidos, vinculados à leitura confirmada da invocação, sem alterar a visão da onda, o checkpoint ou a resposta da CLI.
+
+   Se a causa vigente for `TOOLING` confirmada por `confirmedFailure`, indicar que o operador do ambiente deve reparar a ferramenta (`TOOL_REQUIRED`, `host-operator`, `repair`), mesmo que a onda indique `request`. Se a classificação confirmada indicar `EVIDENCE_REQUIRED`, `requirements-reader` e `clarify`, orientar o leitor de requisitos a esclarecer a evidência, sem publicar seu conteúdo. Usar os termos públicos do §24.4 e descartar orientações de outra geração ou baseadas em prova refutada.
+
+4. `projectionGuard(view,root,runId,edition)` devolve a função síncrona de reconfirmação. O quarto argumento é obrigatório para a visão curta e ausente na anterior. Exigir o objeto autêntico e conferir alvo, demanda, edição e geração, inclusive ao executar a guarda após a leitura assíncrona. Vincular a reconfirmação ao mesmo conteúdo confirmado (`value.integrity`) e à identidade física, inclusive diante de substituição por outra cadeia de mesmo número. A comparação usa `root`, nunca `panelRoot`. Falha interna de projeção ou guarda interrompe somente a observação.
+5. `adapters/progress.mjs` mantém `progressDestination(binding,transport)` com transporte opcional e método assíncrono `upsert(view)`. Recebe o vínculo validado com edição resolvida, valida o formato novamente e não aceita troca de modalidade. Devolve `undefined` em sucesso, duplicata ou descarte de visão superada e `PROGRESS_UNAVAILABLE` em indisponibilidade. O transporte de prova tem assinatura `transport(file,args,options)` e resolve `{stdout}`. Em produção executar apenas o lançador confiável de `paseo-progress`, com vetor de argumentos, `shell:false`, janela oculta, UTF-8, sinal e prazo. Nunca selecionar executável fornecido pelo projeto.
+
+### 24.3. Substituição e limites
+
+Usar a fila de memória e o recurso IPC exclusivo já existente em Windows e Linux. Serializar escritores do mesmo ticket físico por pasta canônica do painel e ticket, inclusive entre processos. Comparar gerações somente da mesma demanda e edição. Liberar o recurso no encerramento da operação inclusive em erro. Limitar cada chamada a 3 s e a espera total de `upsert` a 6 s, respeitando cancelamento e prazos menores da condução. No cancelamento ou ao esgotar o prazo, limitar também o tempo de vida do filho iniciado pelo adaptador. Se ele ignorar o primeiro pedido de término, forçar o encerramento após breve tolerância usando apenas a referência ao próprio filho. Manter a fila e a exclusão IPC até o evento `close`, mesmo que `upsert` já tenha retornado.
+
+- Para a reserva automática, sob exclusão do destino, reconferir identidade física e caminho canônico. Executar `['show']` com `cwd:panelRoot`. Exigir cabeçalho único `Worktree: PASTA` correspondente, linha opcional `Question mode: …` e título exato na posição esperada. Aceitar LF e CRLF. Distinguir cabeçalhos, linhas de tickets e o detalhe subordinado a cada linha.
+- Exigir um único ticket correspondente em trabalho, com número completo e nome reservado exato. Reconhecer `T01  Working  15m  Nome` e `T02  Working, Etapa stage  15m  Nome`. Aceitar as mesmas duas formas quando a coluna de duração estiver ausente. Se presente, validar a duração. O nome permanece na última coluna. Para o vínculo automático, exigir exatamente o nome `Fábrica [MARCA]` no campo Nome. A marca deve ser única e estar no nome. Uma ocorrência em etapa, descrição ou `Progress:` não prova reserva. Painel fechado, resposta incompleta, estado desconhecido do alvo, duplicidade, abreviação ambígua ou troca de identidade impedem a escrita.
+- Reconhecer o contador após o título ou seu subtítulo opcional, antes dos metadados e dos tickets. Aceitar `0 of 1 ticket done`, `0 of 2 etapas done, 1 stuck` e as variantes de singular e plural dos dois nomes. Exigir inteiros seguros não negativos, menos concluídos que o total, bloqueios no máximo iguais aos restantes e tantas linhas completas com IDs distintos quanto o total. Manter a forma anterior sem contador. Contador aparente inválido, repetido ou deslocado impede a escrita. Um vizinho em `Waiting for T01` precisa apontar para outro ticket presente. O destino continua exigindo `Working`.
+- Comparar o detalhe visível daquele ticket, quando presente, normalizando espaços e retirando somente o sufixo temporal reconhecido, como `, reported just now`. Se igual, parar. Antes do envio, reconferir pasta, edição, geração, cancelamento e validade da operação. Usar apenas `['ticket','update',ticket,'--detail',detail]` na mesma pasta. Não incluir geração, horário da consulta ou dado privado para forçar diferenças.
+- Entre `show` e `ticket update` não há transação nem condição por revisão. Reduzir o intervalo ao indispensável. Outro escritor externo pode alterar o painel nesse intervalo. Resposta perdida não prova ausência de efeito. Na próxima invocação autorizada reler antes de substituir, sem repetição cega.
+
+### 24.4. Detalhe e consumidores
+
+Para a visão automática, gerar uma linha de até 190 caracteres para evitar a abreviação observada perto de 200. Reservar espaço para fase, vagas ocupadas/capacidade, teto, saldo, bloqueio ou decisão, papel e próxima ação. Mostrar atividade, incerteza, espera e dependências pendentes com aliases A, B, … pela ordem do grafo. Em listas grandes substituir itens por contagens explícitas, sem cortar a linha. Usar somente estados e papéis públicos conhecidos. Indicar responsável pelo requisito em `answer`, revisor independente em `accept`, operador em `promote` e transferência manual, coordenação em acompanhamento e reconciliação. Em conclusão indicar que terminou. Nunca copiar textos livres, nomes, caminhos, IDs privados, credenciais, erros nativos, referências de memória, dados de issues ou provas.
+
+Reusar `estimateRemaining(snapshot,cycles)` somente em mudança relevante e com as condições do §22.7. Excluir ensaios, dados sintéticos, ciclos incompletos, refutados ou repetidos. Com amostra válida mostrar estimativa ao vivo com mediana, faixa, unidade e quantidade. Sem amostra omitir a previsão. Não persistir no relatório ou F9.
+
+Projetar na abertura confirmada, retomada, mudança relevante de onda ou pausa e após `wave next`, `wave resume`, `collect`, `answer`, `accept` de RED, `request`, `retry-absent`, repetição de revisão ou validação e `promote`, conforme o estado publicado. Fora de `exclusive`, reler o resultado confirmado, inclusive se houve avanço parcial, sem projetar candidato ou intenção local não gravada. Não acionar por `config`, `routing`, `wave status`, `status`, `summary`, `report`, `report --f9`, `balance` ou retrospectiva.
+
+Ausência, erro, demora ou resposta inválida não alteram conteúdo de resposta anterior, código de saída, recibo, decisão, prazo de incerteza, vaga, saldo, checkpoint ou sessão. Na condução explícita elegível em `advance` ou `recover`, preservar o aviso saneado `PROGRESS_UNAVAILABLE` inclusive se faltar `ticket` ou houver chave duplicada. Um vínculo inválido não autoriza chamada ao painel. Ausência de contexto e reserva automática inválida ou incompleta permanecem silenciosas, sem tentativa pelo caminho explícito. Não acrescentar aviso à saída automática. Nenhum efeito de execução nasce da visualização. Preservar leitores anteriores, `progressPublisher` e o relatório local completo.

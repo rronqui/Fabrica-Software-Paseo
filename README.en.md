@@ -59,6 +59,20 @@ flowchart TD
 
 Check your copy with `node bin/factory.mjs --version`. Run the commands below from the distribution root. Replace `TARGET` with your project folder and `ID` with the original request ID.
 
+### Who uses the field you want to change?
+
+In Paseo, ask “Add a classification to customer records and keep existing customers working. Show me who uses the API before editing files.” The coordinator prepares the inputs within the authorized scope. You decide whether to include additional consumers without filling in JSON.
+
+To try this offline, prepare the [two modules and sample request](docs/cli.md#v013-analise-local). Replace `PEDIDO.json` with the path to your private copy outside the project.
+
+```sh
+node bin/factory.mjs impact map "TARGET" "PEDIDO.json"
+```
+
+Look for `form.mjs` in `result.impacts`. Line 1 shows its direct dependency on `api.mjs`. The map reads static ESM within the permitted scope without executing the project or starting sessions. Investigate dynamic imports in `result.gaps`. For requests opened with a map, use `impact compare` after integration to check coverage for that revision.
+
+Local memory is optional and off by default. To reuse decisions, confirm the sources and current authorization through an independent channel in each session. Without confirmation, inspect the permitted material directly. Keep queries and excerpts out of dispatches and reports.
+
 ### Start and resume a request in slices
 
 Prepare the [disposable profile and sample file](docs/installation.md#configurar-a-condução-local). The test profile uses synthetic data and keeps your personal settings separate. Use the [local v2 plan](examples/plano-012.json). Check that the preview shows `manual` before opening the request.
@@ -71,6 +85,8 @@ node bin/factory.mjs report "TARGET" simples-012
 ```
 
 In the default `manual` mode, `run` opens the request once and stops before reserving work. `resume` reads the local state and `report` shows the latest confirmed record. Check `result.nextAction`. To advance through authorized routine steps with `advance`, see [autonomy and limits](docs/cli.md#conduzir-e-retomar-uma-demanda-local).
+
+In Paseo, Fábrica automatically updates the [ticket reserved by the coordinator](docs/paseo.md#acompanhar-uma-demanda-por-fatias), even in `manual` mode or when the panel is in another folder. Follow the slices, remaining dispatch budget and next action without configuring the panel. Updates preserve the autonomy setting. If the link cannot be verified or the panel fails, check `report` locally.
 
 <a id="assignment-preference"></a>
 

@@ -6,7 +6,9 @@ O comando `balance` lê um JSON local sem consultar os checkpoints. Anonimize o 
 
 ## Ler a geração confirmada e exportar F9
 
-Na regra 2, `node bin/factory.mjs report "ALVO" ID` lê o histórico local sem gravar nem consultar sessões. Confira `result.generation`, `window.cutoff` em UTC e a cobertura de cada medida. A mesma geração conserva o corte após uma interrupção. Sem `window.finished`, `observedMs` cobre o trecho observado e `localMs` continua desconhecido. O painel pode estimar o restante ao vivo. Essa previsão fica fora do relatório e do balanço.
+Na regra 2, `node bin/factory.mjs report "ALVO" ID` lê o histórico local sem gravar nem consultar sessões. Confira `result.generation`, `window.cutoff` em UTC e a cobertura de cada medida. A mesma geração conserva o corte após uma interrupção. Sem `window.finished`, `observedMs` cobre o trecho observado e `localMs` continua desconhecido. O relatório, a exportação F9 e o balanço funcionam sem consultar o painel.
+
+O [Progress](paseo.md#acompanhar-uma-demanda-por-fatias) mostra as vagas ocupadas sobre a capacidade atual, o teto e o saldo de envios. A previsão de tempo restante aparece só ao vivo, com mediana, faixa em segundos e tamanho da amostra. São necessários pelo menos cinco ciclos reais completos distintos, sem refutação, no mesmo alvo e regra, com risco, modo de trabalho, número de fatias, fase e quantidade integrada comparáveis. Ensaios e dados sintéticos ficam de fora. Sem amostra suficiente, a ausência de previsão não indica atraso.
 
 | Medida | Como interpretar |
 |---|---|

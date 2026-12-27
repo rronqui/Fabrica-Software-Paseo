@@ -61,6 +61,20 @@ flowchart TD
 
 Confira a versão da cópia em uso com `node bin/factory.mjs --version`. Os comandos abaixo partem da raiz da distribuição. Substitua `ALVO` pela pasta do projeto e `ID` pelo identificador original.
 
+### Quem usa o campo que vai mudar?
+
+No Paseo, peça “Adicione uma classificação ao cadastro de clientes e preserve os clientes antigos. Mostre quem usa a API antes de alterar arquivos”. O coordenador prepara os arquivos de entrada no escopo autorizado. Você decide se quer incluir consumidores adicionais, sem preencher JSON.
+
+Para experimentar offline, prepare os [dois módulos e o pedido de exemplo](docs/cli.md#v013-analise-local). Substitua `PEDIDO.json` pelo caminho da cópia privada, fora do projeto.
+
+```sh
+node bin/factory.mjs impact map "ALVO" "PEDIDO.json"
+```
+
+Procure `form.mjs` em `result.impacts`. A linha 1 mostra a dependência direta de `api.mjs`. O mapa lê ESM estático no recorte permitido, sem executar o projeto ou abrir sessões. Investigue imports dinâmicos em `result.gaps`. Em demandas abertas com mapa, use `impact compare` após a integração para conferir a cobertura da revisão.
+
+A memória local é opcional e começa desligada. Para reutilizar decisões, confirme as fontes e a autorização vigente por canal independente em cada sessão. Sem essa confirmação, consulte diretamente o material permitido. Mantenha consultas e trechos fora de envios e relatórios.
+
 ### Abrir e retomar uma demanda por fatias
 
 Prepare o [perfil descartável e o módulo de exemplo](docs/installation.md#configurar-a-condução-local). O perfil de teste usa dados fictícios e mantém seu cadastro pessoal intacto. Use o [plano local v2](examples/plano-012.json). Confira se a prévia indica `manual` antes de abrir.
@@ -73,6 +87,8 @@ node bin/factory.mjs report "ALVO" simples-012
 ```
 
 No padrão `manual`, `run` abre uma vez e para antes de reservar trabalho. `resume` consulta o estado e `report` mostra o último registro confirmado. Veja `result.nextAction`. Para avançar nas etapas ordinárias autorizadas com `advance`, consulte [autonomia e limites](docs/cli.md#conduzir-e-retomar-uma-demanda-local).
+
+No Paseo, a Fábrica atualiza automaticamente o [ticket reservado pela coordenação](docs/paseo.md#acompanhar-uma-demanda-por-fatias), mesmo em `manual` e com o painel em outra pasta. Acompanhe as fatias, o saldo e a próxima ação sem configurar o painel. A atualização preserva a autonomia. Sem vínculo seguro ou se o painel falhar, consulte `report` localmente.
 
 <a id="preferencia-por-atribuicao"></a>
 

@@ -1644,3 +1644,66 @@ Os títulos abaixo detalham os aceites indicados entre parênteses e orientam as
 - (5, 13) O relatório distingue conflito sem restauração de transferência que aguarda decisão
 - (3, 8) A refutação da causa global impede outro envio e a aplicação da correção
 - (7, 8) O saldo considera as demais fatias com prova reprovada antes de reabrir RED
+
+<a id="v013-impacto-memoria"></a>
+
+## 0.13.0 · Quem usa o campo que vai mudar?
+
+Ao pedir uma classificação no cadastro de clientes, preciso saber quais telas, exportações e contratos dependem do campo, qual decisão protege os clientes antigos e como conferir a compatibilidade depois de integrar. A análise de impacto (#60) funciona sozinha. A memória de engenharia (#61) começa desligada e também pode ser usada sozinha. A entrega destas mudanças é local, de risco alto e com análise na rota completa.
+
+O coordenador prepara o pedido e o plano a partir de fontes autorizadas. Destaca consumidores comprovados, dúvidas, testes e ordem possível. Diante de dois cadastros plausíveis, pede um exemplo. Agrupa decisões independentes e explica o custo de incluir ou excluir cada consumidor. O responsável decide escopo, uso de fontes e entrega. Aceitar uma resposta não amplia permissões. Uma dúvida material persiste até decisão, mesmo se o índice desaparecer. O operador pode inspecionar os arquivos ou usar a [CLI](docs/cli.md#v013-analise-local).
+
+### Critérios de aceite da 0.13.0
+
+1. Referências locais vinculam projeto, bytes, linhas e escopo sem ler caminhos indevidos
+2. Mapa rastreia consumidores ESM e contratos, separa lacunas e não executa o alvo
+3. Sugestões respeitam evidência, dependências, conflitos, teto de leitura e escopo
+4. Memória autorizada preserva origem e vigência entre sessões e isola projetos
+5. Revogações e conflitos prevalecem sobre o limite e o índice pode ser removido ou reconstruído
+6. Comprovante de impacto identifica revisão vencida e vincula plano e decisões
+7. Comparação identifica consumidor sem cobertura no delta da candidata e conserva a prova de origem
+8. CLI de impacto e memória opera localmente sem alterar comandos anteriores
+9. Abertura e retomada preservam o vínculo de impacto antes da reserva e informam erros estáveis
+10. Revisão e validação recebem a cobertura da candidata sem divulgar memória
+11. A distribuição inclui as funcionalidades e os guias de uso sem dados privados
+
+### Casos de referência para as duas capacidades
+
+Fixar esta expectativa antes do RED. No projeto sintético, `contratos/cliente.json` identifica `api.mjs` como provedor de `Cliente`. A tabela começa na API. Na variante de serviço externo, acrescentar um consumidor declarado com identificador e origem verificável, sem presumir acesso ao serviço.
+
+| Origem | Primeira linha da amostra | Resultado esperado | Verificação |
+|---|---|---|---|
+| `api.mjs` | `export const Cliente = {};` | Semente, distância 0 | Preservar o campo antigo |
+| `form.mjs` | `import { Cliente } from './api.mjs';` | Importação direta, distância 1 | `form.test.mjs` |
+| `export.mjs` | `export { mostrar } from './form.mjs';` | Reexportação via formulário, distância 2 | `export.test.mjs` |
+| `plugin.mjs` | `const carregar = nome => import(nome);` | Lacuna na linha 1 | Confirmar destino ou decidir risco |
+| `cores.mjs` | `export const cor = 'azul';` | Sem relação demonstrada | Fora da escrita solicitada |
+
+Na segunda linha do formulário usar `export const mostrar = () => Cliente;`. A adapta a API. B lê o resultado de A. Só na variante com pedido independente de cores existe C. Com capacidade dois, ordem A/B/C e recursos distintos, A e C podem começar juntas. B espera A. O exportador pode continuar inalterado com prova atual de compatibilidade. Ao comparar, uma importação removida ainda exige explicação.
+
+Em duas raízes P e Q há decisões sobre `Cliente`. P registra D1 para preservar o campo, teste associado, D2 aprovada que substitui D1 e hipótese H1. Uma variante contém D3 incompatível com D2. Q possui regra própria. Em outra sessão autorizada, recuperar D2 com origem e vigência sem reabrir a pergunta de negócio. Mesmo pedindo um único resultado, o conflito com D3 aparece antes da seleção. Excluir ou editar D2 suspende a chave. Uma nova decisão explícita é necessária para voltar a D1. A hipótese só aparece se solicitada.
+
+### Limites de aceitação
+
+Aplicar a [matriz T01 a T17](tasks.md#v013-provas), os [limites e interfaces](contracts/interface-contract.md#v013-contrato) e a [fronteira de ameaças](plan.md#v013-ameacas). Operação offline com permissões comuns, sem executar código do alvo na análise, sem dependência nova em produção e sem correção automática. Separar observação de inferência e decisão de autorização. Resolver incerteza material antes de congelar ou entregar. Compatibilidade inclui planos sem mapa, comandos e provas antigos e distribuição sem dados privados. Continuam fora do produto a medição de ganhos, a coleta do piloto, o compartilhamento entre projetos, a indexação residente e qualquer alteração no Paseo, roteamento ou publicação.
+
+## 0.13.0 · Progress automático no Paseo (#78)
+
+Quero acompanhar a demanda no ticket reservado pela coordenação mesmo quando o produto está em outra pasta. Preciso saber o que está acontecendo, quem deve agir e quanto saldo resta, sem abrir o terminal, configurar uma variável ou copiar um ID.
+
+### Critérios de aceite do Progress
+
+1. O detalhe acompanha fase, dependências, saldo, responsáveis e estimativas válidas sem expor dados privados
+2. Somente o ticket comprovadamente vinculado à demanda no painel do coordenador recebe a projeção
+3. A condução manual e as ondas atualizam o Progress sem configuração pelo usuário nem alteração da autonomia
+4. A ausência de vínculo ou falha do painel preserva o fluxo, o relatório local e a compatibilidade
+
+### Cenários observáveis
+
+- **T18.** Dois painéis têm o mesmo título e um ticket T01. Só a reserva da edição atual na pasta confirmada pelo coordenador permite atualizar o detalhe. Se a marca sumir, o ticket for reutilizado ou houver dúvida, a atualização para.
+- **T19.** A executa GREEN, B aguarda reconciliação e C depende de A. O detalhe mostra fase, ocupação sobre capacidade, teto, saldo, bloqueio ou decisão, papel e ação. Listas longas mostram contagens. Só há estimativa ao vivo com pelo menos cinco ciclos comparáveis válidos.
+- **T20.** A abertura manual mostra a próxima ação e preserva todas as vagas. A retomada recompõe o detalhe. As ondas e decisões autorizadas atualizam a visão, inclusive na pausa para aceite independente de RED e na promoção explícita.
+- **T21.** Se o painel falhar, o operador conserva a mesma decisão e pode consultar o relatório completo. Consultas e exportação F9 não acessam o painel. A próxima condução vinculada confere o que já está visível.
+- **T22.** Reproduzir esses limites com a instrução do coordenador e a CLI da distribuição, inclusive com pastas distintas. Conferir a equivalência dos guias e o caminho explícito anterior.
+
+O [contrato §24](contracts/interface-contract.md#progress-automatico) delimita a observação. O detalhe pode ficar desatualizado e não comprova entrega. A [CLI](docs/cli.md#acompanhar-pelo-progress) mantém o relatório e as decisões locais como referência. A [matriz](tasks.md#progress-provas) separa as provas por responsável.
