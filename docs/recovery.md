@@ -15,7 +15,7 @@ Use a pasta original e o `runId` do plano. Consulte `node bin/factory.mjs report
 | Situação | Próximo passo |
 |---|---|
 | `RUN_NOT_FOUND` ou `OPENING_ABANDONED` sem checkpoint | Confira o ID e o alvo. Para solicitar a abertura, repita `run` com o plano original. O núcleo só assume uma trava íntegra da mesma raiz, ID, host e geração zero, com titular comprovadamente inativo e sem pendências ou publicação inconclusiva. |
-| `OPENING` ou posse incerta | Aguarde o titular e consulte novamente. Preserve a trava e as evidências em `RECOVERY_REQUIRED`. Idade e silêncio não provam abandono. |
+| `OPENING` ou posse incerta | Aguarde o titular e consulte novamente. Em `RECOVERY_REQUIRED`, preserve a trava, as reservas de abertura (`.opening-*`) e as evidências. Se dois processos tentarem recuperar a mesma abertura, confira o resultado do vencedor antes de repetir o comando. Idade e silêncio não provam abandono. |
 | Checkpoint publicado e cópia da base incompleta | A geração publicada prevalece. Suspenda os envios. Restaure apenas com autorização e originais comprovados pelo inventário inicial. Se faltarem, preserve o ID antigo e replaneje sobre a base reconciliada. |
 | Ctrl+C, queda ou resposta perdida | A sessão externa pode continuar. Reconcilie a mesma intenção com `resume`. A atividade confirmada não tem prazo total. Após 120 s contínuos de incerteza com pendências, `waiting_execution` conserva a vaga. Não reenvie por lista vazia ou silêncio. |
 | Transferência de promoção interrompida | Confira autorização original, lote, revisão, origem e destino. Somente o responsável usa `wave resume ALVO ID` explicitamente para concluir ou desfazer a transferência. |

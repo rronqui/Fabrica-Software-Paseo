@@ -57,7 +57,7 @@ export function openExclusive(root,runId,action) {
   ensure(status!=='opening',recovery);
   let token;
   try {
-    if (status==='abandoned') token=takeOver(run,lock,owner,false);
+    if (status==='abandoned') token=recoverOpening(run,lock,owner);
     else token=acquire(lock,{...owner,seal:openingSeal(root,owner)});
   } catch {
     if (openingStatus(run)==='published') throw Error('ROUTING_RESERVATION_CONFLICT');
@@ -79,6 +79,37 @@ export function openExclusive(root,runId,action) {
   confirm();
   try { return action(confirm,run); }
   finally { if (!uncertain) release(lock,token); }
+}
+
+// Uma tentativa atrasada disputa um nome irmão, nunca o marcador já
+// liberado pelo sucessor. A reserva não substitui a posse de .integrator.
+function recoverOpening(run,lock,owner) {
+  const root=run.projectRoot;
+  const file=path.join(lock,'owner.json');
+  const prior=readSource(file).toString();
+  checkOwner(prior,owner,true,root);
+  const lockId=directoryId(lock), priorId=fileId(file);
+  let key=digest([root,directoryId(root),lockId,priorId,prior]);
+  let gate=path.join(path.dirname(lock),'.opening-'+key);
+  // Uma queda não libera um nome para reutilização. Conservar a prova
+  // anterior e derivar o mesmo próximo nome para todos os concorrentes.
+  while (statAt(gate)) {
+    directoryId(gate);
+    ensure(same(fs.readdirSync(gate),['owner.json']));
+    const record=readSource(path.join(gate,'owner.json')).toString();
+    ensure(checkOwner(record,owner,true,root).replaces===key);
+    key=sha(record);
+    gate=path.join(path.dirname(lock),'.opening-'+key);
+  }
+  const reservation={...owner,replaces:key};
+  const token=acquire(gate,{...reservation,seal:openingSeal(root,reservation)});
+  try {
+    ensure(directoryId(lock)===lockId && fileId(file)===priorId &&
+      readSource(file).toString()===prior && openingStatus(run)==='abandoned');
+    return takeOver(run,lock,owner,false,{lockId,priorId,prior});
+  } finally {
+    release(gate,token);
+  }
 }
 
 function writeOwner(file,token) {
@@ -163,7 +194,7 @@ const directoryId=dir=>{
 // A private sibling holds a second name for the unpublished inode. The
 // pending record remains authoritative until the real owner write is
 // synchronized and verified. Neither empty bytes nor a prefix prove origin.
-function takeOver(run,lock,owner,pending) {
+function takeOver(run,lock,owner,pending,opening) {
   const lockId=directoryId(lock);
   ensure(fs.readdirSync(lock).every(name=>['owner.json','pending.json','takeover'].includes(name)));
   const claim=path.join(lock,'takeover');
@@ -291,6 +322,7 @@ function takeOver(run,lock,owner,pending) {
 
   const prior=readSource(ownerFile)?.toString();
   const priorId=prior===undefined?null:fileId(ownerFile);
+  if (opening) ensure(opening.lockId===lockId && opening.priorId===priorId && opening.prior===prior);
   ensure(released!==undefined || prior!==undefined);
   if (prior!==undefined) {
     const old=checkOwner(prior,owner,true,run.projectRoot);

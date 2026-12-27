@@ -198,6 +198,108 @@ test('A abertura recupera somente a geração zero abandonada e preserva a base 
   assert.deepEqual(f.starts(), []);
 });
 
+// Dois processos reais. A barreira ordena as publicações sem substituir o resultado do FS.
+function delayedOpening() {
+  const fs = require('node:fs');
+  const { basename } = require('node:path');
+  const rename = fs.renameSync;
+  const mark = name => fs.writeFileSync(name, '1', { flag: 'wx' });
+  const wait = name => {
+    const end = Date.now() + 7000;
+    while (!fs.existsSync(name)) {
+      if (Date.now() > end) {
+        mark('timeout-' + name);
+        process.exit(87);
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  };
+  let first;
+  fs.renameSync = (from, to, ...args) => {
+    const claim = basename(from) === 'claim' && basename(to) === 'takeover';
+    if (first === undefined && (claim || /^\.opening-[a-f0-9]{64}$/.test(basename(to)))) {
+      try {
+        mark('first');
+        first = true;
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        first = false;
+      }
+      if (first) {
+        process.once('exit', () => mark('finished'));
+        wait('second');
+      } else {
+        mark('second');
+        wait('retired');
+        try {
+          return rename(from, to, ...args);
+        } finally {
+          mark('attempted');
+          wait('finished');
+        }
+      }
+    }
+    const result = rename(from, to, ...args);
+    if (first && basename(from) === 'takeover' && basename(to) === 'retired') {
+      mark('retired');
+      wait('attempted');
+    }
+    return result;
+  };
+  require('node:module').syncBuiltinESMExports();
+}
+
+test('Um concorrente atrasado na abertura não invalida a posse do sucessor', async t => {
+  const f = fixture(t);
+  interruptOpening(f, 'mkdirSync', f.runDir);
+  const source = f.plan.sources[0];
+  const bytes = 'export const value = 7;\n';
+  put(join(f.root, source), bytes);
+  put(join(f.dir, 'delayed.cjs'), '(' + delayedOpening.toString() + ')();');
+  f.env.NODE_OPTIONS = '--require=./delayed.cjs';
+  const results = await f.race(['begin', f.root, f.runId, f.planFile]);
+  assert.ok(!results.includes(87), 'prazo da barreira excedido');
+  for (const name of ['first', 'second', 'retired', 'attempted', 'finished'])
+    assert.ok(existsSync(join(f.dir, name)), 'barreira ausente ' + name);
+  assert.deepEqual(results.sort(), [0, 1], 'uma única abertura deve recuperar a trava abandonada');
+  const published = openRun(f.root, f.runId).read();
+  assert.equal(published.version, 1);
+  assert.equal(published.value.baseline.files[source], hash(bytes));
+  assert.equal(read(join(f.runDir, 'base', source)), bytes);
+  assert.ok(!existsSync(join(f.root, '.factory/runs/.integrator')));
+  assert.deepEqual(f.starts(), []);
+});
+
+test('A reserva interrompida não concede posse nem impede recuperar um dono comprovado', t => {
+  for (const moment of ['reserved', 'retired']) {
+    const f = fixture(t);
+    interruptOpening(f, 'mkdirSync', f.runDir);
+    const original = read(owner(f));
+    put(join(f.dir, 'stop.cjs'), String.raw`
+      const fs = require('node:fs'), { basename } = require('node:path');
+      const rename = fs.renameSync;
+      fs.renameSync = (from, to, ...args) => {
+        const result = rename(from, to, ...args);
+        const at = /^\.opening-[a-f0-9]{64}$/.test(basename(to)) ? 'reserved' : basename(to);
+        if (at === process.env.STOP_AT) process.exit(86);
+        return result;
+      };
+    `);
+    f.mock.dist = project;
+    f.env.NODE_OPTIONS = '--require=./stop.cjs';
+    f.env.STOP_AT = moment;
+    assert.equal(f.run('begin', f.planFile).code, 86, moment);
+    assert.equal(read(owner(f)) === original, moment === 'reserved');
+    assert.equal(openRun(f.root, f.runId).read().version, 0);
+    delete f.env.NODE_OPTIONS;
+    assert.equal(f.run('begin', f.planFile).code, 0);
+    assert.equal(f.run('begin', f.planFile).code, 1);
+    assert.equal(openRun(f.root, f.runId).read().version, 1);
+    assert.ok(!existsSync(owner(f)));
+    assert.deepEqual(f.starts(), []);
+  }
+});
+
 test('Abertura incerta conserva proprietário, lote pendente e publicação inconclusiva', t => {
   const f = fixture(t);
   interruptOpening(f, 'mkdirSync', f.runDir);
