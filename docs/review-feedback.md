@@ -76,3 +76,5 @@
 - 2026-12-26 [P1] Retomada da onda: conferir o estado na publicação comum para que wave resume preserve o bloqueio vigente da fatia. (arquivo: core/factory-run.mjs)
 - 2026-12-26 [P1] Saída coletada: conferir a saída autorizada ainda não processada antes de classificar uma mudança como divergência. (arquivo: core/factory-run.mjs)
 - 2026-12-26 [P1] Veto sem gravação: verificar a primeira operação após a divergência, a paridade entre wave next e wave resume e o descarte de decisão superada antes de escrever no ticket. (arquivo: core/factory-cli.mjs)
+- 2026-12-27 [P1] Registro recíproco da candidata: conferir no Git da origem a posse da árvore global antes e depois da comparação, inclusive quando o diretório, o HEAD e o índice coincidem. (arquivo: core/factory-cli.mjs)
+- 2026-12-27 [P1] Troca de consumidor manual: preservar a origem anterior e percorrer os dependentes do novo consumidor pendente ao reler o vínculo editado. (arquivo: core/impact-coverage.mjs)
