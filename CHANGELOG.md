@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.13.0...v0.14.0) (2026-12-27)
+
+
+### Features
+
+* acompanhar a execução da Fábrica no Paseo ([#83](https://github.com/rronqui/Fabrica-Software-Paseo/issues/83)) ([c61a65a](https://github.com/rronqui/Fabrica-Software-Paseo/commit/c61a65ac530eae3814fcd683eefb8542d05d9ea3))
+
 ## [0.13.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.12.0...v0.13.0) (2026-12-27)
 
 
