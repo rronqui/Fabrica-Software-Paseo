@@ -475,20 +475,57 @@ test('Somente o ticket comprovadamente vinculado à demanda no painel do coorden
   }
 });
 
-test('Contagem de etapas impede atualizar uma reserva em resposta truncada', async t => {
+test('Contagem de etapas e estados dos tickets protegem a reserva do painel', async t => {
   const { root, home } = fixture(t);
   const source = wave(root);
   const { result } = project(source);
   const binding = reserve(source, home);
-  for (const state of ['Working', 'Working, Etapa stage']) {
-    const partial = header(home) + '0 of 2 etapas done\n  T01  ' + state + '  ' + name;
-    for (const tail of ['', '\n  T02  W', '\n  T02  Working', '\n  T02  Working  15m  ', '\n  T02  Done  ']) {
-      const mock = transport(() => partial + tail);
-      await progressDestination(binding, mock.send).upsert(result);
-      assert.deepEqual(mock.args(), [['show']], state + tail);
-    }
-    const complete = transport(() => partial + '\n  T02  Working  Outra demanda');
-    await progressDestination(binding, complete.send).upsert(result);
-    assert.deepEqual(complete.args(), [['show'], update(binding, result)]);
+  const check = (label, rows, expected) => t.test(label, async () => {
+    const mock = transport(() => header(home) + rows.join('\n'));
+    const status = await progressDestination(binding, mock.send).upsert(result);
+    const calls = expected === 'atualizar' ? [['show'], update(binding, result)] : [['show']];
+    assert.deepEqual(mock.args(), calls);
+    assert.equal(status, expected === 'recusar' ? 'PROGRESS_UNAVAILABLE' : undefined);
+  });
+  const simple = '0 of 2 etapas done';
+  const stuck = simple + ', 1 stuck';
+  const blocked = '  T02  Blocked  Outra demanda';
+  const waiting = '  T02  Waiting for T01  Outra demanda';
+  const staged = '  T01  Working, Etapa stage  ' + name;
+  for (const [count, target, neighbor] of [
+    [simple, line, blocked], [stuck, line, blocked],
+    [simple, line, waiting], ['0 of 2 tickets done, 1 stuck', staged, waiting],
+  ]) {
+    const label = count + ' / ' + neighbor.trim();
+    const start = [count, target];
+    await check(label + ' / detalhe anterior', [...start, '      Progress: anterior', neighbor], 'atualizar');
+    await check(label + ' / detalhe igual', [...start, '      Progress: ' + result.detail, neighbor], 'manter');
+  }
+  for (const count of [simple, stuck, '0 of 2 tickets done, 1 stuck', simple + ', ?']) {
+    await check(count + ' / linha ausente', [count, line], 'recusar');
+    await check(count + ' / linha cortada', [count, line, '  T02  W'], 'recusar');
+  }
+  for (const count of ['0 of 1 ticket done', '0 of 1 etapa done'])
+    await check(count, [count, line], 'atualizar');
+  for (const tail of ['  T02  Working', '  T02  Working  15m  ', '  T02  Done  '])
+    await check('sem nome em ' + tail, [simple, staged, tail], 'recusar');
+
+  for (const count of [simple + '\n' + stuck, '0 of 2 etapas do', stuck.slice(0, -1), simple + ', ?',
+    '-1 of 2 etapas done', '2 of 2 etapas done', '1 of 2 etapas done, 2 stuck', simple + ', 9007199254740992 stuck'])
+    await check('contador inválido ' + count, [count, line, blocked], 'recusar');
+  await check('contador deslocado', [line, stuck, blocked], 'recusar');
+  await check('destino em espera', [simple, line.replace('Working', 'Waiting for T02'), blocked], 'recusar');
+  await check('referência incompleta', [simple, line, waiting.replace('for T01', 'for T')], 'recusar');
+  await check('referência ausente', [simple, line, waiting.replace('T01', 'T03')], 'recusar');
+  await check('espera circular própria', [simple, line, waiting.replace('T01', 'T02')], 'recusar');
+  await check('ID repetido', [simple, line, blocked, waiting], 'recusar');
+  await check('marca ambígua', [simple, line, waiting.replace('Outra demanda', name)], 'recusar');
+
+  const others = Array.from({ length: 28 }, (_, i) =>
+    '  T' + String(i + 2).padStart(2, '0') + '  ' + (i < 25 ? 'Done' : 'Working') + '  Outra demanda');
+  for (const count of ['25 of 29 etapas done', '25 of 29 etapas done, 1 stuck']) {
+    const rows = ['Impactos e memória · plano aprovado', count, 'Now: Conferência', '86% done', 'Tickets', line, ...others];
+    await check(count + ' / 29 linhas', rows, 'atualizar');
+    await check(count + ' / 28 linhas', rows.slice(0, -1), 'recusar');
   }
 });

@@ -128,17 +128,15 @@ function reservationDetail(stdout, { panelRoot, title, ticket, marker }) {
     throw Error(unavailable);
 
   const ids = new Set();
+  const dependencies = new Set();
   const duration = /^\d+(?:[smhd]\d+)*[smhd]$/;
+  const metadata = /^(?:Now:|Last updated\b|\d+% (?:done|of estimated work done)\b|Stuck$|Tickets?$|Etapas?$)/i;
+  const countLike = /^[+-]?\d+\s*(?:$|\/|o(?:f)?\b)|\bof\s+\d+\b|\b\d+\s+(?:tickets?|etapas?)\b|\b(?:tickets?|etapas?)\s+done\b/i;
   let current, indent, detail, total;
-  for (const raw of lines.slice(index + 1)) {
+  for (let i = index + 1; i < lines.length; i++) {
+    const raw = lines[i];
     const line = raw.trimStart();
     const spaces = raw.length - line.length;
-    const count = /^(\d+) of (\d+) (?:tickets?|etapas?) done$/.exec(line);
-    if (count) {
-      if (ids.size || total !== undefined || Number(count[1]) >= Number(count[2])) throw Error(unavailable);
-      total = Number(count[2]);
-      continue;
-    }
     if (/^(?:All tickets done|(?:Panel |Progress )?(?:closed|finished|ended|cancelled|canceled))\b/i.test(line))
       throw Error(unavailable);
     if (/^T\d/.test(line)) {
@@ -146,13 +144,14 @@ function reservationDetail(stdout, { panelRoot, title, ticket, marker }) {
       const columns = line.split(/ {2,}/);
       const [number, state] = columns;
       const name = columns.at(-1);
-      const status = /^(Working|Done|Blocked|Not started|Skipped)(?:, \S+(?: \S+)* stage)?$/.exec(state);
+      const status = /^(Working|Done|Blocked|Not started|Skipped|Waiting for (T\d+))(?:, \S+(?: \S+)* stage)?$/.exec(state);
       if (!/^T\d+$/.test(number) || ids.has(number) || ![3, 4].includes(columns.length) ||
-          !status || (columns.length === 4 && !duration.test(columns[2])) ||
+          !status || status[2] === number || (columns.length === 4 && !duration.test(columns[2])) ||
           !singleLine(name) || duration.test(name) || /(?:…|\.\.\.)$/u.test(name) ||
           (number === ticket && (status[1] !== 'Working' || name !== 'Fábrica [' + marker + ']')))
         throw Error(unavailable);
       ids.add(number);
+      if (status[2]) dependencies.add(status[2]);
       current = number;
       indent = spaces;
     } else if (line.startsWith('Progress:')) {
@@ -164,11 +163,22 @@ function reservationDetail(stdout, { panelRoot, title, ticket, marker }) {
       if (!detail || /(?:…|\.\.\.)$/u.test(detail)) throw Error(unavailable);
     } else if (/^(?:Question mode:|Progress\b|…|\.\.\.)/.test(line)) {
       throw Error(unavailable);
+    } else if (!metadata.test(line) && countLike.test(line)) {
+      // Só o subtítulo pode separar o contador do título. Falha de leitura não é ausência.
+      const count = /^(\d+) of (\d+) (?:tickets?|etapas?) done(?:, (\d+) stuck)?$/.exec(raw);
+      if (!count || total !== undefined || ids.size || i > index + 2 ||
+          (i === index + 2 && metadata.test(lines[i - 1].trimStart()))) throw Error(unavailable);
+      const done = Number(count[1]);
+      total = Number(count[2]);
+      const stuck = Number(count[3] ?? 0);
+      if (![done, total, stuck].every(Number.isSafeInteger) || done >= total || stuck > total - done)
+        throw Error(unavailable);
     } else if (current && spaces <= indent) {
       current = undefined;
     }
   }
   if (!ids.has(ticket) || total !== undefined && ids.size !== total) throw Error(unavailable);
+  for (const dependency of dependencies) if (!ids.has(dependency)) throw Error(unavailable);
   return detail;
 }
 
