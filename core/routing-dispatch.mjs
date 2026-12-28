@@ -15,6 +15,7 @@ import { id } from './routing-schema.mjs';
 import { advanceTaskAttempt, canReserve, nextExecutionAttempt } from './scheduler.mjs';
 import { inventory, verifySliceBase } from './store.mjs';
 import { reviewedForValidation } from './wave.mjs';
+import { checkLegacyProject } from './project-config.mjs';
 
 const fail = code => { throw routingError(code); };
 const terminal = job => ['completed', 'failed', 'absent'].includes(job.state);
@@ -85,7 +86,10 @@ export function routingContext(state) {
 }
 
 function checkPolicy(state) {
-  try { verifyLiveRouting(state.root, state.routing); }
+  try {
+    checkLegacyProject(state.root,'v1/v2');
+    verifyLiveRouting(state.root, state.routing);
+  }
   catch { fail('ROUTING_LIVE_VETO'); }
 }
 

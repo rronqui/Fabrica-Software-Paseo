@@ -6,7 +6,9 @@ Execute a CLI da raiz da distribuição. Nas sintaxes abaixo, `ALVO` é a pasta 
 
 ## Instalação e verificação
 
-Use `node install.mjs --dest "../fabrica-local"` com um [destino existente e separado](installation.md). O resultado dos arquivos continua em um único JSON em stdout. Diagnósticos, perguntas e o relatório humano opcional do Monitor usam stderr. Uma divergência ou erro devolve código 1. Em erro fatal, confira o diagnóstico antes de tentar interpretar a saída.
+Use `node install.mjs --dest "../fabrica-local"` com um [destino existente e separado](installation.md). O fluxo interativo instala o editor por padrão. Para automatizar a integração com o Paseo use `--paseo`. Sem terminal nem essa opção, a instalação distribui apenas os arquivos. O resultado é um único JSON em stdout. Diagnósticos e perguntas usam stderr. O código 1 indica falha ou divergência de arquivos. O código 2 indica integração pendente. Confira o estado do editor e o da cópia local separadamente. Use `--check` para verificação local e `--rollback` para reversão, ambos sem `--paseo`.
+
+Para ler, simular, revisar e aplicar os ajustes do projeto, veja [configurações por projeto](configuracoes.md#cli-e-recuperação). Após confirmar no painel, confira o resultado com `node bin/factory.mjs config read ALVO`.
 
 | Modo | Resultado a conferir |
 |---|---|
@@ -30,7 +32,7 @@ node bin/factory.mjs run ALVO PLANO.json
 node bin/factory.mjs track ALVO ID check
 ```
 
-Use em `ID` o `runId` do plano. **Antes de implementar**, exija que `check` confirme a cadeia atual pelo leitor do Monitor e o workspace do alvo visível no Paseo. Se faltar o workspace, cadastre o projeto pela interface autorizada do Paseo quando permitido e repita a conferência. Em caso de erro de leitura, preserve os checkpoints e investigue a origem.
+Use em `ID` o `runId` do plano. **Antes de implementar**, exija que `check` confirme a cadeia atual pelo leitor do Monitor e o workspace do alvo visível no Paseo. Se houver vários workspaces visíveis na mesma raiz, a Fábrica exige que o identificador da sessão do Paseo corresponda a exatamente um deles. Se faltar o workspace, cadastre o projeto pela interface autorizada do Paseo quando permitido e repita a conferência. Em caso de erro de leitura, preserve os checkpoints e investigue a origem.
 
 Na regra 2, `run`, `resume` e `wave next` verificam o registro antes de iniciar trabalho real. Se a abertura ficar bloqueada por falta de workspace após o primeiro checkpoint, corrija o acesso e retome o ID gravado. A coleta de trabalho pendente continua disponível.
 

@@ -134,9 +134,15 @@ function loadRegistry(root) {
 
 export function loadDefaults() {
   try {
-    const file = new URL('../config/routing.defaults.json', import.meta.url);
-    requireValid(fs.statSync(file).size <= maxBytes);
-    const defaults = parseRoutingJson(fs.readFileSync(file));
+    let bytes;
+    if (typeof __FABRICA_ROUTING_DEFAULTS__ === 'string') {
+      bytes = Buffer.from(__FABRICA_ROUTING_DEFAULTS__);
+    } else {
+      const file = new URL('../config/routing.defaults.json', import.meta.url);
+      requireValid(fs.statSync(file).size <= maxBytes);
+      bytes = fs.readFileSync(file);
+    }
+    const defaults = parseRoutingJson(bytes);
     validateDefaults(defaults);
     return defaults;
   } catch { fail('ROUTING_DEFAULTS_INVALID'); }

@@ -18,6 +18,12 @@ Os campos abaixo definem o significado dos dados necessários. Em G0, escolher a
 
 **Escolha em G0.** Começar com as operações existentes do Paseo. Avaliar uma interface por vez. Se a integração escolhida recuperar identidade, resultado e estado após interrupção, encerrar a comparação. Se faltar uma informação necessária, testar a alternativa oficial apenas para essa lacuna. A CLI documenta que a opção de resposta por esquema não pode ser combinada com a opção de retorno imediato. Não presumir que todo provedor ou interface suporta os mesmos campos. Referências para conferência no piloto — [orquestração](https://paseo.sh/docs/orchestration.md), [CLI](https://paseo.sh/docs/cli.md), [perfis](https://paseo.sh/docs/agent-profiles.md) e [SDK de agentes](https://paseo.sh/docs/sdk/agents.md).
 
+### Editor do projeto
+
+O cliente escolhe um workspace visível. O servidor vincula a conta autorizada à raiz real e à cópia instalada. O cliente nunca fornece o caminho do arquivo de política. A CLI e o serviço usam o mesmo resolvedor. A preferência local pode substituir a preferência pessoal da raiz, herdar explicitamente o padrão ou manter a regra anterior. O editor conserva a identidade dos destinos concedidos.
+
+A leitura retorna uma revisão. A prévia calcula impacto e o identificador a confirmar com a revisão, as exceções e a chave da operação. Uma tentativa concorrente com base obsoleta exige nova prévia. O comprovante de aplicação permite consultar o resultado após perda da resposta. A releitura usa a política efetiva. O congelamento da demanda, os vetos de segurança e os limites vigentes continuam a valer. Veja o [guia de configuração](../docs/configuracoes.md).
+
 ## 2. Tarefa, fase e execução
 
 Uma tarefa pode passar por várias fases e envolver vários agentes na mesma tentativa. A chave `runId`, `taskId` e `attempt` identifica o ciclo da tarefa. Dentro dele, distinguir a fase e o ID da atribuição, inclusive quando dois revisores atuam na mesma fase. Registrar essa associação antes do envio e vinculá-la à instância e à execução observadas quando chegarem.

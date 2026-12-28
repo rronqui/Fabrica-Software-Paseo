@@ -31,6 +31,10 @@ Use uma pasta limpa com espaços no nome, sem dependências instaladas. Confira 
 
 Na revisão, registre em `evidence` as lacunas de cobertura e a revisão. Para quebra comprovada, aponte as linhas causais no delta e cite o consumidor. A validação reconfere `traceability` e `contract`. Se faltar prova material, devolva `BLOCKED` com os dez controles, `traceability` em `FAIL`, origem `SPEC-CONTRATO` e a evidência da lacuna. A coordenação suspende a entrega até obter prova ou replanejar. Uma lacuna isolada não identifica uma fatia culpada nem autoriza reenvio.
 
+## Configurações por projeto
+
+A demanda #91 introduz o editor, a resolução da política por projeto e a instalação pelo fluxo da Fábrica. A [validação](configuracoes-ensaio.md) inclui leitura pela CLI após confirmação no Paseo. Os testes `tests/v015-*.test.mjs` verificam motor, persistência, autorização, cliente, pacote e instalador.
+
 ## Histórico de execução
 
 **Registro histórico de F0–F3 (v0.1.0, consolidado em 13/12/2026)** — G2 aprovado nos ambientes declarados e G3 aprovado para demandas locais acompanhadas. O [piloto de integridade](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/piloto.md) encerrou o plano de adoção inicial. Para as fases seguintes (F4–F9, versões `v0.2.0` a `v0.7.0`), consulte o [plano de evolução](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/evolucao.md) e o [CHANGELOG](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/CHANGELOG.md). As ressalvas abaixo registram o que se sabia em cada fase inicial. A decisão não inclui operação em produção ou homologação de todos os harnesses.

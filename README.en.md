@@ -10,6 +10,10 @@ Fábrica coordinates coding agents in Paseo. You define the request, the files a
 
 [Try it now](#first-run) · [Installation](#installation) · [How it works](#how-it-works) · [Guides](#documentation)
 
+## Configure a project in Paseo
+
+Open **Configurar Fábrica neste projeto** on desktop or Android. Check the project and inherited settings, then review the impact before applying changes. The [project editor](docs/configuracoes.md) requires Paseo 0.23.0 or later. The installer sets it up in interactive mode and with `--paseo` for automation.
+
 ## Installation
 
 1. Use Node.js `^20.19.0`, `^22.12.0` or `>=24.0.0`.

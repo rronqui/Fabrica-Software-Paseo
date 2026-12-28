@@ -11,6 +11,7 @@ import {correctionFields,routedReentry} from './routing-reentry.mjs';
 import {liveStageRevision} from './routing-origin.mjs';
 import {hash} from './routing-schema.mjs';
 import {approval} from './factory-wave.mjs';
+import {checkLegacyProject} from './project-config.mjs';
 
 const axes=['technical','requirements'];
 const reviewId=axis=>'Review-'+axis;
@@ -269,6 +270,11 @@ function approved(state) {
 
 export function promote(run) {
   return change(run,state=>{
+    try { checkLegacyProject(run.projectRoot??state.root,state.routing?'v1/v2':'options'); }
+    catch (error) {
+      if (state.routing) throw routingError('ROUTING_LIVE_VETO');
+      throw error;
+    }
     const decision=approved(state);
     if (state.delivery) throw Error('Already delivered');
     state.integration.status='PASS';

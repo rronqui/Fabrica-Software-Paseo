@@ -827,6 +827,7 @@ export async function promote(ctx,adapter,recovering=false) {
     ensure(digest(approval(state))===digest(state.delivery),conflict);
     return state.delivery;
   }
+  livePolicy(state);
   if (!recovering) {
     verifyPrefix(state);
     settle(ctx,true);
@@ -841,6 +842,7 @@ export async function promote(ctx,adapter,recovering=false) {
     verifyTree(state.trees.find(t=>t.id==='global'));
     context(state);
     await verifyRoutingIdentity(adapter,validator,cwd,validator.workspaceId,paseoHome());
+    livePolicy(state);
     checkBase(state,recovering);
     const files=derived(cwd,state.baseline,state.current,allWrites(state));
     const rows=recovering ? state.journal.filter(r=>state.pending.some(p=>p.kind==='file' && p.id===r.batch)) :
@@ -848,6 +850,7 @@ export async function promote(ctx,adapter,recovering=false) {
     matchBatch(rows,state.root,state.baseline,[{assignmentId:validator.assignmentId,files}]);
     checkBase(state,recovering);
     ensure(digest(approval(state))===digest(delivery),conflict);
+    livePolicy(state);
     const published=applyRows(ctx,rows,state.baseline);
     try {
       checkBase(state,true);
@@ -866,6 +869,9 @@ export async function promote(ctx,adapter,recovering=false) {
     state.pending=state.pending.filter(p=>p.id!==rows[0].batch);
   }
   ensure(inventory(state.root).digest===state.current.digest,conflict);
+  // A publicação em worktree consumiu a autorização antes de applyRows.
+  // Na pasta compartilhada, a entrega ainda não foi registrada.
+  if (!separate(state)) livePolicy(state);
   state.delivery=delivery;
   ensure(digest(approval(state))===digest(delivery),conflict);
   state.phase='closed';

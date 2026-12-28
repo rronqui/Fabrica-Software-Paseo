@@ -10,6 +10,10 @@ Desde a versão 0.1.0, os papéis descrevem responsabilidades e a escolha de pro
 
 O usuário deve poder instalar e operar a Fábrica com as permissões comuns do seu ambiente. O motor deve coordenar tarefas simultâneas e evitar conflitos de escrita sem exigir contas separadas, privilégios administrativos ou ambientes isolados por agente.
 
+## Política por projeto
+
+O [editor](configuracoes.md) roda como plugin do Paseo. O servidor valida a conta, a permissão de gestão e o workspace a cada operação. Painel e CLI usam `project-service.mjs` para prévia, confirmação e recuperação. O motor resolve o cadastro pessoal, o documento privado e as restrições do repositório em `project-config.mjs`. Uma revisão condiciona a escrita sob exclusão. A abertura de uma demanda e a gravação compartilham a trava do projeto. O Monitor continua somente para leitura.
+
 ## Estado local e fronteira do Monitor
 
 O motor continua responsável pelas transições em `.factory/runs/<id>/` no projeto. A instalação usa `.factory-install/` no destino para manifesto, originais, transações e cópias do plugin. Os [hooks](installation.md) usam a área de transações na raiz do projeto ou, para hooks externos autorizados, no pai do diretório de hooks. Nenhum desses fluxos exige preparar ou escrever em `.omp`. O [Ship](cli.md) conserva a leitura condicional de provas antigas.

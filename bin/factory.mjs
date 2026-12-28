@@ -59,6 +59,7 @@ async function main() {
     if (plan.runId!==runId) throw Error('Run id mismatch');
     if (plan.routing?.version===2 && extra.length) throw Error('ROUTING_PLAN_INVALID');
     const opening=begin(run,root,plan);
+    if (opening.ignored) console.error('PROJECT_V3_ONLY '+opening.ignored.join(', '));
     const {alignment,routing}=opening.value;
     if (routing?.version===3 && routing.rule===2 && progress?.version===2)
       await progressObserver(open(),progress,{opening})?.publish();
@@ -174,7 +175,7 @@ catch(error) {
   const integration=publicErrors==='factory' && (code==='INTEGRATION_CONFLICT' ||
     code==='RECOVERY_REQUIRED' || command==='promote' && code==='PROPOSAL_INVALID');
   if (publicErrors==='mapped-begin')
-    console.error(openingErrors.has(error.message)?error.message:'ROUTING_PLAN_INVALID');
+    console.error(openingErrors.has(error.message) || /^PROJECT_[A-Z_]+$/.test(error.message)?error.message:'ROUTING_PLAN_INVALID');
   else console.error(integration ? code : publicErrors ? publicRoutingError(error) : error.message);
   process.exitCode=1;
 }

@@ -19,6 +19,8 @@ const guides = ['README.md', 'README.en.md', 'docs/arquitetura.md', 'docs/catalo
 function assemble(files, dist) {
   // O exemplo público consulta.json não autoriza levar outras consultas ou planos.
   const publicJson = new Set([
+    'plugins/fabrica-config/paseo-plugin.json', 'plugins/fabrica-config/package.json',
+    'plugins/fabrica-config/package-lock.json', 'plugins/fabrica-config/tsconfig.json',
     'plugins/fabrica-monitor/paseo-plugin.json', 'plugins/fabrica-monitor/package.json',
     'plugins/fabrica-monitor/package-lock.json',
     'package.json', 'config/routing.defaults.json', 'examples/cadastro-ficticio.json',
