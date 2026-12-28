@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.2](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.14.1...v0.14.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* abrir a Fábrica no Android e manter as demandas visíveis até a entrega ([#89](https://github.com/rronqui/Fabrica-Software-Paseo/issues/89)) ([29b0d20](https://github.com/rronqui/Fabrica-Software-Paseo/commit/29b0d2035f8ac1b1f1f08949138766ce877d132c))
+
 ## [0.14.1](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.14.0...v0.14.1) (2026-12-28)
 
 
