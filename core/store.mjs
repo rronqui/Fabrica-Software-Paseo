@@ -474,7 +474,7 @@ function freezeFrame(value) {
   return value;
 }
 
-function verifyChain(location,root,runId,snapshot,bytes,openedIdentity,monitor) {
+function verifyChain(location,root,runId,snapshot,bytes,openedIdentity,monitor,recordedRoot=root) {
   const {version,value}=snapshot;
   const history=historyFor(location);
   const chain=history.signatures;
@@ -504,7 +504,7 @@ function verifyChain(location,root,runId,snapshot,bytes,openedIdentity,monitor) 
   for (let n=1;n<version;n++) {
     const entry=monitor && n===1 ? monitor.opening : generationFile(location.directory,n,scratch);
     if (!matches(n,entry.identity,entry.bytes)) {
-      const current=decodeCheckpoint(entry.bytes,runId,n,root).value;
+      const current=decodeCheckpoint(entry.bytes,runId,n,recordedRoot).value;
       append(current,entry.identity,entry.bytes);
       // A próxima consulta relê todos os bytes. Só a validação de um
       // ancestral inédito pode ceder a vez, garantindo avanço na retomada.
@@ -608,6 +608,24 @@ function publication(root, runId, expectedRoot) {
   const stamp = { directory, identity: edition, generation,
     tip: sha256(JSON.stringify([edition, generation, tip.identity, sha256(tip.bytes)])) };
   return { location, stamp, opening, tip };
+}
+
+// Só para decidir se o histórico movido pode ser excluído da análise de
+// impacto. O nome antigo é dado do checkpoint, nunca caminho de leitura.
+export function readMovedDelivery(root, runId) {
+  const { location, stamp, tip } = publication(root, runId);
+  const recordedRoot = JSON.parse(decoder.decode(tip.bytes)).value.root;
+  if (recordedRoot === root || !path.isAbsolute(recordedRoot) || path.resolve(recordedRoot) !== recordedRoot)
+    throw Error('RECOVERY_REQUIRED');
+  const snapshot = decodeCheckpoint(tip.bytes, runId, stamp.generation, recordedRoot);
+  const state = snapshot.value;
+  if (state.routing?.version !== 3 || state.routing.rule !== 2 || !state.delivery || !state.finished ||
+      state.phase !== 'closed' || state.pending.length) throw Error('RECOVERY_REQUIRED');
+  confirmProgressDirectory(root, state.rootId);
+  const history = verifyChain(location, root, runId, snapshot, tip.bytes, tip.identity, undefined, recordedRoot);
+  if (!history.proof.valid || !isDeepStrictEqual(history.tip, state) ||
+      !isDeepStrictEqual(publication(root, runId)?.stamp, stamp)) throw Error('RECOVERY_REQUIRED');
+  return snapshot;
 }
 
 export function monitorStamp(root, runId) {

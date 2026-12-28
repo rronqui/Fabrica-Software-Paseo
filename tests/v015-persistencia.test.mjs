@@ -97,13 +97,16 @@ test('C37 · falha após publicar a mudança bloqueia o destino até reconfirma�
     if(to.endsWith('.json.bak')) throw Error('DISK_FULL');
     rename(from,to);
   });
-  assert.throws(()=>f.rebindProject(moved,ticket),/DISK_FULL/);
+  const receipt={id:'operacao-original',proof:'previa',writer:'conta',revision:2};
+  assert.throws(()=>f.rebindProject(moved,ticket,receipt),/DISK_FULL/);
   fault.mock.restore();
   assert.throws(()=>f.readProject(moved),/RECOVERY_REQUIRED/);
   assert.equal(f.readProject(other).revision,0);
   assert.equal(f.bindingInfo(moved).digest,ticket);
   assert.throws(()=>f.rebindProject(moved,'outro'),/CONFLICT/);
-  f.rebindProject(moved,ticket);
+  assert.throws(()=>f.rebindProject(moved,ticket,{...receipt,id:'outra-operacao'}),/CONFLICT/);
+  f.rebindProject(moved,ticket,receipt);
+  assert.equal(f.readProject(moved).receipts[0].id,receipt.id);
   assert.equal(f.activeDocuments(),1);
   assert.equal(f.readProject(moved).revision,2);
   assert.deepEqual(f.readProject(moved).patch,patch);

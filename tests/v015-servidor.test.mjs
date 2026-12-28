@@ -52,6 +52,7 @@ test('C37 · desvinculação exige confirmação booleana e não reabre a mesma 
   assert.deepEqual(ticket.nextPatch,{});
   const confirmation={previewId:ticket.previewId,operationId:'voltar-padrao'};
   assert.ok(call('detach',{...confirmation,confirm:'false'}).error);
+  assert.equal(call('detach',{...confirmation,operationId:edit.operationId,confirm:true}).error,'CONFLICT');
   assert.equal(call('read').result.config.parallelism.default,2);
   assert.equal(call('detach',{...confirmation,confirm:true}).result.config.parallelism.default,3);
   assert.equal(call('status',{operationId:confirmation.operationId}).result.applied,true);
@@ -99,4 +100,23 @@ test('C18/C37 · revisão inclui a política salva e a recuperação mantém um 
   assert.equal(call(moved,'rebind',{confirm:true,previewId:replacement.previewId,operationId:reset}).error,null);
   assert.equal(call(moved,'status',{operationId:reset}).result.applied,true);
   assert.equal(call(moved,'status',{operationId}).result.applied,false);
+});
+
+test('C26 · retirada de pasta ausente apresenta restrições e confirma a operação pela chave',t=>{
+  const f=fixture(t);
+  const call=(root,op,body={})=>f.cli('config',op,root,put(join(f.dir,'params.json'),body)).body;
+  const {revision}=call(f.root,'read').result;
+  const patch={restrictions:{capacity:4}};
+  const {previewId}=call(f.root,'review',{revision,patch}).result;
+  const edit={patch,revision,previewId,operationId:'limitar-capacidade'};
+  assert.equal(call(f.root,'apply',edit).error,null);
+  renameSync(f.root,join(f.dir,'antiga'));
+  const [{key}]=call(f.dir,'diagnose').result.orphans;
+  const proposal=call(f.dir,'detach',{key}).result;
+  assert.deepEqual(proposal.previousPatch,patch);
+  const remove={key,operationId:'retirar-ausente',previewId:proposal.previewId};
+  assert.equal(call(f.dir,'status',remove).result.applied,false);
+  assert.equal(call(f.dir,'detach',{...remove,confirm:true}).result.detached,true);
+  assert.equal(call(f.dir,'status',remove).result.applied,true);
+  assert.ok(call(f.dir,'status',{...remove,key:'../fora'}).error);
 });

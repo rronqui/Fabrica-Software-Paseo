@@ -27,7 +27,7 @@ export type Snapshot = {
   impacts: { runId: string, route: string, veto: boolean, reason?: string, autonomy?: string }[],
 }
 export type HistoryItem = { revision: number, at: string, fields: string[] }
-export type Recovery = {
+export type Recovery = { retryOperationId?: string,
   previous: string, project: string, revision: string, previewId: string, sessionId: string, host: string,
   warnings: string[], impacts: Snapshot['impacts'], previousPatch: Patch, nextPatch: Patch, after?: Snapshot,
 }

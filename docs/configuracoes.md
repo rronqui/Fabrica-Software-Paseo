@@ -22,4 +22,6 @@ Use `config history` para ver versões anteriores e `config review` com `restore
 
 Ao mover a mesma pasta, confira na prévia os ajustes mantidos. Se a pasta foi substituída, confira as restrições retiradas antes de aceitar o padrão. A cópia de recuperação permanece separada. Após perda da resposta, consulte `config status` com o identificador da operação no vínculo atual antes de tentar novamente.
 
+Se uma recuperação interrompida indicar `retryOperationId` na prévia, confirme novamente com esse mesmo identificador e a mesma conta. Após retirar uma pasta ausente, informe `key` e `operationId` juntos na consulta de status pela CLI. A prévia por chave mostra as exceções que sairão de uso. Confira a pasta e preserve a cópia de recuperação.
+
 Veja o [roteiro de validação](configuracoes-ensaio.md).

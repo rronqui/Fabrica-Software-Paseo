@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AppState, KeyboardAvoidingView, ScrollView, View, useWindowDimensions } from 'react-native'
 import { useWorkspaceLayout, type PluginWorkspacePanelProps } from '@getpaseo/plugin/client'
 import { Icon } from '@getpaseo/plugin/client/ui'
-import { Box, Button, Copy, Input, Sheet, Theme, between, row } from './ui'
+import { AndroidPanel, Box, Button, Copy, Input, Sheet, Theme, between, row } from './ui'
 import { Capacity, Confirmation, Differences, Pending, Warnings } from './Compare'
 import { fields, search, Setting } from './fields'
 import { changes, format, issue, paths, reset, riskOf, risks, section, sectionIcons, sections, title, type Risk } from './model'
@@ -22,9 +22,10 @@ export function Editor(props: Props) {
     const subscription = AppState.addEventListener('change', state => active(state === 'active'))
     return () => subscription.remove()
   }, [])
+  const panel = workspaceId && host.id && allowed ? <Panel {...props} visible={!!shown && foreground}
+    key={JSON.stringify([host.id, workspaceId, tab.id])} /> : <Copy live>{diagnostic('DENIED')}</Copy>
   return <Theme.Provider value={theme}>
-    {workspaceId && host.id && allowed ? <Panel {...props} visible={!!shown && foreground}
-      key={JSON.stringify([host.id, workspaceId, tab.id])} /> : <Copy live>{diagnostic('DENIED')}</Copy>}
+    {props.layout.platform === 'android' ? <AndroidPanel>{panel}</AndroidPanel> : panel}
   </Theme.Provider>
 }
 
@@ -59,7 +60,7 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
     <Copy kind="heading">Configurar Fábrica</Copy>
     <Copy live>{error ? diagnostic(error) : 'Consultando o projeto…'}</Copy>
     {error && <Button text="Tentar novamente" onPress={project.refresh} />}
-    {error === 'PROJECT_BINDING_CHANGED' && <Button text="Revisar vínculo" expanded={project.recovery?.kind === 'rebind'} disabled={busy}
+    {(error === 'PROJECT_BINDING_CHANGED' || error === 'RECOVERY_REQUIRED') && <Button text="Revisar vínculo" expanded={project.recovery?.kind === 'rebind'} disabled={busy}
       onPress={() => project.recover('rebind')} />}
     <Pending project={project} />
     <Confirmation project={project} />

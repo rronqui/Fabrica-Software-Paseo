@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { cpSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fixture, put } from './v011-config.test.mjs';
@@ -25,4 +26,49 @@ test('C18/C30 · a abertura invalida a prévia anterior e a revogação veta pro
   const saved=f.state();
   assert.equal(f.run('promote').stderr,'ROUTING_LIVE_VETO');
   assert.deepEqual(f.state(),saved);
+});
+
+test('C37 · recuperar a pasta movida só com entrega encerrada e cadeia íntegra da mesma raiz física', t => {
+  const f=fixture(t);
+  const moved=join(f.dir,'movido');
+  const call=(root,action,body={})=>f.cli('config',action,root,put(join(f.dir,'form.json'),body)).body;
+  const {revision}=call(f.root,'read').result;
+  const patch={parallelism:{default:2}};
+  const {previewId}=call(f.root,'review',{revision,patch}).result;
+  assert.equal(call(f.root,'apply',{revision,patch,previewId,operationId:'configurar-origem'}).error,null);
+
+  const [job]=sharedGreen(f);
+  renameSync(f.root,moved);
+  assert.equal(call(moved,'rebind').error,'RECOVERY_REQUIRED');
+  renameSync(moved,f.root);
+  propose(f,job,green);
+  f.wave('resume');
+  reviewAndValidate(f,2);
+  f.wave('resume');
+  assert.equal(f.run('promote').code,0);
+  assert.equal(f.state().phase,'closed');
+
+  const checkpoints=root=>join(root,'.factory','runs',f.runId,'checkpoints');
+  const file=(root,n)=>join(checkpoints(root),n,'checkpoint.json');
+  const history=root=>readdirSync(checkpoints(root)).map(n=>[n,readFileSync(file(root,n))]);
+  const before=history(f.root);
+  renameSync(f.root,moved);
+  const copy=join(f.dir,'copia');
+  cpSync(checkpoints(moved),checkpoints(copy),{recursive:true});
+  assert.equal(call(copy,'read').error,'RECOVERY_REQUIRED');
+  assert.equal(call(moved,'read').error,'PROJECT_BINDING_CHANGED');
+  const preview=call(moved,'rebind');
+  assert.equal(preview.error,null);
+  assert.deepEqual(preview.result.impacts,[]);
+  const confirm={confirm:true,operationId:'confirmar-mudanca',previewId:preview.result.previewId};
+  const ancestor=file(moved,'2');
+  const bytes=readFileSync(ancestor);
+  writeFileSync(ancestor,'{}');
+  assert.equal(call(moved,'rebind',confirm).error,'RECOVERY_REQUIRED');
+  writeFileSync(ancestor,bytes);
+  assert.equal(call(moved,'rebind',confirm).error,null);
+  const view=call(moved,'read').result;
+  assert.deepEqual(view.patch,patch);
+  assert.deepEqual(view.impacts,[]);
+  assert.deepEqual(history(moved),before);
 });

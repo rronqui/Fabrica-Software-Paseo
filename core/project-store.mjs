@@ -135,8 +135,9 @@ function locate(path,recover=false) {
 }
 
 export function bindingInfo(root) {
-  const {previous,digest,changed,doc,physical}=locate(root,true);
-  return {previous:basename(previous),previousPatch:doc?.patch??{},revision:doc?.revision??0,digest,changed,replaced:!!doc && doc.physical!==physical};
+  const {previous,digest,changed,doc,physical,pending}=locate(root,true);
+  return {pending:pending?.receipt,operationIds:doc?.receipts.map(r=>r.id)??[],
+    previous:basename(previous),previousPatch:doc?.patch??{},revision:doc?.revision??0,digest,changed,replaced:!!doc && doc.physical!==physical};
 }
 export function readProject(path) {
   const {root,key,physical,doc,changed}=locate(path);
@@ -261,6 +262,8 @@ export function rebindProject(path,ticket,receipt,revalidate) {
   return locked([old.key,hash(old.previous)],()=>{
     const {doc,key,root,physical,digest,pending}=locate(path,true);
     check(ticket===digest,'CONFLICT');
+    if(pending) check(pending.receipt?.id===receipt?.id && pending.receipt?.writer===receipt?.writer &&
+      pending.receipt?.proof===receipt?.proof,'CONFLICT');
     const dir=directory(), source=hash(doc.root), from=join(dir,source+'.json'), to=join(dir,key+'.json');
     revalidate?.();
     if(doc.physical!==physical) return retire(from,receipt && {...receipt,physical});
@@ -292,11 +295,34 @@ export function diagnoseProjects() {
     return [{key,project:basename(d.root),revision:d.revision,digest:hash(bytesFor(d))}];
   });
 }
-export function retireOrphan(key,ticket) {
+function orphanFile(key) {
+  check(typeof key==='string' && keyPattern.test(key),'INVALID_KEY');
+  const dir=directory();
+  check(dir,'CONFLICT');
+  return join(dir,key+'.json');
+}
+
+export function orphanPreview(key) {
+  const file=orphanFile(key);
+  const item=diagnoseProjects().find(d=>d.key===key);
+  const doc=read(file);
+  check(item && doc && item.digest===hash(bytesFor(doc)),'CONFLICT');
+  return {project:item.project,previewId:item.digest,previousPatch:doc.patch,nextPatch:{},warnings:['PROJECT_RESET']};
+}
+
+export function orphanReceipt(key) {
+  const file=orphanFile(key);
+  return !stat(file) ? read(file+'.bak')?.withdrawal : undefined;
+}
+
+export function retireOrphan(key,ticket,receipt) {
   return locked([key],()=>{
     const item=diagnoseProjects().find(d=>d.key===key);
     check(item && item.digest===ticket,'CONFLICT');
-    retire(join(directory(),key+'.json'));
+    const file=orphanFile(key);
+    const doc=read(file);
+    check(doc && hash(bytesFor(doc))===ticket && !doc.receipts.some(r=>r.id===receipt?.id),'CONFLICT');
+    retire(file,receipt);
   });
 }
 // Uma nova abertura invalida prévias nas outras worktrees sem ler seus dados.

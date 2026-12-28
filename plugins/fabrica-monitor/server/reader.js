@@ -1108,54 +1108,6 @@ var init_factory_worktree = __esm({
   }
 });
 
-// core/project-config.mjs
-var optional, keys, assignmentMap2, profileFields;
-var init_project_config = __esm({
-  "core/project-config.mjs"() {
-    init_factory_config();
-    init_factory_plan();
-    init_factory_journal();
-    init_factory_optimization();
-    init_factory_worktree();
-    init_routing_config();
-    init_routing_schema();
-    init_routing_policy();
-    init_store();
-    init_project_store();
-    optional = (valid) => (v) => v === null || valid(v);
-    keys = (names, rule) => Object.fromEntries(names.map((name) => [name, rule]));
-    assignmentMap2 = optional((v) => fields(v, {}, keys(Object.keys(assignments), optional(id))));
-    profileFields = {
-      strategy: (v) => ["fixed", "balanced"].includes(v),
-      restrictions: (v) => fields(v, {}, Object.fromEntries(Object.entries(restrictionRules).map(([k, fn]) => [k, k === "allowedTargets" ? fn : optional(fn)]))),
-      preferByAssignment: assignmentMap2,
-      fixedByAssignment: assignmentMap2,
-      defaultTarget: optional(id)
-    };
-  }
-});
-
-// core/slice.mjs
-var init_slice = __esm({
-  "core/slice.mjs"() {
-    init_alignment();
-    init_dispatch();
-    init_store();
-    init_proof();
-    init_planning();
-    init_registry();
-    init_routing_config();
-    init_routing_schema();
-    init_routing_reentry();
-    init_routing_origin();
-    init_execution_identity();
-    init_routing_authority();
-    init_project_store();
-    init_project_config();
-    init_factory_plan();
-  }
-});
-
 // core/review.mjs
 function identity(id2) {
   if (typeof id2 !== "string" || !id2 || id2.trim() !== id2) throw Error("Invalid review identity");
@@ -1489,6 +1441,55 @@ var init_factory_wave = __esm({
     currentWave = (state) => state.waves.find((w) => !w.integrated);
     passed = (j) => j?.valid && !j.stale && j.state === "completed";
     allWrites = (state) => [...state.tests, ...state.sources, ...state.documents];
+  }
+});
+
+// core/project-config.mjs
+var optional, keys, assignmentMap2, profileFields;
+var init_project_config = __esm({
+  "core/project-config.mjs"() {
+    init_factory_config();
+    init_factory_plan();
+    init_factory_journal();
+    init_factory_optimization();
+    init_factory_worktree();
+    init_routing_config();
+    init_routing_schema();
+    init_routing_policy();
+    init_store();
+    init_factory_wave();
+    init_project_store();
+    optional = (valid) => (v) => v === null || valid(v);
+    keys = (names, rule) => Object.fromEntries(names.map((name) => [name, rule]));
+    assignmentMap2 = optional((v) => fields(v, {}, keys(Object.keys(assignments), optional(id))));
+    profileFields = {
+      strategy: (v) => ["fixed", "balanced"].includes(v),
+      restrictions: (v) => fields(v, {}, Object.fromEntries(Object.entries(restrictionRules).map(([k, fn]) => [k, k === "allowedTargets" ? fn : optional(fn)]))),
+      preferByAssignment: assignmentMap2,
+      fixedByAssignment: assignmentMap2,
+      defaultTarget: optional(id)
+    };
+  }
+});
+
+// core/slice.mjs
+var init_slice = __esm({
+  "core/slice.mjs"() {
+    init_alignment();
+    init_dispatch();
+    init_store();
+    init_proof();
+    init_planning();
+    init_registry();
+    init_routing_config();
+    init_routing_schema();
+    init_routing_reentry();
+    init_routing_origin();
+    init_execution_identity();
+    init_routing_authority();
+    init_project_store();
+    init_project_config();
+    init_factory_plan();
   }
 });
 
@@ -2684,7 +2685,7 @@ function freezeFrame(value) {
   }
   return value;
 }
-function verifyChain(location, root, runId, snapshot, bytes, openedIdentity, monitor) {
+function verifyChain(location, root, runId, snapshot, bytes, openedIdentity, monitor, recordedRoot = root) {
   const { version: version2, value } = snapshot;
   const history3 = historyFor(location);
   const chain = history3.signatures;
@@ -2714,7 +2715,7 @@ function verifyChain(location, root, runId, snapshot, bytes, openedIdentity, mon
   for (let n = 1; n < version2; n++) {
     const entry = monitor && n === 1 ? monitor.opening : generationFile(location.directory, n, scratch);
     if (!matches2(n, entry.identity, entry.bytes)) {
-      const current = decodeCheckpoint(entry.bytes, runId, n, root).value;
+      const current = decodeCheckpoint(entry.bytes, runId, n, recordedRoot).value;
       append(current, entry.identity, entry.bytes);
       if (monitor?.yieldAfter?.()) throw monitorError("YIELD");
     }

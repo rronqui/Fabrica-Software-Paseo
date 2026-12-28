@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { digest, ensure } from './factory-config.mjs';
 import { buildProjectView, projectSourceDigest, revisionFor } from './project-config.mjs';
 import { openingStamp, readProject, withProjectLock, writeProject, detachProject, rebindProject,
-  bindingInfo, diagnoseProjects, retireOrphan } from './project-store.mjs';
+  bindingInfo, diagnoseProjects, orphanPreview, orphanReceipt, retireOrphan } from './project-store.mjs';
 import { parseRoutingJson, maxBytes } from './routing-schema.mjs';
 
 const optional = value => value ?? null;
@@ -61,18 +61,19 @@ function lifecycle(action,root,input,actor) {
   const bind=action==='rebind';
   const info=bindingInfo(root);
   ensure(info.changed===bind,bind?'PROJECT_UNCHANGED':'PROJECT_BINDING_CHANGED');
+  if(info.pending) ensure(info.pending.writer===scope(root,actor),'CONFLICT');
   const moving=bind&&!info.replaced;
   const nextPatch=moving?info.previousPatch:{};
   const check=()=>view(root,{binding:info.digest,revision:info.revision},nextPatch);
   const key=value=>digest([action,scope(root,actor),openingStamp(root),info.digest,value.revision,value.impacts,value.warnings]);
   const result=check();
   const previewId=key(result);
-  const preview={previous:info.previous,project:basename(root),revision:info.digest,previewId,
+  const preview={...(info.pending && {retryOperationId:info.pending.id}),previous:info.previous,project:basename(root),revision:info.digest,previewId,
     previousPatch:info.previousPatch,nextPatch,after:result,impacts:result.impacts,
     warnings:[...result.warnings,moving?'PROJECT_MOVED':'PROJECT_RESET']};
   if(!input.confirm) return preview;
   validOperation(input.operationId);
-  ensure(previewId===input.previewId,'CONFLICT');
+  ensure(previewId===input.previewId && !info.operationIds.includes(input.operationId),'CONFLICT');
   const receipt={id:input.operationId,writer:scope(root,actor),proof:previewId,revision:moving?info.revision+1:0};
   const revalidate=()=>{
     ensure(bindingInfo(root).digest===info.digest,'CONFLICT');
@@ -94,16 +95,27 @@ export function projectCommand(action,path,body={},actor='cli') {
   const request=normalize(body);
   ensure(request.confirm===undefined || typeof request.confirm==='boolean','INVALID_CONFIRMATION');
   if(action==='diagnose' && actor==='cli') return {orphans:diagnoseProjects()};
-  if(action==='detach' && request.key && actor==='cli') {
-    const item=diagnoseProjects().find(i=>i.key===request.key);
-    ensure(item,'CONFLICT');
-    if(!request.confirm) return {project:item.project,previewId:item.digest};
+  if(request.key!==undefined) {
+    ensure(actor==='cli' && ['detach','status'].includes(action),'DENIED');
+    const writer=scope(request.key,actor);
+    if(action==='status') {
+      validOperation(request.operationId);
+      const proof=orphanReceipt(request.key);
+      const applied=proof?.id===request.operationId && proof.writer===writer;
+      return {applied,revision:applied?proof.revision:null};
+    }
+    const preview=orphanPreview(request.key);
+    if(!request.confirm) return preview;
     validOperation(request.operationId);
-    retireOrphan(item.key,request.previewId);
+    retireOrphan(request.key,request.previewId,{id:request.operationId,writer,proof:request.previewId,revision:0});
     return {detached:true};
   }
   if(action==='rebind'||action==='detach') return lifecycle(action,root,request,actor);
   if(action==='apply') return withProjectLock(root,()=>commit(root,readProject(root),request,actor));
+  if(action==='status' && bindingInfo(root).changed) {
+    validOperation(request.operationId);
+    return {applied:false,revision:null};
+  }
   const doc=readProject(root);
   if(action==='preview') return review(root,doc,request,actor);
   if(action==='history') return {history:doc.history.map(summary)};

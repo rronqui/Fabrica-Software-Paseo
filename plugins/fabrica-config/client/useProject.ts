@@ -20,6 +20,7 @@ const messages: Record<string, string> = {
   CONFIG_INVALID: 'Cadastro inválido. Confira o padrão pessoal e os limites do projeto.',
   CONFIG_REQUIRED: 'O operador precisa cadastrar o padrão pessoal da Fábrica neste host.',
   CONFIG_UNREADABLE: 'O host não conseguiu ler o cadastro pessoal.',
+  RECOVERY_REQUIRED: 'Há uma recuperação pendente. Revise o vínculo e confira o histórico antes de continuar.',
   PROJECT_BINDING_CHANGED: 'A pasta mudou. Confira a identidade antes de recuperar o vínculo.',
   CONFLICT: 'A configuração mudou. Compare os valores e revise outra vez.',
   BUSY: 'O host está concluindo outra operação. Aguarde e revise novamente.',
@@ -68,7 +69,7 @@ export function useProject(workspaceId: string, visible: boolean) {
   }
   function update(delta: Partial<State>) { set({ ...current.current, ...delta }) }
   function fail(code: string, isRead = false) {
-    if (isRead && code === 'PROJECT_BINDING_CHANGED' &&
+    if (isRead && (code === 'PROJECT_BINDING_CHANGED' || code === 'RECOVERY_REQUIRED') &&
       (current.current.recovery?.kind === 'rebind' || current.current.pending)) return
     const blocked = (isRead && code !== 'OFFLINE') || code === 'DENIED' ||
       /AUTH|PERMISSION|FORBIDDEN|BINDING|WORKSPACE|ACCESS_DENIED/.test(code)
@@ -166,7 +167,7 @@ export function useProject(workspaceId: string, visible: boolean) {
   }
   function confirm() {
     if (state.offline || state.pending || state.conflict) return
-    const id = operationId()
+    const id = state.recovery?.retryOperationId ?? operationId()
     if (state.recovery) {
       const receipt = state.recovery
       const rpc = receipt.kind === 'rebind' ? rebind : detach

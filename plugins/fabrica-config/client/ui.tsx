@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Pressable, Text, TextInput, View, type ViewStyle } from 'react-native'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { BackHandler, Modal as NativeModal, Pressable, ScrollView, StatusBar, Text, TextInput, View, type ViewStyle } from 'react-native'
 import type { PluginTheme } from '@getpaseo/plugin'
 import { Icon, Modal } from '@getpaseo/plugin/client/ui'
 import { format, norm } from './model'
@@ -109,9 +109,55 @@ export function NumberField({ name, value, change, min = 1, max, step = 1, autoF
       onPress={() => adjust(step)} />
   </View>
 }
-export function Sheet({ title, close, children }: { title: string, close: () => void, children: ReactNode }) {
-  // O Paseo monta a folha Android em outra raiz. Capture o tema antes do portal.
+type SheetProps = { title: string, close: () => void, children: ReactNode }
+const AndroidSheet = createContext<((sheet?: SheetProps) => void) | null>(null)
+
+export function AndroidPanel({ children }: { children: ReactNode }) {
+  const [sheet, show] = useState<SheetProps>()
+  const { colors } = useContext(Theme)
+  // Sem janela nativa, cada nível retira o anterior da tela e do TalkBack.
+  // Mantê-lo montado conserva a edição e o foco de retorno, inclusive no simulador.
+  const hidden = !!sheet && !NativeModal
+  const page = sheet && <AndroidPanel key={sheet.title}>
+    <ScrollView style={{ flex: 1, backgroundColor: colors.surface0 }} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ gap: 14, padding: 16 }}>
+      <View style={between}>
+        <Copy kind="heading" live>{sheet.title}</Copy>
+        <Button plain autoFocus text="Fechar" name={'Fechar ' + sheet.title} onPress={sheet.close} />
+      </View>
+      {sheet.children}
+    </ScrollView>
+  </AndroidPanel>
+  return <AndroidSheet.Provider value={show}>
+    <View style={{ flex: 1, display: hidden ? 'none' : 'flex' }} importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}>
+      {children}
+    </View>
+    {sheet && NativeModal ? <NativeModal visible onRequestClose={sheet.close}>
+      {/* No Android de ponta a ponta a janela ocupa também as barras do sistema. */}
+      <View style={{ flex: 1, backgroundColor: colors.surface0, paddingTop: StatusBar?.currentHeight ?? 32, paddingBottom: 48 }}>
+        {page}
+      </View>
+    </NativeModal> : page}
+  </AndroidSheet.Provider>
+}
+
+export function Sheet(props: SheetProps) {
+  const { title, close, children } = props
+  const show = useContext(AndroidSheet)
   const theme = useContext(Theme)
+  useLayoutEffect(() => {
+    if (!show) return
+    show(props)
+    return () => show(undefined)
+  }, [show, props])
+  const dismiss = useRef(close)
+  dismiss.current = close
+  useEffect(() => {
+    if (!show || NativeModal) return
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { dismiss.current(); return true })
+    return () => subscription.remove()
+  }, [show])
+  if (show) return null
   return <Modal open title={title} onOpenChange={open => { if (!open) close() }}>
     <Modal.Content contentContainerStyle={{ gap: 14, padding: 16 }}>
       <Theme.Provider value={theme}>{children}</Theme.Provider>

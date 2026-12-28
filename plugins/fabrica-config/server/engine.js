@@ -455,10 +455,10 @@ function validArchivedReceipt(state, entry) {
   const { write, test } = assignments[key];
   const writes = write === "none" ? [] : input.scope[write];
   if (!Array.isArray(writes) || new Set(writes).size !== writes.length || !Array.isArray(entry.writes) || !isDeepStrictEqual([...entry.writes].sort(), [...writes].sort())) return false;
-  const receipt2 = entry.modeReceipt;
+  const receipt3 = entry.modeReceipt;
   const expected2 = modeReceipt(target2, entry.hostId, { id: entry.workspaceId, root: entry.cwd }, test, writes);
-  return ownFields(receipt2, Object.keys(expected2)) && ownFields(receipt2.workspace, Object.keys(expected2.workspace)) && ownFields(receipt2.target, Object.keys(expected2.target)) && Array.isArray(receipt2.writes) && isDeepStrictEqual(
-    { ...receipt2, writes: [...receipt2.writes].sort() },
+  return ownFields(receipt3, Object.keys(expected2)) && ownFields(receipt3.workspace, Object.keys(expected2.workspace)) && ownFields(receipt3.target, Object.keys(expected2.target)) && Array.isArray(receipt3.writes) && isDeepStrictEqual(
+    { ...receipt3, writes: [...receipt3.writes].sort() },
     { ...expected2, writes: expected2.writes.sort() }
   );
 }
@@ -1291,57 +1291,57 @@ function classifyFailure(job, evidence3 = {}) {
   const binding = { phase, sliceId, assignmentId: assignmentId2, revision };
   const { control, origin: origin2, findings } = evidence3;
   const proof = evidence3.proofFailure ?? job.proofFailure;
-  const receipt2 = diagnostic2?.evidenceDigest ?? job.absenceProof ?? null;
-  const evidenceDigest = receipt2 || proof || control || findings ? digest2([binding, receipt2, proof?.evidenceDigest ?? null, control ?? null, findings ?? null, origin2 ?? null]) : null;
+  const receipt3 = diagnostic2?.evidenceDigest ?? job.absenceProof ?? null;
+  const evidenceDigest = receipt3 || proof || control || findings ? digest2([binding, receipt3, proof?.evidenceDigest ?? null, control ?? null, findings ?? null, origin2 ?? null]) : null;
   const decision2 = (source, cause, owner, action, pauseReason = null) => {
     const value = { ...binding, origin: source, cause, evidenceDigest, owner, action, pauseReason };
     if (control && phase === "GREEN" && ["invalid_test", "assertion", "tool"].includes(cause))
       controls.set(value, structuredClone({ control, ...origin2 && { origin: origin2 } }));
     return value;
   };
-  const conflict2 = () => decision2("evidence", "conflict", "coordinator", "reconcile", "CONFLICT");
+  const conflict3 = () => decision2("evidence", "conflict", "coordinator", "reconcile", "CONFLICT");
   const ambiguous = () => decision2("evidence", "ambiguous", "requirements-reader", "clarify", "EVIDENCE_REQUIRED");
-  if (job.refuted || job.stale || job.conflictDigest || job.executionProof?.invalidated) return conflict2();
+  if (job.refuted || job.stale || job.conflictDigest || job.executionProof?.invalidated) return conflict3();
   if (active(job)) return decision2("execution", "uncertain", "coordinator", "reconcile", "EXECUTION_PENDING");
-  if (job.state === "absent") return validAbsence(job) && !result && !diagnostic2 && !proof && !control && !findings?.length ? decision2("execution", "absent", "coordinator", "retry-absent") : conflict2();
+  if (job.state === "absent") return validAbsence(job) && !result && !diagnostic2 && !proof && !control && !findings?.length ? decision2("execution", "absent", "coordinator", "retry-absent") : conflict3();
   if (!diagnostic2) return ambiguous();
-  if (findings !== void 0 && !Array.isArray(findings)) return conflict2();
+  if (findings !== void 0 && !Array.isArray(findings)) return conflict3();
   if (!possibleDiagnostic(job) || result && (result.assignment !== assignmentId2 || result.revision !== revision))
-    return conflict2();
+    return conflict3();
   if (job.state !== "completed" || !result) return ambiguous();
   const kind = diagnostic2.failureKind;
-  if (proof && (kind !== "PROOF_FAILED" || !matchesProof(job, proof) || job.proofFailure && !same2(job.proofFailure, proof))) return conflict2();
+  if (proof && (kind !== "PROOF_FAILED" || !matchesProof(job, proof) || job.proofFailure && !same2(job.proofFailure, proof))) return conflict3();
   if (kind === "PROOF_FAILED" && !proof) return ambiguous();
   if (kind === "BLOCKED" && phase === "REVIEW" && sliceId === "global" && reviews.includes(job.routingKey) && result.status === "BLOCKED" && Array.isArray(result.findings) && !result.findings.length && text3(result.evidence) && /^ACCESS_UNAVAILABLE:\s*\S/.test(result.evidence)) {
-    if (origin2 || control || findings?.length) return conflict2();
+    if (origin2 || control || findings?.length) return conflict3();
     return decision2("review", "transient", "coordinator", "retry");
   }
   if (kind === "PROOF_FAILED") {
-    if (!["RED", "GREEN"].includes(phase) || ![phase, "PROPOSED"].includes(result.status)) return conflict2();
+    if (!["RED", "GREEN"].includes(phase) || ![phase, "PROPOSED"].includes(result.status)) return conflict3();
   } else if (kind !== "QUALITY_BLOCKED" || !["BLOCKED", "FAIL"].includes(result.status)) return ambiguous();
   const origins = /* @__PURE__ */ new Set();
   for (const gate of Object.values(result.gates ?? {})) if (gate.status === "FAIL") origins.add(gate.origin);
   if (control) {
-    if (!boundTo(job, control) || control.status !== "FAIL" || !gateNames.includes(control.name) || !text3(control.evidence)) return conflict2();
-    if (result.gates && result.gates[control.name]?.origin !== control.origin) return conflict2();
+    if (!boundTo(job, control) || control.status !== "FAIL" || !gateNames.includes(control.name) || !text3(control.evidence)) return conflict3();
+    if (result.gates && result.gates[control.name]?.origin !== control.origin) return conflict3();
     if (control.origin !== "TOOLING" && (!control.origin || fileOrigin(job, proof, control.file) !== control.origin))
-      return conflict2();
+      return conflict3();
     origins.add(control.origin);
   }
   const blocking = (f) => f?.priority === 0 || f?.priority === 1;
   const recorded = result.findings ?? [];
   const extra = (findings ?? []).filter((f) => !recorded.some((entry) => same2(entry, f)));
-  if (extra.some((f) => !boundTo(job, f))) return conflict2();
+  if (extra.some((f) => !boundTo(job, f))) return conflict3();
   const blockers = [...recorded, ...extra].filter(blocking);
-  if (phase === "VALIDATE" && blockers.some((f) => !boundTo(job, { ...binding, ...f }))) return conflict2();
+  if (phase === "VALIDATE" && blockers.some((f) => !boundTo(job, { ...binding, ...f }))) return conflict3();
   for (const finding of blockers) {
     const source = fileOrigin(job, proof, finding.file_path);
     if (!source) return ambiguous();
-    if (finding.origin && finding.origin !== source) return conflict2();
+    if (finding.origin && finding.origin !== source) return conflict3();
     if (sliceId === "global" && source === "CODIGO" && !origin2 && !finding.origin && !control && !origins.size) return ambiguous();
     origins.add(source);
   }
-  if (origins.size > 1 || origin2 && origins.size && !origins.has(origin2)) return conflict2();
+  if (origins.size > 1 || origin2 && origins.size && !origins.has(origin2)) return conflict3();
   if (origins.has("TOOLING")) return decision2("TOOLING", "tool", "host-operator", "repair", "TOOL_REQUIRED");
   if (!control && !blockers.length) return ambiguous();
   if (origins.has("TESTE")) return decision2("TESTE", "invalid_test", "test-author", "request");
@@ -1364,6 +1364,62 @@ var init_factory_recovery = __esm({
 });
 
 // core/review.mjs
+function identity(id3) {
+  if (typeof id3 !== "string" || !id3 || id3.trim() !== id3) throw Error("Invalid review identity");
+  return id3.toLowerCase();
+}
+function addReviewExecution(executions, executionId) {
+  const execution = identity(executionId);
+  if (executions.has(execution)) throw Error("Review requires an independent execution");
+  executions.add(execution);
+}
+function reviewInputs({ files, authors, assignments: assignments2, returns }) {
+  if (![files, authors, assignments2, returns].every((list3) => Array.isArray(list3) && list3.length)) {
+    throw Error("Incomplete review inputs");
+  }
+  const inventory = new Set(files);
+  if (inventory.size !== files.length) throw Error("Duplicate inventory path");
+  const axes2 = /* @__PURE__ */ new Map([["technical", []], ["requirements", []]]);
+  const ids2 = /* @__PURE__ */ new Set();
+  for (const { assignmentId: assignmentId2, axis, role, files: files2 } of assignments2) {
+    const key = identity(assignmentId2);
+    if (ids2.has(key) || !axes2.has(axis) || role !== assignments2[0].role || !Array.isArray(files2)) {
+      throw Error("Invalid or duplicate review assignment");
+    }
+    ids2.add(key);
+    axes2.get(axis).push({ id: assignmentId2, files: files2, agent: role });
+  }
+  const executions = new Set(authors.map(identity));
+  const reports = /* @__PURE__ */ new Map();
+  for (const report of returns) {
+    addReviewExecution(executions, report.executionId);
+    if (reports.has(report.assignmentId)) throw Error("Duplicate review report");
+    reports.set(report.assignmentId, report);
+  }
+  if (reports.size !== assignments2.length) throw Error("Review count mismatch");
+  return { inventory, axes: axes2, reports };
+}
+function covers(inventory, slices) {
+  const covered = slices.flatMap((slice) => slice.files);
+  return covered.length === inventory.size && new Set(covered).size === inventory.size && covered.every((file) => inventory.has(file));
+}
+function checkReview(input) {
+  const { revision } = input;
+  const { inventory, axes: axes2, reports } = reviewInputs(input);
+  const findings = [];
+  let ok = true;
+  for (const [axis, slices] of axes2) {
+    const results = slices.map(({ id: id3 }) => ({ id: id3, result: reports.get(id3) }));
+    const review2 = aggregatePeerInstances(results, revision, slices);
+    if (!review2.ok) throw Error(axis + ": " + review2.errors.join(", "));
+    if (!covers(inventory, slices)) {
+      throw Error("Review coverage mismatch for " + axis);
+    }
+    if (review2.value.status !== "APPROVED") ok = false;
+    findings.push(...review2.value.findings);
+  }
+  return { ok, findings };
+}
 var init_review = __esm({
   "core/review.mjs"() {
     init_protocol();
@@ -1439,7 +1495,7 @@ function checkOwner(record2, owner, dead, root) {
   if (dead) ensure(inactive(old.pid));
   return old;
 }
-var recovery, identity, statAt, directoryId;
+var recovery, identity2, statAt, directoryId;
 var init_factory_journal = __esm({
   "core/factory-journal.mjs"() {
     init_routing_transition();
@@ -1453,12 +1509,12 @@ var init_factory_journal = __esm({
     init_factory_scheduler();
     init_factory_proof();
     recovery = "RECOVERY_REQUIRED";
-    identity = (s) => s.dev + ":" + s.ino;
+    identity2 = (s) => s.dev + ":" + s.ino;
     statAt = (file) => fs3.lstatSync(file, { bigint: true, throwIfNoEntry: false });
     directoryId = (dir) => {
       const stat2 = statAt(dir);
       ensure(stat2?.isDirectory() && fs3.realpathSync(dir) === dir);
-      return identity(stat2);
+      return identity2(stat2);
     };
   }
 });
@@ -1665,8 +1721,17 @@ function locate(path12, recover = false) {
   };
 }
 function bindingInfo(root) {
-  const { previous, digest: digest3, changed, doc, physical } = locate(root, true);
-  return { previous: basename(previous), previousPatch: doc?.patch ?? {}, revision: doc?.revision ?? 0, digest: digest3, changed, replaced: !!doc && doc.physical !== physical };
+  const { previous, digest: digest3, changed, doc, physical, pending } = locate(root, true);
+  return {
+    pending: pending?.receipt,
+    operationIds: doc?.receipts.map((r) => r.id) ?? [],
+    previous: basename(previous),
+    previousPatch: doc?.patch ?? {},
+    revision: doc?.revision ?? 0,
+    digest: digest3,
+    changed,
+    replaced: !!doc && doc.physical !== physical
+  };
 }
 function readProject(path12) {
   const { root, key, physical, doc, changed } = locate(path12);
@@ -1781,33 +1846,34 @@ function writeProject(path12, doc) {
   else publish(reference(dir, doc.physical), Buffer.from(key));
   publish(file, bytes);
 }
-function retire(file, receipt2) {
+function retire(file, receipt3) {
   const doc = read(file);
   check(doc, "CONFLICT");
-  if (!receipt2) return fs5.renameSync(file, file + ".bak");
-  publish(file + ".bak", bytesFor({ ...doc, withdrawal: receipt2 }));
+  if (!receipt3) return fs5.renameSync(file, file + ".bak");
+  publish(file + ".bak", bytesFor({ ...doc, withdrawal: receipt3 }));
   fs5.unlinkSync(file);
 }
-function detachProject(path12, receipt2) {
+function detachProject(path12, receipt3) {
   const doc = readProject(path12);
-  if (doc.revision) retire(join(directory(), hash3(doc.root) + ".json"), receipt2 && { ...receipt2, physical: doc.physical });
+  if (doc.revision) retire(join(directory(), hash3(doc.root) + ".json"), receipt3 && { ...receipt3, physical: doc.physical });
 }
-function moveDocument(doc, root, binding, receipt2) {
-  return { ...doc, root, binding, revision: doc.revision + 1, receipts: receipt2 ? [receipt2] : [] };
+function moveDocument(doc, root, binding, receipt3) {
+  return { ...doc, root, binding, revision: doc.revision + 1, receipts: receipt3 ? [receipt3] : [] };
 }
-function rebindProject(path12, ticket, receipt2, revalidate) {
+function rebindProject(path12, ticket, receipt3, revalidate) {
   const old = locate(path12, true);
   check(old.changed && old.digest === ticket, "CONFLICT");
   return locked([old.key, hash3(old.previous)], () => {
     const { doc, key, root, physical, digest: digest3, pending } = locate(path12, true);
     check(ticket === digest3, "CONFLICT");
+    if (pending) check(pending.receipt?.id === receipt3?.id && pending.receipt?.writer === receipt3?.writer && pending.receipt?.proof === receipt3?.proof, "CONFLICT");
     const dir = directory(), source = hash3(doc.root), from = join(dir, source + ".json"), to = join(dir, key + ".json");
     revalidate?.();
-    if (doc.physical !== physical) return retire(from, receipt2 && { ...receipt2, physical });
+    if (doc.physical !== physical) return retire(from, receipt3 && { ...receipt3, physical });
     const marker = pending?.marker ?? join(dir, source + "." + key + ".move");
     if (!stat(to)) {
-      const bytes = bytesFor(moveDocument(doc, root, randomUUID(), receipt2));
-      publish(marker, Buffer.from(JSON.stringify({ key, source, digest: hash3(bytes), receipt: receipt2 })));
+      const bytes = bytesFor(moveDocument(doc, root, randomUUID(), receipt3));
+      publish(marker, Buffer.from(JSON.stringify({ key, source, digest: hash3(bytes), receipt: receipt3 })));
       publish(to, bytes);
     } else {
       check(pending, "PROJECT_BINDING_CONFLICT");
@@ -1829,11 +1895,31 @@ function diagnoseProjects() {
     return [{ key, project: basename(d.root), revision: d.revision, digest: hash3(bytesFor(d)) }];
   });
 }
-function retireOrphan(key, ticket) {
+function orphanFile(key) {
+  check(typeof key === "string" && keyPattern.test(key), "INVALID_KEY");
+  const dir = directory();
+  check(dir, "CONFLICT");
+  return join(dir, key + ".json");
+}
+function orphanPreview(key) {
+  const file = orphanFile(key);
+  const item = diagnoseProjects().find((d) => d.key === key);
+  const doc = read(file);
+  check(item && doc && item.digest === hash3(bytesFor(doc)), "CONFLICT");
+  return { project: item.project, previewId: item.digest, previousPatch: doc.patch, nextPatch: {}, warnings: ["PROJECT_RESET"] };
+}
+function orphanReceipt(key) {
+  const file = orphanFile(key);
+  return !stat(file) ? read(file + ".bak")?.withdrawal : void 0;
+}
+function retireOrphan(key, ticket, receipt3) {
   return locked([key], () => {
     const item = diagnoseProjects().find((d) => d.key === key);
     check(item && item.digest === ticket, "CONFLICT");
-    retire(join(directory(), key + ".json"));
+    const file = orphanFile(key);
+    const doc = read(file);
+    check(doc && hash3(bytesFor(doc)) === ticket && !doc.receipts.some((r) => r.id === receipt3?.id), "CONFLICT");
+    retire(file, receipt3);
   });
 }
 function openingStamp(path12) {
@@ -1896,7 +1982,7 @@ function physicalRoot(absolute) {
   const canonical3 = fs6.realpathSync(absolute);
   requireValid2(canonical3 === absolute, denied);
   requireValid2(same4(before, directory2(absolute)), stale);
-  return { root: canonical3, rootId: identity2(before) };
+  return { root: canonical3, rootId: identity3(before) };
 }
 function projectId(root) {
   return inspect(() => digest2(physicalRoot(rootPath2(root))));
@@ -1967,7 +2053,7 @@ function readSourceFile(root, file, allowedPaths, maxBytes4 = maxSource) {
     project: before.project,
     path: file,
     sha256: sha(bytes),
-    identity: digest2(identity2(before.stat)),
+    identity: digest2(identity3(before.stat)),
     size: bytes.length,
     text: text6
   });
@@ -2025,7 +2111,7 @@ function verifyReference(source, ref) {
   requireValid2(source.project === ref.project && source.path === ref.path && source.sha256 === ref.sha256, stale);
   return excerpt(source, ref);
 }
-var maxSource, kinds, privateNames, invalid, denied, stale, limit, stats, decoder2, hash4, identity2, same4, ReferenceErrorCode, offsets, locationKeys, refKeys;
+var maxSource, kinds, privateNames, invalid, denied, stale, limit, stats, decoder2, hash4, identity3, same4, ReferenceErrorCode, offsets, locationKeys, refKeys;
 var init_references = __esm({
   "core/references.mjs"() {
     init_factory_config();
@@ -2075,7 +2161,7 @@ var init_references = __esm({
     stats = { bigint: true };
     decoder2 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     hash4 = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
-    identity2 = (stat2) => [String(stat2.dev), String(stat2.ino)];
+    identity3 = (stat2) => [String(stat2.dev), String(stat2.ino)];
     same4 = (a, b) => a.dev === b.dev && a.ino === b.ino;
     ReferenceErrorCode = class extends Error {
     };
@@ -2811,7 +2897,7 @@ function mapWithPendingDeclarations(root, request, edited, inspectTest) {
   try {
     const r = validate(request);
     const sources = capture2(root, r.scope, project);
-    for (const { path: path12, sha256: sha2563, identity: identity3 } of sources.values()) append("files", { path: path12, sha256: sha2563, identity: identity3 });
+    for (const { path: path12, sha256: sha2563, identity: identity4 } of sources.values()) append("files", { path: path12, sha256: sha2563, identity: identity4 });
     const roots = analyze(r, sources, (e) => append("edges", e), gap);
     pendingDeclarations(edited, sources, gap);
     if (inspectTest) {
@@ -3656,7 +3742,15 @@ function activeImpacts(root, registry, plans) {
       if (generation === 0) ensure(["opening", "published"].includes(openingStatus(openRun(root, runId))), "RECOVERY_REQUIRED");
     } else ensure(!fs9.lstatSync(path7.dirname(lock), { throwIfNoEntry: false }), "RECOVERY_REQUIRED");
     return listRunIds(root).flatMap((runId) => {
-      const { value: state, version: version3 } = openRun(root, runId).read();
+      let snapshot2;
+      try {
+        snapshot2 = openRun(root, runId).read();
+      } catch {
+        const report = reportView(readMovedDelivery(root, runId));
+        ensure(report.nextAction === "done" && !report.pending.length, "RECOVERY_REQUIRED");
+        return [];
+      }
+      const { value: state, version: version3 } = snapshot2;
       ensure(state?.runId === runId && state.root === root, "RECOVERY_REQUIRED");
       if (state.routing?.version === 3 && state.routing.plan) plans.set(runId, state.routing.plan);
       if (state.kind === "legacy-handoff" || state.delivery || state.finished) return [];
@@ -3762,6 +3856,7 @@ var init_project_config = __esm({
     init_routing_schema();
     init_routing_policy();
     init_store();
+    init_factory_wave();
     init_project_store();
     risks = ["low", "high"];
     object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -3966,6 +4061,86 @@ var init_factory_dispatch = __esm({
 });
 
 // core/factory-wave.mjs
+function interrupted(state) {
+  const wave = currentWave(state);
+  if (wave?.key === "RED") return wave.repairs?.at(-1);
+}
+function reportView(snapshot2) {
+  const s = snapshot2.value;
+  if (s.delivery) ensure(s.finished && s.phase === "closed" && digest2(receipt2(s)) === digest2(s.delivery), conflict2);
+  return describe(snapshot2);
+}
+function describe({ value: s, version: version3 }) {
+  const pending = [...s.pending, ...s.jobs.filter(active).map((j) => ({ kind: "attempt", id: j.assignmentId, reason: j.state }))];
+  for (const j of s.jobs) {
+    if (last(s, j.routingKey, j.sliceId) !== j || j.stale) continue;
+    if (j.state === "absent" || j.sliceId === "global" && j.diagnostic)
+      pending.push({ kind: "attempt", id: j.assignmentId, reason: j.diagnostic?.failureKind ?? "absent" });
+  }
+  return {
+    runId: s.runId,
+    generation: version3,
+    phase: s.phase,
+    capacity: s.scheduler.capacity,
+    occupied: s.jobs.filter(active).length,
+    remaining: s.limit - s.jobs.length,
+    pending,
+    slices: s.slices.map(({ id: id3, state, reason }) => {
+      const j = last(s, "RED", id3);
+      return { id: id3, state, reason, ...state === "redReview" && { assignmentId: j.assignmentId, proofDigest: j.proofDigest } };
+    }),
+    nextAction: s.refutation ? "blocked" : s.delivery ? "done" : s.finished ? "blocked" : s.alignment.status === "BLOCKED" ? "answer" : s.pending.length || s.jobs.some(active) ? "wave resume" : pending.some((p) => p.reason === "absent") ? "retry-absent" : pending.some((p) => p.reason === "QUALITY_BLOCKED") || interrupted(s) && ["stale", "green"].includes(rowFor(s, interrupted(s).sliceId).state) || s.reopening && last(s, s.reopening.firstPhase, s.reopening.sliceId)?.assignmentId === s.reopening.previousAssignmentId ? "request" : pending.length ? "blocked" : s.slices.some((r) => r.state === "redReview") ? "accept" : s.slices.some((r) => r.state === "blocked") ? "request" : s.phase === "promotion" ? "promote" : "wave next"
+  };
+}
+function checkOpinions(state) {
+  const reports = reviews.map((k) => last(state, k));
+  ensure(reports.every((j) => passed(j) && j.output === state.current.digest && j.revision === state.current.digest && j.result.status === "PASS"), conflict2);
+  const result = checkReview({
+    revision: state.current.digest,
+    files: state.files,
+    authors: state.jobs.filter((j) => j.executionId && j.writes.length).map(executionKey),
+    assignments: reports.map(({ assignmentId: assignmentId2, axis, role }) => ({ assignmentId: assignmentId2, axis, role, files: state.files })),
+    returns: reports.map((j) => ({ ...j.result, assignmentId: j.assignmentId, executionId: executionKey(j) }))
+  });
+  ensure(result.ok, conflict2);
+  return result.findings;
+}
+function checkIntegration(state, allowReaders = false) {
+  const revision = state.current.digest;
+  const final = state.waves.at(-1);
+  ensure(!state.refutation && state.slices.every((s) => s.state === "integrated") && !state.jobs.some((j) => active(j) && !(allowReaders && globalProofs.includes(j.routingKey))) && final?.integrated && final.proof.revision === revision && state.tests.every((f) => final.proof.tests[f] === state.current.files[f]) && digest2(changes(state.baseline, state.current)) === digest2(state.files) && state.files.every((f) => allWrites(state).includes(f) && state.current.files[f]), conflict2);
+  if (state.routing.route === "full") {
+    const draft = last(state, "draft");
+    const prepared = draft?.receipt?.output ?? draft?.output;
+    ensure(passed(draft) && draft.revision === state.baseline.digest && state.documents.every((f) => state.current.files[f]) && ["requirements", "architecture"].every((k) => {
+      const reader = last(state, k);
+      return passed(reader) && reader.revision === prepared && reader.output === prepared && reader.result.status === "COMPLETE" && digest2(reader.result.sources) === digest2(state.documents) && state.documents.every((f) => reader.base.files[f] === state.current.files[f]);
+    }), conflict2);
+  }
+  for (const s of state.slices) {
+    const red = last(state, "RED", s.id), green = last(state, "GREEN", s.id);
+    ensure(passed(red) && passed(green) && red.acceptance?.proofDigest === red.proofDigest && Object.entries(red.proof.tests).every(([f, h]) => state.current.files[f] === h), conflict2);
+  }
+}
+function receipt2(state) {
+  checkIntegration(state);
+  const revision = state.current.digest;
+  const findings = checkOpinions(state);
+  const validator = last(state, "validate");
+  ensure(passed(validator) && validator.revision === revision && validator.output === revision && validator.result.status === "PASS" && !validator.result.findings?.length, conflict2);
+  const gates = readGates(validator.result);
+  ensure(checkGates(gates), conflict2);
+  return {
+    status: "APPROVED",
+    revision,
+    validator: validator.executionId,
+    sourceDigest: validator.responseDigest,
+    findings,
+    format: validator.result.gates ? "object" : "ordered-record",
+    gates
+  };
+}
+var conflict2, rowFor, currentWave, passed, allWrites;
 var init_factory_wave = __esm({
   "core/factory-wave.mjs"() {
     init_review();
@@ -3985,11 +4160,18 @@ var init_factory_wave = __esm({
     init_factory_proof();
     init_factory_recovery();
     init_factory_plan();
+    conflict2 = "INTEGRATION_CONFLICT";
+    rowFor = (state, id3) => state.slices.find((s) => s.id === id3);
+    currentWave = (state) => state.waves.find((w) => !w.integrated);
+    passed = (j) => j?.valid && !j.stale && j.state === "completed";
+    allWrites = (state) => [...state.tests, ...state.sources, ...state.documents];
   }
 });
 
 // core/progress-projection.mjs
 import { createHmac } from "node:crypto";
+import { lstatSync, realpathSync } from "node:fs";
+import { isAbsolute as isAbsolute2 } from "node:path";
 function projectedJobStatus(value, job) {
   if (!job) return "pending";
   if (!matchesStageOrigin(value, job)) return "unconfirmed";
@@ -4015,6 +4197,13 @@ function projection2(snapshot2) {
   const { value, version: version3 } = snapshot2;
   const stages2 = Object.fromEntries(routingStageKeys.map((key) => [key, projectedJobStatus(value, latestStageJob(value, key))]));
   return { version: 1, revision: version3, stages: stages2, promotion: value.delivery ? "recorded" : "pending" };
+}
+function confirmProgressDirectory(path12, identity4) {
+  if (typeof path12 !== "string" || !isAbsolute2(path12) || process.platform === "win32" && !/^[a-z]:\\/i.test(path12) || !Array.isArray(identity4) || identity4.length !== 2 || realpathSync(path12) !== path12)
+    throw Error(unavailable2);
+  const stat2 = lstatSync(path12, { bigint: true });
+  if (!stat2.isDirectory() || !stat2.ino || String(stat2.dev) !== identity4[0] || String(stat2.ino) !== identity4[1])
+    throw Error(unavailable2);
 }
 function progressPublisher(progress) {
   const { scopeKey, destination } = progress ?? {};
@@ -4047,7 +4236,7 @@ function progressPublisher(progress) {
     }
   };
 }
-var routingStageKeys, latestStageJob;
+var routingStageKeys, latestStageJob, unavailable2;
 var init_progress_projection = __esm({
   "core/progress-projection.mjs"() {
     init_factory_config();
@@ -4063,6 +4252,7 @@ var init_progress_projection = __esm({
     init_routing_transition();
     routingStageKeys = Object.freeze(Object.keys(assignments));
     latestStageJob = (state, key) => state.jobs.findLast((job) => job.routingKey === key);
+    unavailable2 = "PROGRESS_UNAVAILABLE";
   }
 });
 
@@ -4118,7 +4308,7 @@ function findParent(root, parts, create) {
 }
 function operationalDirectory(root, parts, expectedRoot) {
   let directory3 = root;
-  let identity3;
+  let identity4;
   const stat2 = fs10.lstatSync(root, { bigint: true });
   if (!stat2.isDirectory() || expectedRoot && !sameDirectory(stat2, expectedRoot)) throw Error("invalid operational root");
   const entries = [[root, stat2]];
@@ -4128,13 +4318,13 @@ function operationalDirectory(root, parts, expectedRoot) {
       inspectDirectory(directory3);
       return;
     }
-    identity3 = fs10.lstatSync(entry, { bigint: true });
-    if (!identity3.isDirectory() || identity3.isSymbolicLink()) throw Error("invalid operational directory");
-    entries.push([entry, identity3]);
+    identity4 = fs10.lstatSync(entry, { bigint: true });
+    if (!identity4.isDirectory() || identity4.isSymbolicLink()) throw Error("invalid operational directory");
+    entries.push([entry, identity4]);
     directory3 = entry;
   }
   if (path8.relative(directory3, fs10.realpathSync(directory3))) throw Error("noncanonical operational directory");
-  return { directory: directory3, identity: identity3, entries };
+  return { directory: directory3, identity: identity4, entries };
 }
 function samePath(before, after) {
   return after && before.entries.length === after.entries.length && before.entries.every(([name, stat2], i) => name === after.entries[i][0] && sameDirectory(stat2, after.entries[i][1]));
@@ -4329,20 +4519,20 @@ function freezeFrame(value) {
   }
   return value;
 }
-function verifyChain(location, root, runId, snapshot2, bytes, openedIdentity, monitor) {
+function verifyChain(location, root, runId, snapshot2, bytes, openedIdentity, monitor, recordedRoot = root) {
   const { version: version3, value } = snapshot2;
   const history2 = historyFor(location);
   const chain = history2.signatures;
   const scratch = monitor ? void 0 : {};
   if (chain.length > version3) throw Error();
-  function matches2(n, identity4, bytes2) {
+  function matches2(n, identity5, bytes2) {
     const cached = chain[n - 1];
     if (!cached) return false;
-    if (cached.identity !== identity4 || !(cached.bytes ? cached.bytes.equals(bytes2) : cached.hash === sha256(bytes2)))
+    if (cached.identity !== identity5 || !(cached.bytes ? cached.bytes.equals(bytes2) : cached.hash === sha256(bytes2)))
       throw Error();
     return true;
   }
-  function append(current, identity4, bytes2) {
+  function append(current, identity5, bytes2) {
     const proof = checkTransition(history2.tip, current, history2.proof);
     if (current.routing.rule === 2) {
       const added = verifyFactStep(history2.tip, current, history2.seen);
@@ -4352,14 +4542,14 @@ function verifyChain(location, root, runId, snapshot2, bytes, openedIdentity, mo
     history2.proof = proof;
     history2.tip = current;
     if (bytes2.length <= history2.remaining) {
-      chain.push({ identity: identity4, bytes: Buffer.from(bytes2) });
+      chain.push({ identity: identity5, bytes: Buffer.from(bytes2) });
       history2.remaining -= bytes2.length;
-    } else chain.push({ identity: identity4, hash: sha256(bytes2) });
+    } else chain.push({ identity: identity5, hash: sha256(bytes2) });
   }
   for (let n = 1; n < version3; n++) {
     const entry = monitor && n === 1 ? monitor.opening : generationFile(location.directory, n, scratch);
     if (!matches2(n, entry.identity, entry.bytes)) {
-      const current = decodeCheckpoint(entry.bytes, runId, n, root).value;
+      const current = decodeCheckpoint(entry.bytes, runId, n, recordedRoot).value;
       append(current, entry.identity, entry.bytes);
       if (monitor?.yieldAfter?.()) throw monitorError("YIELD");
     }
@@ -4374,9 +4564,9 @@ function verifyChain(location, root, runId, snapshot2, bytes, openedIdentity, mo
     }
   }
   const folder = path8.join(location.directory, String(version3));
-  const identity3 = fileId(fs10.lstatSync(folder, { bigint: true })) + "/" + fileId(fs10.lstatSync(path8.join(folder, checkpointName), { bigint: true }));
-  if (openedIdentity && identity3 !== openedIdentity) throw Error();
-  if (!matches2(version3, identity3, bytes)) append(JSON.parse(decoder3.decode(bytes)).value, identity3, bytes);
+  const identity4 = fileId(fs10.lstatSync(folder, { bigint: true })) + "/" + fileId(fs10.lstatSync(path8.join(folder, checkpointName), { bigint: true }));
+  if (openedIdentity && identity4 !== openedIdentity) throw Error();
+  if (!matches2(version3, identity4, bytes)) append(JSON.parse(decoder3.decode(bytes)).value, identity4, bytes);
   const after = operationalDirectory(root, [".factory", "runs", runId, "checkpoints"]);
   if (!samePath(location, after)) throw Error();
   evidence2.set(value, history2.proof);
@@ -4402,10 +4592,10 @@ function monitorRoot(root) {
 }
 function listRunIds(root) {
   try {
-    const identity3 = monitorRoot(root);
-    if (!identity3) return [];
+    const identity4 = monitorRoot(root);
+    if (!identity4) return [];
     const parts = [".factory", "runs"];
-    const parent = operationalDirectory(root, parts, identity3);
+    const parent = operationalDirectory(root, parts, identity4);
     if (!parent) return [];
     const ids2 = [];
     for (const name of fs10.readdirSync(parent.directory)) {
@@ -4419,11 +4609,49 @@ function listRunIds(root) {
       } catch {
       }
     }
-    if (!samePath(parent, operationalDirectory(root, parts, identity3))) throw monitorError("UNSTABLE");
+    if (!samePath(parent, operationalDirectory(root, parts, identity4))) throw monitorError("UNSTABLE");
     return ids2.sort();
   } catch (error) {
     throw readError(error);
   }
+}
+function publication(root, runId, expectedRoot) {
+  if (!isPortableRunId(runId)) throw monitorError("INVALID");
+  const identity4 = monitorRoot(root);
+  if (expectedRoot && (!identity4 || !sameDirectory(expectedRoot, identity4))) throw monitorError("INVALID");
+  if (!identity4) return null;
+  const parts = [".factory", "runs", runId, "checkpoints"];
+  const location = operationalDirectory(root, parts, identity4);
+  if (!location) return null;
+  const { directory: directory3, entries } = location;
+  const generation = latestVersion(directory3);
+  if (!generation) return null;
+  const opening = generationFile(directory3, 1);
+  const tip = generation === 1 ? opening : generationFile(directory3, generation);
+  const after = operationalDirectory(root, parts, identity4);
+  if (!samePath(location, after) || latestVersion(directory3) !== generation) throw monitorError("UNSTABLE");
+  const physical = entries.map(([, stat2]) => fileId(stat2));
+  const edition = sha256(JSON.stringify([physical, opening.identity, sha256(opening.bytes)]));
+  const stamp = {
+    directory: directory3,
+    identity: edition,
+    generation,
+    tip: sha256(JSON.stringify([edition, generation, tip.identity, sha256(tip.bytes)]))
+  };
+  return { location, stamp, opening, tip };
+}
+function readMovedDelivery(root, runId) {
+  const { location, stamp, tip } = publication(root, runId);
+  const recordedRoot = JSON.parse(decoder3.decode(tip.bytes)).value.root;
+  if (recordedRoot === root || !path8.isAbsolute(recordedRoot) || path8.resolve(recordedRoot) !== recordedRoot)
+    throw Error("RECOVERY_REQUIRED");
+  const snapshot2 = decodeCheckpoint(tip.bytes, runId, stamp.generation, recordedRoot);
+  const state = snapshot2.value;
+  if (state.routing?.version !== 3 || state.routing.rule !== 2 || !state.delivery || !state.finished || state.phase !== "closed" || state.pending.length) throw Error("RECOVERY_REQUIRED");
+  confirmProgressDirectory(root, state.rootId);
+  const history2 = verifyChain(location, root, runId, snapshot2, tip.bytes, tip.identity, void 0, recordedRoot);
+  if (!history2.proof.valid || !isDeepStrictEqual5(history2.tip, state) || !isDeepStrictEqual5(publication(root, runId)?.stamp, stamp)) throw Error("RECOVERY_REQUIRED");
+  return snapshot2;
 }
 function openRun(root, runId, options = void 0) {
   if (!isPortableRunId(runId)) {
@@ -4548,7 +4776,7 @@ function openRun(root, runId, options = void 0) {
         }
       }
     }
-    const { directory: directory3, identity: identity3 } = checkpointDirectory(true);
+    const { directory: directory3, identity: identity4 } = checkpointDirectory(true);
     const staging = fs10.mkdtempSync(path8.join(directory3, ".pending-"));
     const stagingIdentity = inspectDirectory(staging);
     const stagedFile = path8.join(staging, checkpointName);
@@ -4565,7 +4793,7 @@ function openRun(root, runId, options = void 0) {
       }
       syncDirectory(staging);
       const checked = checkpointDirectory();
-      if (!checked || !sameDirectory(identity3, checked.identity) || !sameDirectory(stagingIdentity, inspectDirectory(staging))) {
+      if (!checked || !sameDirectory(identity4, checked.identity) || !sameDirectory(stagingIdentity, inspectDirectory(staging))) {
         throw Error("checkpoint directory identity changed");
       }
       beforePublish?.(staging);
@@ -4627,7 +4855,7 @@ function openRun(root, runId, options = void 0) {
     for (const [directory3] of before.slice(1)) syncDirectory(directory3);
     const current = read2();
     const after = directories();
-    if (!isDeepStrictEqual5(record2, current) || after.some(([directory3, identity3], index) => directory3 !== before[index][0] || !sameDirectory(identity3, before[index][1])))
+    if (!isDeepStrictEqual5(record2, current) || after.some(([directory3, identity4], index) => directory3 !== before[index][0] || !sameDirectory(identity4, before[index][1])))
       throw Error("checkpoint changed during confirmation");
   }
   checkpointDirectory();
@@ -5571,9 +5799,9 @@ function validateState(state) {
     ensure(j.runId === state.runId && j.dataClass === r.dataClass && j.hostId === jobs[0].hostId && j.authority === jobs[0].authority && id(j.correlation) && !correlations.has(j.correlation) && hash(j.revision) && n === (prior?.executionAttempt ?? 0) + 1 && n <= 3 && j.assignmentId === assignmentId(key, sliceId, n) && j.previousAssignmentId === prior?.assignmentId && (!prior || !active(prior) && prior.routingDecision.selected === j.routingDecision.selected));
     correlations.add(j.correlation);
     if (j.executionId !== void 0) {
-      const identity3 = executionKey(j);
-      ensure(identity3 && !executions.has(identity3));
-      executions.add(identity3);
+      const identity4 = executionKey(j);
+      ensure(identity4 && !executions.has(identity4));
+      executions.add(identity4);
     }
     ensure(active(j) || ["absent", "failed", "completed"].includes(j.state));
     if (j.state === "absent") ensure(validAbsence(j) && !j.result && !j.proof && !j.diagnostic && !j.output && !j.manifest && !j.delta && !j.responseDigest);
@@ -6018,7 +6246,7 @@ init_project_config();
 init_project_store();
 init_routing_schema();
 import { basename as basename2 } from "node:path";
-import { realpathSync } from "node:fs";
+import { realpathSync as realpathSync2 } from "node:fs";
 import { isDeepStrictEqual as isDeepStrictEqual6 } from "node:util";
 var optional2 = (value) => value ?? null;
 var summary = ({ revision, at, fields: fields3 }) => ({ revision, at, fields: fields3 });
@@ -6046,10 +6274,10 @@ function commit(root, doc, request, actor) {
   validOperation(operationId);
   const writer = scope(root, actor);
   const proof = digest2([writer, revision, patch ?? null, previewId ?? null]);
-  const receipt2 = doc.receipts.find((r) => r.id === operationId);
-  if (receipt2) {
-    ensure(receipt2.proof === proof, "CONFLICT");
-    return { ...view2(root, doc), appliedRevision: receipt2.revision };
+  const receipt3 = doc.receipts.find((r) => r.id === operationId);
+  if (receipt3) {
+    ensure(receipt3.proof === proof, "CONFLICT");
+    return { ...view2(root, doc), appliedRevision: receipt3.revision };
   }
   const result = review(root, doc, request, actor);
   ensure(previewId === result.previewId, "CONFLICT");
@@ -6071,6 +6299,7 @@ function lifecycle(action, root, input, actor) {
   const bind = action === "rebind";
   const info = bindingInfo(root);
   ensure(info.changed === bind, bind ? "PROJECT_UNCHANGED" : "PROJECT_BINDING_CHANGED");
+  if (info.pending) ensure(info.pending.writer === scope(root, actor), "CONFLICT");
   const moving = bind && !info.replaced;
   const nextPatch = moving ? info.previousPatch : {};
   const check5 = () => view2(root, { binding: info.digest, revision: info.revision }, nextPatch);
@@ -6078,6 +6307,7 @@ function lifecycle(action, root, input, actor) {
   const result = check5();
   const previewId = key(result);
   const preview2 = {
+    ...info.pending && { retryOperationId: info.pending.id },
     previous: info.previous,
     project: basename2(root),
     revision: info.digest,
@@ -6090,44 +6320,55 @@ function lifecycle(action, root, input, actor) {
   };
   if (!input.confirm) return preview2;
   validOperation(input.operationId);
-  ensure(previewId === input.previewId, "CONFLICT");
-  const receipt2 = { id: input.operationId, writer: scope(root, actor), proof: previewId, revision: moving ? info.revision + 1 : 0 };
+  ensure(previewId === input.previewId && !info.operationIds.includes(input.operationId), "CONFLICT");
+  const receipt3 = { id: input.operationId, writer: scope(root, actor), proof: previewId, revision: moving ? info.revision + 1 : 0 };
   const revalidate = () => {
     ensure(bindingInfo(root).digest === info.digest, "CONFLICT");
     const current = check5();
     ensure(key(current) === previewId, "CONFLICT");
     ensure(!current.impacts.some((i) => i.veto), "ACTIVE_CONFLICT");
   };
-  if (bind) rebindProject(root, info.digest, receipt2, revalidate);
+  if (bind) rebindProject(root, info.digest, receipt3, revalidate);
   else withProjectLock(root, () => {
     revalidate();
     ensure(info.revision > 0, "CONFLICT");
-    detachProject(root, receipt2);
+    detachProject(root, receipt3);
   });
   return view2(root, readProject(root));
 }
 function projectCommand(action, path12, body = {}, actor = "cli") {
-  const root = realpathSync.native(path12);
+  const root = realpathSync2.native(path12);
   const request = normalize(body);
   ensure(request.confirm === void 0 || typeof request.confirm === "boolean", "INVALID_CONFIRMATION");
   if (action === "diagnose" && actor === "cli") return { orphans: diagnoseProjects() };
-  if (action === "detach" && request.key && actor === "cli") {
-    const item = diagnoseProjects().find((i) => i.key === request.key);
-    ensure(item, "CONFLICT");
-    if (!request.confirm) return { project: item.project, previewId: item.digest };
+  if (request.key !== void 0) {
+    ensure(actor === "cli" && ["detach", "status"].includes(action), "DENIED");
+    const writer = scope(request.key, actor);
+    if (action === "status") {
+      validOperation(request.operationId);
+      const proof = orphanReceipt(request.key);
+      const applied = proof?.id === request.operationId && proof.writer === writer;
+      return { applied, revision: applied ? proof.revision : null };
+    }
+    const preview2 = orphanPreview(request.key);
+    if (!request.confirm) return preview2;
     validOperation(request.operationId);
-    retireOrphan(item.key, request.previewId);
+    retireOrphan(request.key, request.previewId, { id: request.operationId, writer, proof: request.previewId, revision: 0 });
     return { detached: true };
   }
   if (action === "rebind" || action === "detach") return lifecycle(action, root, request, actor);
   if (action === "apply") return withProjectLock(root, () => commit(root, readProject(root), request, actor));
+  if (action === "status" && bindingInfo(root).changed) {
+    validOperation(request.operationId);
+    return { applied: false, revision: null };
+  }
   const doc = readProject(root);
   if (action === "preview") return review(root, doc, request, actor);
   if (action === "history") return { history: doc.history.map(summary) };
   if (action === "status") {
     validOperation(request.operationId);
-    const receipt2 = doc.receipts.find((r) => r.id === request.operationId && r.writer === scope(root, actor));
-    return { applied: !!receipt2, revision: optional2(receipt2?.revision) };
+    const receipt3 = doc.receipts.find((r) => r.id === request.operationId && r.writer === scope(root, actor));
+    return { applied: !!receipt3, revision: optional2(receipt3?.revision) };
   }
   ensure(["read", "watch", "options"].includes(action));
   if (action === "watch" || action === "read" && request.ifRevision && !request.simulation) {
@@ -6141,8 +6382,8 @@ function projectCommand(action, path12, body = {}, actor = "cli") {
 
 // core/project-access.mjs
 init_project_store();
-import { realpathSync as realpathSync2 } from "node:fs";
-import { isAbsolute as isAbsolute2 } from "node:path";
+import { realpathSync as realpathSync3 } from "node:fs";
+import { isAbsolute as isAbsolute3 } from "node:path";
 function check4(ok) {
   if (!ok) throw Error("DENIED");
 }
@@ -6151,8 +6392,8 @@ async function authorize(context3, workspaceId) {
   check4(account?.service === false && typeof account.id === "string" && account.id.length > 0 && Array.isArray(account.permissions) && account.permissions.includes("daemon.manage") && account.permissions.includes("workspace.read") && typeof paseo?.workspaces?.ref === "function");
   const api = paseo.workspaces;
   const current = await api.ref(workspaceId).refresh();
-  check4(current?.id === workspaceId && isAbsolute2(current.workspaceDirectory));
-  const root = realpathSync2.native(current.workspaceDirectory);
+  check4(current?.id === workspaceId && isAbsolute3(current.workspaceDirectory));
+  const root = realpathSync3.native(current.workspaceDirectory);
   const primary = projectRoot(root);
   if (primary !== root) {
     let cursor;

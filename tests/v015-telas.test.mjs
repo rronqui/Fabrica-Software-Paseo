@@ -26,7 +26,7 @@ function fixture(project, revision = 'r1', patch = {}) {
 }
 
 // React e o editor são reais. Substituir apenas as fronteiras visuais e as respostas do host.
-async function render(t, overrides = {}) {
+async function render(t, overrides = {}, nativeModal = false) {
   const entry = new URL('index.client.tsx', plugin);
   assert.ok(existsSync(entry), 'Falta a contribuição independente de configuração do projeto');
   const React = fromPlugin('react');
@@ -56,7 +56,14 @@ async function render(t, overrides = {}) {
       return actions.get(name);
     },
   };
+  const backHandlers = new Set();
   const native = {
+    StatusBar: { currentHeight: 36 }, Modal: nativeModal ? 'NativeModal' : undefined,
+    BackHandler: { addEventListener(event, fn) {
+      assert.equal(event, 'hardwareBackPress');
+      backHandlers.add(fn);
+      return { remove: () => backHandlers.delete(fn) };
+    } },
     AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 360, height: 720, fontScale: 1 }),
     View: 'View', ScrollView: 'ScrollView', Pressable: 'Pressable', Text: 'Text', TextInput: 'TextInput',
@@ -116,22 +123,34 @@ async function render(t, overrides = {}) {
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
     delete globalThis.IS_REACT_NATIVE_TEST_ENVIRONMENT;
     assert.equal(timers.size, 0);
+    assert.equal(backHandlers.size, 0);
   });
   await update({});
-  const find = (type, label) => tree.root.findAllByType(type).find(n =>
-    n.props.accessibilityLabel === label && !n.props.disabled && !n.props.accessibilityState?.disabled);
+  const activeWindow = () => nativeModal ? tree.root.findAllByType('NativeModal').filter(n => n.props.visible).at(-1) : undefined;
+  function visible(node) {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (parent.props.style?.display === 'none' && parent.props.importantForAccessibility === 'no-hide-descendants') return false;
+    }
+    return true;
+  }
+  const find = (type, label) => (activeWindow() ?? tree.root).findAllByType(type).find(n =>
+    visible(n) && n.props.accessibilityLabel === label && !n.props.disabled && !n.props.accessibilityState?.disabled);
   function get(type, label) {
     const node = find(type, label);
     assert.ok(node, label + ' ausente ou desabilitado');
     return node.props;
   }
   const press = label => get('Pressable', label).onPress;
-  return { calls, control, opened, buttons, workspaceLayout, timers, update, find: (type, name) => find(type, name)?.props.accessibilityLabel, get, press,
+  return { calls, control, activeWindow, opened, buttons, workspaceLayout, timers, update, find: (type, name) => find(type, name)?.props.accessibilityLabel, get, press,
     tick: () => act(async () => { for (const fn of timers) await fn(); }),
+    back: () => act(async () => {
+      if (nativeModal) activeWindow().props.onRequestClose();
+      else assert.equal([...backHandlers].at(-1)?.(), true);
+    }),
     tap: label => act(async () => { await press(label)(); }),
     change: (label, value) => act(async () => { get('TextInput', label).onChangeText(value); }),
     double: fn => act(async () => { await Promise.all([fn(), fn()]); }),
-    text: () => tree.root.findAllByType('Text').map(n => n.children.join('')).join(' ') };
+    text: () => (activeWindow() ?? tree.root).findAllByType('Text').filter(visible).map(n => n.children.join('')).join(' ') };
 }
 
 test('C04/C21 painel, comando e cabeçalho conservam o workspace e descartam ações removidas', async t => {
@@ -339,6 +358,35 @@ test('C15/C36 simula pelo ID de demanda oferecido pelo host e exibe a primeira o
   assert.equal(p.calls.some(c => c.name === 'configApply'), false);
 });
 
+for (const nativeModal of [true, false]) test(
+  'C23/C36 Android exclui o fundo do teclado e TalkBack ' + (nativeModal ? 'com Modal nativo' : 'no painel do editor'),
+  async t => {
+    const p = await render(t, {}, nativeModal);
+    await p.tap('Diminuir Vagas iniciais');
+    await p.tap('Revisar 1 alteração');
+    assert.equal(p.control.focused, 'Fechar Revisar alterações');
+    if (nativeModal) {
+      const frame = p.activeWindow().findAllByType('View')[0].props.style;
+      assert.ok(frame.paddingTop >= 36 && frame.paddingBottom >= 48);
+    }
+    assert.equal(p.find('TextInput', 'Vagas iniciais'), undefined);
+    assert.equal(p.find('Pressable', 'Descartar'), undefined);
+    await p.back();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(p.control.focused, 'Revisar 1 alteração');
+    assert.equal(p.get('TextInput', 'Vagas iniciais').value, '2');
+    await p.tap('Simular');
+    await p.change('Fatias de trabalho', '7');
+    await p.tap('Dados · synthetic');
+    assert.ok(p.find('Pressable', 'synthetic'));
+    assert.equal(p.find('TextInput', 'Fatias de trabalho'), undefined);
+    assert.equal(p.find('Pressable', 'Revisar 1 alteração'), undefined);
+    await p.back();
+    assert.equal(p.get('TextInput', 'Fatias de trabalho').value, '7');
+    await p.tap('Voltar');
+    assert.equal(p.get('TextInput', 'Vagas iniciais').value, '2');
+  });
+
 test('C23/C36 ao fechar a folha, o foco retorna à ação que a abriu', async t => {
   const p = await render(t);
   await p.update({ layout: { platform: 'web', compact: true } });
@@ -444,20 +492,22 @@ test('C26/C37 retirada mostra limites perdidos, valores seguintes e impacto ante
 test('C17/C37 após revincular sem resposta, nova leitura não substitui consulta ao recibo', async t => {
   let moved = false;
   const p = await render(t, {
-    configRead: () => moved ? fixture('Boreal') : { ok: false, error: 'PROJECT_BINDING_CHANGED' },
+    configRead: () => moved ? fixture('Boreal') : { ok: false, error: 'RECOVERY_REQUIRED' },
     configRebind: ({ confirm }) => {
       if (confirm) { moved = true; throw Error('network error'); }
       return { previous: 'Aurora', project: 'Boreal', revision: 'r2', previewId: 'prev',
-        previousPatch: {}, nextPatch: {}, impacts: [], warnings: ['PROJECT_MOVED'] };
+        retryOperationId: 'retomar-operacao', previousPatch: {}, nextPatch: {}, impacts: [], warnings: ['PROJECT_MOVED'] };
     },
     configStatus: () => ({ applied: true }),
   });
   await p.tap('Revisar vínculo');
+  await p.tick();
   await p.tap('Confirmar vínculo');
   await p.tick();
   await p.tap('Consultar operação');
   const calls = p.calls.filter(c => c.name === 'configRebind');
   assert.equal(calls.length, 2);
+  assert.equal(calls[1].input.operationId, 'retomar-operacao');
   assert.equal(p.calls.find(c => c.name === 'configStatus').input.operationId, calls[1].input.operationId);
   assert.match(p.text(), /Boreal/);
 });

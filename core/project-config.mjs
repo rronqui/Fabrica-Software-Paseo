@@ -8,7 +8,8 @@ import { worktreeSupported } from './factory-worktree.mjs';
 import { loadProject, materialize, normalizer, readSource } from './routing-config.mjs';
 import { fields, id, parseRoutingJson, restrictionRules, restrictions, selector } from './routing-schema.mjs';
 import { assignments } from './routing-policy.mjs';
-import { isPortableRunId, listRunIds, openRun } from './store.mjs';
+import { isPortableRunId, listRunIds, openRun, readMovedDelivery } from './store.mjs';
+import { reportView } from './factory-wave.mjs';
 import { openingStamp, readProject } from './project-store.mjs';
 
 const risks = ['low', 'high'];
@@ -241,7 +242,15 @@ function activeImpacts(root,registry,plans) {
       if (generation===0) ensure(['opening','published'].includes(openingStatus(openRun(root,runId))),'RECOVERY_REQUIRED');
     } else ensure(!fs.lstatSync(path.dirname(lock),{throwIfNoEntry:false}),'RECOVERY_REQUIRED');
     return listRunIds(root).flatMap(runId=>{
-      const {value:state,version}=openRun(root,runId).read();
+      let snapshot;
+      try { snapshot=openRun(root,runId).read(); }
+      catch {
+        // Sem consultar o alvo antigo, conferir também o recibo fechado.
+        const report=reportView(readMovedDelivery(root,runId));
+        ensure(report.nextAction==='done' && !report.pending.length,'RECOVERY_REQUIRED');
+        return [];
+      }
+      const {value:state,version}=snapshot;
       ensure(state?.runId===runId && state.root===root,'RECOVERY_REQUIRED');
       if (state.routing?.version===3 && state.routing.plan) plans.set(runId,state.routing.plan);
       if (state.kind==='legacy-handoff' || state.delivery || state.finished) return [];
