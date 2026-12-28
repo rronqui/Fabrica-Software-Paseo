@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.14.2...v0.15.0) (2026-12-28)
+
+
+### Features
+
+* configurações por projeto e instalação automática do editor no Paseo ([#91](https://github.com/rronqui/Fabrica-Software-Paseo/issues/91)) ([#92](https://github.com/rronqui/Fabrica-Software-Paseo/issues/92)) ([5e1f14d](https://github.com/rronqui/Fabrica-Software-Paseo/commit/5e1f14d94b3d7193c491aadbbd679e39bcf2cc50))
+
 ## [0.14.2](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.14.1...v0.14.2) (2026-12-28)
 
 
