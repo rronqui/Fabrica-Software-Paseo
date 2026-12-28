@@ -3576,6 +3576,15 @@ function hypothesis(r, { assignment, targets }, runtime) {
   const { selected, reason } = rankCandidates(candidates, r.risk === "high" ? "quality" : assignments[assignment].rank);
   const preferred = r.fixed[assignment] ?? (preferences2.some((p) => p.outcome === "applied") ? candidates[0].id : null);
   if (runtime) {
+    if (runtime.authority && options2.some((t) => t.authority !== runtime.authority)) {
+      return {
+        preferred,
+        selected: null,
+        reason: "CATALOG_AUTHORITY",
+        alternatives: [],
+        blockers: targets.map((id3) => id3 + " \xB7 CATALOG_AUTHORITY")
+      };
+    }
     const decision2 = decideRouting({
       snapshot: r,
       request: { assignment, dataClass: r.dataClass },
@@ -6751,6 +6760,7 @@ init_routing_policy();
 init_routing_decision();
 import { isDeepStrictEqual as same7 } from "node:util";
 var keys3 = Object.keys(assignments);
+var shortKeys = keys3.filter((key) => !["draft", "requirements", "architecture"].includes(key));
 var scope2 = { documents: ["document"], tests: ["test"], sources: ["source"] };
 var classes = (config) => new Set(config.targets.flatMap((t) => t.allowedData));
 function options(config, rootRestrictions, floors, risk, dataClass, fields3, replace = false) {
@@ -6794,7 +6804,10 @@ function options(config, rootRestrictions, floors, risk, dataClass, fields3, rep
       result.get(target2.id).add(assignment);
     }
   }
-  return { result, rejected, origins };
+  const covered = new Set([...result.values()].flatMap((set) => [...set]));
+  const complete = fields3.every((key) => covered.has(key));
+  const authorities = new Set(config.targets.filter((t) => result.has(t.id)).map((t) => t.authority));
+  return { result, rejected, origins, complete, mixed: authorities.size > 1 };
 }
 function catalogChoices(root, input, actor) {
   const { risk, route, field } = input;
@@ -6807,8 +6820,8 @@ function catalogChoices(root, input, actor) {
   }
   const { config, project, defaults } = resolveProjectConfig(root, loadConfig(root), patch, readProject(root), actor);
   const dataClass = input.dataClass ?? classes(config).values().next().value;
-  const fields3 = (input.assignments?.length ? input.assignments : keys3).filter((key) => Object.hasOwn(assignments, key) && !(route === "short" && ["draft", "requirements", "architecture"].includes(key)));
-  const { result, error, rejected, origins } = options(
+  const fields3 = route === "short" ? shortKeys : keys3;
+  const { result, error, rejected, origins, mixed, complete } = options(
     config,
     project?.restrictions,
     defaults.floors,
@@ -6819,8 +6832,8 @@ function catalogChoices(root, input, actor) {
   );
   const maxCost = Math.min(...Object.values(origins ?? {}).map((o) => o.restrictions?.maxCost ?? Infinity));
   return config.targets.map((target2) => {
-    const assignments2 = [...result.get(target2.id) ?? []];
-    const reason = !target2.allowedData.includes(dataClass) ? "DATA_DENIED" : Number.isFinite(maxCost) && (!target2.cost || target2.cost.amount > maxCost) ? "ROUTING_COST_BASIS" : error ?? Object.values(rejected.get(target2.id) ?? {})[0] ?? "PROJECT_RESTRICTION_DENIED";
+    const assignments2 = mixed || !complete ? [] : [...result.get(target2.id) ?? []].filter((key) => !input.assignments?.length || input.assignments.includes(key));
+    const reason = mixed ? "CATALOG_AUTHORITY" : !target2.allowedData.includes(dataClass) ? "DATA_DENIED" : Number.isFinite(maxCost) && (!target2.cost || target2.cost.amount > maxCost) ? "ROUTING_COST_BASIS" : error ?? Object.values(rejected.get(target2.id) ?? {})[0] ?? "PROJECT_RESTRICTION_DENIED";
     const exclusions = { ...rejected.get(target2.id) };
     if (route === "short") for (const key of ["draft", "requirements", "architecture"]) exclusions[key] = "SHORT_ROUTE";
     return { target: target2, id: target2.id, assignments: assignments2, ...assignments2.length && Object.keys(exclusions).length ? { exclusions } : {}, reasons: assignments2.length ? [] : [reason] };
@@ -6851,14 +6864,21 @@ function catalogProof(saved, proposal) {
     for (const key of keys3) {
       const was = preferences(before, risk, key);
       preferences(after, risk, key).forEach((selector2, index) => {
-        if (selector2 && !same7(was[index], selector2)) changed.push({ key, selector: selector2 });
+        if (selector2 && !same7(was[index], selector2)) {
+          if (selector2.target) required.add(selector2.target);
+          changed.push({ key, selector: selector2 });
+        }
       });
     }
-    for (const dataClass of classes(after)) {
-      const previous = options(before, saved.rootRestrictions, floors, risk, dataClass, keys3).result;
-      const current = options(after, proposal.rootRestrictions, floors, risk, dataClass, keys3).result;
+    for (const dataClass of classes(after)) for (const route of [keys3, shortKeys]) {
+      const prior = options(before, saved.rootRestrictions, floors, risk, dataClass, route);
+      const { result: current, mixed, complete } = options(after, proposal.rootRestrictions, floors, risk, dataClass, route);
+      const reactivated = complete && !mixed && (!prior.complete || prior.mixed);
       for (const [id3, eligible2] of current) {
-        for (const key of eligible2) if (!previous.get(id3)?.has(key)) required.add(id3);
+        for (const key of eligible2) if (reactivated || !prior.result.get(id3)?.has(key)) {
+          ensure(!mixed, "ROUTING_POLICY_EMPTY");
+          required.add(id3);
+        }
       }
       for (const { key, selector: selector2 } of changed) {
         const rows = after.targets.filter((t) => current.get(t.id)?.has(key) && matches(t, selector2));

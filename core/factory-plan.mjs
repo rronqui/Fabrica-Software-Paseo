@@ -166,6 +166,10 @@ function hypothesis(r,{assignment,targets},runtime) {
   const {selected,reason}=rankCandidates(candidates,r.risk==='high'?'quality':assignments[assignment].rank);
   const preferred=r.fixed[assignment]??(preferences.some(p=>p.outcome==='applied')?candidates[0].id:null);
   if(runtime) {
+    if(runtime.authority && options.some(t=>t.authority!==runtime.authority)) {
+      return {preferred,selected:null,reason:'CATALOG_AUTHORITY',alternatives:[],
+        blockers:targets.map(id=>id+' · CATALOG_AUTHORITY')};
+    }
     // A captura chega separada do formulário e nunca entra no estado congelado.
     const decision=decideRouting({snapshot:r,request:{assignment,dataClass:r.dataClass},risk:r.risk,
       scope:{tests:['test'],sources:['source'],documents:['document']},catalog:runtime});

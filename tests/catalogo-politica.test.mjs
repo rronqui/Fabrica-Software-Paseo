@@ -55,3 +55,43 @@ test('C35 · comparar com o despacho quando o preferido não está disponível',
   assert.deepEqual(row.alternatives,[]);
   assert.match(row.blockers.join(' '),/EFFORT_UNANNOUNCED/);
 });
+
+test('C06/C14 · ampliação em classe secundária não mistura hosts e exige prova ao reativar',async t=>{
+  const f=setup(t);
+  const {catalogChoices,catalogProof}=await import('../core/project-catalog.mjs');
+  for(const [id,authority] of [['foreign','local-b'],['extra','local-a']]) {
+    f.config.targets.push({...f.config.targets[0],id,authority,model:id,allowedData:['internal']});
+  }
+  const allowedTargets=['medio','alto','foreign'];
+  f.config.profiles.low.restrictions.allowedTargets=allowedTargets;
+  put(f.configFile,f.config);
+  const saved=projectCommand('read',f.root);
+  const patch={profiles:{low:{restrictions:{allowedTargets:[...allowedTargets,'extra']}}}};
+  const proposal=projectCommand('preview',f.root,{revision:saved.revision,patch});
+  assert.throws(()=>catalogProof(saved,proposal),/ROUTING_POLICY_EMPTY/);
+  const rows=catalogChoices(f.root,{patch,risk:'low',route:'full',dataClass:'internal',field:'prefer'},'cli');
+  assert.ok(rows.every(r=>!r.assignments.length));
+  assert.deepEqual(catalogProof(proposal,saved).map(t=>t.id),['foreign']);
+});
+
+test('C11 · apelido alterado exige oferta do destino até quando o perfil não o escolhe',async t=>{
+  const f=setup(t);
+  const {catalogProof}=await import('../core/project-catalog.mjs');
+  f.config.targets.push({...f.config.targets[0],id:'extra',model:'extra'});
+  f.config.profiles.low.restrictions.allowedTargets=['medio','alto'];
+  put(f.configFile,f.config);
+  const {revision}=projectCommand('read',f.root);
+  const at=id=>projectCommand('preview',f.root,{revision,patch:{
+    aliases:{fast:id},profiles:{low:{preferByAssignment:{GREEN:'fast'}}}}});
+  assert.deepEqual(catalogProof(at('medio'),at('extra')).map(t=>t.id),['extra']);
+});
+
+test('C35 · uma coleta de outro host não comprova seleção nem alternativas',t=>{
+  const f=setup(t);
+  const before=projectCommand('read',f.root);
+  const runtime={authority:'outro-host',at:Date.now(),providers:{'provedor-a':{status:'ok',defaultMode:'modo-a',
+    models:{'modelo-a':{status:'ok',efforts:['medium']}}}}};
+  const args={revision:before.revision,patch:{},simulation:{risk:'low'}};
+  const result=projectCommand('preview',f.root,args,'cli',runtime).simulation;
+  assert.ok(result.eligibility.every(r=>!r.selected&&!r.alternatives.length&&r.blockers.length));
+});

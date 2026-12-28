@@ -266,6 +266,7 @@ test('C25 · atualização dirigida não repete consultas de outro provedor',asy
   const result=await s.catalog('refresh',{generation,provider:providers.find(p=>p.id==='Q').ref});
   assert.ok(result.ok);
   assert.deepEqual(s.details,['Q']);
+  assert.equal(result.data.generation,generation);
 });
 
 test('C08 · oferta mista deve ser compatível com a versão da demanda',async t=>{
@@ -289,4 +290,26 @@ test('C26 · o relógio não desloca itens ao mudar de página',async t=>{
   Date.now=()=>now()+2000;
   const second=(await s.catalog('choices',{...context,cursor:first.nextCursor})).data;
   assert.equal(new Set([...first.choices,...second.choices].map(r=>r.id)).size,31);
+});
+
+test('C23 · detalhe depois de 30 s relê a oferta e mantém a geração somente se compatível',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const s=laboratory(t);
+  const page=await s.browse();
+  t.mock.timers.tick(31000);
+  const detail=await s.catalog('detail',{...context,generation:page.generation,model:page.models[0].ref});
+  assert.equal(detail.data.state,'ready');
+  assert.equal(s.snapshots,2);
+});
+
+test('C02 · detalhe permite percorrer serviços além da primeira página',async t=>{
+  const s=laboratory(t);
+  s.targets=Array.from({length:31},(_,i)=>({...target,id:'t'+i,service:'s'+i}));
+  const page=await s.browse();
+  const input={...context,generation:page.generation,model:page.models[0].ref};
+  const first=await s.catalog('detail',input);
+  assert.ok(first.ok,first.error);
+  const second=await s.catalog('detail',{...input,cursor:first.data.nextCursor});
+  assert.equal(new Set([...first.data.choices,...second.data.choices].map(c=>c.id)).size,31);
+  assert.equal(second.data.nextCursor,null);
 });

@@ -67,7 +67,13 @@ async function render(t, overrides = {}, nativeModal = false) {
     AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 360, height: 720, fontScale: 1 }),
     View: 'View', ScrollView: 'ScrollView', Pressable: 'Pressable', Text: 'Text', TextInput: 'TextInput',
-    KeyboardAvoidingView: 'KeyboardAvoidingView', AccessibilityInfo: {}, Keyboard: { dismiss() {} },
+    KeyboardAvoidingView: 'KeyboardAvoidingView', Keyboard: { dismiss() {} },
+    AccessibilityInfo: nativeModal ? {
+      sendAccessibilityEvent(node, event) {
+        assert.equal(event, 'viewHoverEnter');
+        control.readerFocus = node.label;
+      },
+    } : undefined,
   };
   // No Android a raiz da folha não herda o contexto React do painel.
   function Portal({ children }) {
@@ -118,6 +124,7 @@ async function render(t, overrides = {}, nativeModal = false) {
     if (tree) tree.update(element);
     else tree = Renderer.create(element, { createNodeMock({ type, props }) {
       if (type === 'Pressable' || type === 'TextInput') return {
+        label: props.accessibilityLabel,
         focus() { control.focused = props.accessibilityLabel; },
       };
       return null;
@@ -386,8 +393,9 @@ for (const nativeModal of [true, false]) test(
     assert.equal(p.find('TextInput', 'Vagas iniciais'), undefined);
     assert.equal(p.find('Pressable', 'Descartar'), undefined);
     await p.back();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise(resolve => setTimeout(resolve, nativeModal ? 200 : 0));
     assert.equal(p.control.focused, 'Revisar 1 alteração');
+    if (nativeModal) assert.equal(p.control.readerFocus, 'Revisar 1 alteração');
     assert.equal(p.get('TextInput', 'Vagas iniciais').value, '2');
     await p.tap('Simular');
     await p.change('Fatias de trabalho', '7');

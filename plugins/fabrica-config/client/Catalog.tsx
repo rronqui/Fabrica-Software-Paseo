@@ -90,7 +90,9 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
   const [detail, open] = useState<{generation:string, model:string}>()
   const [selection, selectFields] = useState<Selection>()
   const [revealed, reveal] = useState('')
-  const [pages, page] = useState<string[]>([])
+  const [listing, listPage] = useState<string[]>([])
+  const [services, servicePage] = useState<string[]>([])
+  const [pages, page] = detail ? [services, servicePage] as const : [listing, listPage] as const
   const [scope, chooseScope] = useState<Risk>('low')
   const [route, changeRoute] = useState<'full'|'short'>('full')
   const [group, changeGroup] = useState('')
@@ -104,14 +106,14 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
     ...(picker?.assignment && { assignments: [picker.assignment] }) }
   const input = { version: 1 as const, workspaceId: form.workspaceId, revision: saved.revision }
   const cursor = pages.at(-1)
-  function reset() { page([]); focus(''); open(undefined); constrain({}); update(undefined) }
+  function reset() { listPage([]); servicePage([]); focus(''); open(undefined); constrain({}); update(undefined) }
   function tab(all: boolean) { reset(); browse(all); type(''); filter('') }
   useEffect(() => {
     if (text === search) return
     const timer = setTimeout(() => { page([]); filter(text) },250)
     return () => clearTimeout(timer)
   },[text,search])
-  const query: CatalogRequest = detail ? { ...input,op:'detail',...context,...detail } :
+  const query: CatalogRequest = detail ? { ...input,op:'detail',...context,...detail,cursor } :
     explore ? { ...input,op:'browse',search,cursor,provider:provider || undefined,...conditions } :
       { ...input,op:'choices',...context,search,cursor }
   const { data, busy, error, notice, refresh } = useCatalog(form,query,reset,!!cart)
@@ -206,7 +208,7 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
       {data.models.length > limit && <Button text={'Mostrar mais ' + (data.models.length-limit) +
         (data.models.length-limit === 1 ? ' modelo' : ' modelos')} onPress={() => reveal(listKey)} />}
     </>}
-    {detail && <Button text="Voltar aos modelos" onPress={() => open(undefined)} />}
+    {detail && <Button text="Voltar aos modelos" onPress={() => { servicePage([]); open(undefined) }} />}
     {data?.op === 'detail' && <Combination key={data.model.ref} model={data.model} count={entries.length} choose={selectFields} previous={selection}
       add={entry => {
         if (!entries.some(row => JSON.stringify(row) === JSON.stringify(entry)))
@@ -216,7 +218,7 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
     {!!cart && (stale ? <Button text="Oferta alterada · Refazer lote" onPress={reset} /> :
       <Enrollment key={JSON.stringify([saved.revision,cart])} form={form} generation={cart.generation} entries={entries}
         change={rows => { update(rows.length ? {...cart,entries:rows} : undefined); if (!rows.length) open(undefined) }} />)}
-    {data?.op === 'detail' && !results.length && <Copy>Sem cadastro para esta oferta. Prepare uma combinação para consultar a concessão.</Copy>}
+    {data?.op === 'detail' && !results.length && <Copy>{data.total ? 'Nenhum cadastro compatível nesta página. Confira os filtros ou as demais páginas.' : 'Sem cadastro para esta oferta. Prepare uma combinação para consultar a concessão.'}</Copy>}
     {[...results].sort((a,b) => Number(b.id === picker?.current) - Number(a.id === picker?.current)).map(choice => {
       const t = catalog.get(choice.id)
       if (!t) return null
@@ -236,7 +238,7 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
           onPress={() => select(choice)} />}
       </Box>
     })}
-    {data && !detail && <View style={row}>
+    {data && <View style={row}>
       {pages.length > 0 && <Button text="Página anterior" disabled={busy} onPress={() => page(pages.slice(0,-1))} />}
       {data.nextCursor && <Button text="Próxima página" disabled={busy} onPress={() => page([...pages,data.nextCursor!])} />}
     </View>}

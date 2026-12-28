@@ -184,7 +184,8 @@ export function createCatalog(engine:Engine) {
       providers.sort((a,b)=>compare(fold(a.label),fold(b.label))||compare(a.id,b.id))
       // Não renovar as referências em cada releitura idêntica. O relógio é exibido separadamente.
       const generation=createHmac('sha256',key).update(JSON.stringify(
-        [sessionId,providers.map(({fetchedAt,...p})=>p)])).digest('hex')
+        [sessionId,providers.map(({fetchedAt,ref,models,...p})=>
+          ({...p,models:models.map(({ref,...model})=>model)}))])).digest('hex')
       for(const p of providers) {
         p.ref=digest([generation,p.id])
         for(const m of p.models) m.ref=digest([p.ref,m.id])
@@ -220,7 +221,7 @@ export function createCatalog(engine:Engine) {
 
   async function catalog(scope:Scope,input:CatalogRequest):Promise<CatalogData> {
     const {sessionId,root,actor}=scope
-    const {snap,expired}=await current(scope,'generation' in input||!!input.cursor,'generation' in input)
+    const {snap,expired}=await current(scope,input.op==='refresh'||('cursor' in input && !!input.cursor),input.op==='refresh')
     if('generation' in input&&input.generation!==snap.generation) return changed()
     function summary(snapshot:Snapshot) {
       const providers=snapshot.providers.map(({models,...p})=>({...p,
@@ -304,7 +305,6 @@ export function createCatalog(engine:Engine) {
         assignments:issue?[]:assignments,...(!issue&&exclusions?{exclusions}:{})}
       return [choice]
     }).sort((a,b)=>compare(a.id,b.id))
-    if(model&&rows.length>30) return tooLarge()
     return paginate(rows,choices=>model?{...info,op:'detail',model:visible(model),choices}:{...info,op:'choices',choices})
   }
 
@@ -348,7 +348,7 @@ export function createCatalog(engine:Engine) {
         const defaultMode=p.models[0]?.defaultMode
         providers[p.id]={status:'ok',defaultMode,modeIds:defaultMode?[defaultMode]:[],models}
       }
-      return {at:snap.at,partial,providers}
+      return {at:snap.at,authority:scope.authority,partial,providers}
     }
   }
 
