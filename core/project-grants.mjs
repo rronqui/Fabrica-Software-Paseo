@@ -5,7 +5,7 @@ import { readProject, readProjectRecord, withProjectLock, writeProjectRecord } f
 import { extendedTarget, fields, id, identityFields, list } from './routing-schema.mjs';
 
 const identity=t=>JSON.stringify(Object.keys(identityFields).map(key=>t[key]));
-const account=s=>typeof s==='string' && s.length>0 && s.length<=512 && !/[\u0000-\u001f\u007f]/u.test(s);
+export const account=s=>typeof s==='string' && s.length>0 && s.length<=512 && !/[\u0000-\u001f\u007f]/u.test(s);
 const instant=s=>typeof s==='string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString()===s;
 const entry=v=>fields(v,{accountId:account,expiresAt:instant,target:extendedTarget},{revokedAt:instant});
 

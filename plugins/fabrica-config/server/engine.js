@@ -354,6 +354,38 @@ function routingCandidates({ snapshot: snapshot2, request, risk, scope: scope3, 
     candidates: targets.filter((_, index) => considered[index].reason === null)
   };
 }
+function catalogRejection(target2, provider, extended) {
+  switch (provider?.status) {
+    case "absent":
+      return "PROVIDER_ABSENT";
+    case "unavailable":
+      return "PROVIDER_UNAVAILABLE";
+    case "ambiguous":
+      return "CATALOG_AMBIGUOUS";
+    case "ok":
+      break;
+    default:
+      return "CATALOG_ERROR";
+  }
+  if (!provider.models) return "CATALOG_ERROR";
+  const model = Object.hasOwn(provider.models, target2.model) ? provider.models[target2.model] : null;
+  if (!model || model.status === "unavailable") return "MODEL_ABSENT";
+  if (model.status === "ambiguous") return "CATALOG_AMBIGUOUS";
+  if (target2.effort === null)
+    return extended && model.effortVerified === true && !model.efforts.length ? null : "EFFORT_UNANNOUNCED";
+  if (!model.efforts.includes(target2.effort)) return "EFFORT_UNANNOUNCED";
+  return null;
+}
+function verifyMode(mode, { defaultMode, modeIds }, extended) {
+  const hasDefault = id(defaultMode);
+  if (extended && defaultMode != null && !hasDefault) return "incompatible";
+  if (hasDefault && defaultMode === mode && (!extended || modeIds === void 0)) return "confirmed";
+  const missing = extended ? "incompatible" : "unverified";
+  if (!Array.isArray(modeIds)) return missing;
+  const modes = new Set(modeIds);
+  if (modes.size !== modeIds.length || ![...modes].every(id) || hasDefault && !modes.has(defaultMode)) return missing;
+  return modes.has(mode) ? "confirmed" : "incompatible";
+}
 function costRejection(target2, { maxCost, costBasis: costBasis2 }) {
   if (maxCost === void 0) return null;
   if (!sameBasis(target2.cost, costBasis2) || !Number.isFinite(target2.cost.amount) || target2.cost.amount < 0) return "COST_UNPROVEN";
@@ -487,6 +519,50 @@ function rankCandidates(candidates, rank) {
     group = lowest;
   }
   return { selected: group[0].id, reason };
+}
+function decideRouting(input) {
+  const { snapshot: snapshot2, request, risk, catalog } = input;
+  const extended = snapshot2.version === 4;
+  const { effective, exact } = snapshot2.policy;
+  const result = {
+    request: {
+      assignment: request.assignment,
+      dataClass: effective.allowedData.includes(request.dataClass) ? request.dataClass : null,
+      risk,
+      origin: "snapshot-c"
+    },
+    considered: [],
+    preferences: [],
+    selected: null,
+    reason: null,
+    observed: null,
+    error: null
+  };
+  const { rule, candidates, considered, error } = routingCandidates(input);
+  if (error) return { ...result, error };
+  if (candidates.length && catalog.global === "failed") return { ...result, error: "ROUTING_CATALOG_FAILED" };
+  const eligible2 = [];
+  const reasons = new Map(considered.map((item) => [item.id, item]));
+  for (const target2 of candidates) {
+    const provider = Object.hasOwn(catalog.providers, target2.provider) ? catalog.providers[target2.provider] : null;
+    const row = reasons.get(target2.id);
+    row.reason = catalogRejection(target2, provider, extended);
+    if (row.reason) continue;
+    const mode = verifyMode(target2.mode, provider, extended);
+    if (mode === "unverified") row.modeVerification = mode;
+    row.reason = mode === "incompatible" ? "MODE_INCOMPATIBLE" : costRejection(target2, effective);
+    if (!row.reason) eligible2.push(target2);
+  }
+  result.considered = considered;
+  if (!eligible2.length) return { ...result, error: exact ? "ROUTING_EXACT_UNSATISFIED" : "ROUTING_NO_ELIGIBLE" };
+  const { origins, selectors } = chainFor(snapshot2, request.assignment);
+  const preferred = preferenceChain(eligible2, selectors, origins);
+  const { selected, reason } = rankCandidates(preferred.candidates, risk === "high" ? "quality" : rule.rank);
+  const ranked = new Set(preferred.candidates.map((item) => item.id));
+  for (const { id: id3 } of eligible2) {
+    reasons.get(id3).reason = id3 === selected ? "SELECTED" : ranked.has(id3) ? "RANKED_LOWER" : "PREFERENCE_FILTERED";
+  }
+  return { ...result, selected, reason, preferences: preferred.preferences.map(({ origin: origin2, outcome }) => ({ origin: origin2, outcome })) };
 }
 var sameBasis, providerFailures, unavailable, rankedReasons;
 var init_routing_decision = __esm({
@@ -1581,6 +1657,12 @@ var init_routing_attempt = __esm({
 });
 
 // core/routing-catalog.mjs
+function catalogModelId(value) {
+  if (id(value)) return true;
+  if (typeof value !== "string" || value.length > 101) return false;
+  const variant = /^([^[\]]+)\[([^[\]]+)\]$/.exec(value);
+  return variant !== null && id(variant[1]) && id(variant[2]);
+}
 var init_routing_catalog = __esm({
   "core/routing-catalog.mjs"() {
     init_routing_schema();
@@ -3484,15 +3566,37 @@ function resolvePlan(root, plan, provided) {
 function preview(root, plan, registry, forecast = false) {
   const { routing: r } = resolvePlan(root, plan, registry);
   const result = previewResult(r);
-  if (forecast) result.eligibility = r.eligibility.map((row) => ({ ...row, ...hypothesis(r, row) }));
+  if (forecast) result.eligibility = r.eligibility.map((row) => ({ ...row, ...hypothesis(r, row, registry?.runtime) }));
   return result;
 }
-function hypothesis(r, { assignment, targets }) {
+function hypothesis(r, { assignment, targets }, runtime) {
   const { selectors, origins } = chainFor(r, assignment);
   const options2 = r.policy.targets.filter((t) => targets.includes(t.id));
   const { candidates, preferences: preferences2 } = preferenceChain(options2, selectors, origins);
   const { selected, reason } = rankCandidates(candidates, r.risk === "high" ? "quality" : assignments[assignment].rank);
   const preferred = r.fixed[assignment] ?? (preferences2.some((p) => p.outcome === "applied") ? candidates[0].id : null);
+  if (runtime) {
+    const decision2 = decideRouting({
+      snapshot: r,
+      request: { assignment, dataClass: r.dataClass },
+      risk: r.risk,
+      scope: { tests: ["test"], sources: ["source"], documents: ["document"] },
+      catalog: runtime
+    });
+    const choices = decision2.considered.filter((row) => targets.includes(row.id));
+    const alternatives = choices.filter((row) => ["RANKED_LOWER", "PREFERENCE_FILTERED"].includes(row.reason));
+    const blocked2 = choices.filter((row) => !["SELECTED", "RANKED_LOWER", "PREFERENCE_FILTERED"].includes(row.reason));
+    const target2 = options2.find((t) => t.id === decision2.selected);
+    const preferredOrigin = decision2.preferences.find((p) => p.outcome === "applied")?.origin;
+    return {
+      preferred,
+      selected: decision2.selected,
+      reason: decision2.error ?? (r.fixed[assignment] ? "FIXED" : preferredOrigin ?? decision2.reason),
+      blockers: blocked2.map((row) => row.id + " \xB7 " + row.reason),
+      alternatives: alternatives.map((row) => row.id),
+      ...target2?.cost && { cost: target2.cost }
+    };
+  }
   return {
     preferred,
     selected,
@@ -3527,7 +3631,7 @@ function projectExample(root, registry, { risk, route, slices, dataClass }, reco
   const r = policyFor(root, { routing: { dataClass } }, registry, registry.project, graph, initial, records, 2, { slices, structural });
   const { runId, firstWave, policyDigest, ...result } = previewResult(r);
   const eligibility = r.eligibility.map(({ assignment, targets }) => {
-    const choice = hypothesis(r, { assignment, targets });
+    const choice = hypothesis(r, { assignment, targets }, structural ? void 0 : registry.runtime);
     return { assignment, targets, ...structural ? { preferred: choice.preferred } : choice };
   });
   if (structural) {
@@ -3966,9 +4070,10 @@ function simulation(root, registry, input, records) {
 function projectSourceDigest(root) {
   return resolveProjectConfig(root, loadConfig(root)).sourceDigest;
 }
-function buildProjectView(root, patch, input = {}, document, actor) {
+function buildProjectView(root, patch, input = {}, document, actor, runtime) {
   root = fs9.realpathSync.native(root);
   const registry = resolveProjectConfig(root, loadConfig(root), patch, document, actor);
+  if (runtime) registry.runtime = runtime;
   const { personal, legacyPrefer, project, requestedDefault, expansions, warnings, sourceDigest, authorizationsDigest } = registry;
   const { projects, ...effective } = registry.config;
   effective.projectPrefer = projects?.[fs9.realpathSync.native(root)]?.prefer ?? null;
@@ -6428,12 +6533,12 @@ var normalize = (value) => parseRoutingJson(Buffer.from(JSON.stringify(value)));
 function scope(root, actor) {
   return digest2([root, actor]);
 }
-function view2(root, doc, patch, simulation2, actor) {
-  const { personal, effective, sourceDigest, ...rest } = buildProjectView(root, patch, simulation2, doc, actor);
+function view2(root, doc, patch, simulation2, actor, runtime) {
+  const { personal, effective, sourceDigest, ...rest } = buildProjectView(root, patch, simulation2, doc, actor, runtime);
   const revision = revisionFor(doc, sourceDigest);
   return { project: basename2(root), revision, base: personal, config: effective, patch: patch ?? doc.patch, ...rest };
 }
-function review(root, doc, request, actor) {
+function review(root, doc, request, actor, runtime) {
   const { revision, restore, simulation: simulation2 } = request;
   let patch = restore === void 0 ? request.patch : doc.history.find((r) => r.revision === restore)?.patch;
   ensure(patch && typeof patch === "object" && !Array.isArray(patch), "INVALID_PATCH");
@@ -6442,7 +6547,7 @@ function review(root, doc, request, actor) {
     const unique2 = [...new Map(localTargets.map((t) => [digest2(t), t])).values()];
     patch = unique2.length ? { ...rest, localTargets: unique2 } : rest;
   }
-  const result = view2(root, doc, patch, simulation2, actor);
+  const result = view2(root, doc, patch, simulation2, actor, runtime);
   ensure(result.revision === revision, "CONFLICT");
   const previewId = digest2([scope(root, actor), openingStamp(root), revision, patch, result.impacts, result.authorizationsDigest]);
   return { ...result, previewId };
@@ -6578,7 +6683,7 @@ function lifecycle(action, root, input, actor) {
   });
   return view2(root, readProject(root));
 }
-function projectCommand(action, path12, body = {}, actor = "cli") {
+function projectCommand(action, path12, body = {}, actor = "cli", runtime) {
   const root = realpathSync2.native(path12);
   const request = normalize(body);
   ensure(request.confirm === void 0 || typeof request.confirm === "boolean", "INVALID_CONFIRMATION");
@@ -6610,7 +6715,7 @@ function projectCommand(action, path12, body = {}, actor = "cli") {
   }
   const doc = readProject(root);
   if (action === "prepare") return prepare(root, doc, request, actor);
-  if (action === "preview") return review(root, doc, request, actor);
+  if (action === "preview") return review(root, doc, request, actor, runtime);
   if (action === "history" && request.restore !== void 0) {
     const patch = doc.history.find((r) => r.revision === request.restore)?.patch;
     ensure(patch && request.revision === revisionFor(doc, projectSourceDigest(root)), "CONFLICT");
@@ -6627,12 +6732,13 @@ function projectCommand(action, path12, body = {}, actor = "cli") {
     const revision = revisionFor(doc, projectSourceDigest(root));
     if (action === "watch" || request.ifRevision === revision) return { revision, unchanged: request.ifRevision === revision };
   }
-  const current = view2(root, doc, void 0, request.simulation);
+  const current = view2(root, doc, void 0, request.simulation, actor, runtime);
   if (action === "options") return { targets: current.config.targets };
   return current;
 }
 
 // editor.mjs
+init_routing_catalog();
 init_project_store();
 
 // core/project-catalog.mjs
@@ -6679,7 +6785,10 @@ function options(config, rootRestrictions, floors, risk, dataClass, fields3, rep
       scope: scope2,
       request: { assignment, dataClass }
     });
-    for (const { id: id3, reason } of considered) if (reason) rejected.set(id3, reason);
+    for (const { id: id3, reason } of considered) if (reason) {
+      if (!rejected.has(id3)) rejected.set(id3, {});
+      rejected.get(id3)[assignment] = reason;
+    }
     for (const target2 of candidates) {
       if (!result.has(target2.id)) result.set(target2.id, /* @__PURE__ */ new Set());
       result.get(target2.id).add(assignment);
@@ -6711,8 +6820,10 @@ function catalogChoices(root, input, actor) {
   const maxCost = Math.min(...Object.values(origins ?? {}).map((o) => o.restrictions?.maxCost ?? Infinity));
   return config.targets.map((target2) => {
     const assignments2 = [...result.get(target2.id) ?? []];
-    const reason = !target2.allowedData.includes(dataClass) ? "DATA_DENIED" : Number.isFinite(maxCost) && (!target2.cost || target2.cost.amount > maxCost) ? "ROUTING_COST_BASIS" : error ?? rejected.get(target2.id) ?? "PROJECT_RESTRICTION_DENIED";
-    return { target: target2, id: target2.id, assignments: assignments2, reasons: assignments2.length ? [] : [reason] };
+    const reason = !target2.allowedData.includes(dataClass) ? "DATA_DENIED" : Number.isFinite(maxCost) && (!target2.cost || target2.cost.amount > maxCost) ? "ROUTING_COST_BASIS" : error ?? Object.values(rejected.get(target2.id) ?? {})[0] ?? "PROJECT_RESTRICTION_DENIED";
+    const exclusions = { ...rejected.get(target2.id) };
+    if (route === "short") for (const key of ["draft", "requirements", "architecture"]) exclusions[key] = "SHORT_ROUTE";
+    return { target: target2, id: target2.id, assignments: assignments2, ...assignments2.length && Object.keys(exclusions).length ? { exclusions } : {}, reasons: assignments2.length ? [] : [reason] };
   });
 }
 function preferences(config, risk, key) {
@@ -6806,6 +6917,7 @@ var version2 = "0.15.0";
 export {
   authorize,
   catalogChoices,
+  catalogModelId,
   catalogProof,
   externalModelId,
   id,

@@ -41,3 +41,17 @@ test('C11/14/16 · exigir nova prova por seleção e por classe adicional, sem c
   assert.deepEqual(proof(saved,preview({parallelism:{default:2}})),[]);
   assert.deepEqual(proof(saved,preview({profiles:{low:{preferByAssignment:{GREEN:'medio'}}}})),['medio']);
 });
+
+test('C35 · comparar com o despacho quando o preferido não está disponível',t=>{
+  const f=setup(t);
+  const before=projectCommand('read',f.root);
+  const runtime={at:Date.now(),providers:{'provedor-a':{status:'ok',defaultMode:'modo-a',
+    models:{'modelo-a':{status:'ok',efforts:['medium']}}}}};
+  const args={revision:before.revision,patch:{},simulation:{risk:'low'}};
+  const result=projectCommand('preview',f.root,args,'cli',runtime).simulation;
+  const row=result.eligibility.find(r=>r.assignment==='GREEN');
+  assert.equal(row.preferred,'alto');
+  assert.equal(row.selected,'medio');
+  assert.deepEqual(row.alternatives,[]);
+  assert.match(row.blockers.join(' '),/EFFORT_UNANNOUNCED/);
+});

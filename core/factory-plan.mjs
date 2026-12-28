@@ -10,7 +10,7 @@ import { inventory, checkNewSliceBase, checkSlicePaths, preserveSliceBase, isPor
 import { fields, id, list, restrictions, selector, topFields, topOptional, parseRoutingJson } from './routing-schema.mjs';
 import { normalizer, materialize, verifyProjectInventory } from './routing-config.mjs';
 import { assignments, chainFor, preferenceChain } from './routing-policy.mjs';
-import { routingCandidates, rankCandidates } from './routing-decision.mjs';
+import { routingCandidates, rankCandidates, decideRouting } from './routing-decision.mjs';
 import { initialRows, selectWave } from './factory-scheduler.mjs';
 import { recommendCapacity, history } from './factory-optimization.mjs';
 import { autonomyModes, decisions, digest, ensure, loadConfig, positive, text } from './factory-config.mjs';
@@ -155,16 +155,30 @@ function resolvePlan(root,plan,provided) {
 export function preview(root,plan,registry,forecast=false) {
   const {routing:r} = resolvePlan(root,plan,registry);
   const result=previewResult(r);
-  if(forecast) result.eligibility=r.eligibility.map(row=>({...row,...hypothesis(r,row)}));
+  if(forecast) result.eligibility=r.eligibility.map(row=>({...row,...hypothesis(r,row,registry?.runtime)}));
   return result;
 }
 
-function hypothesis(r,{assignment,targets}) {
+function hypothesis(r,{assignment,targets},runtime) {
   const {selectors,origins}=chainFor(r,assignment);
   const options=r.policy.targets.filter(t=>targets.includes(t.id));
   const {candidates,preferences}=preferenceChain(options,selectors,origins);
   const {selected,reason}=rankCandidates(candidates,r.risk==='high'?'quality':assignments[assignment].rank);
   const preferred=r.fixed[assignment]??(preferences.some(p=>p.outcome==='applied')?candidates[0].id:null);
+  if(runtime) {
+    // A captura chega separada do formulário e nunca entra no estado congelado.
+    const decision=decideRouting({snapshot:r,request:{assignment,dataClass:r.dataClass},risk:r.risk,
+      scope:{tests:['test'],sources:['source'],documents:['document']},catalog:runtime});
+    const choices=decision.considered.filter(row=>targets.includes(row.id));
+    const alternatives=choices.filter(row=>['RANKED_LOWER','PREFERENCE_FILTERED'].includes(row.reason));
+    const blocked=choices.filter(row=>!['SELECTED','RANKED_LOWER','PREFERENCE_FILTERED'].includes(row.reason));
+    const target=options.find(t=>t.id===decision.selected);
+    const preferredOrigin=decision.preferences.find(p=>p.outcome==='applied')?.origin;
+    return {preferred,selected:decision.selected,
+      reason:decision.error??(r.fixed[assignment]?'FIXED':preferredOrigin??decision.reason),
+      blockers:blocked.map(row=>row.id+' · '+row.reason), alternatives:alternatives.map(row=>row.id),
+      ...(target?.cost&&{cost:target.cost})};
+  }
   return {preferred,selected,reason:r.fixed[assignment]?'FIXED':preferred?'PREFERENCE':reason,
     alternatives:targets.filter(id=>id!==selected)};
 }
@@ -185,7 +199,7 @@ export function projectExample(root,registry,{risk,route,slices,dataClass},recor
   const r = policyFor(root,{routing:{dataClass}},registry,registry.project,graph,initial,records,2,{slices,structural});
   const {runId,firstWave,policyDigest,...result} = previewResult(r);
   const eligibility = r.eligibility.map(({assignment,targets})=>{
-    const choice=hypothesis(r,{assignment,targets});
+    const choice=hypothesis(r,{assignment,targets},structural?undefined:registry.runtime);
     return {assignment,targets,...(structural?{preferred:choice.preferred}:choice)};
   });
   if (structural) {

@@ -8,7 +8,7 @@ export function verifiedOmission(adapter, provider, model) {
     proof.omission === true && proof.observedNull === true;
 }
 
-function catalogModelId(value) {
+export function catalogModelId(value) {
   if (id(value)) return true;
   if (typeof value !== 'string' || value.length > 101) return false;
   // Variants are observed under their full key and remain outside the local ID grammar.

@@ -13,7 +13,7 @@ type Model=CatalogModel & {aliases:string[]}
 type Provider=CatalogProvider & {models:Model[]}
 type Snapshot={owner:string,generation:string,at:number,providers:Provider[],bytes:number}
 type Prepare=Extract<LocalRequest,{op:'prepare'}>
-type Choice={id:string,available:boolean,reasons:string[],assignments:string[]}
+type Choice={id:string,available:boolean,reasons:string[],assignments:string[],exclusions?:Record<string,string>}
 const limit=8*1024*1024
 const size=(v:unknown)=>Buffer.byteLength(JSON.stringify(v))
 const fold=(s:string)=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
@@ -156,7 +156,7 @@ export function createCatalog(engine:Engine) {
     return provider
   }
 
-  async function collect(scope:Scope,required?:Set<string>):Promise<Snapshot> {
+  async function collect(scope:Scope,required?:Set<string>,prior?:Snapshot):Promise<Snapshot> {
     const {sessionId,root}=scope
     if(busy.has(sessionId)) throw Error('BUSY')
     busy.add(sessionId)
@@ -172,8 +172,8 @@ export function createCatalog(engine:Engine) {
         if(seen.has(entry.provider)) duplicate.add(entry.provider)
         else seen.set(entry.provider,entry)
       }
-      const providers:Provider[]=[]
-      let bytes=0
+      const providers:Provider[]=prior?prior.providers.filter(p=>!required?.has(p.id)).map(p=>structuredClone(p)):[]
+      let bytes=providers.reduce((total,p)=>total+size(p),0)
       // Somente uma consulta complementar por vez. O SDK já inclui as listas na captura normal.
       for(const entry of seen.values()) {
         const provider=await normalize(scope,entry,duplicate.has(entry.provider))
@@ -225,7 +225,7 @@ export function createCatalog(engine:Engine) {
     function summary(snapshot:Snapshot) {
       const providers=snapshot.providers.map(({models,...p})=>({...p,
         issue:p.issue??(p.status==='ready'&&stale(p.fetchedAt)?'CATALOG_STALE':null)}))
-      const state:CatalogData['state']=expired?'stale':providers.some(p=>
+      const state:CatalogData['state']=snapshot===snap&&expired?'stale':providers.some(p=>
         p.status==='invalid'||p.status==='discovering')?'partial':'ready'
       return {sessionId,generation:snapshot.generation,state,providers,
         consultedAt:new Date(snapshot.at).toISOString(),total:0,nextCursor:null}
@@ -244,11 +244,14 @@ export function createCatalog(engine:Engine) {
         if(!(error instanceof Error)||error.message!=='CATALOG_UNAVAILABLE') throw error
       }
       await scope.check()
-      const next=await collect(scope)
+      const next=await collect(scope,new Set([provider.id]),snap)
       remember(scope,next)
-      const after=next.providers.find(p=>p.id===provider.id)?.fetchedAt
-      return {...summary(next),op:'refresh',refreshed:acknowledged && !!after &&
-        (!provider.fetchedAt||Date.parse(after)>Date.parse(provider.fetchedAt))}
+      // No SDK 0.23, acknowledged confirma o pedido. Só a coleta do provedor
+      // informa sua idade. Não há prova de reafirmação com fetchedAt repetido.
+      const after=next.providers.find(p=>p.id===provider.id)
+      const refreshed=acknowledged && after?.status==='ready' && !!after.fetchedAt &&
+        !stale(after.fetchedAt) && !!provider.fetchedAt && Date.parse(after.fetchedAt)>Date.parse(provider.fetchedAt)
+      return {...summary(next),op:'refresh',refreshed}
     }
     const info=summary(snap)
     const search=fold('search' in input&&input.search||'')
@@ -293,14 +296,14 @@ export function createCatalog(engine:Engine) {
         matches.add(name)
       }
     }
-    const rows=choices.flatMap(({id,target,reasons,assignments})=>{
+    const rows=choices.flatMap(({id,target,reasons,assignments,exclusions})=>{
       if(model&&(target.model!==model.id||target.provider!==model.provider)) return []
       if(search&&!matches.has(id)&&![id,target.model,target.provider,target.service].some(v=>fold(v).includes(search))) return []
-      const issue=blocked(target,scope.authority,snap.providers,expired)
+      const issue=incompatible(snap,target.provider,input.patch.localTargets)?'CATALOG_INVALID':blocked(target,scope.authority,snap.providers,expired)
       const choice:Choice={id,available:!issue&&assignments.length>0,reasons:issue?[issue,...reasons]:reasons,
-        assignments:issue?[]:assignments}
+        assignments:issue?[]:assignments,...(!issue&&exclusions?{exclusions}:{})}
       return [choice]
-    }).sort((a,b)=>Number(b.available)-Number(a.available)||compare(a.id,b.id))
+    }).sort((a,b)=>compare(a.id,b.id))
     if(model&&rows.length>30) return tooLarge()
     return paginate(rows,choices=>model?{...info,op:'detail',model:visible(model),choices}:{...info,op:'choices',choices})
   }
@@ -326,11 +329,38 @@ export function createCatalog(engine:Engine) {
     })
     return {op:'prepare' as const,sessionId,revision,rows}
   }
-  async function verify(scope:Scope,targets:ReturnType<Engine['catalogProof']>) {
+  function incompatible(snap:Snapshot,id:string,local:unknown) {
+    return !(Array.isArray(local)&&local.length)&&snap.providers.find(p=>p.id===id)?.models.some(m=>!engine.catalogModelId(m.id))
+  }
+
+  async function forecast(scope:Scope) {
+    const {snap,expired}=await current(scope,false)
+    return (local:unknown)=>{
+      let partial=expired
+      const providers=Object.create(null)
+      for(const p of snap.providers) {
+        if(p.status!=='ready'||expired||stale(p.fetchedAt)||incompatible(snap,p.id,local)) {
+          if(p.status!=='disabled') partial=true
+          providers[p.id]={status:'unavailable'}
+          continue
+        }
+        const models=Object.fromEntries(p.models.map(m=>[m.id,{status:m.issue?'unavailable':'ok',efforts:m.efforts}]))
+        const defaultMode=p.models[0]?.defaultMode
+        providers[p.id]={status:'ok',defaultMode,modeIds:defaultMode?[defaultMode]:[],models}
+      }
+      return {at:snap.at,partial,providers}
+    }
+  }
+
+  async function verify(scope:Scope,targets:ReturnType<Engine['catalogProof']>,local?:unknown) {
     if(!targets.length) return
     const snap=await collect(scope,new Set(targets.flat().map(t=>t.provider)))
-    const available=(t:CatalogTarget)=>!blocked(t,scope.authority,snap.providers)
-    if(!targets.every(t=>Array.isArray(t)?t.some(available):available(t))) return changed()
+    const available=(t:CatalogTarget)=>!incompatible(snap,t.provider,local)&&!blocked(t,scope.authority,snap.providers)
+    const failure=targets.find(t=>!(Array.isArray(t)?t.some(available):available(t)))
+    if(failure) {
+      await scope.check()
+      throw Object.assign(Error('CATALOG_CHANGED'),{invalidTarget:(Array.isArray(failure)?failure[0]:failure).id})
+    }
   }
-  return {catalog,prepare,verify,discard}
+  return {catalog,prepare,verify,discard,forecast}
 }

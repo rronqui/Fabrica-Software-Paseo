@@ -346,9 +346,10 @@ export function projectSourceDigest(root) {
   return resolveProjectConfig(root,loadConfig(root)).sourceDigest;
 }
 
-export function buildProjectView(root,patch,input={},document,actor) {
+export function buildProjectView(root,patch,input={},document,actor,runtime) {
   root=fs.realpathSync.native(root);
   const registry=resolveProjectConfig(root,loadConfig(root),patch,document,actor);
+  if(runtime) registry.runtime=runtime;
   const {personal,legacyPrefer,project,requestedDefault,expansions,warnings,sourceDigest,authorizationsDigest}=registry;
   const {projects,...effective}=registry.config;
   effective.projectPrefer=projects?.[fs.realpathSync.native(root)]?.prefer ?? null;

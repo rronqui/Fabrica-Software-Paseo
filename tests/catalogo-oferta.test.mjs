@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { authorize } from '../core/project-access.mjs';
 import { projectRoot } from '../core/project-store.mjs';
+import { catalogModelId } from '../core/routing-catalog.mjs';
 import * as schema from '../core/routing-schema.mjs';
 
 const req=createRequire(new URL('../plugins/fabrica-config/package.json',import.meta.url));
@@ -16,7 +17,7 @@ const hash=v=>createHash('sha256').update(v).digest('hex');
 const root=realpathSync.native(resolve('tests'));
 const version=JSON.parse(readFileSync('package.json')).version;
 const binding={version,cli:resolve('bin/factory.mjs'),profile:hash(root),service:hash(readFileSync('core/project-service.mjs'))};
-const target={id:'D1',adapter:'paseo',authority:'lab',provider:'P',model:'a/b:c[1]',service:'local',
+const target={id:'D1',adapter:'paseo',authority:'lab',provider:'P',model:'base',service:'local',
   mode:'normal',effort:'medium',qualityClass:2,allowedData:['synthetic']};
 const entry=(provider='P',count=1)=>({provider,status:'ready',enabled:true,label:'Provedor '+provider,
   models:Array.from({length:count},(_,i)=>({provider,id:i?target.model+i:target.model,label:'Árvore',
@@ -30,7 +31,7 @@ const change={...base,patch:{preferred:'D1'}};
 // RPC, SDK de contratos e controle de acesso reais. Motor e transporte usam somente dados do laboratório.
 function laboratory(t) {
   const s={entries:[entry()],host:'lab',snapshots:0,writes:0,details:[],refreshes:[],reservations:[],targets:[target]};
-  const engine={version,authorize,projectRoot,id:schema.id,externalModelId:schema.externalModelId,
+  const engine={version,catalogModelId,authorize,projectRoot,id:schema.id,externalModelId:schema.externalModelId,
     catalogProof:(_,next)=>s.proof??(next.patch.preferred?s.targets:next.patch.localTargets??[]),
     catalogChoices:()=>s.targets.map(target=>({target,id:target.id,assignments:['GREEN'],reasons:[]})),
     projectCommand(action,_,input) {
@@ -173,6 +174,28 @@ test('C23 · distinguir coleta antiga de releitura e limitar atualização dirig
   assert.equal((await s.call('preview',change)).error,'CATALOG_CHANGED');
 });
 
+test('C23 · reconhecer renovação somente quando a nova coleta também estiver atual',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const s=laboratory(t);
+  const row=s.entries[0];
+  row.fetchedAt=new Date(Date.now()-39*60000).toISOString();
+  const refresh=p=>s.catalog('refresh',{provider:p.providers[0].ref,generation:p.generation});
+  const page=await s.browse();
+  row.fetchedAt=new Date(Date.now()-38*60000).toISOString();
+  const old=await refresh(page);
+  assert.equal(old.data.providers[0].issue,'CATALOG_STALE');
+  assert.equal(old.data.refreshed,false);
+  assert.equal((await s.call('preview',change)).error,'CATALOG_CHANGED');
+  t.mock.timers.tick(31000);
+  row.fetchedAt=new Date(Date.now()-1000).toISOString();
+  const current=await refresh(old.data);
+  assert.equal(current.data.refreshed,true);
+  assert.equal(current.data.state,'ready');
+  assert.equal(current.data.providers[0].issue,null);
+  assert.equal(current.data.providers[0].fetchedAt,row.fetchedAt);
+  assert.ok((await s.call('preview',change)).ok);
+});
+
 test('C17/31/32 · revisão local e confirmação ficam vinculadas ao host e ao canal autorizado',async t=>{
   const s=laboratory(t);
   const patch={localTargets:[target]};
@@ -232,4 +255,38 @@ test('C26/27 · 2.000 modelos, uma consulta, páginas sem repetição e sem mist
   const first=await s.browse();
   s.host='outro';
   assert.equal((await s.catalog('browse',{cursor:first.nextCursor})).error,'CATALOG_CHANGED');
+});
+
+test('C25 · atualização dirigida não repete consultas de outro provedor',async t=>{
+  const s=laboratory(t);
+  s.entries=[entry('P'),entry('Q')];
+  for(const row of s.entries) delete row.models;
+  const {generation,providers}=await s.browse();
+  s.details.length=0;
+  const result=await s.catalog('refresh',{generation,provider:providers.find(p=>p.id==='Q').ref});
+  assert.ok(result.ok);
+  assert.deepEqual(s.details,['Q']);
+});
+
+test('C08 · oferta mista deve ser compatível com a versão da demanda',async t=>{
+  const s=laboratory(t);
+  s.entries[0].models.push({...s.entries[0].models[0],id:'nova/família'});
+  const result=await s.catalog('choices',context);
+  assert.equal(result.data.choices[0].available,false);
+  assert.equal((await s.call('preview',change)).error,'CATALOG_CHANGED');
+  const extended=await s.catalog('choices',{...context,patch:{localTargets:[target]}});
+  assert.equal(extended.data.choices[0].available,true);
+});
+
+test('C26 · o relógio não desloca itens ao mudar de página',async t=>{
+  const s=laboratory(t);
+  s.entries=[entry('P'),entry('Q')];
+  s.entries[0].fetchedAt=new Date(Date.now()-899000).toISOString();
+  s.targets=Array.from({length:31},(_,i)=>({...target,id:'d'+(100+i),provider:i?'Q':'P'}));
+  const first=(await s.catalog('choices',context)).data;
+  const now=Date.now;
+  t.after(()=>{Date.now=now});
+  Date.now=()=>now()+2000;
+  const second=(await s.catalog('choices',{...context,cursor:first.nextCursor})).data;
+  assert.equal(new Set([...first.choices,...second.choices].map(r=>r.id)).size,31);
 });

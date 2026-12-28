@@ -19,7 +19,7 @@ const source={generation:'g',sessionId:'a',state:'ready',consultedAt:new Date().
   providers:[{id:'p',ref:'p-ref',label:'Nuvem',status:'ready',count:1,
     fetchedAt:new Date(Date.now()-39*60000).toISOString(),issue:null}],total:2,nextCursor:null};
 const choices=[{id:'d1',available:false,reasons:['QUALITY_OUTSIDE'],assignments:[]},
-  {id:'d2',available:true,reasons:[],assignments:['GREEN']}];
+  {id:'d2',available:true,reasons:[],assignments:['GREEN'],exclusions:{draft:'SHORT_ROUTE'}}];
 const model={ref:'m-ref',id:target.model,label:'Modelo',provider:'p',efforts:['medium'],modes:['test'],defaultMode:'test',issue:null};
 
 async function panel(t,overrides={}) {
@@ -135,7 +135,7 @@ test('C13 · lote aplica exclusivamente as atividades projetadas para o rascunho
   await p.tap('Atividades e risco');
   await p.tap('Destino em lote · Não informado');
   await p.tap('Escolher d2');
-  assert.match(p.text(),/Excluída/);
+  assert.match(p.text(),/Excluída · Fora da rota curta/);
   await p.tap('Usar nas atividades compatíveis');
   await p.tap('Revisar 1 alteração');
   assert.deepEqual(p.calls.at(-1).input.patch,{profiles:{low:{preferByAssignment:{GREEN:'d2'}}}});
@@ -159,4 +159,21 @@ test('C36 · acompanhamento da revisão não dispara coleta e a oferta estável 
   assert.equal(count(),1);
   for(const delay of [30000,60000,60000,120000]) await p.tick(delay);
   assert.equal(count(),5);
+});
+
+test('C04 · mudar de modelo mantém filhos válidos e explica os que perderam validade',async t=>{
+  const models=[model,{...model,ref:'segundo',id:'B',efforts:['low','medium'],modes:['test','outro']},
+    {...model,ref:'terceiro',id:'C',efforts:['low','high']}];
+  const p=await panel(t,{configCatalog:({op,model:ref})=>({...source,op,models,model:models.find(m=>m.ref===ref),choices})});
+  await p.tap('Modelos e dados');
+  await p.tap('Explorar Paseo');
+  await p.tap('Detalhes de M/v:1');
+  await p.tap('Voltar aos modelos');
+  await p.tap('Detalhes de B');
+  assert.ok(p.button('Esforço anunciado · medium'));
+  assert.ok(p.button('Modo anunciado · test'));
+  await p.tap('Voltar aos modelos');
+  await p.tap('Detalhes de C');
+  assert.match(p.text(),/esforço anterior/i);
+  assert.ok(p.button('Modo anunciado · test'));
 });

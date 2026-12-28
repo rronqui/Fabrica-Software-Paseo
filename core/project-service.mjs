@@ -15,13 +15,13 @@ const summary = ({revision,at,fields}) => ({revision,at,fields});
 const validOperation = id => ensure(typeof id==='string' && /^[A-Za-z0-9_-]{12,100}$/.test(id),'INVALID_OPERATION');
 const normalize = value => parseRoutingJson(Buffer.from(JSON.stringify(value)));
 function scope(root,actor) { return digest([root,actor]); }
-function view(root,doc,patch,simulation,actor) {
-  const {personal,effective,sourceDigest,...rest}=buildProjectView(root,patch,simulation,doc,actor);
+function view(root,doc,patch,simulation,actor,runtime) {
+  const {personal,effective,sourceDigest,...rest}=buildProjectView(root,patch,simulation,doc,actor,runtime);
   const revision=revisionFor(doc,sourceDigest);
   return {project:basename(root),revision,base:personal,config:effective,patch:patch??doc.patch,...rest};
 }
 
-function review(root,doc,request,actor) {
+function review(root,doc,request,actor,runtime) {
   const {revision,restore,simulation}=request;
   let patch=restore===undefined ? request.patch : doc.history.find(r=>r.revision===restore)?.patch;
   ensure(patch && typeof patch==='object' && !Array.isArray(patch),'INVALID_PATCH');
@@ -30,7 +30,7 @@ function review(root,doc,request,actor) {
     const unique=[...new Map(localTargets.map(t=>[digest(t),t])).values()];
     patch=unique.length ? {...rest,localTargets:unique} : rest;
   }
-  const result=view(root,doc,patch,simulation,actor);
+  const result=view(root,doc,patch,simulation,actor,runtime);
   ensure(result.revision===revision,'CONFLICT');
   const previewId=digest([scope(root,actor),openingStamp(root),revision,patch,result.impacts,result.authorizationsDigest]);
   return {...result,previewId};
@@ -166,7 +166,7 @@ function lifecycle(action,root,input,actor) {
   return view(root,readProject(root));
 }
 
-export function projectCommand(action,path,body={},actor='cli') {
+export function projectCommand(action,path,body={},actor='cli',runtime) {
   const root=realpathSync.native(path);
   const request=normalize(body);
   ensure(request.confirm===undefined || typeof request.confirm==='boolean','INVALID_CONFIRMATION');
@@ -198,7 +198,7 @@ export function projectCommand(action,path,body={},actor='cli') {
   }
   const doc=readProject(root);
   if(action==='prepare') return prepare(root,doc,request,actor);
-  if(action==='preview') return review(root,doc,request,actor);
+  if(action==='preview') return review(root,doc,request,actor,runtime);
   if(action==='history' && request.restore!==undefined) {
     // Recupera apenas o pedido, sem autorização nem token. O editor pode retirar
     // destinos vencidos antes de submeter uma nova revisão ao fluxo normal.
@@ -217,7 +217,7 @@ export function projectCommand(action,path,body={},actor='cli') {
     const revision=revisionFor(doc,projectSourceDigest(root));
     if(action==='watch'||request.ifRevision===revision) return {revision,unchanged:request.ifRevision===revision};
   }
-  const current=view(root,doc,undefined,request.simulation);
+  const current=view(root,doc,undefined,request.simulation,actor,runtime);
   if(action==='options') return {targets:current.config.targets};
   return current;
 }

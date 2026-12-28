@@ -16,7 +16,7 @@ const input = z.strictObject({
 })
 const output = z.discriminatedUnion('ok',[
   z.strictObject({ok:z.literal(true),data:z.record(z.string(),z.any())}),
-  z.strictObject({ok:z.literal(false),error:token}),
+  z.strictObject({ok:z.literal(false),error:token,invalidTarget:token.optional()}),
 ])
 function rpc(name:string) {
   return defineRpc({name:'config.'+name,input,output,permissions:['daemon.manage']})
@@ -50,7 +50,7 @@ const provider=z.strictObject({id:token,ref:token,label:z.string(),status,
 const model=z.strictObject({ref:token,id:z.string(),label:z.string(),provider:token,
   issue:token.nullable(),efforts:z.array(token),modes:z.array(token),defaultMode:token.nullable()})
 const choices=z.array(z.strictObject({id:token,available:z.boolean(),reasons:z.array(token),
-  assignments:z.array(token)})).max(30)
+  assignments:z.array(token),exclusions:z.record(token,token).optional()})).max(30)
 const source={sessionId:token,generation:token,state:z.enum(['ready','partial','stale']),
   consultedAt:z.string(),providers:z.array(provider),total:z.int().nonnegative(),nextCursor:token.nullable()}
 const catalogData=z.discriminatedUnion('op',[
@@ -59,7 +59,7 @@ const catalogData=z.discriminatedUnion('op',[
   z.strictObject({...source,op:z.literal('choices'),choices}),
   z.strictObject({...source,op:z.literal('refresh'),refreshed:z.boolean()}),
 ])
-const failure=z.strictObject({ok:z.literal(false),error:token})
+const failure=z.strictObject({ok:z.literal(false),error:token,invalidTarget:token.optional()})
 export const configCatalog=defineRpc({name:'config.catalog',permissions:['daemon.manage'],input:catalogInput,
   output:z.discriminatedUnion('ok',[z.strictObject({ok:z.literal(true),data:catalogData}),failure])})
 

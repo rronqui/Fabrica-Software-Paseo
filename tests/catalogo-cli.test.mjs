@@ -16,7 +16,7 @@ function fixture(answers) {
   const target = { adapter: 'paseo', authority: 'host', provider: 'p', model: 'a/M:1[v]',
     effort: 'medium', mode: 'normal', service: 's', qualityClass: 2, allowedData: ['internal'] };
   const reserved = { ...target, id: 'd1' };
-  const access = { authority: 'host', account, accounts: [account, { id: 'robot', service: true }] };
+  const access = { authority: 'host', account, accounts: [account, { id: 'robot:controle/1', service: true }] };
   const options = {
     interactive: true, env: {}, tell: line => prompts.push(line), ask: async () => answers.shift() ?? '',
     adapter: {
@@ -50,9 +50,10 @@ test('C09/C31 · o operador concede apenas a combinação mostrada, com prazo e 
   for (const env of [{ CI: 'true' }, { PASEO_AGENT_ID: 'agent' }, { CODEX_THREAD_ID: 'thread' }]) {
     await assert.rejects(projectGrantCommand('grant', root, { ...options, env }), /PROJECT_TERMINAL_REQUIRED/);
   }
-  for (const mutation of ['cancel', 'account', 'offer']) {
+  for (const mutation of ['cancel', 'account', 'duplicate', 'offer']) {
     const f = fixture([...flow, mutation === 'cancel' ? '' : 'CONCEDER']);
     if (mutation === 'account') f.access.account.service = true;
+    if (mutation === 'duplicate') f.access.accounts[1].id = f.access.account.id;
     if (mutation === 'offer') f.options.adapter.listModels = () => [{ id: target.model, thinkingOptionIds: [] }];
     await assert.rejects(projectGrantCommand('grant', root, f.options));
     assert.equal(f.calls.length, 0);

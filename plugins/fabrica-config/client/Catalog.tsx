@@ -13,18 +13,18 @@ type Choice = Extract<CatalogData,{op:'choices'}>['choices'][number]
 type Field = Extract<CatalogRequest,{op:'choices'}>['field']
 type PickerProps = {
   form: Form, name: string, current: unknown, risk?: Risk, assignment?: string,
-  field: Field, choose: (target: string, assignments: string[]) => void, autoFocus?: boolean,
+  field: Field, choose: (target: string, assignments: string[], exclusions?: Record<string,string>) => void, autoFocus?: boolean,
 }
 const statuses = {
   ready: 'Pronto', disabled: 'Desabilitado', unavailable: 'Indisponível',
   discovering: 'Em descoberta', invalid: 'Resposta inválida',
 }
 const causes: Record<string,string> = {
-  QUALITY_OUTSIDE: 'Qualidade fora dos limites desta atividade.', DATA_DENIED: 'A classe de dados não está autorizada.',
+  SHORT_ROUTE: 'Fora da rota curta.', QUALITY_OUTSIDE: 'Qualidade fora dos limites desta atividade.', DATA_DENIED: 'A classe de dados não está autorizada.',
   EXACT_MISMATCH: 'Uma regra fixa exige outro destino.', PROJECT_RESTRICTION_DENIED: 'Requer ajustar o perfil ou conferir os limites pessoais.',
   ROUTING_REFERENCE_INVALID: 'Confira o cadastro e as referências.',
 }
-const reason = (code: string) => causes[code] ?? diagnostic(code)
+export const reason = (code: string) => causes[code] ?? diagnostic(code)
 const effortName = (t: Target) => t.effort ?? 'Gerenciado pelo provedor'
 function age(time: string | null) {
   if (!time || !Number.isFinite(Date.parse(time))) return 'horário desconhecido'
@@ -47,18 +47,24 @@ export function TargetPicker(props: PickerProps) {
 }
 
 type Selection = { effort:string, mode:string, service:string }
-function Combination({ model, add, count, choose }: {
+function Combination({ model, add, count, choose, previous }: {
+  previous?: Selection
   model: CatalogModel, add: (entry:Entry) => void, count: number, choose: (s:Selection) => void
 }) {
-  const [effort, selectEffort] = useState(model.efforts.length === 1 ? model.efforts[0] : '')
-  const [mode, selectMode] = useState(model.modes.length === 1 ? model.modes[0] : '')
-  const [service, suggest] = useState('')
+  const [initial] = useState(previous)
+  const keepEffort = initial?.effort && model.efforts.includes(initial.effort)
+  const keepMode = initial?.mode && model.modes.includes(initial.mode)
+  const [effort, selectEffort] = useState(keepEffort ? initial.effort : model.efforts.length === 1 ? model.efforts[0] : '')
+  const [mode, selectMode] = useState(keepMode ? initial.mode : model.modes.length === 1 ? model.modes[0] : '')
+  const [service, suggest] = useState(initial?.service ?? '')
   useEffect(() => { choose({effort,mode,service}) }, [effort,mode,service])
   const valid = !service || /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}$/.test(service) && !['constructor','prototype'].includes(service)
   return <Box>
     <Copy kind="heading">{model.label}</Copy>
     <Copy>{model.provider} · {model.id}</Copy>
     {!!model.issue && <Copy>{reason(model.issue)}</Copy>}
+    {!!initial?.effort && !keepEffort && <Copy live>O esforço anterior não está disponível neste modelo.</Copy>}
+    {!!initial?.mode && !keepMode && <Copy live>O modo anterior não está disponível neste provedor.</Copy>}
     <Copy>Esforço</Copy>
     {model.efforts.length ? <Select name="Esforço anunciado" value={effort || undefined} options={model.efforts}
       choose={v => selectEffort(String(v))} /> : <Copy>{reason('CATALOG_EFFORT')}</Copy>}
@@ -83,6 +89,7 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
   const [provider, focus] = useState('')
   const [detail, open] = useState<{generation:string, model:string}>()
   const [selection, selectFields] = useState<Selection>()
+  const [revealed, reveal] = useState('')
   const [pages, page] = useState<string[]>([])
   const [scope, chooseScope] = useState<Risk>('low')
   const [route, changeRoute] = useState<'full'|'short'>('full')
@@ -108,12 +115,14 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
     explore ? { ...input,op:'browse',search,cursor,provider:provider || undefined,...conditions } :
       { ...input,op:'choices',...context,search,cursor }
   const { data, busy, error, notice, refresh } = useCatalog(form,query,reset,!!cart)
+  const listKey = JSON.stringify([data?.generation,query])
+  const limit = revealed === listKey ? 30 : 5
   const entries = cart?.entries ?? []
   const stale = !!data && !!cart && data.generation !== cart.generation
   const aliases = {...saved.base.aliases,...draft.aliases as Aliases}
   function select(choice: Choice) {
     if (!choice.available || !picker || busy || text !== search) return
-    picker.choose(choice.id,choice.assignments)
+    picker.choose(choice.id,choice.assignments,choice.exclusions)
     close?.()
   }
   const catalog = new Map(targets.map(t => [t.id,t]))
@@ -133,7 +142,7 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
     </View>
     {picker && <Copy>Atual · {format(picker.current)}{changed ? ' · Escolher um destino substituirá os critérios gerais.' : ''}</Copy>}
     {!detail && <Input name="Buscar destinos" text={text} change={s => type(s.slice(0,100))} autoFocus={!!picker}
-      placeholder="Buscar modelo, ID ou apelido" />}
+      placeholder="Pesquisar" />}
     <Copy kind="muted">Simulação · {risks[risk]} · {dataClass} · {route === 'full' ? 'Rota completa' : 'Rota curta'}</Copy>
     {form.advanced && <View style={row}>
       {!picker?.risk && <Select name="Risco da simulação" value={risk} options={Object.keys(risks)} names={risks}
@@ -185,7 +194,7 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
               constrain({...conditions,[key]:v || undefined}); page([])
             }} />)}
       </View>}
-      {data.models.map(m => <Box key={m.ref}>
+      {data.models.slice(0,limit).map(m => <Box key={m.ref}>
         <Copy kind="bold">{m.label}</Copy>
         <Copy>{m.provider} · {m.id}</Copy>
         <Copy kind="muted">Coleta · {age(data.providers.find(p => p.id === m.provider)?.fetchedAt ?? null)}</Copy>
@@ -194,9 +203,11 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
         {m.issue && <Copy>{reason(m.issue)}</Copy>}
         <Button text="Ver detalhes" name={'Detalhes de ' + m.id} onPress={() => open({generation:data.generation,model:m.ref})} />
       </Box>)}
+      {data.models.length > limit && <Button text={'Mostrar mais ' + (data.models.length-limit) +
+        (data.models.length-limit === 1 ? ' modelo' : ' modelos')} onPress={() => reveal(listKey)} />}
     </>}
     {detail && <Button text="Voltar aos modelos" onPress={() => open(undefined)} />}
-    {data?.op === 'detail' && <Combination key={data.model.ref} model={data.model} count={entries.length} choose={selectFields}
+    {data?.op === 'detail' && <Combination key={data.model.ref} model={data.model} count={entries.length} choose={selectFields} previous={selection}
       add={entry => {
         if (!entries.some(row => JSON.stringify(row) === JSON.stringify(entry)))
           update({generation:data.generation,entries:[...entries,entry]})

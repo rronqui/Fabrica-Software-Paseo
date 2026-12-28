@@ -11,7 +11,7 @@ export type Config = Patch & { targets: Target[], aliases?: Aliases, restriction
 export const localTargets = (draft: Patch) => (draft.localTargets ?? []) as Target[]
 export const draftTargets = (saved: Snapshot, draft: Patch) => [...saved.base.targets, ...localTargets(draft)]
 type Eligibility = { assignment: string, sliceId?: string, targets: string[], preferred?: string,
-  selected?: string | null, reason?: string, alternatives?: string[] }
+  selected?: string | null, reason?: string, alternatives?: string[], blockers?: string[], cost?: Target["cost"] }
 type Projection = {
   ceiling: number, initialCapacity: number, eligibility: Eligibility[], error?: string, dataClass?: string,
   optimization?: { mode: string, sampleCount: number, recommended: number, reason?: string },
@@ -24,6 +24,7 @@ export type Snapshot = {
   risks: Record<Risk, Projection>, previewId?: string,
   plans?: string[], requestedDefault?: number,
   simulation?: Projection & {
+    previous?: Eligibility[], previousError?: string, at?: number, partial?: boolean,
     minimum: number, limit: number, margin: number, firstWave?: string[],
     route: 'short' | 'full', risk: Risk, sliceCount: number, autonomy: string,
   },

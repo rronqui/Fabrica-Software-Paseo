@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { Paseo } from '../adapters/paseo.mjs';
 import { ensure } from './factory-config.mjs';
-import { grantTargets, listGrants, revokeTargets } from './project-grants.mjs';
+import { account as accountId, grantTargets, listGrants, revokeTargets } from './project-grants.mjs';
 import { projectCommand } from './project-service.mjs';
 import { collectCatalog } from './routing-catalog.mjs';
 import { verifyMode } from './routing-decision.mjs';
@@ -52,8 +52,8 @@ function description(t) {
 
 async function identity(adapter, root) {
   const { authority, account, accounts } = await adapter.grantIdentity(root);
-  ensure(id(authority) && id(account?.id) && account.service === false && Array.isArray(accounts) &&
-    accounts.every(a => id(a?.id)) && new Set(accounts.map(a => a.id)).size === accounts.length, unverified);
+  ensure(id(authority) && accountId(account?.id) && account.service === false && Array.isArray(accounts) &&
+    accounts.every(a => accountId(a?.id)) && new Set(accounts.map(a => a.id)).size === accounts.length, unverified);
   const owners = accounts.filter(a => a.service === false && a.role === 'owner');
   ensure(owners.some(a => a.id === account.id), unverified);
   return { authority, operator: account.id, owners };

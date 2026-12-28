@@ -37,7 +37,10 @@ function options(config,rootRestrictions,floors,risk,dataClass,fields,replace=fa
     }
     const {candidates,considered}=routingCandidates({snapshot:{version:4,policy,fixed},risk,scope,
       request:{assignment,dataClass}});
-    for(const {id,reason} of considered) if(reason) rejected.set(id,reason);
+    for(const {id,reason} of considered) if(reason) {
+      if(!rejected.has(id)) rejected.set(id,{});
+      rejected.get(id)[assignment]=reason;
+    }
     for(const target of candidates) {
       if(!result.has(target.id)) result.set(target.id,new Set());
       result.get(target.id).add(assignment);
@@ -68,8 +71,10 @@ export function catalogChoices(root,input,actor) {
     const assignments=[...(result.get(target.id)??[])];
     const reason=!target.allowedData.includes(dataClass)?'DATA_DENIED':
       Number.isFinite(maxCost)&&(!target.cost||target.cost.amount>maxCost)?'ROUTING_COST_BASIS':
-      error??rejected.get(target.id)??'PROJECT_RESTRICTION_DENIED';
-    return {target,id:target.id,assignments,reasons:assignments.length?[]:[reason]};
+      error??Object.values(rejected.get(target.id)??{})[0]??'PROJECT_RESTRICTION_DENIED';
+    const exclusions={...rejected.get(target.id)};
+    if(route==='short') for(const key of ['draft','requirements','architecture']) exclusions[key]='SHORT_ROUTE';
+    return {target,id:target.id,assignments,...(assignments.length&&Object.keys(exclusions).length?{exclusions}:{}),reasons:assignments.length?[]:[reason]};
   });
 }
 

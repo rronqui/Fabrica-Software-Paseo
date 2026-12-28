@@ -77,7 +77,8 @@ const start:PluginServerContribution=server=>{
       const reason=e instanceof Error ? e.message : ''
       const error=/^[A-Z][A-Z0-9_]{2,80}$/.test(reason)?reason:'DENIED'
       if(error==='DENIED'||error==='PROJECT_BINDING_CHANGED') offers.discard(owner)
-      return {ok:false as const,error}
+      const target=error==='CATALOG_CHANGED' && e instanceof Error && 'invalidTarget' in e ? e.invalidTarget : null
+      return {ok:false as const,error,...(engine.id(target)&&{invalidTarget:target})}
     }
   }
   function revision(scope:Scope,expected:string) {
@@ -115,7 +116,20 @@ const start:PluginServerContribution=server=>{
     const targets=engine.catalogProof(saved,proposal)
     const proof=hash(JSON.stringify(targets))
     if(ticket&&ticket.proof!==proof) return conflict()
-    await offers.verify(scope,targets)
+    if(request.simulation&&!ticket) {
+      const capture=await offers.forecast(scope)
+      const runtime=capture(after)
+      const projected=projectCommand('preview',root,request,actor,runtime)
+      const prior=projectCommand('read',root,{simulation:request.simulation},actor,capture(before))
+      await scope.check()
+      if(projected.revision!==saved.revision||prior.revision!==saved.revision) return conflict()
+      // A simulação não emite autorização de escrita.
+      const {previewId,...response}=projected
+      const simulation={...projected.simulation,at:runtime.at,partial:runtime.partial,
+        previous:prior.simulation.eligibility??[],previousError:prior.simulation.error??null}
+      return result({...response,simulation})
+    }
+    await offers.verify(scope,targets,after)
     await scope.check()
     if(ticket) {
       if(ticket.until<=Date.now()) return conflict()
