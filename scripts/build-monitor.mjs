@@ -2,6 +2,7 @@ import { createRequire, isBuiltin } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { editorFiles } from './build-config.mjs';
 import { packageFiles } from '../core/package.mjs';
 import { readQualityFile } from '../tdd-orchestrator/lib/quality.mjs';
 
@@ -113,7 +114,7 @@ function verifyTree(dir, expected, allowMissingLock = false) {
     }
   }
   visit('');
-  if (allowMissingLock && missing.size === 1 && missing.has(lock)) {
+  if (allowMissingLock && missing.size && [...missing].every(f=>[lock,"plugins/fabrica-config/package-lock.json"].includes(f))) {
     console.warn('O npm omitiu ' + lock + '. Use a distribuição completa de --dist-dir para instalar.');
   } else if (missing.size) {
     throw Error('Distribuição incompleta: ' + [...missing].join(', '));
@@ -149,6 +150,10 @@ async function buildDistribution(root, dest) {
   }
   files.set(plugin + '/' + stamp, stampBytes(version));
   files.set(plugin + '/' + reader, await compileReader(root, version));
+  for(const [name,bytes] of await editorFiles(root,version)) {
+    if(!files.has(name)) throw Error('Arquivo do editor ausente no inventário');
+    files.set(name,bytes);
+  }
   ensureDirectory(dirname(dest));
   mkdirSync(dest);
   for (const [file, bytes] of files) {
@@ -173,6 +178,7 @@ async function main(args) {
 
   const outDir = join(root, plugin);
   const { version } = await buildMonitor({ root, outDir });
+  for(const [name,bytes] of await editorFiles(root,version)) writeGenerated(root,name,bytes);
   for (const name of metadata) {
     writeGenerated(outDir, name, versioned(readQualityFile(outDir, name), version));
   }

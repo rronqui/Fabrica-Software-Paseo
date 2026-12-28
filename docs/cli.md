@@ -6,7 +6,9 @@ Execute a CLI da raiz da distribuição. Nas sintaxes abaixo, `ALVO` é a pasta 
 
 ## Instalação e verificação
 
-Use `node install.mjs --dest "../fabrica-local"` com um [destino existente e separado](installation.md). O resultado dos arquivos continua em um único JSON em stdout. Diagnósticos, perguntas e o relatório humano opcional do Monitor usam stderr. Uma divergência ou erro devolve código 1. Em erro fatal, confira o diagnóstico antes de tentar interpretar a saída.
+Use `node install.mjs --dest "../fabrica-local"` com um [destino existente e separado](installation.md). O fluxo interativo instala o editor por padrão. Para automatizar a integração com o Paseo use `--paseo`. Sem terminal nem essa opção, a instalação distribui apenas os arquivos. O resultado é um único JSON em stdout. Diagnósticos e perguntas usam stderr. O código 1 indica falha ou divergência de arquivos. O código 2 indica integração pendente. Confira o estado do editor e o da cópia local separadamente. Use `--check` para verificação local e `--rollback` para reversão, ambos sem `--paseo`.
+
+Para ler, simular, revisar e aplicar os ajustes do projeto, veja [configurações por projeto](configuracoes.md#cli-e-recuperação). Após confirmar no painel, confira o resultado com `node bin/factory.mjs config read ALVO`.
 
 | Modo | Resultado a conferir |
 |---|---|

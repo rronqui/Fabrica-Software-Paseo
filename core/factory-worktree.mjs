@@ -10,6 +10,13 @@ import { candidate, stage, derived, applyRows, finishBatch } from './factory-jou
 
 const mismatch='WORKTREE_BASE_MISMATCH';
 export const separate = state=>state.routing.parallelism.workspace==='worktree';
+export function worktreeSupported(root) {
+  const meta=fs.lstatSync(path.join(root,'.git'),{throwIfNoEntry:false});
+  if (!meta?.isDirectory() && !meta?.isFile()) return false;
+  try {
+    return /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(git(root,'rev-parse','--verify','HEAD'));
+  } catch { return false; }
+}
 function git(cwd,...args) {
   const env={...process.env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'};
   for (const k of ['GIT_INDEX_FILE','GIT_DIR','GIT_WORK_TREE','GIT_COMMON_DIR']) delete env[k];

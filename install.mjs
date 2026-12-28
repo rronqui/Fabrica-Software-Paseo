@@ -75,9 +75,9 @@ function safeManagedPath(file) {
   return rootDir !== '.factory-install' && rootDir !== '.omp';
 }
 
-function readManifest(root, snapshot) {
+function readManifest(root, snapshot, file = metadata) {
   if (!snapshot.exists) return null;
-  const manifest = JSON.parse(snapshotBytes(root, metadata, snapshot).toString('utf8'));
+  const manifest = JSON.parse(snapshotBytes(root, file, snapshot).toString('utf8'));
   if (manifest?.version !== 1 || !['installed', 'rolling-back', 'rolled-back'].includes(manifest.status)
     || !manifest.files || Object.getPrototypeOf(manifest.files) !== Object.prototype) throw Error('invalid installation manifest');
   const seen = new Set();
@@ -103,7 +103,7 @@ function saveManifest(root, previous, manifest) {
   return writeOperation(root, metadata, manifestBytes(manifest), previous, { mode: 0o600 });
 }
 
-function install(source, root, desired, live, manifest) {
+function install(source, root, desired, live, manifest, managed, restoring) {
   if (manifest?.status === 'rolling-back') throw Error('finish the rollback before reinstalling');
   const previousFiles = new Map(Object.entries(manifest?.status === 'installed' ? manifest.files : {}));
   const batch = randomUUID();
@@ -117,14 +117,14 @@ function install(source, root, desired, live, manifest) {
     const last = previousFiles.get(file);
     const equal = before.hash === destination.hash;
     let original = last?.original ?? null;
-    if (before.exists && (!last || before.hash !== last.installed)) {
+    if (!restoring && before.exists && (!last || before.hash !== last.installed)) {
       const backup = backupPath(batch, file);
       const bytes = snapshotBytes(root, file, before);
       backups.push(backup);
       writes.push(writeOperation(root, backup, bytes, absent, { mode: 0o600 }));
       if (!last) original = { batch, hash: before.hash, mode: fs.lstatSync(before.target).mode & 0o777 };
     }
-    const mode = fs.lstatSync(checkedPath(source, file)).mode & 0o777;
+    const mode = destination.mode ?? (fs.lstatSync(checkedPath(source, file)).mode & 0o777);
     writes.push(writeOperation(root, file, destination.bytes, before, { mode, verify: equal }));
     records.set(file, { installed: destination.hash, original });
     if (!equal) changed.push(file);
@@ -142,13 +142,32 @@ function install(source, root, desired, live, manifest) {
     }
     changed.push(file);
   }
-  const next = { version: 1, status: 'installed', files: Object.fromEntries(records) };
+  const next = restoring ?? { version: 1, status: 'installed', files: Object.fromEntries(records) };
+  if (!restoring && (managed || (manifest?.status === 'installed' && manifest.editor === true))) next.editor = true;
+  if (!restoring && manifest?.status === 'installed' && manifest.editor) {
+    if (!changed.length) next.previous = manifest.previous;
+    else if ([...previousFiles].every(([name, file]) => live.get(name)?.hash === file.installed)) {
+      // Uma atualização limpa guarda somente a diferença e o manifesto anterior
+      // na mesma transação que publica o motor novo.
+      const marker = live.get(metadata);
+      const modes = Object.create(null);
+      for (const file of [metadata, ...changed.filter(name => previousFiles.has(name))]) {
+        const backup = backupPath(batch, file);
+        const before = live.get(file);
+        const bytes = snapshotBytes(root, file, before);
+        writes.push(writeOperation(root, backup, bytes, absent, { mode: 0o600 }));
+        backups.push(backup);
+        if (file !== metadata) modes[file] = fs.lstatSync(before.target).mode & 0o777;
+      }
+      next.previous = { batch, hash: marker.hash, modes };
+    }
+  }
   if (removals.length) {
     const intermediateFiles = Object.fromEntries([
       ...records,
       ...removals.map(file => [file, previousFiles.get(file)]),
     ]);
-    const intermediate = { version: 1, status: 'installed', files: intermediateFiles };
+    const intermediate = { ...next, files: intermediateFiles };
     writes.push(saveManifest(root, live.get(metadata), intermediate));
     transact(writes, { home: root });
     const afterCommit = snapshots(root, [metadata]);
@@ -170,6 +189,49 @@ function install(source, root, desired, live, manifest) {
     transact(writes, { home: root });
   }
   return { ok: true, mode: 'install', changed, backups };
+}
+
+// Conferir o lote completo antes de retirar o registro. Não misturar uma
+// edição local subsequente com os módulos da revisão que será restaurada.
+function prepareReturn(root) {
+  const marker = snapshots(root, [metadata]).get(metadata);
+  const current = readManifest(root, marker);
+  const prior = current?.previous;
+  if (current?.status !== 'installed' || !batchPattern.test(prior?.batch) || !hashPattern.test(prior.hash)) {
+    throw Error('INCOMPATIBLE_ROLLBACK');
+  }
+  const target = readManifest(root, { exists: true, hash: prior.hash }, backupPath(prior.batch, metadata));
+  if (target.status !== 'installed' || !target.editor) throw Error('INCOMPATIBLE_ROLLBACK');
+  const files = new Set([...Object.keys(target.files), ...Object.keys(current.files)]);
+  const live = snapshots(root, [...files, metadata]);
+  if (live.get(metadata).hash !== marker.hash) throw Error('installation changed');
+  const desired = new Map();
+  for (const file of files) {
+    const before = live.get(file);
+    const old = target.files[file];
+    if (before.hash !== (current.files[file]?.installed ?? old?.original?.hash ?? null)) throw Error('installation changed');
+    if (!old) continue;
+    const hash = old.installed;
+    const saved = Object.hasOwn(prior.modes, file);
+    const mode = saved ? prior.modes[file] : fs.lstatSync(before.target).mode & 0o777;
+    if (!Number.isInteger(mode) || mode < 0 || mode > 0o777) throw Error('invalid backup mode');
+    const bytes = snapshotBytes(root, saved ? backupPath(prior.batch, file) : file, { hash });
+    desired.set(file, { bytes, hash, mode });
+  }
+  const version = JSON.parse(desired.get('package.json').bytes).version;
+  const service = desired.get('core/project-service.mjs').hash;
+  return {
+    version, service,
+    publish() {
+      const { changed } = install(root, root, desired, live, current, true, target);
+      const removed = changed.filter(file => !desired.has(file) && !current.files[file].original);
+      return { removed, restored: changed.filter(file => !removed.includes(file)) };
+    },
+    verify() {
+      snapshotBytes(root, metadata, { hash: sha256(manifestBytes(target)) });
+      for (const [file, record] of desired) snapshotBytes(root, file, record);
+    },
+  };
 }
 
 // The shared transaction handles publication and restoration. Its API has no removal operation.
@@ -258,6 +320,17 @@ function paseoRunner() {
     });
   }
   return async (file, args, timeout) => {
+    if (env.FABRICA_PASEO_CLI) {
+      // O shim .cmd do npm exigiria shell. Usar a entrada Node do pacote
+      // escolhido, sem tentar outro executável se a conferência falhar.
+      const cli = env.FABRICA_PASEO_CLI;
+      if (!path.isAbsolute(cli)) throw Error('INVALID_LAUNCHER');
+      const root = canonicalRoot(path.dirname(path.dirname(cli)));
+      const pkg = JSON.parse(readQualityFile(root, 'package.json'));
+      if (pkg.name !== '@getpaseo/cli' || pkg.bin?.paseo !== 'bin/paseo'
+        || checkedPath(root, 'bin/paseo') !== path.resolve(cli)) throw Error('INVALID_LAUNCHER');
+      return invoke(process.execPath, [path.resolve(cli), ...args], timeout);
+    }
     if (!desktop) {
       const reply = await invoke(file, args, timeout);
       if (process.platform !== 'win32' || reply.code !== 'ENOENT' || args[0] !== '--version'
@@ -279,22 +352,23 @@ function paseoRunner() {
 
 const tell = line => process.stderr.write(line + '\n');
 
-async function ask(choice, { host, version, others }) {
+async function ask(choice, { host, version, others }, editor = false) {
   const [word, question] = {
     install: ['instalar', 'Instalar e ativar o Monitor?'],
     update: ['atualizar', 'Trocar o registro pelo novo Monitor e recuperar a versão anterior se a troca falhar?'],
     reactivate: ['reativar', 'Reativar o Monitor?'],
     disable: ['desativar', 'Desativar apenas o Monitor neste host?'],
-    rollback: ['reverter', 'Reverter a integração do Monitor, restaurando a anterior ou retirando o registro novo?'],
+    rollback: editor ? ['reverter', 'Reverter o registro do editor neste host?'] : ['reverter', 'Reverter a integração do Monitor, restaurando a anterior ou retirando o registro novo?'],
     global: ['ligar plugins', 'Ligar o suporte global a plugins?'],
   }[choice];
-  tell(host + ' · Monitor da Fábrica ' + version + ' · cópia local verificada da instalação.');
+  tell(host + (editor ? ' · Editor da Fábrica ' : ' · Monitor da Fábrica ') + version + ' · cópia local verificada da instalação.');
   if (choice !== 'disable') tell('A ativação executa código local no host.');
   if (choice === 'global') {
     tell('Outros plugins que poderão iniciar (' + others.length + ') — ' + (others.join(', ') || 'nenhum'));
-    tell('A chave global permanecerá ligada mesmo se a ativação do Monitor falhar.');
+    tell('A chave global permanecerá ligada mesmo se a ativação falhar. Outros plugins poderão executar código local.');
   }
-  if (choice === 'rollback') tell('Sem confirmação, o registro e as cópias permanecem. A reversão dos arquivos continua.');
+  if (choice === 'rollback' && editor) tell('Sem confirmação, os arquivos serão preservados.');
+  if (choice === 'rollback' && !editor) tell('Sem confirmação, o registro e as cópias permanecem. A reversão dos arquivos continua.');
   const terminal = createInterface({ input: process.stdin, output: process.stderr, terminal: true });
   const cancel = new AbortController();
   const timer = setTimeout(() => cancel.abort(), 60_000);
@@ -312,38 +386,59 @@ async function ask(choice, { host, version, others }) {
   }
 }
 
+const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY && process.stderr.isTTY);
+
+function verifyInstalled(source, dest, files, desired, manifest) {
+  if (!desired) {
+    for (const [file, record] of Object.entries(manifest.files)) {
+      if (record.original) snapshotBytes(dest, backupPath(record.original.batch, file), record.original);
+    }
+  }
+  const prefix = 'plugins/fabrica-monitor/';
+  const pairs = [];
+  for (const file of files) {
+    const hash = desired ? desired.get(file).hash : manifest.files[file]?.installed;
+    const bytes = snapshotBytes(source, file, { hash });
+    if (!bytes.equals(readQualityFile(dest, file))) throw Error('installation changed');
+    if (file.startsWith(prefix)) pairs.push([file.slice(prefix.length), hash]);
+  }
+  return sha256(JSON.stringify(pairs));
+}
+
 async function optionalMonitor(mode, source, dest, files, desired, manifest) {
-  if (!process.stdin.isTTY || !process.stdout.isTTY || !process.stderr.isTTY) return;
+  if (!interactive || (mode === 'rollback' && manifest?.status !== 'installed')) return;
   try {
-    if (mode === 'rollback') {
-      if (manifest?.status !== 'installed') return;
-      for (const [file, record] of Object.entries(manifest.files)) {
-        if (record.original) snapshotBytes(dest, backupPath(record.original.batch, file), record.original);
-      }
-    }
-    const prefix = 'plugins/fabrica-monitor/';
-    const pairs = [];
-    for (const file of files) {
-      const hash = desired ? desired.get(file).hash : manifest.files[file]?.installed;
-      const bytes = snapshotBytes(source, file, { hash });
-      if (!bytes.equals(readQualityFile(dest, file))) throw Error('installation changed');
-      if (file.startsWith(prefix)) pairs.push([file.slice(prefix.length), hash]);
-    }
+    const revision = verifyInstalled(source, dest, files, desired, manifest);
     const { manageMonitor } = await import('./core/monitor-install.mjs');
     const version = JSON.parse(readQualityFile(source, 'package.json')).version;
     tell(mode === 'install' ? 'Arquivos da Fábrica instalados e conferidos.' : 'Arquivos da Fábrica conferidos para reversão.');
-    await manageMonitor({ mode, source, dest, version, revision: sha256(JSON.stringify(pairs)),
+    await manageMonitor({ mode, source, dest, version, revision,
       filesOk: true, interactive: true, home: process.env.PASEO_HOME }, { run: paseoRunner(), ask, tell });
   } catch {
     tell('Monitor pendente. Confira a distribuição, a instalação e o registro no Paseo.');
   }
 }
 
+async function editorIntegration(mode, source, dest, files, desired, manifest, terminal) {
+  const version = JSON.parse(readQualityFile(source, 'package.json')).version;
+  const { manageEditor } = await import('./core/monitor-install.mjs');
+  tell('Binários antigos executados diretamente podem ignorar restrições por projeto.');
+  const checkFiles = () => verifyInstalled(source, dest, files, desired, manifest);
+  const unregistered = mode === 'rollback' && !fs.existsSync(checkedPath(dest, '.factory-install/config', true));
+  // Sem executar um backup, só a restauração dos mesmos módulos conferidos
+  // comprova que o motor continuará aplicando os documentos ativos.
+  const original = file => manifest?.files[file]?.original;
+  const compatible = mode === 'rollback' && files.filter(file => /^(?:bin|core|adapters|config)\//.test(file)
+    || file === 'package.json').every(file => original(file)?.hash === manifest.files[file].installed);
+  return manageEditor({ mode, source, dest, version, interactive: terminal, home: process.env.PASEO_HOME,
+    checkFiles, unregistered, compatible, prepareReturn: () => prepareReturn(dest) }, { run: paseoRunner(), ask: (action, info) => ask(action, info, true), tell });
+}
+
 async function main(args) {
   const [flag, destination, mode, ...extra] = args;
   if (flag !== '--dest' || !destination?.trim() || destination.startsWith('--') || extra.length
-    || (mode !== undefined && !['--check', '--rollback'].includes(mode))) {
-    throw Error('Usage: node install.mjs --dest <existing directory> [--check|--rollback]');
+    || (mode !== undefined && !['--check', '--rollback', '--paseo'].includes(mode))) {
+    throw Error('Usage: node install.mjs --dest <existing directory> [--check|--rollback|--paseo]');
   }
   const source = canonicalRoot(path.dirname(fileURLToPath(import.meta.url)));
   const root = canonicalRoot(destination);
@@ -366,8 +461,27 @@ async function main(args) {
     for (const file of retired) live.set(file, extraTargets.get(file));
   }
   if (mode === '--rollback') {
+    let editor;
+    const managed = manifest?.editor || fs.existsSync(checkedPath(root, '.factory-install/config', true));
+    if (manifest?.status === 'installed' && (managed || manifest.files['core/project-store.mjs'])) {
+      if (!managed) {
+        const { activeDocuments } = await import('./core/project-store.mjs');
+        if (activeDocuments() !== 0) {
+          tell('Retorno bloqueado. Confira as personalizações ativas antes de retirar o motor.');
+          editor = { status: 'pending', reason: 'ACTIVE_DOCUMENTS' };
+        }
+      } else editor = await editorIntegration('rollback', source, root, files, null, manifest, interactive);
+      if (editor?.filesRestored) {
+        return { ok: true, mode: 'rollback', editor, restored: editor.filesRestored, removed: editor.filesRemoved, preserved: [] };
+      }
+      if (editor && editor.status !== 'reverted') {
+        return { ok: true, mode: 'rollback', editor, restored: [], removed: [], preserved: Object.keys(manifest.files) };
+      }
+    }
     await optionalMonitor('rollback', source, root, files, null, manifest);
-    return rollback(root, [...files, ...retired], live, manifest);
+    const outcome = rollback(root, [...files, ...retired], live, manifest);
+    if (editor) outcome.editor = editor;
+    return outcome;
   }
   const desired = new Map(files.map(file => {
     const bytes = readQualityFile(source, file);
@@ -382,8 +496,12 @@ async function main(args) {
     }
     return { ok: drift.length === 0, mode: 'check', drift };
   }
-  const outcome = install(source, root, desired, live, manifest);
-  await optionalMonitor('install', source, root, files, desired, manifest);
+  const managed = mode === '--paseo' || (interactive && desired.has('plugins/fabrica-config/paseo-plugin.json'));
+  if (managed) tell('A instalação ativa o editor fabrica-config, que executa código local no host do Paseo.');
+  const outcome = install(source, root, desired, live, manifest, managed);
+  if (managed) outcome.editor = await editorIntegration('install', source, root, files, desired, manifest, !mode && interactive);
+  if (outcome.editor?.filesRestored) outcome.changed = [];
+  else if (!mode) await optionalMonitor('install', source, root, files, desired, manifest);
   return outcome;
 }
 
@@ -391,7 +509,9 @@ try {
   const result = await main(process.argv.slice(2));
   console.log(JSON.stringify(result));
   if (!result.ok) process.exitCode = 1;
+  else if (result.editor?.status === 'pending') process.exitCode = 2;
 } catch (error) {
+  if (process.argv.includes('--paseo')) console.log(JSON.stringify({ ok: false, mode: 'install' }));
   console.error(error.message);
   process.exitCode = 1;
 }

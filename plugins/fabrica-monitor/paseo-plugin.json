@@ -1,7 +1,7 @@
 {
   "id": "fabrica-monitor",
   "name": "Monitor da Fábrica",
-  "version": "0.13.0",
+  "version": "0.14.2",
   "client": "index.client.tsx",
   "server": "index.server.ts",
   "requirements": {

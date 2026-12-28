@@ -26,7 +26,7 @@ const analysisErrors=new Set([
   'MEMORY_INVALID','MEMORY_LIMIT','MEMORY_BUSY','MEMORY_UNAUTHORIZED','MEMORY_UNAVAILABLE','MEMORY_STALE',
   'REFERENCE_INVALID','REFERENCE_LIMIT','REFERENCE_DENIED','REFERENCE_STALE'
 ]);
-const safe=e=>analysisErrors.has(e?.message) || /^(?:CONFIG|ROUTING|WORKTREE|SLICE|PROPOSAL|INTEGRATION|RECOVERY)_[A-Z_]+$/.test(e?.message)
+const safe=e=>analysisErrors.has(e?.message) || /^(?:CONFIG|PROJECT|ROUTING|WORKTREE|SLICE|PROPOSAL|INTEGRATION|RECOVERY)_[A-Z_]+$/.test(e?.message)
   ?e.message:'ROUTING_REQUEST_INVALID';
 
 const localErrors=new Set([...analysisErrors,'SLICE_GRAPH_INVALID','WORKTREE_BASE_MISMATCH',
@@ -237,6 +237,17 @@ export async function factoryCommand(args,binding) {
     warnings:result?.optimization?.reason==='OPTIMIZATION_BASELINE'?[...warnings,'OPTIMIZATION_BASELINE']:warnings,error,result});
   try {
     if (command==='config' && verb==='validate' && args.length===2) return response(null,validate());
+    if (command==='config' && ['read','review','apply','watch','options','history','status','rebind','detach','diagnose'].includes(verb)) {
+      ensure((args.length===3 || args.length===4) && dir && !/^[\\/]{2}/.test(dir));
+      const request = arg === undefined ? {} : input(arg);
+      const { projectCommand } = await import('./project-service.mjs');
+      try {
+        const result = await projectCommand(verb==='review'?'preview':verb,dir,request);
+        return response(null,result);
+      } catch (error) {
+        return response(/^[A-Z][A-Z_0-9]{2,80}$/.test(error.message) ? error.message : 'CONFIG_INVALID');
+      }
+    }
     ensure(args.length===4 && dir && !/^[\\/]{2}/.test(dir));
     if (command==='config' && verb==='preview') {
       let plan;

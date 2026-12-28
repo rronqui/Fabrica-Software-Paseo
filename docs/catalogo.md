@@ -6,6 +6,10 @@ Uma **capacidade** descreve o que a Fábrica precisa conseguir fazer. Uma **skil
 
 **Exemplo.** Para alterar a resposta de uma API, comece pelo alinhamento. Se consumidores puderem quebrar, use a análise de arquitetura e a rota completa. Um autor prepara o contrato e duas instâncias o examinam. Só então a implementação passa pelo teste, pela revisão do resultado e pela validação. A publicação segue a autorização de entrega.
 
+## Configuração no Paseo
+
+O [editor de projeto](configuracoes.md) integra o instalador, o motor e a CLI. Permite simular, revisar, confirmar e recuperar ajustes do projeto ativo no computador e no Android. O [roteiro de ensaio](configuracoes-ensaio.md) cobre instalação, acesso e interação entre dispositivos.
+
 ## Acompanhamento opcional no Paseo
 
 O [Monitor da Fábrica](monitor.md) reúne demandas do host autorizado, destaca decisões e bloqueios e permite rever uma entrega por geração. Na [coordenação externa](cli.md#registro-da-demanda), cada evento informa etapa, papel e resultado na mesma demanda. A consulta local funciona mesmo offline. A leitura não envia mensagens, inicia agentes ou consome créditos de modelo. Decisões e promoção continuam no fluxo da demanda. A adesão ocorre por host e o Android tem uma permissão local. A [validação nos dois clientes](monitor-ensaio.md) está pendente.

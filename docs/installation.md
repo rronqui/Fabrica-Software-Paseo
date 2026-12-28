@@ -43,6 +43,8 @@ Antes de atualizar ou desfazer uma instalação, identifique as demandas com map
 
 ## Manter uma cópia separada
 
+No terminal interativo, o instalador ativa automaticamente o editor `fabrica-config`. **Instale apenas uma distribuição de confiança.** O plugin executa código local com o acesso da conta do host. Confira a versão e a origem antes de prosseguir. O [Monitor](#decidir-sobre-o-monitor-no-host) é opcional. Recusá-lo mantém o editor.
+
 Na raiz da distribuição de origem, crie um destino vazio, dedicado e sem redirecionamentos. O destino precisa existir e ficar fora da árvore de origem, do alvo da demanda e do perfil pessoal. Use o exemplo abaixo apenas onde `../fabrica-local` ainda estiver livre. Execute uma linha por vez e interrompa se a anterior falhar.
 
 ```sh
@@ -57,6 +59,29 @@ Antes de instalar, registre a versão exibida pela origem e confira no [manifest
 
 Antes de atualizar um destino, use a origem da versão ainda instalada para medir a divergência. Preserve separadamente os arquivos locais, o manifesto e os backups de `.factory-install`. A atualização pode substituir arquivos gerenciados ainda distribuídos, guardando cópias de alterações locais nos caminhos de `backups` da saída. Para um arquivo retirado da distribuição, o instalador restaura o original salvo ou remove a cópia criada se o conteúdo ainda corresponder ao instalado. Se houver edição local nesse arquivo, ele mantém a edição. Depois da atualização, use a nova origem para conferir conteúdo e versão.
 
+## Configurar o editor no Paseo
+
+Use a CLI e o host locais do Paseo a partir de 0.23.0, conforme o [manifesto do editor](../plugins/fabrica-config/paseo-plugin.json). O Monitor mantém seu mínimo próprio. O editor e a CLI da Fábrica precisam usar o mesmo perfil do sistema. Confira o caminho das skills e use a CLI da cópia instalada. Um binário antigo executado diretamente pode ignorar políticas por projeto. Mantenha restrições críticas também nas fontes que esses leitores reconhecem.
+
+Quando o lançador do npm no Windows for um `.cmd` ou a CLI do Desktop tiver outra versão, defina `FABRICA_PASEO_CLI` no processo de instalação com o caminho absoluto até `node_modules/@getpaseo/cli/bin/paseo` de um pacote confiável. O instalador confere o nome e a entrada declarados em `package.json` e chama o arquivo diretamente com Node. O pacote `@getpaseo/cli` 0.23.0 requer Node 22.16.0 ou posterior. Se precisar escolher o diretório do host local, use `PASEO_HOME` com caminho absoluto.
+
+Em automação, use o comando abaixo para instalar ou atualizar a Fábrica no Paseo. O destino deve existir. A opção `--paseo` dispensa perguntas e não autoriza mudanças na chave global. Não a combine com `--check` nem com `--rollback`. Sem terminal e sem `--paseo`, a instalação antiga distribui apenas arquivos, sem consultar o host.
+
+```sh
+node install.mjs --dest "../fabrica-local" --paseo
+```
+
+Exija saída **0**, `ok: true` e `editor.status: "active"`. O JSON único em stdout mantém `ok` para os arquivos. As mensagens humanas vão para stderr. A saída **1** indica erro ou divergência de arquivos. Com saída **2**, preserve os arquivos e confira `editor.reason`. A integração ficou pendente. Após corrigir o impedimento, repita a instalação. Uma cópia já ativa e verificada não exige recarga.
+
+| O que conferir | Como prosseguir |
+|---|---|
+| `host`, `expectedVersion`, `version`, `expectedRevision`, `revision` | Confira host local e coincidência das versões e revisões. Se o registro individual divergir do inventário ou do recibo, verifique a origem no Paseo. O instalador preserva registros externos. |
+| `configuration` | Com `missing` ou `invalid`, confira `~/.config/fabrica/factory.json` e execute `node "../fabrica-local/bin/factory.mjs" config validate`. Só `valid` permite concluir a instalação. O instalador não cria o cadastro nem altera permissões. Projetos sem ajustes herdam o padrão pessoal. |
+| `enabled`, `running`, `globalChanged` | Se a chave estiver desligada, repita a instalação interativa sem `--paseo`. Confira os outros plugins que poderão executar código antes de digitar `ligar plugins`. Mudança no inventário exige nova decisão. Se o editor estiver desabilitado individualmente, só o reative no Paseo se quiser voltar a usá-lo. |
+| `client` | O instalador informa `unverified`. Abra **Configurar Fábrica neste projeto** na Central de Comandos ou no painel do workspace e confira a primeira leitura em cada cliente. No Android, confira **Configurações > Plugins > Permitir neste dispositivo**. Essa permissão depende do aparelho. |
+
+Se uma troca falhar, confira a versão observada e o recibo antes de tentar de novo. Em atualização de uma instalação gerida e íntegra, o instalador conserva o manifesto e os arquivos alterados do lote anterior. Em falha confirmada na troca, ele tenta restaurar o conjunto de arquivos antes de reativar o registro anterior. Com `PREVIOUS_RESTORED`, confira a cópia recuperada usando a distribuição anterior. A nova instalação ainda está pendente. Com `INCOMPATIBLE_ROLLBACK`, preserve as cópias e reinstale uma distribuição compatível. Desabilitar o editor não altera as políticas aplicadas pela CLI.
+
 ## Atualizar sem preparar estado legado
 
 Use o mesmo procedimento em um destino novo ou existente, sem criar, copiar, alterar ou apagar `.omp`. Se houver dados legados, deixe-os intactos. As demandas ficam em `.factory/runs/<id>/` no projeto. Não mova transações antigas. Preserve a área privada `.factory-install/` fora do controle de versão.
@@ -66,13 +91,14 @@ Use o mesmo procedimento em um destino novo ou existente, sem criar, copiar, alt
 | `.factory-install/manifest.json` | Manifesto v1 com os arquivos gerenciados e a situação da reversão. |
 | `.factory-install/backups/` | Originais e cópias por lote. |
 | `.factory-install/transactions/install-<id>` | Área de trabalho da operação. A conferência não precisa criá-la. |
+| `.factory-install/config/` | Cópias imutáveis do editor por revisão e recibo por host em `receipts/`. A cópia associa a CLI do destino ao perfil canônico e à versão do serviço. |
 | `.factory-install/monitor/` | Cópia por revisão e recibo por host em `receipts/`. Uma atualização dos arquivos pode deixar a revisão anterior em uso. |
 
 O instalador de hooks usa `.factory-install/transactions/` na raiz canônica do projeto para hooks internos. Para hooks externos já autorizados, a área fica no pai da pasta canônica de hooks. A opção `--allow-external-hooks` continua restrita aos destinos autorizados. Mantenha permissões comuns e resolva conflitos de caminho antes de repetir.
 
 ## Decidir sobre o Monitor no host
 
-Use a distribuição completa, com o leitor já gerado. Na instalação ou atualização interativa acima, confira o host local, a origem e a versão. A adesão ao [Monitor](monitor.md) é opcional e permite executar código local. Na automação sem terminal interativo, o instalador cuida só dos arquivos, sem perguntar nem chamar o Paseo.
+Use a distribuição completa, com o leitor já gerado. Na instalação ou atualização interativa acima, confira o host local, a origem e a versão. A adesão ao [Monitor](monitor.md) é opcional e permite executar código local. Na automação, o instalador não ativa o Monitor.
 
 1. Para a primeira adesão individual, digite `instalar` somente se concordar. Enter recusa. Silêncio, cancelamento ou uma resposta genérica não autorizam a mudança.
 2. Se o suporte global estiver desligado, confira a quantidade e os nomes dos outros plugins que poderão iniciar. Para autorizar essa mudança separada, digite `ligar plugins`. Recusar mantém os arquivos instalados. A chave pode permanecer ligada após falha ou reversão. Uma mudança no inventário exige nova decisão e uma troca de host encerra a integração.
@@ -116,6 +142,10 @@ Use a mesma distribuição de origem. O comando abaixo corresponde ao destino de
 ```sh
 node install.mjs --dest "../fabrica-local" --rollback
 ```
+
+Em instalação gerida, a reversão do editor exige que o vínculo ainda pertença à Fábrica. Se for preciso mudar o host, digite `reverter` no terminal após conferir a operação. Sem autorização, o instalador preserva os arquivos e devolve 2. A primeira instalação permite retirar o registro criado. Para repor um registro anterior, o instalador recupera o lote de arquivos correspondente. Confira `editor.filesRestored`, `editor.filesRemoved` e a versão da CLI. Só a restauração dos mesmos módulos verificados comprova essa compatibilidade automaticamente.
+
+Se houver documentos pessoais ativos e a reversão retirar o motor compatível, a operação fica bloqueada, inclusive nas cópias instaladas só como arquivos. Para voltar, reinstale uma distribuição compatível ou revise e confirme a retirada de cada personalização pela [CLI](cli.md). Restaurar valores herdados não retira um documento ativo. Preserve os arquivos de recuperação e a área de recibos.
 
 Antes da reversão de arquivos, o terminal pode oferecer `reverter` para desfazer o registro gerenciado do Monitor. Sem essa autorização separada, registro e cópias permanecem e a reversão dos arquivos continua. A chave global não é desligada automaticamente.
 

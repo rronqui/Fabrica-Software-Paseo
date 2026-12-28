@@ -10,6 +10,10 @@ A Fábrica coordena agentes de código no Paseo. Você define o pedido, os arqui
 
 [Experimente agora](#primeira-demanda) · [Instalação](#instalação) · [Como funciona](#como-funciona) · [Guias](#documentação)
 
+## Configurar um projeto no Paseo
+
+Abra **Configurar Fábrica neste projeto** no computador ou Android. Confira o projeto e os valores herdados, edite e revise o impacto antes de aplicar. A [configuração por projeto](docs/configuracoes.md) requer Paseo 0.23.0 ou superior. O instalador prepara o editor no modo interativo e com `--paseo` em automação.
+
 ## Instalação
 
 1. Use Node.js `^20.19.0`, `^22.12.0` ou `>=24.0.0`.

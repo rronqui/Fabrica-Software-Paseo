@@ -1,0 +1,126 @@
+import { View } from 'react-native'
+import { Box, Button, Copy, Sheet, row } from './ui'
+import {
+  changes, field, format, origin, paths, reset, risks, section, sections, title, value, type Patch, type Snapshot,
+} from './model'
+import { diagnostic, type Project } from './useProject'
+
+function effect(path: string) {
+  if (path === 'autonomy') return 'Uma redução vale no próximo controle. Aumentos respeitam a autorização da abertura.'
+  if (path === 'parallelism.workspace') return 'Uma troca de ambiente pode impedir o próximo envio.'
+  if (/restrictions|profiles.*strategy/.test(path)) return 'Alterar a elegibilidade ou reduzir limites pode bloquear o próximo controle.'
+  if (/prefer|aliases|fixed|Target/.test(path)) return 'Novas escolhas na próxima abertura. As concessões continuam sujeitas a verificação.'
+  return 'Vale na próxima abertura. Demandas em curso mantêm o agendamento e a faixa originais.'
+}
+export function Differences({ saved, after, before = saved.patch, edit, compare, go }: {
+  saved: Snapshot, before?: Patch, after: Patch, edit?: (draft: Patch) => void, compare?: boolean, go?: (path: string) => void,
+}) {
+  const items = compare ? paths(after) : changes(before, after)
+  if (compare && saved.legacyPrefer && after.prefer === undefined) items.push('prefer')
+  return <>
+    {!items.length && <Copy kind="muted">{compare ? 'Todos os ajustes seguem o padrão pessoal.' : 'Nenhuma alteração.'}</Copy>}
+    {items.map(path => {
+      const left = compare ? field(saved.base, path) : value(saved, before, path)
+      const right = value(saved, after, path)
+      const limits = path.includes('restrictions.') ? path.split('.').at(-1)! : path === 'parallelism.default' ? 'capacity' : ''
+      const bound = limits ? field(saved.rootRestrictions, limits) ?? field(saved.base.restrictions, limits) : undefined
+      return <Box key={path} tone={path === 'autonomy' ? 'statusWarning' : undefined}>
+        <Copy kind="label">{sections[section(path)]}</Copy>
+        <Copy kind="bold">{title(path)}</Copy>
+        <Copy>{format(left)} → {format(right)}</Copy>
+        <Copy kind="muted">{compare ? 'Padrão pessoal' : origin(saved, before, path)} → {origin(saved, after, path)}</Copy>
+        {bound !== undefined && <Copy>Limite obrigatório · {format(bound)}</Copy>}
+        <Copy kind="muted">{effect(path)}</Copy>
+        {edit && <View style={row}>
+          <Button plain text="Usar padrão" name={'Usar padrão em ' + title(path)}
+            onPress={() => edit(reset(saved, after, path))} />
+          {go && <Button plain text="Editar" name={'Editar ' + title(path)} onPress={() => go(path)} />}
+        </View>}
+      </Box>
+    })}
+  </>
+}
+
+const warnings: Record<string, string> = {
+  PROJECT_MOVED: 'Mesma pasta em novo local. O vínculo manterá as restrições e as escolhas deste projeto.',
+  PROJECT_RESET: 'O documento anterior ficará separado. Esta pasta usará o padrão pessoal.',
+  PROJECT_REVIEW_REQUIRED: 'Ampliação suspensa porque a origem mudou. Revise as autorizações.',
+  PROJECT_PREFERENCE_UNAVAILABLE: 'Uma preferência ficou indisponível. Confira os destinos por atividade.',
+  PROJECT_CAPACITY_LIMITED: 'O pedido salvo supera o novo teto. O motor usa a capacidade permitida.',
+  WORKTREE_BASE_MISMATCH: 'A raiz não oferece a worktree necessária. Confira o Git ou escolha pasta compartilhada.',
+  PROJECT_FIXED_PREFERENCE_CONFLICT_LOW: 'Baixo risco fixo rejeita planos com preferência própria.',
+  PROJECT_FIXED_PREFERENCE_CONFLICT_HIGH: 'Alto risco fixo rejeita planos com preferência própria.',
+}
+export function Warnings({ snapshot }: { snapshot: Snapshot }) {
+  return <>
+    {snapshot.warnings.map(code => <Box key={code} tone="statusWarning"><Copy live>{warnings[code] ?? code}</Copy></Box>)}
+    {snapshot.impacts.map(run => <Box key={run.runId} tone={run.veto ? 'statusWarning' : undefined}>
+      <Copy kind="bold">{run.runId} · {run.route}</Copy>
+      <Copy>{run.veto ? 'Bloqueio no próximo controle · ' + title(run.reason ?? 'Política incompatível') :
+        run.route !== 'v3' ? 'Demanda legada. Ajustes novos podem ficar sem efeito.' :
+          'Sem bloqueio previsto' + (run.autonomy ? ' · ' + format(run.autonomy) : '')}</Copy>
+    </Box>)}
+  </>
+}
+export function Pending({ project }: { project: Project }) {
+  const { pending, check, busy, offline, error } = project
+  if (!pending) return null
+  return <Box tone="statusWarning">
+    <Copy live>{busy ? 'Aguardando resposta do host…' : 'Confirmação incerta. Consulte o comprovante antes de seguir.'}</Copy>
+    <Copy kind="muted">{pending}</Copy>
+    {!busy && <Button text="Consultar operação" onPress={check} />}
+    {error && !offline && <Copy>{diagnostic(error)}</Copy>}
+  </Box>
+}
+export function Confirmation({ project }: { project: Project }) {
+  const { recovery, snapshot: saved, review, conflict, draft, busy, pending, offline, cancel, confirm } = project
+  if (pending && !busy) return null
+  if (recovery) {
+    const detach = recovery.kind === 'detach'
+    return <Sheet title={detach ? 'Retirar documento' : 'Recuperar vínculo'} close={cancel}>
+      <Copy kind="heading">{recovery.project}</Copy>
+      <Copy>Identidade anterior · {recovery.previous}</Copy>
+      <Copy>{detach ? 'O projeto volta a usar o cadastro pessoal, inclusive a preferência legada. As exceções saem da política ativa.' :
+        'Revise a identidade da pasta. Uma substituição começa com o padrão, sem receber aumentos anteriores.'}</Copy>
+      {recovery.warnings.map(warning => <Copy key={warning}>{warnings[warning] ?? warning}</Copy>)}
+      <Button text="Cancelar" onPress={cancel} disabled={busy} />
+      <Button primary text={detach ? 'Confirmar retirada' : 'Confirmar vínculo'} onPress={confirm}
+        disabled={busy || offline} />
+    </Sheet>
+  }
+  if (!saved) return null
+  if (conflict) return <Box tone="statusWarning">
+    <Copy kind="heading" live>Conflito de edição</Copy>
+    <Copy>O projeto mudou em outro dispositivo ou o padrão pessoal foi atualizado.</Copy>
+    <Copy kind="bold">Mudanças externas</Copy>
+    <Differences saved={saved} after={conflict.patch} />
+    {changes(saved.base, conflict.base).map(path => <Copy key={path}>{title(path)} · {format(field(saved.base, path))}
+      {' → '}{format(field(conflict.base, path))}</Copy>)}
+    <Copy kind="bold">Suas propostas sobre a versão atual</Copy>
+    {changes(saved.patch, draft).map(path =>
+      <Copy key={path}>{title(path)} · {format(value(conflict, conflict.patch, path))} → {format(value(conflict, draft, path))}</Copy>)}
+    <Button text="Usar versão atual" onPress={() => project.resolve(false)} />
+    <Button text="Reaplicar minhas alterações" primary onPress={() => project.resolve(true)} />
+  </Box>
+  if (!review) return null
+  return <Sheet title="Revisar alterações" close={cancel}>
+    <Copy kind="heading">{saved.project} · {saved.host}</Copy>
+    <Copy>Somente neste projeto e nas worktrees vinculadas. Nenhum trabalho será enviado ao aplicar.</Copy>
+    {review.expansions.map(path => <Box key={path} tone="statusWarning">
+      <Copy kind="bold">Ampliação · {title(path)}</Copy>
+      <Copy>Herdado · {format(field(saved.base, path))}</Copy>
+      <Copy>Proposto · {format(field(review.config, path))}</Copy>
+    </Box>)}
+    {!!changes(saved.patch, draft).length && <Differences saved={saved} after={draft} />}
+    <Copy kind="heading">Próximas demandas</Copy>
+    {(['low', 'high'] as const).map(key => {
+      const risk = review.risks[key]
+      return <Copy key={key}>{risks[key]} · {risk.error ?? (risk.initialCapacity + ' vagas iniciais de ' + risk.ceiling)}</Copy>
+    })}
+    <Copy kind="heading">Demandas abertas</Copy>
+    {!review.impacts.length && <Copy kind="muted">Nenhuma demanda aberta identificada pelo motor.</Copy>}
+    <Warnings snapshot={review} />
+    <Button text="Voltar e editar" onPress={cancel} disabled={busy} />
+    <Button text={'Aplicar ao projeto ' + saved.project} primary disabled={busy || offline || !review.previewId} onPress={confirm} />
+  </Sheet>
+}

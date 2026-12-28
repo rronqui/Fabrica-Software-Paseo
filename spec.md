@@ -12,6 +12,10 @@ Como responsável por uma demanda, quero escolher um ambiente de execução disp
 
 **Fora do escopo inicial** — novo servidor MCP, segundo orquestrador, banco de dados, fila distribuída, interface própria, adaptadores adicionais e seleção automática treinada por IA. Não se exige provar compatibilidade com todo modelo do catálogo, atestar o modelo físico quando o provedor não o expõe ou operar infraestrutura real para validar o núcleo.
 
+## Configuração por projeto
+
+O projeto herda o cadastro pessoal do host. O operador autorizado pode [simular e confirmar alterações](docs/configuracoes.md) pelo Paseo no computador e no Android. A primeira leitura posterior à confirmação deve refletir o resultado, sem modificar o padrão pessoal ou outro projeto. Uma revisão desatualizada exige nova conferência. O editor compartilha o motor da CLI e o instalador automatiza seu registro no host compatível.
+
 ## Limites da portabilidade
 
 - **Modelo.** Alterar modelo e esforço em tempo de execução sem editar a definição do papel. Nenhuma opção fixa de modelo ou provedor no papel.

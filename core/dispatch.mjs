@@ -7,6 +7,7 @@ import { validatePlan, canReserve, nextExecutionAttempt, advanceTaskAttempt } fr
 import { guardRoutingDispatch, isRouted, readRoutingCheckpoint } from './routing-config.mjs';
 import { routingError } from './routing-authority.mjs';
 import { dispatchRouted } from './routing-dispatch.mjs';
+import { checkLegacyProject } from './project-config.mjs';
 import { matchesExecutionSettings, reconcileRouted } from './routing-reconcile.mjs';
 
 const now = () => new Date().toISOString();
@@ -133,6 +134,8 @@ export async function dispatch(run,adapter,request,guard) {
   if (isRouted(plan)) return dispatchRouted(run,adapter,request,guard,initial,assignmentPrompt);
   const task=plan.tasks.find(t=>t.taskId===request.taskId);
   if (!task || !id(request.role)) throw Error('Unknown task or role');
+  const root=run.projectRoot??plan.root??task.cwd;
+  checkLegacyProject(root,'options');
   if (request.role.toLowerCase()==='host-operator') throw Error('Host operation requires a separate authorized environment');
   verifySliceBase(plan);
   const role=roleContext(plan,request);
@@ -140,6 +143,7 @@ export async function dispatch(run,adapter,request,guard) {
   const workspace=await adapter.workspace(task.cwd);
   const job=change(run,state=>{
     guardRoutingDispatch(state);
+    checkLegacyProject(root,'options');
     guard?.(state);
     verifySliceBase(state);
     return reserve(state,request,workspace,choice);
@@ -148,6 +152,7 @@ export async function dispatch(run,adapter,request,guard) {
   const prompt=assignmentPrompt(plan,job,role);
   let handle;
   try {
+    checkLegacyProject(root,'options');
     handle=await adapter.start({...choice,runId:job.runId,assignmentId:job.assignmentId,workspaceId:job.workspaceId,prompt});
   } catch (error) {
     change(run,state=>{

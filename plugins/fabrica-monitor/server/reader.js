@@ -8,6 +8,85 @@ var __esm = (fn, res, err) => function __init() {
   }
 };
 
+// tdd-orchestrator/lib/quality.mjs
+import path from "node:path";
+function canonical(file) {
+  if (!text(file) || file.includes("\\") || /[:\x00-\x1f\x7f]/.test(file) || path.posix.isAbsolute(file)) throw Error("invalid relative path");
+  if (file.split("/").some((p) => !p || p === "." || p === ".." || p !== p.trim() || p.endsWith("."))) throw Error("invalid path segment");
+  if (file.split("/").some((p) => p.toLowerCase() === ".git")) throw Error("Git internal path refused");
+  return file;
+}
+function validPath(file) {
+  try {
+    canonical(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+var text, documentationKeys, documentationFields, htmlBlockNames;
+var init_quality = __esm({
+  "tdd-orchestrator/lib/quality.mjs"() {
+    text = (v) => typeof v === "string" && v.trim().length > 0;
+    documentationKeys = ["catalog", "specification", "guide", "history"];
+    documentationFields = Object.fromEntries(documentationKeys.map((key) => [key, validPath]));
+    htmlBlockNames = new Set("address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul".split(" "));
+  }
+});
+
+// core/alignment.mjs
+function isTextList(value) {
+  return Array.isArray(value) && [...value].every(isText);
+}
+function align(input, previous) {
+  const { goal, criteria, risk, delivery, questions = [], decisions: decisions2 = [] } = input ?? {};
+  if (!isText(goal) || !isTextList(criteria) || criteria.length === 0) {
+    throw new TypeError("Alignment requires a goal and at least one acceptance criterion");
+  }
+  if (!["low", "high"].includes(risk) || !["local", "git"].includes(delivery)) {
+    throw new TypeError("Alignment requires a valid risk and delivery mode");
+  }
+  const previousQuestions = previous?.questions ?? [];
+  if (!isTextList(questions) || !isTextList(previousQuestions)) {
+    throw new TypeError("Alignment questions must be nonempty strings");
+  }
+  const previousDecisions = previous?.decisions ?? [];
+  if (!Array.isArray(decisions2) || !Array.isArray(previousDecisions)) {
+    throw new TypeError("Alignment decisions must be arrays");
+  }
+  const answers = /* @__PURE__ */ new Map();
+  for (const decision2 of [...previousDecisions, ...decisions2]) {
+    const { question, answer } = decision2 ?? {};
+    if (!isText(question) || !isText(answer)) {
+      throw new TypeError("Alignment decisions require a nonempty question and answer");
+    }
+    if (answers.has(question) && answers.get(question) !== answer) {
+      throw new Error(`Conflicting answers for alignment question: ${question}`);
+    }
+    answers.set(question, answer);
+  }
+  const pending = [.../* @__PURE__ */ new Set([...previousQuestions, ...questions])].filter((question) => !answers.has(question));
+  const analysis = input.requiresAnalysis ?? previous?.requiresAnalysis ?? false;
+  if (typeof analysis !== "boolean") throw Error("Invalid analysis flag");
+  return {
+    goal,
+    criteria: [...criteria],
+    risk,
+    delivery,
+    ...analysis ? { requiresAnalysis: true } : {},
+    route: risk === "low" && !analysis ? "short" : "full",
+    questions: pending,
+    decisions: [...answers].map(([question, answer]) => ({ question, answer })),
+    status: pending.length === 0 ? "READY" : "BLOCKED"
+  };
+}
+var isText;
+var init_alignment = __esm({
+  "core/alignment.mjs"() {
+    isText = (value) => typeof value === "string" && value.trim().length > 0;
+  }
+});
+
 // core/plan-diagnostics.mjs
 var init_plan_diagnostics = __esm({
   "core/plan-diagnostics.mjs"() {
@@ -71,10 +150,10 @@ var init_routing_policy = __esm({
 function requireValid(condition) {
   if (!condition) throw Error("Invalid routing data");
 }
-function fields(value, required, optional = {}) {
+function fields(value, required, optional2 = {}) {
   requireValid(record(value) && Object.keys(required).every((key) => Object.hasOwn(value, key)));
   for (const [key, item] of Object.entries(value)) {
-    const rules = Object.hasOwn(required, key) ? required : optional;
+    const rules = Object.hasOwn(required, key) ? required : optional2;
     requireValid(Object.hasOwn(rules, key) && rules[key](item));
   }
   return true;
@@ -161,142 +240,30 @@ var init_routing_authority = __esm({
   }
 });
 
-// core/execution-identity.mjs
-import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
-function executionKey({ adapter: adapter2, authority, executionId }) {
-  if (adapter2 !== "paseo" || !id(authority) || !nativeId(executionId)) return null;
-  return Buffer.from(JSON.stringify([adapter2, authority, executionId]), "utf8").toString("hex");
-}
-function keyAvailable(state, current, key) {
-  return Boolean(key) && !state.jobs.some((job) => job !== current && executionKey(job) === key);
-}
-function correlatedProof(state, job, identityJobs = state.jobs) {
-  const { runId, assignmentId: assignmentId2, correlation, hostId, workspaceId, cwd } = job;
-  const key = executionKey(job);
-  if (!routedJob(job) || runId !== state.runId || !nativeId(runId) || cwd !== state.root || !nativeId(cwd) || ![assignmentId2, correlation, hostId, workspaceId].every(id) || identityJobs.some((other) => other !== job && (other.assignmentId === assignmentId2 || other.correlation === correlation)) || !keyAvailable({ jobs: identityJobs }, job, key)) return null;
-  return { kind: "correlated-v1", key, runId, assignmentId: assignmentId2, correlation, hostId, workspaceId, cwd };
-}
-function hasExecutionProof(state, job, identityJobs = state.jobs) {
-  if (!routedJob(job)) return !Object.hasOwn(state, "routing");
-  if (state.routing?.version === 3 && (job.refuted || job.stale)) return false;
-  const matches2 = state.jobs.filter((current) => current.assignmentId === job.assignmentId);
-  if (matches2.length !== 1 || !isDeepStrictEqual2(matches2[0], job)) return false;
-  const [canonical2] = matches2;
-  const expected2 = correlatedProof(state, canonical2, identityJobs);
-  const proof = canonical2.executionProof;
-  return Boolean(expected2 && proof && !Object.hasOwn(proof, "invalidated") && Object.entries(expected2).every(([field, value]) => Object.hasOwn(proof, field) && proof[field] === value));
-}
-var nativeId, routedJob;
-var init_execution_identity = __esm({
-  "core/execution-identity.mjs"() {
-    init_routing_schema();
-    nativeId = (value) => typeof value === "string" && value.length > 0;
-    routedJob = (job) => job?.routingKey !== void 0;
-  }
-});
-
-// core/store.mjs
-import fs from "node:fs";
-import path3 from "node:path";
-import { hash as hash2 } from "node:crypto";
-import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
-
-// tdd-orchestrator/lib/quality.mjs
-import path from "node:path";
-var text = (v) => typeof v === "string" && v.trim().length > 0;
-function canonical(file) {
-  if (!text(file) || file.includes("\\") || /[:\x00-\x1f\x7f]/.test(file) || path.posix.isAbsolute(file)) throw Error("invalid relative path");
-  if (file.split("/").some((p) => !p || p === "." || p === ".." || p !== p.trim() || p.endsWith("."))) throw Error("invalid path segment");
-  if (file.split("/").some((p) => p.toLowerCase() === ".git")) throw Error("Git internal path refused");
-  return file;
-}
-var documentationKeys = ["catalog", "specification", "guide", "history"];
-var documentationFields = Object.fromEntries(documentationKeys.map((key) => [key, validPath]));
-function validPath(file) {
-  try {
-    canonical(file);
-    return true;
-  } catch {
-    return false;
-  }
-}
-var htmlBlockNames = new Set("address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul".split(" "));
-
-// core/factory-state.mjs
-import { isDeepStrictEqual as same3 } from "node:util";
-
-// core/alignment.mjs
-var isText = (value) => typeof value === "string" && value.trim().length > 0;
-function isTextList(value) {
-  return Array.isArray(value) && [...value].every(isText);
-}
-function align(input, previous) {
-  const { goal, criteria, risk, delivery, questions = [], decisions: decisions2 = [] } = input ?? {};
-  if (!isText(goal) || !isTextList(criteria) || criteria.length === 0) {
-    throw new TypeError("Alignment requires a goal and at least one acceptance criterion");
-  }
-  if (!["low", "high"].includes(risk) || !["local", "git"].includes(delivery)) {
-    throw new TypeError("Alignment requires a valid risk and delivery mode");
-  }
-  const previousQuestions = previous?.questions ?? [];
-  if (!isTextList(questions) || !isTextList(previousQuestions)) {
-    throw new TypeError("Alignment questions must be nonempty strings");
-  }
-  const previousDecisions = previous?.decisions ?? [];
-  if (!Array.isArray(decisions2) || !Array.isArray(previousDecisions)) {
-    throw new TypeError("Alignment decisions must be arrays");
-  }
-  const answers = /* @__PURE__ */ new Map();
-  for (const decision2 of [...previousDecisions, ...decisions2]) {
-    const { question, answer } = decision2 ?? {};
-    if (!isText(question) || !isText(answer)) {
-      throw new TypeError("Alignment decisions require a nonempty question and answer");
-    }
-    if (answers.has(question) && answers.get(question) !== answer) {
-      throw new Error(`Conflicting answers for alignment question: ${question}`);
-    }
-    answers.set(question, answer);
-  }
-  const pending = [.../* @__PURE__ */ new Set([...previousQuestions, ...questions])].filter((question) => !answers.has(question));
-  const analysis = input.requiresAnalysis ?? previous?.requiresAnalysis ?? false;
-  if (typeof analysis !== "boolean") throw Error("Invalid analysis flag");
-  return {
-    goal,
-    criteria: [...criteria],
-    risk,
-    delivery,
-    ...analysis ? { requiresAnalysis: true } : {},
-    route: risk === "low" && !analysis ? "short" : "full",
-    questions: pending,
-    decisions: [...answers].map(([question, answer]) => ({ question, answer })),
-    status: pending.length === 0 ? "READY" : "BLOCKED"
-  };
-}
-
-// core/factory-state.mjs
-init_routing_schema();
-
 // core/routing-stage.mjs
-init_routing_policy();
-init_routing_authority();
-var stages = {
-  draft: ["draft", "SDD", "spec-kit-author"],
-  requirements: ["requirements", "SDD", "requirements-reader"],
-  architecture: ["architecture", "SDD", "architect"],
-  RED: ["slice", "RED", "test-author"],
-  GREEN: ["slice", "GREEN", "backend-developer"],
-  "review-technical": ["Review-technical", "REVIEW", "deep-reviewer", "technical"],
-  "review-requirements": ["Review-requirements", "REVIEW", "deep-reviewer", "requirements"],
-  validate: ["Validate", "VALIDATE", "validator"]
-};
 function baseAssignment(key) {
   if (key === "RED" || key === "GREEN") return "Slice" + key;
   if (Object.hasOwn(stages, key)) return stages[key][0];
 }
+var stages;
+var init_routing_stage = __esm({
+  "core/routing-stage.mjs"() {
+    init_routing_policy();
+    init_routing_authority();
+    stages = {
+      draft: ["draft", "SDD", "spec-kit-author"],
+      requirements: ["requirements", "SDD", "requirements-reader"],
+      architecture: ["architecture", "SDD", "architect"],
+      RED: ["slice", "RED", "test-author"],
+      GREEN: ["slice", "GREEN", "backend-developer"],
+      "review-technical": ["Review-technical", "REVIEW", "deep-reviewer", "technical"],
+      "review-requirements": ["Review-requirements", "REVIEW", "deep-reviewer", "requirements"],
+      validate: ["Validate", "VALIDATE", "validator"]
+    };
+  }
+});
 
 // core/routing-decision.mjs
-init_routing_policy();
-init_routing_schema();
 import { isDeepStrictEqual } from "node:util";
 function routingInput(state, key, dataClass) {
   return {
@@ -328,23 +295,13 @@ function routingCandidates({ snapshot, request, risk, scope, boundTarget }) {
     candidates: targets.filter((_, index) => considered[index].reason === null)
   };
 }
-var sameBasis = (price, basis) => price && basis && price.unit === basis.unit && price.currency === basis.currency;
 function costRejection(target2, { maxCost, costBasis: costBasis2 }) {
   if (maxCost === void 0) return null;
   if (!sameBasis(target2.cost, costBasis2) || !Number.isFinite(target2.cost.amount) || target2.cost.amount < 0) return "COST_UNPROVEN";
   return target2.cost.amount > maxCost ? "COST_EXCEEDED" : null;
 }
-var providerFailures = /* @__PURE__ */ new Set(["PROVIDER_ABSENT", "PROVIDER_UNAVAILABLE", "CATALOG_ERROR"]);
-var unavailable = /* @__PURE__ */ new Set([
-  ...providerFailures,
-  "CATALOG_AMBIGUOUS",
-  "MODEL_ABSENT",
-  "EFFORT_UNANNOUNCED",
-  "MODE_INCOMPATIBLE"
-]);
-var rankedReasons = /* @__PURE__ */ new Set(["SELECTED", "RANKED_LOWER", "PREFERENCE_FILTERED"]);
-function ownFields(value, keys) {
-  return value && typeof value === "object" && !Array.isArray(value) && Reflect.ownKeys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+function ownFields(value, keys2) {
+  return value && typeof value === "object" && !Array.isArray(value) && Reflect.ownKeys(value).length === keys2.length && keys2.every((key) => Object.hasOwn(value, key));
 }
 function recordFact(facts2, key, value) {
   if (facts2.has(key)) return facts2.get(key) === value;
@@ -470,19 +427,65 @@ function rankCandidates(candidates, rank) {
   }
   return { selected: group[0].id, reason };
 }
+var sameBasis, providerFailures, unavailable, rankedReasons;
+var init_routing_decision = __esm({
+  "core/routing-decision.mjs"() {
+    init_routing_policy();
+    init_routing_schema();
+    sameBasis = (price, basis) => price && basis && price.unit === basis.unit && price.currency === basis.currency;
+    providerFailures = /* @__PURE__ */ new Set(["PROVIDER_ABSENT", "PROVIDER_UNAVAILABLE", "CATALOG_ERROR"]);
+    unavailable = /* @__PURE__ */ new Set([
+      ...providerFailures,
+      "CATALOG_AMBIGUOUS",
+      "MODEL_ABSENT",
+      "EFFORT_UNANNOUNCED",
+      "MODE_INCOMPATIBLE"
+    ]);
+    rankedReasons = /* @__PURE__ */ new Set(["SELECTED", "RANKED_LOWER", "PREFERENCE_FILTERED"]);
+  }
+});
 
-// core/factory-state.mjs
-import path2 from "node:path";
+// core/execution-identity.mjs
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+function executionKey({ adapter: adapter2, authority, executionId }) {
+  if (adapter2 !== "paseo" || !id(authority) || !nativeId(executionId)) return null;
+  return Buffer.from(JSON.stringify([adapter2, authority, executionId]), "utf8").toString("hex");
+}
+function keyAvailable(state, current, key) {
+  return Boolean(key) && !state.jobs.some((job) => job !== current && executionKey(job) === key);
+}
+function correlatedProof(state, job, identityJobs = state.jobs) {
+  const { runId, assignmentId: assignmentId2, correlation, hostId, workspaceId, cwd } = job;
+  const key = executionKey(job);
+  if (!routedJob(job) || runId !== state.runId || !nativeId(runId) || cwd !== state.root || !nativeId(cwd) || ![assignmentId2, correlation, hostId, workspaceId].every(id) || identityJobs.some((other) => other !== job && (other.assignmentId === assignmentId2 || other.correlation === correlation)) || !keyAvailable({ jobs: identityJobs }, job, key)) return null;
+  return { kind: "correlated-v1", key, runId, assignmentId: assignmentId2, correlation, hostId, workspaceId, cwd };
+}
+function hasExecutionProof(state, job, identityJobs = state.jobs) {
+  if (!routedJob(job)) return !Object.hasOwn(state, "routing");
+  if (state.routing?.version === 3 && (job.refuted || job.stale)) return false;
+  const matches2 = state.jobs.filter((current) => current.assignmentId === job.assignmentId);
+  if (matches2.length !== 1 || !isDeepStrictEqual2(matches2[0], job)) return false;
+  const [canonical2] = matches2;
+  const expected2 = correlatedProof(state, canonical2, identityJobs);
+  const proof = canonical2.executionProof;
+  return Boolean(expected2 && proof && !Object.hasOwn(proof, "invalidated") && Object.entries(expected2).every(([field, value]) => Object.hasOwn(proof, field) && proof[field] === value));
+}
+var nativeId, routedJob;
+var init_execution_identity = __esm({
+  "core/execution-identity.mjs"() {
+    init_routing_schema();
+    nativeId = (value) => typeof value === "string" && value.length > 0;
+    routedJob = (job) => job?.routingKey !== void 0;
+  }
+});
 
-// core/routing-chain.mjs
-init_execution_identity();
-init_routing_authority();
+// core/selection.mjs
+var init_selection = __esm({
+  "core/selection.mjs"() {
+  }
+});
 
 // core/scheduler.mjs
-var attemptLimit = 3;
-var fold = (value) => value.toLowerCase();
-var identifier = (value) => typeof value === "string" && value.length > 0 && value === value.trim() && !/[\x00-\x1f\x7f]/.test(value);
-var uniqueIdentifiers = (values) => Array.isArray(values) && Array.from(values).every(identifier) && new Set(values.map(fold)).size === values.length;
 function checkAttempt(attempt) {
   if (!Number.isSafeInteger(attempt) || attempt < 0 || attempt > attemptLimit) throw Error("invalid attempt counter");
 }
@@ -498,109 +501,103 @@ function advanceTaskAttempt({ attempt = 0, reentryIds = [] }, { type, reentryId 
   }
   return { attempt, reentryIds: [...reentryIds], blocked: attempt === attemptLimit };
 }
-
-// core/dispatch.mjs
-init_routing_authority();
-
-// core/routing-dispatch.mjs
-init_execution_identity();
-init_routing_authority();
+var attemptLimit, fold, identifier, uniqueIdentifiers;
+var init_scheduler = __esm({
+  "core/scheduler.mjs"() {
+    attemptLimit = 3;
+    fold = (value) => value.toLowerCase();
+    identifier = (value) => typeof value === "string" && value.length > 0 && value === value.trim() && !/[\x00-\x1f\x7f]/.test(value);
+    uniqueIdentifiers = (values) => Array.isArray(values) && Array.from(values).every(identifier) && new Set(values.map(fold)).size === values.length;
+  }
+});
 
 // core/routing-attempt.mjs
-init_routing_authority();
+var init_routing_attempt = __esm({
+  "core/routing-attempt.mjs"() {
+    init_routing_authority();
+    init_routing_stage();
+  }
+});
 
 // core/routing-catalog.mjs
-init_routing_schema();
+var init_routing_catalog = __esm({
+  "core/routing-catalog.mjs"() {
+    init_routing_schema();
+  }
+});
 
-// core/routing-dispatch.mjs
-init_routing_schema();
+// core/proof.mjs
+var init_proof = __esm({
+  "core/proof.mjs"() {
+    init_store();
+  }
+});
 
 // adapters/registry.mjs
-init_routing_authority();
-
-// core/slice.mjs
-init_routing_schema();
+var init_registry = __esm({
+  "adapters/registry.mjs"() {
+    init_routing_authority();
+  }
+});
 
 // core/routing-reentry.mjs
-init_routing_authority();
-
-// core/slice.mjs
-init_execution_identity();
-init_routing_authority();
+var init_routing_reentry = __esm({
+  "core/routing-reentry.mjs"() {
+    init_routing_authority();
+    init_routing_attempt();
+    init_routing_dispatch();
+  }
+});
 
 // core/factory-config.mjs
-init_routing_policy();
-init_routing_schema();
 import { createHash } from "node:crypto";
-var sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
-var digest = (value) => sha(canonicalJson(value));
-var autonomyModes = Object.freeze(["manual", "advance", "recover"]);
-var text3 = (v) => typeof v === "string" && !!v.trim();
-var decision = (v) => fields(v, { question: text3, answer: text3 });
-var decisionKey = ({ question, answer }) => JSON.stringify([question, answer]);
-var decisions = list(decision, true, decisionKey);
-var decisionHistory = (rows) => Array.isArray(rows) && rows.every(decision) && new Set(rows.map(decisionKey)).size === rows.length;
 function ensure(condition, code = "ROUTING_REQUEST_INVALID") {
   if (!condition) throw Error(code);
 }
+var sha, digest, autonomyModes, text3, decision, decisionKey, decisions, decisionHistory;
+var init_factory_config = __esm({
+  "core/factory-config.mjs"() {
+    init_routing_policy();
+    init_routing_schema();
+    init_routing_config();
+    sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+    digest = (value) => sha(canonicalJson(value));
+    autonomyModes = Object.freeze(["manual", "advance", "recover"]);
+    text3 = (v) => typeof v === "string" && !!v.trim();
+    decision = (v) => fields(v, { question: text3, answer: text3 });
+    decisionKey = ({ question, answer }) => JSON.stringify([question, answer]);
+    decisions = list(decision, true, decisionKey);
+    decisionHistory = (rows) => Array.isArray(rows) && rows.every(decision) && new Set(rows.map(decisionKey)).size === rows.length;
+  }
+});
 
 // core/routing-transition.mjs
-init_execution_identity();
-init_routing_authority();
-
-// core/factory-journal.mjs
-init_routing_authority();
-init_routing_schema();
+var init_routing_transition = __esm({
+  "core/routing-transition.mjs"() {
+    init_execution_identity();
+    init_routing_authority();
+  }
+});
 
 // core/factory-scheduler.mjs
-var active = (job) => ["intent", "unknown", "active"].includes(job.state);
-var last = (state, key, id2 = "global") => state.jobs.findLast((j) => j.routingKey === key && j.sliceId === id2);
-var instance = (key, id2) => JSON.stringify([key, id2]);
+var active, last, instance;
+var init_factory_scheduler = __esm({
+  "core/factory-scheduler.mjs"() {
+    active = (job) => ["intent", "unknown", "active"].includes(job.state);
+    last = (state, key, id2 = "global") => state.jobs.findLast((j) => j.routingKey === key && j.sliceId === id2);
+    instance = (key, id2) => JSON.stringify([key, id2]);
+  }
+});
+
+// core/factory-optimization.mjs
+var init_factory_optimization = __esm({
+  "core/factory-optimization.mjs"() {
+    init_factory_scheduler();
+    init_store();
+  }
+});
 
 // deep-review/lib/protocol.mjs
-var REVIEW_MODES = Object.freeze([
-  "PR",
-  "BRANCH_BASE",
-  "COMMIT",
-  "CUSTOM",
-  "UNCOMMITTED"
-]);
-var REVIEWER_AGENTS = Object.freeze(["deep-reviewer", "peer-reviewer"]);
-var PROTOCOL_MODES = Object.freeze([
-  "DEEP_REVIEW",
-  "DEEP_REVIEW_FALLBACK",
-  "TDD_PEER_REVIEW"
-]);
-var REMOTE_PATCH_KINDS = Object.freeze(["gh-pr-diff", "pr-uri"]);
-var LOCAL_CONTEXT_KEYS = Object.freeze({
-  BRANCH_BASE: /* @__PURE__ */ new Set([
-    "mode",
-    "revision",
-    "base_ref",
-    "head_ref",
-    "base_revision",
-    "head_revision",
-    "diff"
-  ]),
-  COMMIT: /* @__PURE__ */ new Set(["mode", "revision", "commit_ref", "commit_revision", "diff"]),
-  CUSTOM: /* @__PURE__ */ new Set(["mode", "revision", "instructions", "files", "diff", "restrictions", "excluded"]),
-  UNCOMMITTED: /* @__PURE__ */ new Set(["mode", "revision", "staged", "unstaged", "untracked"])
-});
-var FINDING_KEYS = /* @__PURE__ */ new Set([
-  "title",
-  "body",
-  "priority",
-  "confidence",
-  "file_path",
-  "line_start",
-  "line_end"
-]);
-var PRIORITIES = Object.freeze(["P0", "P1", "P2", "P3"]);
-var LOCAL_REVIEW_MODES = new Set(REVIEW_MODES.filter((mode) => mode !== "PR"));
-var REVIEWER_PRIORITY = Object.freeze([
-  Object.freeze({ agent: "deep-reviewer", protocol_mode: "DEEP_REVIEW" }),
-  Object.freeze({ agent: "peer-reviewer", protocol_mode: "DEEP_REVIEW_FALLBACK" })
-]);
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -834,32 +831,81 @@ function aggregateInstances(results, expectedRevision, assignments2, validate, m
     fallback_agent: [...modes][0] === "DEEP_REVIEW_FALLBACK" ? "peer-reviewer" : ""
   });
 }
+var REVIEW_MODES, REVIEWER_AGENTS, PROTOCOL_MODES, REMOTE_PATCH_KINDS, LOCAL_CONTEXT_KEYS, FINDING_KEYS, PRIORITIES, LOCAL_REVIEW_MODES, REVIEWER_PRIORITY;
+var init_protocol = __esm({
+  "deep-review/lib/protocol.mjs"() {
+    REVIEW_MODES = Object.freeze([
+      "PR",
+      "BRANCH_BASE",
+      "COMMIT",
+      "CUSTOM",
+      "UNCOMMITTED"
+    ]);
+    REVIEWER_AGENTS = Object.freeze(["deep-reviewer", "peer-reviewer"]);
+    PROTOCOL_MODES = Object.freeze([
+      "DEEP_REVIEW",
+      "DEEP_REVIEW_FALLBACK",
+      "TDD_PEER_REVIEW"
+    ]);
+    REMOTE_PATCH_KINDS = Object.freeze(["gh-pr-diff", "pr-uri"]);
+    LOCAL_CONTEXT_KEYS = Object.freeze({
+      BRANCH_BASE: /* @__PURE__ */ new Set([
+        "mode",
+        "revision",
+        "base_ref",
+        "head_ref",
+        "base_revision",
+        "head_revision",
+        "diff"
+      ]),
+      COMMIT: /* @__PURE__ */ new Set(["mode", "revision", "commit_ref", "commit_revision", "diff"]),
+      CUSTOM: /* @__PURE__ */ new Set(["mode", "revision", "instructions", "files", "diff", "restrictions", "excluded"]),
+      UNCOMMITTED: /* @__PURE__ */ new Set(["mode", "revision", "staged", "unstaged", "untracked"])
+    });
+    FINDING_KEYS = /* @__PURE__ */ new Set([
+      "title",
+      "body",
+      "priority",
+      "confidence",
+      "file_path",
+      "line_start",
+      "line_end"
+    ]);
+    PRIORITIES = Object.freeze(["P0", "P1", "P2", "P3"]);
+    LOCAL_REVIEW_MODES = new Set(REVIEW_MODES.filter((mode) => mode !== "PR"));
+    REVIEWER_PRIORITY = Object.freeze([
+      Object.freeze({ agent: "deep-reviewer", protocol_mode: "DEEP_REVIEW" }),
+      Object.freeze({ agent: "peer-reviewer", protocol_mode: "DEEP_REVIEW_FALLBACK" })
+    ]);
+  }
+});
 
 // tdd-orchestrator/lib/state.mjs
-var GATES = [
-  "tests",
-  "traceability",
-  "spec_kit",
-  "coverage",
-  "lint",
-  "type_check",
-  "build",
-  "security",
-  "contract",
-  "git_sanity"
-];
-var GATE_ORIGINS = /* @__PURE__ */ new Set(["", "TESTE", "CODIGO", "TOOLING", "REFACTOR", "SPEC-CONTRATO"]);
-var FEATURE_NAME_PATTERN = "specs\\d{3}-[a-z0-9]+(?:-[a-z0-9]+)*";
-var SPEC_PATH_RE = new RegExp(`^\\.\\/specs\\/${FEATURE_NAME_PATTERN}\\/spec\\.md$`);
-var PLAN_PATH_RE = new RegExp(`^\\.\\/specs\\/${FEATURE_NAME_PATTERN}\\/plan\\.md$`);
-var TASKS_PATH_RE = new RegExp(`^\\.\\/specs\\/${FEATURE_NAME_PATTERN}\\/tasks\\.md$`);
-var AC_SOURCE_RE = new RegExp(`^\\.\\/specs\\/${FEATURE_NAME_PATTERN}\\/spec\\.md#\\S+$`);
+var GATES, GATE_ORIGINS, FEATURE_NAME_PATTERN, SPEC_PATH_RE, PLAN_PATH_RE, TASKS_PATH_RE, AC_SOURCE_RE;
+var init_state = __esm({
+  "tdd-orchestrator/lib/state.mjs"() {
+    GATES = [
+      "tests",
+      "traceability",
+      "spec_kit",
+      "coverage",
+      "lint",
+      "type_check",
+      "build",
+      "security",
+      "contract",
+      "git_sanity"
+    ];
+    GATE_ORIGINS = /* @__PURE__ */ new Set(["", "TESTE", "CODIGO", "TOOLING", "REFACTOR", "SPEC-CONTRATO"]);
+    FEATURE_NAME_PATTERN = "specs\\d{3}-[a-z0-9]+(?:-[a-z0-9]+)*";
+    SPEC_PATH_RE = new RegExp(`^\\.\\/specs\\/${FEATURE_NAME_PATTERN}\\/spec\\.md$`);
+    PLAN_PATH_RE = new RegExp(`^\\.\\/specs\\/${FEATURE_NAME_PATTERN}\\/plan\\.md$`);
+    TASKS_PATH_RE = new RegExp(`^\\.\\/specs\\/${FEATURE_NAME_PATTERN}\\/tasks\\.md$`);
+    AC_SOURCE_RE = new RegExp(`^\\.\\/specs\\/${FEATURE_NAME_PATTERN}\\/spec\\.md#\\S+$`);
+  }
+});
 
 // core/validation.mjs
-var gateNames = Object.freeze([...GATES]);
-var requiredPass = /* @__PURE__ */ new Set(["tests", "traceability", "spec_kit", "security", "contract"]);
-var validStatuses = /* @__PURE__ */ new Set(["PASS", "NA", "FAIL"]);
-var bareNa = /^(?:n\s*\/?\s*a|not applicable|n[aã]o se aplica)[.! ]*$/i;
 function readGates(result) {
   const parts = result.evidence.split(/\r?\nGates: /);
   if (parts.length === 1) {
@@ -898,19 +944,19 @@ function checkGates(gates) {
   }
   return approved;
 }
+var gateNames, requiredPass, validStatuses, bareNa;
+var init_validation = __esm({
+  "core/validation.mjs"() {
+    init_state();
+    gateNames = Object.freeze([...GATES]);
+    requiredPass = /* @__PURE__ */ new Set(["tests", "traceability", "spec_kit", "security", "contract"]);
+    validStatuses = /* @__PURE__ */ new Set(["PASS", "NA", "FAIL"]);
+    bareNa = /^(?:n\s*\/?\s*a|not applicable|n[aã]o se aplica)[.! ]*$/i;
+  }
+});
 
 // core/factory-proof.mjs
-init_routing_schema();
 import { isDeepStrictEqual as same } from "node:util";
-var reviews = ["review-technical", "review-requirements"];
-var globalProofs = [...reviews, "validate"];
-var rejectionErrors = Object.freeze({
-  UNEXPECTED_CHANGE: "Unexpected change",
-  EXECUTION_FAILED: "Execution failed",
-  INVALID_SETTINGS: "Unexpected execution settings",
-  INVALID_RESPONSE: "Invalid response",
-  PROPOSAL_INVALID: "Invalid response"
-});
 function verifyResponse(state, j, r) {
   const base = { assignment: (v) => v === j.assignmentId, revision: (v) => v === j.revision, status: text3, evidence: text3 };
   if (j.phase === "REVIEW") {
@@ -951,18 +997,163 @@ function possibleDiagnostic(job) {
   const maximum = process.platform === "win32" ? 4294967295 : 255;
   return (exitCode === null || failureKind === "PROOF_FAILED" && Number.isSafeInteger(exitCode) && exitCode >= 0 && exitCode <= maximum) && same(job.diagnostic, diagnostic(job, failureKind, exitCode));
 }
+var reviews, globalProofs, rejectionErrors;
+var init_factory_proof = __esm({
+  "core/factory-proof.mjs"() {
+    init_factory_optimization();
+    init_protocol();
+    init_validation();
+    init_routing_schema();
+    init_factory_config();
+    init_factory_scheduler();
+    init_proof();
+    reviews = ["review-technical", "review-requirements"];
+    globalProofs = [...reviews, "validate"];
+    rejectionErrors = Object.freeze({
+      UNEXPECTED_CHANGE: "Unexpected change",
+      EXECUTION_FAILED: "Execution failed",
+      INVALID_SETTINGS: "Unexpected execution settings",
+      INVALID_RESPONSE: "Invalid response",
+      PROPOSAL_INVALID: "Invalid response"
+    });
+  }
+});
+
+// core/factory-journal.mjs
+var init_factory_journal = __esm({
+  "core/factory-journal.mjs"() {
+    init_routing_transition();
+    init_routing_absence();
+    init_routing_authority();
+    init_store();
+    init_routing_schema();
+    init_routing_config();
+    init_factory_config();
+    init_factory_state();
+    init_factory_scheduler();
+    init_factory_proof();
+  }
+});
 
 // core/references.mjs
-var decoder2 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-var locationKeys = ["startLine", "endLine", "kind", "subject"];
-var refKeys = ["version", "project", "path", "sha256", ...locationKeys];
+var decoder2, locationKeys, refKeys;
+var init_references = __esm({
+  "core/references.mjs"() {
+    init_factory_config();
+    init_store();
+    decoder2 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    locationKeys = ["startLine", "endLine", "kind", "subject"];
+    refKeys = ["version", "project", "path", "sha256", ...locationKeys];
+  }
+});
+
+// core/impact.mjs
+var init_impact = __esm({
+  "core/impact.mjs"() {
+    init_references();
+    init_store();
+    init_factory_scheduler();
+  }
+});
 
 // core/impact-coverage.mjs
-init_routing_schema();
+var init_impact_coverage = __esm({
+  "core/impact-coverage.mjs"() {
+    init_alignment();
+    init_factory_config();
+    init_factory_journal();
+    init_impact();
+    init_references();
+    init_routing_schema();
+  }
+});
+
+// core/project-store.mjs
+var init_project_store = __esm({
+  "core/project-store.mjs"() {
+    init_routing_schema();
+  }
+});
 
 // core/factory-plan.mjs
-init_routing_schema();
-init_routing_policy();
+var init_factory_plan = __esm({
+  "core/factory-plan.mjs"() {
+    init_alignment();
+    init_impact_coverage();
+    init_dispatch();
+    init_factory_journal();
+    init_planning();
+    init_slice();
+    init_store();
+    init_routing_schema();
+    init_routing_config();
+    init_routing_policy();
+    init_routing_decision();
+    init_factory_scheduler();
+    init_factory_optimization();
+    init_factory_config();
+    init_project_config();
+    init_project_store();
+  }
+});
+
+// core/factory-worktree.mjs
+var init_factory_worktree = __esm({
+  "core/factory-worktree.mjs"() {
+    init_routing_authority();
+    init_store();
+    init_routing_config();
+    init_factory_config();
+    init_factory_journal();
+  }
+});
+
+// core/project-config.mjs
+var optional, keys, assignmentMap2, profileFields;
+var init_project_config = __esm({
+  "core/project-config.mjs"() {
+    init_factory_config();
+    init_factory_plan();
+    init_factory_journal();
+    init_factory_optimization();
+    init_factory_worktree();
+    init_routing_config();
+    init_routing_schema();
+    init_routing_policy();
+    init_store();
+    init_project_store();
+    optional = (valid) => (v) => v === null || valid(v);
+    keys = (names, rule) => Object.fromEntries(names.map((name) => [name, rule]));
+    assignmentMap2 = optional((v) => fields(v, {}, keys(Object.keys(assignments), optional(id))));
+    profileFields = {
+      strategy: (v) => ["fixed", "balanced"].includes(v),
+      restrictions: (v) => fields(v, {}, Object.fromEntries(Object.entries(restrictionRules).map(([k, fn]) => [k, k === "allowedTargets" ? fn : optional(fn)]))),
+      preferByAssignment: assignmentMap2,
+      fixedByAssignment: assignmentMap2,
+      defaultTarget: optional(id)
+    };
+  }
+});
+
+// core/slice.mjs
+var init_slice = __esm({
+  "core/slice.mjs"() {
+    init_alignment();
+    init_dispatch();
+    init_store();
+    init_proof();
+    init_planning();
+    init_registry();
+    init_routing_config();
+    init_routing_schema();
+    init_routing_reentry();
+    init_routing_origin();
+    init_execution_identity();
+    init_routing_authority();
+    init_project_config();
+    init_factory_plan();
+  }
+});
 
 // core/review.mjs
 function identity(id2) {
@@ -1021,34 +1212,25 @@ function checkReview(input) {
   }
   return { ok, findings };
 }
-
-// core/wave.mjs
-init_execution_identity();
-init_routing_authority();
-init_routing_schema();
-
-// core/factory-wave.mjs
-init_execution_identity();
-init_routing_authority();
-
-// core/factory-worktree.mjs
-init_routing_authority();
-
-// core/factory-dispatch.mjs
-init_routing_authority();
+var init_review = __esm({
+  "core/review.mjs"() {
+    init_protocol();
+  }
+});
 
 // core/routing-observation.mjs
-init_execution_identity();
-init_routing_authority();
-init_routing_schema();
-
-// core/factory-dispatch.mjs
-init_execution_identity();
-init_routing_schema();
+var init_routing_observation = __esm({
+  "core/routing-observation.mjs"() {
+    init_registry();
+    init_execution_identity();
+    init_routing_absence();
+    init_routing_authority();
+    init_routing_schema();
+  }
+});
 
 // core/factory-recovery.mjs
 import { isDeepStrictEqual as same2 } from "node:util";
-init_routing_schema();
 function matchesProof(job, proof) {
   const { evidenceDigest, ...detail } = proof;
   return detail.assignmentId === job.assignmentId && detail.revision === job.revision && detail.exitCode === job.diagnostic.exitCode && text3(detail.message) && (detail.assertion === null || text3(detail.assertion) && detail.assertion.length <= 2048) && Array.isArray(detail.tests) && detail.tests.length > 0 && detail.tests.every(text3) && evidenceDigest === digest(detail);
@@ -1076,7 +1258,6 @@ function failureClass(state, job) {
   const target2 = job.sliceId === "global" && blockingTarget(state, job);
   return classifyFailure(job, target2 ? { origin: target2.origin } : {});
 }
-var controls = /* @__PURE__ */ new WeakMap();
 function matchesControl(job, fact) {
   const { confirmation, classification: c, evidenceDigest } = fact;
   return job.phase === "GREEN" && job.diagnostic?.failureKind === "PROOF_FAILED" && job.proofFailure && fact.source === "local" && fact.id === evidenceDigest && fact.incidentId === evidenceDigest && fact.assignmentId === job.assignmentId && fact.revision === job.revision && confirmation?.control && ["invalid_test", "assertion", "tool"].includes(c.cause) && c.evidenceDigest === evidenceDigest && same2(c, classifyFailure(job, confirmation));
@@ -1160,13 +1341,49 @@ function classifyFailure(job, evidence3 = {}) {
     return decision2("CODIGO", "assertion", "implementer", "request");
   return ambiguous();
 }
+var controls;
+var init_factory_recovery = __esm({
+  "core/factory-recovery.mjs"() {
+    init_factory_config();
+    init_factory_proof();
+    init_factory_scheduler();
+    init_scheduler();
+    init_routing_absence();
+    init_validation();
+    init_routing_schema();
+    controls = /* @__PURE__ */ new WeakMap();
+  }
+});
+
+// core/factory-dispatch.mjs
+var init_factory_dispatch = __esm({
+  "core/factory-dispatch.mjs"() {
+    init_routing_absence();
+    init_store();
+    init_dispatch();
+    init_routing_authority();
+    init_routing_transition();
+    init_routing_dispatch();
+    init_routing_catalog();
+    init_routing_decision();
+    init_routing_observation();
+    init_execution_identity();
+    init_routing_schema();
+    init_validation();
+    init_factory_config();
+    init_factory_plan();
+    init_impact_coverage();
+    init_factory_scheduler();
+    init_factory_state();
+    init_factory_proof();
+    init_factory_recovery();
+    init_factory_optimization();
+    init_factory_worktree();
+    init_factory_journal();
+  }
+});
 
 // core/factory-wave.mjs
-var conflict = "INTEGRATION_CONFLICT";
-var rowFor = (state, id2) => state.slices.find((s) => s.id === id2);
-var currentWave = (state) => state.waves.find((w) => !w.integrated);
-var passed = (j) => j?.valid && !j.stale && j.state === "completed";
-var allWrites = (state) => [...state.tests, ...state.sources, ...state.documents];
 function interrupted(state) {
   const wave = currentWave(state);
   if (wave?.key === "RED") return wave.repairs?.at(-1);
@@ -1246,46 +1463,160 @@ function receipt(state) {
     gates
   };
 }
+var conflict, rowFor, currentWave, passed, allWrites;
+var init_factory_wave = __esm({
+  "core/factory-wave.mjs"() {
+    init_review();
+    init_execution_identity();
+    init_routing_absence();
+    init_scheduler();
+    init_factory_optimization();
+    init_routing_authority();
+    init_store();
+    init_proof();
+    init_validation();
+    init_factory_config();
+    init_factory_scheduler();
+    init_factory_journal();
+    init_factory_worktree();
+    init_factory_dispatch();
+    init_factory_proof();
+    init_factory_recovery();
+    init_factory_plan();
+    conflict = "INTEGRATION_CONFLICT";
+    rowFor = (state, id2) => state.slices.find((s) => s.id === id2);
+    currentWave = (state) => state.waves.find((w) => !w.integrated);
+    passed = (j) => j?.valid && !j.stale && j.state === "completed";
+    allWrites = (state) => [...state.tests, ...state.sources, ...state.documents];
+  }
+});
 
 // core/wave.mjs
-var axes = ["technical", "requirements"];
-var reviewId = (axis) => "Review-" + axis;
-var validatorId = "Validate";
-var expected = [...axes.map(reviewId), validatorId];
+var axes, reviewId, validatorId, expected;
+var init_wave = __esm({
+  "core/wave.mjs"() {
+    init_store();
+    init_dispatch();
+    init_slice();
+    init_review();
+    init_validation();
+    init_scheduler();
+    init_execution_identity();
+    init_routing_config();
+    init_routing_authority();
+    init_routing_reentry();
+    init_routing_origin();
+    init_routing_schema();
+    init_factory_wave();
+    init_project_config();
+    axes = ["technical", "requirements"];
+    reviewId = (axis) => "Review-" + axis;
+    validatorId = "Validate";
+    expected = [...axes.map(reviewId), validatorId];
+  }
+});
+
+// core/routing-dispatch.mjs
+var init_routing_dispatch = __esm({
+  "core/routing-dispatch.mjs"() {
+    init_execution_identity();
+    init_routing_authority();
+    init_routing_absence();
+    init_routing_chain();
+    init_routing_attempt();
+    init_routing_catalog();
+    init_routing_config();
+    init_routing_decision();
+    init_routing_origin();
+    init_routing_stage();
+    init_routing_schema();
+    init_scheduler();
+    init_store();
+    init_wave();
+    init_project_config();
+  }
+});
 
 // core/routing-reconcile.mjs
-init_routing_authority();
-init_routing_schema();
+var init_routing_reconcile = __esm({
+  "core/routing-reconcile.mjs"() {
+    init_routing_authority();
+    init_routing_absence();
+    init_routing_chain();
+    init_routing_attempt();
+    init_routing_config();
+    init_routing_schema();
+    init_routing_observation();
+    init_routing_transition();
+    init_routing_observation();
+  }
+});
+
+// core/dispatch.mjs
+var init_dispatch = __esm({
+  "core/dispatch.mjs"() {
+    init_store();
+    init_selection();
+    init_scheduler();
+    init_routing_config();
+    init_routing_authority();
+    init_routing_dispatch();
+    init_project_config();
+    init_routing_reconcile();
+  }
+});
+
+// core/routing-history.mjs
+var init_routing_history = __esm({
+  "core/routing-history.mjs"() {
+  }
+});
 
 // core/planning.mjs
-init_execution_identity();
-var roles = { draft: "spec-kit-author", requirements: "requirements-reader", architecture: "architect" };
-var planningSteps = Object.keys(roles);
+var roles, planningSteps;
+var init_planning = __esm({
+  "core/planning.mjs"() {
+    init_dispatch();
+    init_routing_history();
+    init_store();
+    init_execution_identity();
+    init_routing_config();
+    init_routing_dispatch();
+    init_routing_origin();
+    init_routing_reentry();
+    roles = { draft: "spec-kit-author", requirements: "requirements-reader", architecture: "architect" };
+    planningSteps = Object.keys(roles);
+  }
+});
 
 // core/routing-origin.mjs
-init_routing_authority();
+var init_routing_origin = __esm({
+  "core/routing-origin.mjs"() {
+    init_planning();
+    init_routing_authority();
+    init_routing_decision();
+    init_routing_stage();
+    init_slice();
+    init_store();
+    init_wave();
+    init_routing_decision();
+  }
+});
 
 // core/routing-chain.mjs
-init_routing_schema();
+var init_routing_chain = __esm({
+  "core/routing-chain.mjs"() {
+    init_execution_identity();
+    init_routing_absence();
+    init_routing_authority();
+    init_routing_origin();
+    init_routing_schema();
+    init_scheduler();
+    init_wave();
+  }
+});
 
 // core/routing-absence.mjs
-init_routing_authority();
-init_routing_schema();
-var bindingFields = [
-  "adapter",
-  "authority",
-  "hostId",
-  "workspaceId",
-  "cwd",
-  "runId",
-  "assignmentId",
-  "correlation",
-  "revision",
-  "routingKey",
-  "attempt",
-  "executionAttempt"
-];
-var absenceBinding = (job) => Object.fromEntries(bindingFields.map((field) => [field, job[field]]));
 function exactData(value, expected2) {
   if (!value || typeof value !== "object" || ![null, Object.prototype].includes(Object.getPrototypeOf(value)) || Reflect.ownKeys(value).length !== Object.keys(expected2).length) return false;
   return Object.entries(expected2).every(([field, expectedValue]) => {
@@ -1293,12 +1624,10 @@ function exactData(value, expected2) {
     return property && Object.hasOwn(property, "value") && property.value === expectedValue;
   });
 }
-var eligible = (job) => job.executionId === void 0 && job.executionProof === void 0 && job.error !== "Conflicting terminal results" && id(job.correlation);
 function settledStartMatches(job) {
   const marker = Object.getOwnPropertyDescriptor(job, "startSettled");
   return exactData(marker?.value, { correlation: job.correlation });
 }
-var hasSettledStart = (job) => job.state === "unknown" && eligible(job) && settledStartMatches(job);
 function definitiveAbsence(job, value) {
   const binding = absenceBinding(job);
   if (!bindingFields.slice(0, -2).every((field) => typeof binding[field] === "string" && binding[field]) || !Number.isSafeInteger(binding.attempt) || binding.attempt < 0 || !Number.isSafeInteger(binding.executionAttempt)) return;
@@ -1309,9 +1638,36 @@ function validAbsence(job) {
   if (job.state !== "absent" || !eligible(job)) return false;
   return Object.hasOwn(job, "startSettled") ? settledStartMatches(job) && Boolean(definitiveAbsence(job, job.absenceProof)) : exactData(job.absenceProof, { kind: "not-invoked", correlation: job.correlation });
 }
+var bindingFields, absenceBinding, eligible, hasSettledStart;
+var init_routing_absence = __esm({
+  "core/routing-absence.mjs"() {
+    init_routing_chain();
+    init_routing_attempt();
+    init_routing_authority();
+    init_routing_schema();
+    bindingFields = [
+      "adapter",
+      "authority",
+      "hostId",
+      "workspaceId",
+      "cwd",
+      "runId",
+      "assignmentId",
+      "correlation",
+      "revision",
+      "routingKey",
+      "attempt",
+      "executionAttempt"
+    ];
+    absenceBinding = (job) => Object.fromEntries(bindingFields.map((field) => [field, job[field]]));
+    eligible = (job) => job.executionId === void 0 && job.executionProof === void 0 && job.error !== "Conflicting terminal results" && id(job.correlation);
+    hasSettledStart = (job) => job.state === "unknown" && eligible(job) && settledStartMatches(job);
+  }
+});
 
 // core/factory-state.mjs
-init_execution_identity();
+import { isDeepStrictEqual as same3 } from "node:util";
+import path2 from "node:path";
 function taskAttempt(progress, prior, taskId) {
   if (taskId === "global") return { attempt: !prior ? 0 : prior.attempt + Number(prior.state !== "absent") };
   const index = progress.findIndex((p) => p.taskId === taskId);
@@ -1653,10 +2009,6 @@ function verifyJournalStep(before, state) {
     } else ensure(r.status === (transfer && !state.delivery ? "RESTORED" : "COMMITTED"));
   }
 }
-var utc = (value) => text3(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
-var integrated = (s) => s.slices.filter((row) => row.state === "integrated").length;
-var bound = ({ assignmentId: assignmentId2, revision }) => ({ assignmentId: assignmentId2, revision });
-var factKey = (f) => JSON.stringify([f.type, f.id]);
 function humanWait(s) {
   return !!s && !s.finished && !s.refutation && !s.pending.length && !s.jobs.some(active) && (s.alignment.status === "BLOCKED" || s.phase === "promotion" || s.slices.some((row) => row.state === "redReview"));
 }
@@ -1732,8 +2084,8 @@ function validateTransition(s) {
   };
   for (const f of row.facts) {
     ensure(Object.hasOwn(types, f.type));
-    const optional = f.type === "failure" ? { confirmation: Boolean } : attempt;
-    fields(f, { type: text3, id: text3, at: utc, source: (v) => ["local", "executor"].includes(v), ...types[f.type] }, optional);
+    const optional2 = f.type === "failure" ? { confirmation: Boolean } : attempt;
+    fields(f, { type: text3, id: text3, at: utc, source: (v) => ["local", "executor"].includes(v), ...types[f.type] }, optional2);
     if (!f.assignmentId) {
       ensure(!f.revision && f.source === "local");
       continue;
@@ -1774,6 +2126,12 @@ function validateTransition(s) {
 function verifyFactStep(before, s, seen) {
   const { at, facts: facts2 } = s.transition;
   const expected2 = milestones(before, s, at, seen);
+  const links = before?.coordinationLinks ?? [];
+  const current = s.coordinationLinks ?? [];
+  ensure(same3(current.slice(0, links.length), links) && current.length <= links.length + 1);
+  if (!same3(s.coordination, before?.coordination)) {
+    ensure(before && s.coordination?.generation === s.generation && !(before.coordination?.stage === "closure" && before.coordination.status === "passed"));
+  }
   ensure(same3(facts2.slice(0, expected2.length), expected2));
   if (before) {
     const reintegrated = before.reopening && !s.reopening && s.waves.at(-1)?.integrated;
@@ -1840,7 +2198,21 @@ function verifyFactStep(before, s, seen) {
   }
   return added;
 }
+function validateCoordination(event2, generation) {
+  fields(event2, {
+    key: (v) => typeof v === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(v),
+    generation: (v) => Number.isSafeInteger(v) && v > 1 && v <= generation,
+    stage: (v) => ["planning", "implementation", "review", "validation", "delivery", "release", "deployment", "closure"].includes(v),
+    role: (v) => ["coordinator", "developer", "reviewer", "validator", "operator"].includes(v),
+    status: (v) => ["running", "waiting", "passed", "failed"].includes(v)
+  });
+}
 function validateState(state) {
+  if (Object.hasOwn(state, "coordination")) validateCoordination(state.coordination, state.generation);
+  if (Object.hasOwn(state, "coordinationLinks")) {
+    const links = state.coordinationLinks;
+    ensure(Array.isArray(links) && links.every(hash) && new Set(links).size === links.length);
+  }
   const { routing: r, jobs } = state;
   const { digest: expected2, ...body } = r;
   ensure(decisionHistory(state.alignment.decisions) && same3(state.alignment, align({ ...r.plan.demand, decisions: state.alignment.decisions }, align(r.plan.demand))) && (!jobs.length || state.alignment.status === "READY"));
@@ -1933,29 +2305,36 @@ function validateState(state) {
 function proposalPath(job) {
   return ".factory/runs/" + job.runId + "/proposals/" + job.assignmentId;
 }
+var utc, integrated, bound, factKey;
+var init_factory_state = __esm({
+  "core/factory-state.mjs"() {
+    init_alignment();
+    init_routing_schema();
+    init_routing_stage();
+    init_routing_decision();
+    init_routing_config();
+    init_routing_absence();
+    init_execution_identity();
+    init_factory_config();
+    init_factory_scheduler();
+    init_scheduler();
+    init_factory_recovery();
+    init_factory_proof();
+    utc = (value) => text3(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+    integrated = (s) => s.slices.filter((row) => row.state === "integrated").length;
+    bound = ({ assignmentId: assignmentId2, revision }) => ({ assignmentId: assignmentId2, revision });
+    factKey = (f) => JSON.stringify([f.type, f.id]);
+  }
+});
 
 // core/routing-config.mjs
-init_routing_authority();
 import { createHash as createHash2 } from "node:crypto";
-init_routing_schema();
-init_routing_policy();
-var projectFile = ".factory/routing.json";
-var listFields = ["allowedTargets", "allowedProviders", "allowedData"];
-var sha256 = (bytes) => createHash2("sha256").update(bytes).digest("hex");
-var has = (value, key) => value != null && Object.hasOwn(value, key);
-var versionOne = (value) => value === 1;
-var windows = process.platform === "win32";
-var fail = (code) => {
-  throw Error(code);
-};
-var isRouted = (state) => has(state, "routing");
 function canonicalJson(value) {
   if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   const entries = Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonicalJson(value[key]));
   return "{" + entries.join(",") + "}";
 }
-var same4 = (a, b) => canonicalJson(a) === canonicalJson(b);
 function materialize(targets, origins, exact) {
   const contributions = [
     origins.demand.top,
@@ -2005,8 +2384,6 @@ function verifyProjectInventory(routing, baseline) {
   const names = Object.keys(baseline.files).filter((file) => file.toLowerCase() === projectFile);
   requireValid(origin ? names.length === 1 && names[0] === projectFile && origin.hash === baseline.files[projectFile] : !names.length);
 }
-var checkpointInvalid = "ROUTING_CHECKPOINT_INVALID";
-var routeMarkers = ["routingKey", "routingDecision", "modeReceipt", "workspaceId", "hostId", "dataClass", "executionAttempt"];
 function validateRoutingHistory(state) {
   try {
     if (state.routing?.version === 3) return validateState(state);
@@ -2059,15 +2436,34 @@ function validateRoutingCheckpoint(state, root, runId) {
   }
   validateRoutingHistory(state);
 }
+var projectFile, listFields, sha256, has, versionOne, windows, fail, isRouted, same4, checkpointInvalid, routeMarkers;
+var init_routing_config = __esm({
+  "core/routing-config.mjs"() {
+    init_factory_state();
+    init_routing_authority();
+    init_routing_decision();
+    init_routing_schema();
+    init_routing_policy();
+    projectFile = ".factory/routing.json";
+    listFields = ["allowedTargets", "allowedProviders", "allowedData"];
+    sha256 = (bytes) => createHash2("sha256").update(bytes).digest("hex");
+    has = (value, key) => value != null && Object.hasOwn(value, key);
+    versionOne = (value) => value === 1;
+    windows = process.platform === "win32";
+    fail = (code) => {
+      throw Error(code);
+    };
+    isRouted = (state) => has(state, "routing");
+    same4 = (a, b) => canonicalJson(a) === canonicalJson(b);
+    checkpointInvalid = "ROUTING_CHECKPOINT_INVALID";
+    routeMarkers = ["routingKey", "routingDecision", "modeReceipt", "workspaceId", "hostId", "dataClass", "executionAttempt"];
+  }
+});
 
 // core/progress-projection.mjs
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual as same5 } from "node:util";
-init_routing_schema();
-init_routing_policy();
-var routingStageKeys = Object.freeze(Object.keys(assignments));
-var unavailable2 = "PROGRESS_UNAVAILABLE";
 function confirmProgressDirectory(path4, identity2) {
   if (typeof path4 !== "string" || !isAbsolute(path4) || process.platform === "win32" && !/^[a-z]:\\/i.test(path4) || !Array.isArray(identity2) || identity2.length !== 2 || realpathSync(path4) !== path4)
     throw Error(unavailable2);
@@ -2093,17 +2489,30 @@ function checkedEdition(run, snapshot) {
   confirmProgressDirectory(root, rootId);
   return { edition: digest([rootId, runId, routing.digest, baseline.digest, first]), chain };
 }
+var routingStageKeys, unavailable2;
+var init_progress_projection = __esm({
+  "core/progress-projection.mjs"() {
+    init_factory_config();
+    init_factory_recovery();
+    init_factory_scheduler();
+    init_factory_wave();
+    init_routing_schema();
+    init_store();
+    init_routing_absence();
+    init_routing_attempt();
+    init_routing_origin();
+    init_routing_policy();
+    init_routing_transition();
+    routingStageKeys = Object.freeze(Object.keys(assignments));
+    unavailable2 = "PROGRESS_UNAVAILABLE";
+  }
+});
 
 // core/store.mjs
-init_routing_authority();
-var sha2562 = (value) => hash2("sha256", value, "hex");
-var sameDirectory = (before, after) => before.dev === after.dev && before.ino === after.ino;
-var checkpointName = "checkpoint.json";
-var decoder3 = new TextDecoder("utf-8", { fatal: true });
-var unsafePathCharacters = /[<>:"/\\|?*\x00-\x1f\x7f]/;
-var windowsDeviceName = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?: *\.|$)/i;
-var portableSegment = (name) => name && name === name.trim() && !name.endsWith(".") && name.toLowerCase() !== ".git" && !unsafePathCharacters.test(name) && !windowsDeviceName.test(name);
-var isPortableRunId = (value) => typeof value === "string" && Boolean(portableSegment(value));
+import fs from "node:fs";
+import path3 from "node:path";
+import { hash as hash2 } from "node:crypto";
+import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
 function inspectDirectory(directory) {
   const stat = fs.lstatSync(directory, { bigint: true });
   if (!stat.isDirectory() || stat.isSymbolicLink() || path3.relative(directory, fs.realpathSync(directory))) {
@@ -2183,8 +2592,6 @@ function decodeCheckpoint(bytes, runId, version2, root, validated) {
     throw Error(`corrupt checkpoint ${version2}: ${error.message}`, { cause: error });
   }
 }
-var histories = /* @__PURE__ */ new Map();
-var fileId = (s) => s.dev + ":" + s.ino;
 function historyFor(location) {
   const key = location.directory + "\0" + fileId(location.identity);
   let chain = histories.get(key);
@@ -2194,8 +2601,6 @@ function historyFor(location) {
   }
   return chain;
 }
-var evidence = /* @__PURE__ */ new WeakMap();
-var facts = ({ generation, previous, integrity, transition, ...state }) => state;
 function journalEvidence(parent, current) {
   const positions = parent?.positions ?? /* @__PURE__ */ new Map();
   const before = parent?.confirmed;
@@ -2310,6 +2715,7 @@ function verifyChain(location, root, runId, snapshot, bytes, openedIdentity, mon
     if (!matches2(n, entry.identity, entry.bytes)) {
       const current = decodeCheckpoint(entry.bytes, runId, n, root).value;
       append(current, entry.identity, entry.bytes);
+      if (monitor?.yieldAfter?.()) throw monitorError("YIELD");
     }
     if (monitor?.frames) {
       const signature = chain[n - 1];
@@ -2330,7 +2736,6 @@ function verifyChain(location, root, runId, snapshot, bytes, openedIdentity, mon
   evidence.set(value, history3.proof);
   return history3;
 }
-var monitorError = (code) => Object.assign(Error(code), { code });
 function readError(error) {
   const code = error?.code;
   if (["MISSING", "INVALID", "DENIED", "UNAVAILABLE", "UNSTABLE", "INCOMPATIBLE"].includes(code))
@@ -2406,7 +2811,7 @@ function monitorStamp(root, runId) {
     throw readError(error);
   }
 }
-function checkedRun(root, runId, rootStat) {
+function checkedRun(root, runId, rootStat, yieldAfter) {
   const current = publication(root, runId, rootStat);
   if (!current) throw monitorError("MISSING");
   const { location, stamp, opening, tip } = current;
@@ -2423,7 +2828,7 @@ function checkedRun(root, runId, rootStat) {
   const frames = [];
   let history3;
   if (value.routing?.version === 3) {
-    history3 = verifyChain(location, root, runId, snapshot, tip.bytes, tip.identity, { opening, frames: full ? frames : null });
+    history3 = verifyChain(location, root, runId, snapshot, tip.bytes, tip.identity, { opening, frames: full ? frames : null, yieldAfter });
   } else if (version2 > 1) {
     const first = decodeCheckpoint(opening.bytes, runId, 1, root).value;
     if (first?.root !== root || first.runId !== runId || first.routing?.digest !== value.routing?.digest)
@@ -2449,27 +2854,51 @@ function checkedRun(root, runId, rootStat) {
   confirm(version2);
   return { cut, stamp };
 }
-function readStampedRun(root, runId) {
+function readStampedRun(root, runId, yieldAfter) {
   try {
     const rootStat = monitorRoot(root);
     if (!rootStat) throw monitorError("MISSING");
     for (let attempt = 1; ; attempt++) {
       try {
-        return checkedRun(root, runId, rootStat);
+        return checkedRun(root, runId, rootStat, yieldAfter);
       } catch (error) {
         if (error.code !== "UNSTABLE" || attempt === 3) throw error;
       }
     }
   } catch (error) {
+    if (yieldAfter && error.code === "YIELD") throw error;
     throw readError(error);
   }
 }
+var sha2562, sameDirectory, checkpointName, decoder3, unsafePathCharacters, windowsDeviceName, portableSegment, isPortableRunId, histories, fileId, evidence, facts, monitorError;
+var init_store = __esm({
+  "core/store.mjs"() {
+    init_quality();
+    init_routing_config();
+    init_progress_projection();
+    init_routing_authority();
+    init_factory_state();
+    init_quality();
+    sha2562 = (value) => hash2("sha256", value, "hex");
+    sameDirectory = (before, after) => before.dev === after.dev && before.ino === after.ino;
+    checkpointName = "checkpoint.json";
+    decoder3 = new TextDecoder("utf-8", { fatal: true });
+    unsafePathCharacters = /[<>:"/\\|?*\x00-\x1f\x7f]/;
+    windowsDeviceName = /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?: *\.|$)/i;
+    portableSegment = (name) => name && name === name.trim() && !name.endsWith(".") && name.toLowerCase() !== ".git" && !unsafePathCharacters.test(name) && !windowsDeviceName.test(name);
+    isPortableRunId = (value) => typeof value === "string" && Boolean(portableSegment(value));
+    histories = /* @__PURE__ */ new Map();
+    fileId = (s) => s.dev + ":" + s.ino;
+    evidence = /* @__PURE__ */ new WeakMap();
+    facts = ({ generation, previous, integrity, transition, ...state }) => state;
+    monitorError = (code) => Object.assign(Error(code), { code });
+  }
+});
 
 // core/monitor-reader.mjs
 import { isDeepStrictEqual as isDeepStrictEqual4 } from "node:util";
-var publications = /* @__PURE__ */ new WeakMap();
-function readMonitorRun(root, runId) {
-  const { cut, stamp } = readStampedRun(root, runId);
+function readMonitorRun(root, runId, yieldAfter) {
+  const { cut, stamp } = readStampedRun(root, runId, yieldAfter);
   publications.set(cut, stamp.tip);
   return cut;
 }
@@ -2494,22 +2923,40 @@ function listMonitorRuns(root) {
     }
   });
 }
+var publications;
+var init_monitor_reader = __esm({
+  "core/monitor-reader.mjs"() {
+    init_store();
+    publications = /* @__PURE__ */ new WeakMap();
+  }
+});
+
+// reader.mjs
+init_store();
+init_monitor_reader();
 
 // core/monitor.mjs
 init_execution_identity();
+init_factory_scheduler();
+init_factory_wave();
 import { isDeepStrictEqual as same8 } from "node:util";
 
 // core/monitor-history.mjs
+init_factory_config();
 import { isDeepStrictEqual as same7 } from "node:util";
 
 // core/factory-report.mjs
 import { isDeepStrictEqual as same6 } from "node:util";
 
 // core/summary.mjs
+init_planning();
 init_execution_identity();
+init_routing_history();
 
 // core/factory-report.mjs
+init_factory_config();
 init_routing_schema();
+init_factory_recovery();
 var measure = (value, unit, source, coverage = value == null ? "unknown" : "complete") => ({ value, unit, source, coverage });
 var time = (value, coverage) => measure(value, "ms", "transitions", coverage);
 var causes = /* @__PURE__ */ new Set(["assertion", "invalid_test", "transient", "tool"]);
@@ -2852,6 +3299,7 @@ function estimateRemaining({ value: current }, cycles) {
 }
 
 // core/monitor-history.mjs
+init_factory_wave();
 function fail2(code = "INVALID") {
   throw Object.assign(new Error(code), { code });
 }
@@ -3269,12 +3717,12 @@ function bounds(index, selector2) {
   let wave;
   if (selector2 !== void 0) {
     if (!selector2 || typeof selector2 !== "object" || Array.isArray(selector2)) fail2();
-    const keys = Object.keys(selector2);
-    if (keys.length === 1 && keys[0] === "wave" && typeof selector2.wave === "string" && /^W[1-9]\d*$/.test(selector2.wave)) {
+    const keys2 = Object.keys(selector2);
+    if (keys2.length === 1 && keys2[0] === "wave" && typeof selector2.wave === "string" && /^W[1-9]\d*$/.test(selector2.wave)) {
       wave = findWave(index, selector2.wave);
       from = Date.parse(wave.from);
       if (wave.integrated || wave.gaps.length) to = Date.parse(wave.to);
-    } else if (keys.length === 2 && keys.includes("from") && keys.includes("to") && time2(selector2.from) && time2(selector2.to) && Date.parse(selector2.from) < Date.parse(selector2.to)) {
+    } else if (keys2.length === 2 && keys2.includes("from") && keys2.includes("to") && time2(selector2.from) && time2(selector2.to) && Date.parse(selector2.from) < Date.parse(selector2.to)) {
       from = Math.max(from, Date.parse(selector2.from));
       to = Math.min(to, Date.parse(selector2.to));
     } else fail2();
@@ -3774,6 +4222,13 @@ function action(verb, reason = null, slice = null, point = null) {
   const role = verb === "accept" ? "reviewer" : verb === "answer" ? "owner" : ["unknown", "done"].includes(verb) ? "unknown" : "coordinator";
   return { verb, role, slice, reason, point };
 }
+function projectCoordination(state) {
+  const current = state.coordination;
+  if (current === void 0 || state.jobs.length || state.waves.length || state.delivery || state.finished) return;
+  const { stage: stage2, role, status, generation } = current;
+  check(Number.isSafeInteger(generation) && generation > 0 && generation <= state.generation && ["planning", "implementation", "review", "validation", "delivery", "release", "deployment", "closure"].includes(stage2) && ["coordinator", "developer", "reviewer", "validator", "operator"].includes(role) && ["running", "waiting", "passed", "failed"].includes(status));
+  return { stage: stage2, role, status, generation };
+}
 function summary(alias2, state, view2, slices, batch, nodes, marks, gaps) {
   const phase = known(phases2, view2.phase);
   const verb = verbs.get(view2.nextAction) ?? "unknown";
@@ -3800,7 +4255,9 @@ function summary(alias2, state, view2, slices, batch, nodes, marks, gaps) {
   }
   const next = reasons.find((a) => a.verb === verb) ?? action(verb, verb === "blocked" ? "unknown" : null, null, marks.finish ?? marks.phase);
   const decision2 = reasons.some((a) => ["accept", "answer", "promote"].includes(a.verb));
-  const group = outcome !== "open" ? "closed" : decision2 ? "decision" : reasons.length || verb === "blocked" ? "blocked" : verb === "unknown" ? "unknown" : "normal";
+  const coordination = projectCoordination(state);
+  const nativeGroup = outcome !== "open" ? "closed" : decision2 ? "decision" : reasons.length || verb === "blocked" ? "blocked" : verb === "unknown" ? "unknown" : "normal";
+  const group = !coordination ? nativeGroup : coordination.stage === "closure" && coordination.status === "passed" ? "closed" : ["failed", "waiting"].includes(coordination.status) ? "blocked" : "normal";
   const affected = /* @__PURE__ */ new Set();
   const branches = reasons.length ? reasons.map((a) => a.slice) : batch.jobs.filter((j) => ["reserved", "reconciling", "active"].includes(j.state)).map((j) => j.slice);
   for (const key of new Set(branches)) {
@@ -3819,6 +4276,7 @@ function summary(alias2, state, view2, slices, batch, nodes, marks, gaps) {
     phase,
     outcome,
     group,
+    ...coordination && { coordination },
     impact: affected.size,
     waitingSince,
     next,
@@ -3928,7 +4386,7 @@ function projectMonitor(cut, options) {
 }
 
 // reader.mjs
-var version = "0.13.0";
+var version = "0.14.2";
 function selfCheck() {
   const slices = [
     { key: "A", dependsOn: [], state: "integrated" },

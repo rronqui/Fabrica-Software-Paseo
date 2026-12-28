@@ -1,0 +1,199 @@
+export type Risk = 'low' | 'high'
+export type Patch = Record<string, unknown>
+export type Aliases = Record<string, string>
+export type Tier = { upTo: number, limit: number }
+export type Target = {
+  id: string, adapter: string, authority: string, provider: string, service: string, model: string,
+  effort: string, mode: string, qualityClass: number, allowedData: string[],
+  cost?: { amount: number, currency: string, unit: string },
+}
+export type Config = Patch & { targets: Target[], aliases?: Aliases, restrictions: { capacity: number } }
+type Eligibility = { assignment: string, sliceId?: string, targets: string[], preferred?: string }
+type Projection = {
+  ceiling: number, initialCapacity: number, eligibility: Eligibility[], error?: string, dataClass?: string,
+  optimization?: { mode: string, sampleCount: number, recommended: number, reason?: string },
+}
+export type Hypothesis = { slices: number, route: 'full' | 'short', risk: Risk, dataClass: string }
+export type Simulation = Hypothesis | { runId: string }
+export type Snapshot = {
+  project: string, host: string, sessionId: string, revision: string, base: Config, config: Config, patch: Patch,
+  warnings: string[], expansions: string[], legacyPrefer?: Patch, worktree: boolean, rootRestrictions?: Patch,
+  risks: Record<Risk, Projection>, previewId?: string,
+  plans?: string[],
+  simulation?: Projection & {
+    minimum: number, limit: number, margin: number, firstWave?: string[],
+    route: 'short' | 'full', risk: Risk, sliceCount: number, autonomy: string,
+  },
+  impacts: { runId: string, route: string, veto: boolean, reason?: string, autonomy?: string }[],
+}
+export type HistoryItem = { revision: number, at: string, fields: string[] }
+export type Recovery = { previous: string, project: string, revision: string, previewId: string, warnings: string[] }
+
+export const sections = ['Visão geral', 'Modelos e dados', 'Atividades e risco', 'Execução',
+  'Limites e custos', 'Comparar padrão', 'Histórico'] as const
+export const sectionIcons = ['LayoutDashboard', 'Boxes', 'ListChecks', 'Workflow', 'Gauge', 'Columns2', 'History']
+export const risks = { low: 'Baixo risco', high: 'Alto risco' }
+export const activities: Record<string, string> = {
+  draft: 'Elaboração', requirements: 'Requisitos', architecture: 'Arquitetura',
+  RED: 'Teste RED', GREEN: 'Implementação GREEN', 'review-technical': 'Revisão técnica',
+  'review-requirements': 'Revisão de requisitos', validate: 'Validação',
+}
+export const limits: Record<string, string> = {
+  allowedProviders: 'Provedores permitidos', allowedTargets: 'Destinos permitidos',
+  allowedData: 'Classes de dados', minQualityClass: 'Qualidade mínima', maxQualityClass: 'Qualidade máxima',
+  capacity: 'Máximo de vagas', limit: 'Limite de atribuições', maxCost: 'Teto de custo',
+}
+export const selectors: Record<string, string> = {
+  target: 'Destino', provider: 'Provedor', service: 'Serviço', model: 'Modelo', effort: 'Esforço',
+  mode: 'Modo', qualityClass: 'Qualidade', authority: 'Autoridade', adapter: 'Adaptador',
+}
+const labels: Record<string, string> = {
+  ...limits, ...activities, ...selectors,
+  autonomy: 'Autonomia', default: 'Vagas iniciais', workspace: 'Ambiente de trabalho',
+  'parallelism.mode': 'Paralelismo', 'optimization.mode': 'Otimização', increaseAfter: 'Sucessos para aumentar',
+  decreaseFactor: 'Fator de redução', tiers: 'Faixas por tamanho', strategy: 'Estratégia',
+  parallelism: 'Paralelismo', optimization: 'Otimização', profiles: 'Perfis', sizing: 'Faixas', restrictions: 'Restrições',
+  aliases: 'Apelidos locais', prefer: 'Preferência do projeto', defaultTarget: 'Destino fixo padrão',
+  fixedByAssignment: 'Destinos fixos', preferByAssignment: 'Preferências por atividade',
+}
+const choices: Record<string, string> = {
+  manual: 'Manual', advance: 'Avançar', recover: 'Recuperar', shared: 'Pasta compartilhada',
+  worktree: 'Worktree Git', adaptive: 'Adaptativo', static: 'Estático',
+  auto: 'Aplicar automaticamente', observe: 'Observar', off: 'Desligada', balanced: 'Equilibrada', fixed: 'Fixa',
+}
+export function label(path: string) {
+  const key = path.split('.').at(-1)!
+  return labels[path] ?? labels[key] ?? key
+}
+export function title(path: string) {
+  const risk = riskOf(path)
+  return (risk ? risks[risk] + ' · ' : '') + label(path)
+}
+export function riskOf(path: string): Risk | undefined {
+  if (path.startsWith('profiles.')) return path.split('.')[1] as Risk
+}
+export function section(path: string) {
+  if (path.startsWith('profiles.')) return 2
+  if (path === 'aliases' || path === 'prefer' || path.startsWith('restrictions.allowed')) return 1
+  return path.startsWith('sizing.') || path.startsWith('restrictions.') && path !== 'restrictions.capacity' ? 4 : 3
+}
+
+export function record(input: unknown): input is Patch {
+  return !!input && typeof input === 'object' && !Array.isArray(input)
+}
+export function format(value: unknown): string {
+  if (value === null) return 'Sem regra local'
+  if (value === undefined) return 'Não informado'
+  if (Array.isArray(value)) return value.map(format).join(', ') || 'Nenhum'
+  if (record(value)) {
+    if ('upTo' in value) return 'Até ' + value.upTo + ' → ' + value.limit
+    return Object.entries(value).map(([k, v]) => label(k) + ' ' + format(v)).join(' · ') || 'Nenhum'
+  }
+  if (typeof value === 'number') return String(value).replace('.', ',')
+  return Object.hasOwn(choices, String(value)) ? choices[String(value)] : String(value)
+}
+export function norm(value: string) {
+  return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
+}
+export function field(input: unknown, path: string): unknown {
+  return path.split('.').reduce<unknown>((node, key) => record(node) ? node[key] : undefined, input)
+}
+export function put(input: Patch, path: string, value?: unknown): Patch {
+  const [key, ...rest] = path.split('.')
+  const output = { ...input }
+  const child = input[key]
+  const change = rest.length ? put(record(child) ? child : {}, rest.join('.'), value) : value
+  if (change === undefined || record(change) && !Object.keys(change).length) delete output[key]
+  else output[key] = change
+  return output
+}
+// Preferências compostas e faixas são unidades de edição. Apelidos admitem pontos no ID.
+export function paths(patch: Patch, prefix = ''): string[] {
+  return Object.entries(patch).flatMap(([key, value]) => {
+    const path = prefix + key
+    return record(value) && !['aliases', 'prefer'].includes(path) ? paths(value, path + '.') : [path]
+  })
+}
+function ordered(input: unknown): unknown {
+  return record(input) ? Object.fromEntries(Object.keys(input).sort().map(key => [key, ordered(input[key])])) : input
+}
+export function changes(before: Patch, after: Patch) {
+  return [...new Set([...paths(before), ...paths(after)])].filter(path =>
+    JSON.stringify(ordered(field(before, path))) !== JSON.stringify(ordered(field(after, path))))
+}
+export function reapply(before: Patch, draft: Patch, current: Patch) {
+  return changes(before, draft).reduce((next, path) => put(next, path, field(draft, path)), current)
+}
+const defaults: Patch = { autonomy: 'manual', 'parallelism.increaseAfter': 2, 'parallelism.decreaseFactor': 0.5 }
+export function value(snapshot: Snapshot, patch: Patch, path: string) {
+  const selected = field(patch, path)
+  if (path === 'prefer') return selected === null ? snapshot.base.prefer :
+    selected ?? snapshot.legacyPrefer ?? snapshot.base.prefer
+  if (selected === null) return defaults[path]
+  return selected ?? field(snapshot.base, path) ?? defaults[path]
+}
+export function origin(snapshot: Snapshot, patch: Patch, path: string) {
+  if (field(patch, path) !== undefined) return 'Este projeto'
+  return path === 'prefer' && snapshot.legacyPrefer ? 'Legado do cadastro pessoal' : 'Padrão pessoal'
+}
+export function reset(snapshot: Snapshot, patch: Patch, path: string) {
+  return put(patch, path, path === 'prefer' && snapshot.legacyPrefer ? null : undefined)
+}
+export function issue(snapshot: Snapshot, draft: Patch): { path: string, message: string } | undefined {
+  const get = (path: string) => value(snapshot, draft, path)
+  const max = Number(get('restrictions.capacity'))
+  const personal = snapshot.base.restrictions.capacity
+  if (max > personal) return { path: 'restrictions.capacity', message: 'O teto pessoal é de ' + personal + ' vagas.' }
+  if (Number(get('parallelism.default')) > max) return {
+    path: 'parallelism.default', message: get('parallelism.default') + ' solicitadas · ' + max + ' permitidas. Reduza as vagas iniciais.',
+  }
+  for (const key of paths(draft)) {
+    const n = field(draft, key)
+    if (Array.isArray(n) && !n.length) return { path: key, message: 'Selecione pelo menos uma opção.' }
+    if (typeof n === 'number' && (!Number.isFinite(n) || (key.endsWith('maxCost') ? n < 0 :
+      key.endsWith('decreaseFactor') ? n <= 0 || n >= 1 : !Number.isSafeInteger(n) || n < 1))) {
+      return { path: key, message: key.endsWith('decreaseFactor') ? 'Use um fator maior que 0 e menor que 1.' :
+        key.endsWith('maxCost') ? 'Informe um valor a partir de zero.' : 'Informe um número inteiro positivo.' }
+    }
+  }
+  for (const prefix of ['', 'profiles.low.', 'profiles.high.']) {
+    const path = prefix + 'restrictions.'
+    if (Number(get(path + 'minQualityClass')) > Number(get(path + 'maxQualityClass')))
+      return { path: path + 'minQualityClass', message: 'A qualidade mínima supera a máxima.' }
+  }
+  const tiers = get('sizing.tiers') as Tier[]
+  if (tiers.some(({ upTo, limit }, i) => !Number.isSafeInteger(upTo) || !Number.isSafeInteger(limit) ||
+    upTo <= (tiers[i - 1]?.upTo ?? 0) || limit < (tiers[i - 1]?.limit ?? 1))) {
+    return { path: 'sizing.tiers', message: 'Aumente o fim de cada faixa sem reduzir o orçamento.' }
+  }
+}
+export function presets(snapshot: Snapshot, draft: Patch) {
+  const get = (path: string) => value(snapshot, draft, path)
+  const max = Number(get('restrictions.capacity'))
+  let balanced = put(put(draft, 'parallelism'), 'optimization')
+  for (const key of ['strategy', 'preferByAssignment', 'fixedByAssignment', 'defaultTarget'])
+    balanced = put(balanced, 'profiles.low.' + key)
+  const high = snapshot.base.targets.filter(target => target.effort === 'high' && target.qualityClass === 3 &&
+    snapshot.risks.low?.eligibility?.every(row => row.targets.includes(target.id)) &&
+    (get('profiles.low.restrictions.allowedTargets') as string[]).includes(target.id))
+  const quality = put(put(put(put(put(draft, 'profiles.low.preferByAssignment'),
+    'profiles.low.fixedByAssignment'), 'profiles.low.strategy', 'fixed'),
+    'profiles.low.defaultTarget', high[0]?.id), 'profiles.low.restrictions.minQualityClass', 3)
+  const conservative = { ...draft, autonomy: 'manual',
+    parallelism: { workspace: get('parallelism.workspace'), mode: 'static', default: 1 },
+    restrictions: { ...draft.restrictions as Patch, capacity: 1 }, optimization: { mode: 'off' } }
+  return [
+    { name: 'Equilibrado', icon: 'Scale', help: 'Retoma a operação herdada e mantém os limites.',
+      draft: balanced, blocked: issue(snapshot, balanced)?.message },
+    { name: 'Econômico', icon: 'Leaf', help: '2 vagas, teto de até 4. O custo total pode variar.',
+      draft: put(put(draft, 'parallelism.default', 2), 'restrictions.capacity', Math.min(max, 4)),
+      blocked: max < 2 && 'Exige pelo menos 2 vagas.' },
+    { name: 'Desempenho', icon: 'Gauge', help: '5 vagas para atividades independentes.',
+      draft: put(draft, 'parallelism.default', 5), blocked: max < 5 && 'Exige pelo menos 5 vagas.' },
+    { name: 'Alta qualidade', icon: 'Gem', help: 'Qualidade 3 e High fixo em baixo risco.',
+      draft: quality, blocked: (high.length !== 1 || Number(get('profiles.low.restrictions.maxQualityClass')) < 3)
+        && 'Requer um único High elegível com qualidade 3.' },
+    { name: 'Conservador', icon: 'Shield', help: 'Manual, 1 vaga fixa, sem otimização.', draft: conservative },
+    { name: 'Personalizado', icon: 'SlidersHorizontal', help: 'Abre os ajustes avançados.' },
+  ]
+}
