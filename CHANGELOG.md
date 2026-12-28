@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.14.0...v0.14.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* carregar o Monitor em lotes e reconhecer plugins Git e npm ([#86](https://github.com/rronqui/Fabrica-Software-Paseo/issues/86)) ([83214ae](https://github.com/rronqui/Fabrica-Software-Paseo/commit/83214aeb5bb49eec2b9893f3b51438c280ad57b3))
+
 ## [0.14.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.13.0...v0.14.0) (2026-12-27)
 
 
