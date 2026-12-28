@@ -15,7 +15,7 @@ import { initialRows, selectWave } from './factory-scheduler.mjs';
 import { recommendCapacity, history } from './factory-optimization.mjs';
 import { autonomyModes, decisions, digest, ensure, loadConfig, positive, text } from './factory-config.mjs';
 import { resolveProjectConfig } from './project-config.mjs';
-import { withProjectLock } from './project-store.mjs';
+import { withOpeningLock } from './project-store.mjs';
 
 function validatePlan(plan) {
   try {
@@ -191,7 +191,7 @@ export function beginFactory(run,root,plan) {
     ensure(run.projectRoot===root && run.runId===plan.runId,'ROUTING_IDENTITY_UNVERIFIED');
   // Validar antes de tomar uma trava abandonada e congelar a política sob exclusão.
   resolvePlan(root,plan);
-  return openExclusive(root,plan.runId,(confirm,lockedRun)=>withProjectLock(root,()=>
+  return openExclusive(root,plan.runId,(confirm,lockedRun)=>withOpeningLock(root,()=>
     captureBase(lockedRun,resolvePlan(root,plan),confirm)));
 }
 

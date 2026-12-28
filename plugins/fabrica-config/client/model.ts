@@ -19,7 +19,7 @@ export type Snapshot = {
   project: string, host: string, sessionId: string, revision: string, base: Config, config: Config, patch: Patch,
   warnings: string[], expansions: string[], legacyPrefer?: Patch, worktree: boolean, rootRestrictions?: Patch,
   risks: Record<Risk, Projection>, previewId?: string,
-  plans?: string[],
+  plans?: string[], requestedDefault?: number,
   simulation?: Projection & {
     minimum: number, limit: number, margin: number, firstWave?: string[],
     route: 'short' | 'full', risk: Risk, sliceCount: number, autonomy: string,
@@ -27,7 +27,10 @@ export type Snapshot = {
   impacts: { runId: string, route: string, veto: boolean, reason?: string, autonomy?: string }[],
 }
 export type HistoryItem = { revision: number, at: string, fields: string[] }
-export type Recovery = { previous: string, project: string, revision: string, previewId: string, warnings: string[] }
+export type Recovery = {
+  previous: string, project: string, revision: string, previewId: string, sessionId: string, host: string,
+  warnings: string[], impacts: Snapshot['impacts'], previousPatch: Patch, nextPatch: Patch, after?: Snapshot,
+}
 
 export const sections = ['Visão geral', 'Modelos e dados', 'Atividades e risco', 'Execução',
   'Limites e custos', 'Comparar padrão', 'Histórico'] as const
@@ -170,9 +173,9 @@ export function issue(snapshot: Snapshot, draft: Patch): { path: string, message
 export function presets(snapshot: Snapshot, draft: Patch) {
   const get = (path: string) => value(snapshot, draft, path)
   const max = Number(get('restrictions.capacity'))
-  let balanced = put(put(draft, 'parallelism'), 'optimization')
-  for (const key of ['strategy', 'preferByAssignment', 'fixedByAssignment', 'defaultTarget'])
-    balanced = put(balanced, 'profiles.low.' + key)
+  // O ambiente e as obrigações de roteamento também valem para trabalhos abertos.
+  const balanced = ['parallelism.default', 'parallelism.mode', 'parallelism.increaseAfter',
+    'parallelism.decreaseFactor', 'optimization.mode'].reduce((next, path) => put(next, path), draft)
   const high = snapshot.base.targets.filter(target => target.effort === 'high' && target.qualityClass === 3 &&
     snapshot.risks.low?.eligibility?.every(row => row.targets.includes(target.id)) &&
     (get('profiles.low.restrictions.allowedTargets') as string[]).includes(target.id))

@@ -3,7 +3,7 @@ import { AppState, KeyboardAvoidingView, ScrollView, View, useWindowDimensions }
 import { useWorkspaceLayout, type PluginWorkspacePanelProps } from '@getpaseo/plugin/client'
 import { Icon } from '@getpaseo/plugin/client/ui'
 import { Box, Button, Copy, Input, Sheet, Theme, between, row } from './ui'
-import { Confirmation, Differences, Pending, Warnings } from './Compare'
+import { Capacity, Confirmation, Differences, Pending, Warnings } from './Compare'
 import { fields, search, Setting } from './fields'
 import { changes, format, issue, paths, reset, riskOf, risks, section, sectionIcons, sections, title, type Risk } from './model'
 import { Assignments, Catalog, History, Overview, Simulator } from './sections'
@@ -77,6 +77,7 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
       if (riskOf(path)) selectRisk(riskOf(path)!)
     }
     if (next === 1) void project.loadOptions()
+    if (next === 5 && count && !problem && !project.comparison) void project.compare()
     if (next === 6) void project.loadHistory()
   }
   const jump = (path: string) => go(section(path), path)
@@ -185,6 +186,10 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
           {page === 5 && <>
             <Copy kind="heading">Padrão pessoal e ajustes do projeto</Copy>
             <Differences saved={saved} after={draft} compare edit={edit} go={jump} />
+            {!count ? <Capacity snapshot={saved} /> : project.comparison ?
+              <Capacity snapshot={project.comparison} /> :
+              <Button text="Calcular resultado do rascunho" onPress={project.compare}
+                disabled={!!problem || busy || offline} />}
             <Button text="Restaurar padrão do projeto" onPress={() => edit(saved.legacyPrefer ? { prefer: null } : {})} />
             {!!count && <><Copy kind="heading">Salvo e rascunho</Copy><Differences saved={saved} after={draft} /></>}
           </>}

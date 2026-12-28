@@ -116,7 +116,7 @@ function locate(path,recover=false) {
     const previous=read(from)??read(from+'.bak');
     check(previous?.physical===physical && (!prior || prior===pending.source || prior===key),'RECOVERY_REQUIRED');
     if(doc) {
-      const expected=moveDocument(previous,root,doc.binding);
+      const expected=moveDocument(previous,root,doc.binding,pending.receipt);
       check(hash(bytesFor(doc))===pending.digest && hash(bytesFor(expected))===pending.digest,'PROJECT_BINDING_CONFLICT');
     } else check(stat(from),'RECOVERY_REQUIRED');
     doc=previous;
@@ -136,7 +136,7 @@ function locate(path,recover=false) {
 
 export function bindingInfo(root) {
   const {previous,digest,changed,doc,physical}=locate(root,true);
-  return {previous:basename(previous),digest,changed,replaced:!!doc && doc.physical!==physical};
+  return {previous:basename(previous),previousPatch:doc?.patch??{},revision:doc?.revision??0,digest,changed,replaced:!!doc && doc.physical!==physical};
 }
 export function readProject(path) {
   const {root,key,physical,doc,changed}=locate(path);
@@ -145,7 +145,8 @@ export function readProject(path) {
   const dir=directory();
   const retired=dir && read(join(dir,key+'.json.bak'));
   const binding=hash(JSON.stringify([root,physical,retired?.binding??null,retired?.revision??0]));
-  return {root,physical,binding,version:1,revision:0,patch:{},history:[],receipts:[]};
+  const receipts=retired?.withdrawal?.physical===physical ? [retired.withdrawal] : [];
+  return {root,physical,binding,version:1,revision:0,patch:{},history:[],receipts};
 }
 
 function recoverLock(path,key) {
@@ -238,32 +239,37 @@ export function writeProject(path,doc) {
   else publish(reference(dir,doc.physical),Buffer.from(key));
   publish(file,bytes);
 }
-function retire(file) {
-  check(read(file),'CONFLICT');
-  fs.renameSync(file,file+'.bak');
+function retire(file,receipt) {
+  const doc=read(file);
+  check(doc,'CONFLICT');
+  if(!receipt) return fs.renameSync(file,file+'.bak');
+  // O comprovante da retirada fica visível só depois que a política sai de uso.
+  publish(file+'.bak',bytesFor({...doc,withdrawal:receipt}));
+  fs.unlinkSync(file);
 }
-export function detachProject(path) {
+export function detachProject(path,receipt) {
   const doc=readProject(path);
-  if(doc.revision) retire(join(directory(),hash(doc.root)+'.json'));
+  if(doc.revision) retire(join(directory(),hash(doc.root)+'.json'),receipt && {...receipt,physical:doc.physical});
 }
-function moveDocument(doc,root,binding) {
-  return {...doc,root,binding,revision:doc.revision+1,receipts:[]};
+function moveDocument(doc,root,binding,receipt) {
+  return {...doc,root,binding,revision:doc.revision+1,receipts:receipt?[receipt]:[]};
 }
 
-export function rebindProject(path,ticket) {
+export function rebindProject(path,ticket,receipt,revalidate) {
   const old=locate(path,true);
   check(old.changed && old.digest===ticket,'CONFLICT');
   return locked([old.key,hash(old.previous)],()=>{
     const {doc,key,root,physical,digest,pending}=locate(path,true);
     check(ticket===digest,'CONFLICT');
     const dir=directory(), source=hash(doc.root), from=join(dir,source+'.json'), to=join(dir,key+'.json');
-    if(doc.physical!==physical) return retire(from);
+    revalidate?.();
+    if(doc.physical!==physical) return retire(from,receipt && {...receipt,physical});
     const marker=pending?.marker??join(dir,source+'.'+key+'.move');
     // As duas chaves ficam suspensas até a troca do índice. Em retomada,
     // locate já comprovou a publicação e a cópia antiga pelo mesmo ticket.
     if(!stat(to)) {
-      const bytes=bytesFor(moveDocument(doc,root,randomUUID()));
-      publish(marker,Buffer.from(JSON.stringify({key,source,digest:hash(bytes)})));
+      const bytes=bytesFor(moveDocument(doc,root,randomUUID(),receipt));
+      publish(marker,Buffer.from(JSON.stringify({key,source,digest:hash(bytes),receipt})));
       publish(to,bytes);
     } else {
       check(pending,'PROJECT_BINDING_CONFLICT');
@@ -291,5 +297,19 @@ export function retireOrphan(key,ticket) {
     const item=diagnoseProjects().find(d=>d.key===key);
     check(item && item.digest===ticket,'CONFLICT');
     retire(join(directory(),key+'.json'));
+  });
+}
+// Uma nova abertura invalida prévias nas outras worktrees sem ler seus dados.
+export function openingStamp(path) {
+  const root=projectRoot(path), dir=directory();
+  const linked=root!==path || !!stat(join(root,'.git','worktrees'));
+  return {linked, stamp:dir ? readPrivate(join(dir,hash(root)+'.generation'))?.toString()??null : null};
+}
+export function withOpeningLock(path,run) {
+  return withProjectLock(path,()=>{
+    const root=projectRoot(path);
+    if(root!==path || stat(join(root,'.git','worktrees')))
+      publish(join(directory(),hash(root)+'.generation'),Buffer.from(randomUUID()));
+    return run();
   });
 }

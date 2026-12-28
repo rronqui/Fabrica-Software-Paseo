@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, renameSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fixture, put } from './v011-config.test.mjs';
 
@@ -47,10 +48,13 @@ test('C37 · desvinculação exige confirmação booleana e não reabre a mesma 
   const edit={patch,revision,previewId,operationId:'primeira-edicao'};
   assert.equal(call('apply',edit).error,null);
   const ticket=call('detach').result;
+  assert.deepEqual(ticket.previousPatch,patch);
+  assert.deepEqual(ticket.nextPatch,{});
   const confirmation={previewId:ticket.previewId,operationId:'voltar-padrao'};
   assert.ok(call('detach',{...confirmation,confirm:'false'}).error);
   assert.equal(call('read').result.config.parallelism.default,2);
   assert.equal(call('detach',{...confirmation,confirm:true}).result.config.parallelism.default,3);
+  assert.equal(call('status',{operationId:confirmation.operationId}).result.applied,true);
   assert.equal(call('apply',edit).error,'CONFLICT');
 });
 
@@ -63,4 +67,36 @@ test('C15 · simular plano registrado sem aceitar caminho informado pelo disposi
     {revision:result.revision,patch:{},simulation:{runId}})).body;
   assert.equal(simulate(f.plan.runId).result.simulation.runId,f.plan.runId);
   assert.ok(simulate('../fora').error);
+});
+
+test('C18/C37 · revisão inclui a política salva e a recuperação mantém um comprovante no novo vínculo',t=>{
+  const f=fixture(t);
+  const call=(root,op,body={})=>f.cli('config',op,root,put(join(f.dir,'form.json'),body)).body;
+  const {revision}=call(f.root,'read').result;
+  const patch={parallelism:{default:2}};
+  const {previewId}=call(f.root,'review',{revision,patch}).result;
+  const next=call(f.root,'apply',{patch,revision,previewId,operationId:'abrir-vinculo'}).result;
+  const folder=join(f.home,'.config','fabrica','projects');
+  const file=join(folder,readdirSync(folder).find(n=>n.endsWith('.json')));
+  const doc=JSON.parse(readFileSync(file,'utf8'));
+  doc.patch.parallelism.default=1;
+  writeFileSync(file,JSON.stringify(doc));
+  assert.notEqual(call(f.root,'read').result.revision,next.revision);
+  const moved=join(f.dir,'movido');
+  renameSync(f.root,moved);
+  const review=call(moved,'rebind').result;
+  assert.deepEqual(review.previousPatch,doc.patch);
+  assert.equal(review.after.config.parallelism.default,1);
+  const operationId='confirmar-movimento';
+  assert.equal(call(moved,'rebind',{confirm:true,previewId:review.previewId,operationId}).error,null);
+  assert.equal(call(moved,'status',{operationId}).result.applied,true);
+  renameSync(moved,join(f.dir,'original'));
+  mkdirSync(moved);
+  const replacement=call(moved,'rebind').result;
+  assert.equal(replacement.previousPatch.parallelism.default,1);
+  assert.equal(replacement.after.config.parallelism.default,3);
+  const reset='reiniciar-projeto';
+  assert.equal(call(moved,'rebind',{confirm:true,previewId:replacement.previewId,operationId:reset}).error,null);
+  assert.equal(call(moved,'status',{operationId:reset}).result.applied,true);
+  assert.equal(call(moved,'status',{operationId}).result.applied,false);
 });

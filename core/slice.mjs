@@ -10,6 +10,7 @@ import {correctionFields,routedReentry} from './routing-reentry.mjs';
 import {liveStageRevision} from './routing-origin.mjs';
 import {executionKey,hasExecutionProof,nativeId,routedJob} from './execution-identity.mjs';
 import {routingError} from './routing-authority.mjs';
+import {withOpeningLock} from './project-store.mjs';
 import {checkLegacyProject} from './project-config.mjs';
 
 const validRunId = value => typeof value === 'string' && /^[a-zA-Z0-9][\w.-]{0,100}$/.test(value);
@@ -85,8 +86,10 @@ export function begin(run,root,plan) {
     const {capacity,limit,allowedProviders,maxCost}=routing.policy.effective;
     Object.assign(initial,{capacity,limit,allowedProviders,maxCost:maxCost ?? null,routing});
   } else Object.assign(initial,{options:plan.options,allowedProviders:plan.allowedProviders});
-  const ignored=checkLegacyProject(root,routed?'v1/v2':'options');
-  const checkpoint=initialize(run,{...initial,baseline});
+  const {ignored,checkpoint}=withOpeningLock(root,()=>{
+    const ignored=checkLegacyProject(root,routed?'v1/v2':'options');
+    return {ignored,checkpoint:initialize(run,{...initial,baseline})};
+  });
   preserveSliceBase(checkpoint.value);
   return ignored.length ? {...checkpoint,ignored} : checkpoint;
 }
@@ -194,4 +197,3 @@ export function acceptChange(run,phase,decision={}) {
   }
   return run.save(state,version).value[red?'red':'green'];
 }
-

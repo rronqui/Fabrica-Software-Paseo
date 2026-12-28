@@ -7,12 +7,13 @@ import { changes, reapply, type HistoryItem, type Patch, type Recovery, type Sim
 
 type State = {
   snapshot?: Snapshot, draft: Patch, conflict?: Snapshot, review?: Snapshot, example?: Snapshot,
-  history?: HistoryItem[], catalog?: Target[], recovery?: Recovery & { kind: 'rebind' | 'detach' },
-  error?: string, notice?: string, busy?: boolean, offline?: boolean, pending?: string,
+  comparison?: Snapshot, history?: HistoryItem[], catalog?: Target[], recovery?: Recovery & { kind: 'rebind' | 'detach' },
+  error?: string, notice?: string, busy?: boolean, offline?: boolean, pending?: string, pendingSession?: string,
 }
 const empty = (): State => ({ draft: {} })
 const loaded = (snapshot: Snapshot): State => ({ snapshot, draft: snapshot.patch })
 const messages: Record<string, string> = {
+  ACTIVE_CONFLICT: 'Uma demanda aberta ainda depende destas regras. Confira os bloqueios antes de continuar.',
   INCOMPATIBLE: 'Instalação incompatível. Confira o perfil e a versão da Fábrica neste host.',
   PROJECT_RESTRICTION_DENIED: 'A escolha supera uma regra do cadastro pessoal ou da raiz. Reduza o limite ou a seleção.',
   ROUTING_POLICY_EMPTY: 'As restrições não deixam destinos elegíveis. Confira riscos, dados e qualidade.',
@@ -67,7 +68,8 @@ export function useProject(workspaceId: string, visible: boolean) {
   }
   function update(delta: Partial<State>) { set({ ...current.current, ...delta }) }
   function fail(code: string, isRead = false) {
-    if (isRead && code === 'PROJECT_BINDING_CHANGED' && current.current.recovery?.kind === 'rebind') return
+    if (isRead && code === 'PROJECT_BINDING_CHANGED' &&
+      (current.current.recovery?.kind === 'rebind' || current.current.pending)) return
     const blocked = (isRead && code !== 'OFFLINE') || code === 'DENIED' ||
       /AUTH|PERMISSION|FORBIDDEN|BINDING|WORKSPACE|ACCESS_DENIED/.test(code)
     if (blocked) set({ ...empty(), error: code })
@@ -97,12 +99,13 @@ export function useProject(workspaceId: string, visible: boolean) {
       if (result.data.unchanged) return
       const data = result.data as Snapshot
       const latest = current.current
-      if (!latest.snapshot || latest.snapshot.project !== data.project || latest.snapshot.host !== data.host) {
+      // Uma releitura do novo vínculo não prova que esta operação específica foi aplicada.
+      if (latest.pending && latest.pendingSession === data.sessionId) {
+        if (latest.offline) update({ offline: false, error: undefined })
+      } else if (!latest.snapshot || latest.snapshot.project !== data.project || latest.snapshot.host !== data.host) {
         set(loaded(data))
       } else if (latest.snapshot.revision === data.revision) {
         update({ offline: false, error: latest.offline ? undefined : latest.error })
-      } else if (latest.pending) {
-        update({ offline: false, error: undefined })
       } else if (changes(latest.snapshot.patch, latest.draft).length) {
         update({ conflict: data, review: undefined, recovery: undefined, example: undefined, offline: false, error: undefined })
       } else set({ ...loaded(data), notice: 'Configuração atualizada pelo host.' })
@@ -128,7 +131,8 @@ export function useProject(workspaceId: string, visible: boolean) {
     if (!session.active || current.current !== state || state.busy) return
     const request = ++session.request
     const valid = () => session.active && session.request === request
-    update({ busy: true, error: undefined, notice: undefined, pending: operation ?? state.pending })
+    update({ busy: true, error: undefined, notice: undefined, pending: operation ?? state.pending,
+      pendingSession: operation ? state.snapshot?.sessionId ?? state.recovery?.sessionId : state.pendingSession })
     try {
       const result = await task()
       if (!valid()) return
@@ -148,7 +152,7 @@ export function useProject(workspaceId: string, visible: boolean) {
   function edit(draft: Patch) {
     if (!guard.current.active || current.current.busy || current.current.pending) return
     if (current.current.snapshot !== state.snapshot || current.current.conflict) return
-    update({ draft, review: undefined, example: undefined, notice: undefined, error: state.offline ? 'OFFLINE' : undefined })
+    update({ draft, review: undefined, comparison: undefined, example: undefined, notice: undefined, error: state.offline ? 'OFFLINE' : undefined })
   }
   const revision = state.snapshot?.revision
   function review(simulation?: Simulation, restore?: number) {
@@ -156,8 +160,8 @@ export function useProject(workspaceId: string, visible: boolean) {
     return run<Snapshot>(() => preview({ workspaceId, revision, ...(restore === undefined ? { patch: state.draft } : { restore }),
       ...(simulation ? { simulation } : {}) }), data => {
       if (simulation) update({ example: data })
-      else if (restore !== undefined) update({ draft: data.patch, example: undefined, notice: 'Revisão carregada no rascunho.' })
-      else update({ review: data })
+      else if (restore !== undefined) update({ draft: data.patch, comparison: data, example: undefined, notice: 'Revisão carregada no rascunho.' })
+      else update({ review: data, comparison: data })
     })
   }
   function confirm() {
@@ -176,6 +180,11 @@ export function useProject(workspaceId: string, visible: boolean) {
   }
   return {
     ...state, refresh, edit, reviewChanges: review, confirm,
+    compare: () => {
+      if (!revision || state.offline || state.pending || state.conflict) return
+      return run<Snapshot>(() => preview({ workspaceId, revision, patch: state.draft }),
+        data => update({ comparison: data }))
+    },
     cancel: () => { if (!state.busy) update({ review: undefined, recovery: undefined }) },
     resolve(keep: boolean) {
       if (current.current !== state || !guard.current.active) return

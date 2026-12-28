@@ -549,6 +549,13 @@ var init_routing_reentry = __esm({
   }
 });
 
+// core/project-store.mjs
+var init_project_store = __esm({
+  "core/project-store.mjs"() {
+    init_routing_schema();
+  }
+});
+
 // core/factory-config.mjs
 import { createHash } from "node:crypto";
 function ensure(condition, code = "ROUTING_REQUEST_INVALID") {
@@ -1068,13 +1075,6 @@ var init_impact_coverage = __esm({
   }
 });
 
-// core/project-store.mjs
-var init_project_store = __esm({
-  "core/project-store.mjs"() {
-    init_routing_schema();
-  }
-});
-
 // core/factory-plan.mjs
 var init_factory_plan = __esm({
   "core/factory-plan.mjs"() {
@@ -1150,6 +1150,7 @@ var init_slice = __esm({
     init_routing_origin();
     init_execution_identity();
     init_routing_authority();
+    init_project_store();
     init_project_config();
     init_factory_plan();
   }

@@ -84,9 +84,17 @@ test('C03/C12 · dois workspaces e worktree compartilham política, clone e past
     const view = projectCommand('read', root, {}, actor);
     assert.deepEqual(view.patch, patch);
     assert.deepEqual(readProject(root), readProject(f.root));
-    if (id !== 't') assert.equal(view.revision, saved.revision);
+    assert.equal(view.revision, saved.revision);
   }
   for (const root of [clone, outside]) assert.deepEqual(f.current(root).patch, {});
+  const stale=f.review({parallelism:{default:1}});
+  const opened=f.cli('begin',tree,f.runId,put(join(f.dir,'linked.json'),f.plan));
+  assert.equal(opened.code,0,opened.body?.error);
+  assert.throws(()=>projectCommand('apply',f.root,{
+    patch:stale.patch,revision:stale.revision,previewId:stale.previewId,operationId:'linked-conflict'
+  }),/CONFLICT/);
+  assert.equal(f.current().impacts.length,0);
+  assert.ok(f.current().warnings.includes('PROJECT_LINKED_SCOPE'));
   visible.delete('a');
   visible.delete('b');
   await assert.rejects(authorize(ctx, 't'), /DENIED/);

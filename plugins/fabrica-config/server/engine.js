@@ -1538,8 +1538,330 @@ var init_routing_reentry = __esm({
   }
 });
 
-// core/references.mjs
+// core/project-store.mjs
 import fs5 from "node:fs";
+import { basename, dirname, join, relative, isAbsolute } from "node:path";
+import { homedir, hostname as hostname2 } from "node:os";
+import { randomUUID, createHash as createHash2 } from "node:crypto";
+import { execFileSync } from "node:child_process";
+function projectRoot(path12) {
+  const root = real(path12);
+  id2(stat(root));
+  if (!stat(join(root, ".git"))?.isFile()) return root;
+  const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
+  for (const name of ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR"]) delete env[name];
+  const git2 = (...args) => execFileSync(
+    "git",
+    ["-C", root, ...args],
+    { cwd: root, env, encoding: "utf8", windowsHide: true, timeout: 3e3, stdio: ["ignore", "pipe", "ignore"] }
+  );
+  try {
+    const common = real(git2("rev-parse", "--path-format=absolute", "--git-common-dir").trim());
+    const list3 = git2("worktree", "list", "--porcelain", "-z").split("\0").filter((v) => v.startsWith("worktree ")).map((v) => v.slice(9));
+    const primary = real(list3[0]);
+    if (primary === root) return root;
+    check(list3.some((p) => !relative(p, root)) && !relative(real(join(primary, ".git")), common));
+    return primary;
+  } catch {
+    throw Error("PROJECT_IDENTITY_UNKNOWN");
+  }
+}
+function directory(create = false) {
+  let dir = real(homedir());
+  for (const part of [".config", "fabrica", "projects"]) {
+    dir = join(dir, part);
+    if (!stat(dir)) {
+      if (!create) return null;
+      try {
+        fs5.mkdirSync(dir, { mode: 448 });
+      } catch (e) {
+        if (e.code !== "EEXIST") throw e;
+      }
+    }
+    check(stat(dir)?.isDirectory() && real(dir) === dir);
+  }
+  return dir;
+}
+function readPrivate(path12) {
+  const s = stat(path12);
+  if (!s) return;
+  check(s.isFile() && s.nlink === 1n && s.size <= 1048576n && real(path12) === path12);
+  const bytes = fs5.readFileSync(path12);
+  const after = stat(path12);
+  check(after?.dev === s.dev && after.ino === s.ino && after.mtimeNs === s.mtimeNs && after.size === s.size, "CONFLICT");
+  return bytes;
+}
+function read(path12) {
+  const bytes = readPrivate(path12);
+  if (!bytes) return;
+  try {
+    const doc = parseRoutingJson(bytes);
+    check(doc.version === 1 && Number.isSafeInteger(doc.revision) && doc.revision >= 0 && typeof doc.root === "string" && isAbsolute(doc.root) && typeof doc.physical === "string" && typeof doc.binding === "string" && doc.patch && typeof doc.patch === "object" && !Array.isArray(doc.patch) && Array.isArray(doc.history) && Array.isArray(doc.receipts) && doc.history.length <= 20 && doc.receipts.length <= 32 && basename(path12, ".bak") === hash3(doc.root) + ".json");
+    return doc;
+  } catch {
+    throw Error("PROJECT_CONFIG_INVALID");
+  }
+}
+function keys(dir) {
+  if (!dir) return [];
+  const names = fs5.readdirSync(dir);
+  return names.filter((n) => n.endsWith(".json")).map((n) => {
+    const key = n.slice(0, -5);
+    check(keyPattern.test(key));
+    return key;
+  });
+}
+function pendingMove(dir, key) {
+  if (!dir) return;
+  let pending;
+  for (const name of fs5.readdirSync(dir)) {
+    if (!name.endsWith(".move")) continue;
+    const [source, target2] = name.slice(0, -5).split(".");
+    if (target2 && source !== key && target2 !== key) continue;
+    const marker = join(dir, name);
+    const bytes = readPrivate(marker);
+    if (!bytes) continue;
+    const record2 = parseRoutingJson(bytes);
+    if (source !== key && record2.key !== key) continue;
+    check(!pending && source === record2.source && (!target2 || target2 === record2.key) && [source, record2.key, record2.digest].every((k) => typeof k === "string" && keyPattern.test(k)), "RECOVERY_REQUIRED");
+    pending = { ...record2, marker };
+  }
+  return pending;
+}
+function locate(path12, recover = false) {
+  const root = projectRoot(path12), physical = id2(stat(root)), key = hash3(root), dir = directory();
+  const pending = pendingMove(dir, key);
+  check(!pending || recover && pending.key === key, "RECOVERY_REQUIRED");
+  let doc = dir ? read(join(dir, key + ".json")) : void 0;
+  const prior = dir && readPrivate(reference(dir, physical))?.toString();
+  if (pending) {
+    const from = join(dir, pending.source + ".json");
+    const previous2 = read(from) ?? read(from + ".bak");
+    check(previous2?.physical === physical && (!prior || prior === pending.source || prior === key), "RECOVERY_REQUIRED");
+    if (doc) {
+      const expected2 = moveDocument(previous2, root, doc.binding, pending.receipt);
+      check(hash3(bytesFor(doc)) === pending.digest && hash3(bytesFor(expected2)) === pending.digest, "PROJECT_BINDING_CONFLICT");
+    } else check(stat(from), "RECOVERY_REQUIRED");
+    doc = previous2;
+  } else if (prior && prior !== key) {
+    check(keyPattern.test(prior));
+    check(!pendingMove(dir, prior), "RECOVERY_REQUIRED");
+    const candidate2 = read(join(dir, prior + ".json"));
+    if (candidate2?.physical === physical) {
+      check(!doc, "PROJECT_BINDING_CONFLICT");
+      doc = candidate2;
+    }
+  }
+  const previous = doc?.root ?? root;
+  return {
+    root,
+    key,
+    physical,
+    doc,
+    previous,
+    pending,
+    changed: !!doc && (doc.root !== root || doc.physical !== physical),
+    digest: hash3(JSON.stringify([root, physical, doc ?? null]))
+  };
+}
+function bindingInfo(root) {
+  const { previous, digest: digest3, changed, doc, physical } = locate(root, true);
+  return { previous: basename(previous), previousPatch: doc?.patch ?? {}, revision: doc?.revision ?? 0, digest: digest3, changed, replaced: !!doc && doc.physical !== physical };
+}
+function readProject(path12) {
+  const { root, key, physical, doc, changed } = locate(path12);
+  check(!changed, "PROJECT_BINDING_CHANGED");
+  if (doc) return doc;
+  const dir = directory();
+  const retired = dir && read(join(dir, key + ".json.bak"));
+  const binding = hash3(JSON.stringify([root, physical, retired?.binding ?? null, retired?.revision ?? 0]));
+  const receipts = retired?.withdrawal?.physical === physical ? [retired.withdrawal] : [];
+  return { root, physical, binding, version: 1, revision: 0, patch: {}, history: [], receipts };
+}
+function recoverLock(path12, key) {
+  try {
+    check(stat(path12)?.isDirectory() && real(path12) === path12);
+    const bytes = readPrivate(join(path12, "owner"));
+    const owner = parseRoutingJson(bytes);
+    check(owner.key === key && owner.host === hostname2() && Number.isSafeInteger(owner.pid) && owner.pid > 0 && owner.pid <= 2147483647 && /^[0-9a-f-]{36}$/.test(owner.nonce));
+    check(fs5.readdirSync(path12).length === 1);
+    try {
+      process.kill(owner.pid, 0);
+      throw Error("PROJECT_BUSY");
+    } catch (error) {
+      check(error.code === "ESRCH");
+    }
+    const archive = path12 + ".abandoned-" + hash3(bytes);
+    check(!stat(archive) && readPrivate(join(path12, "owner")).equals(bytes));
+    fs5.renameSync(path12, archive);
+    check(readPrivate(join(archive, "owner")).equals(bytes));
+  } catch {
+    throw Error("PROJECT_BUSY");
+  }
+}
+function takeLock(dir, key) {
+  const path12 = join(dir, key + ".lock");
+  if (stat(path12)) recoverLock(path12, key);
+  const owner = { key, host: hostname2(), pid: process.pid, nonce: randomUUID() };
+  const bytes = Buffer.from(JSON.stringify(owner));
+  const stage2 = join(dir, owner.nonce + ".pending");
+  const file = join(stage2, "owner");
+  const discard = () => {
+    if (stat(file)) fs5.unlinkSync(file);
+    fs5.rmdirSync(stage2);
+  };
+  fs5.mkdirSync(stage2, { mode: 448 });
+  try {
+    fs5.writeFileSync(file, bytes, { flag: "wx", mode: 384, flush: true });
+    fs5.renameSync(stage2, path12);
+  } catch (error) {
+    discard();
+    if (stat(path12)) throw Error("PROJECT_BUSY");
+    throw error;
+  }
+  return () => {
+    check(stat(path12)?.isDirectory() && readPrivate(join(path12, "owner"))?.equals(bytes), "RECOVERY_REQUIRED");
+    fs5.renameSync(path12, stage2);
+    discard();
+  };
+}
+function locked(paths, run) {
+  const dir = directory(true), taken = [];
+  try {
+    for (const key of [...new Set(paths)].sort()) {
+      check(keyPattern.test(key));
+      taken.push(takeLock(dir, key));
+    }
+    return run();
+  } finally {
+    let failure;
+    for (const release of taken.reverse()) try {
+      release();
+    } catch (e) {
+      failure = e;
+    }
+    if (failure) throw failure;
+  }
+}
+function withProjectLock(root, run) {
+  const primary = projectRoot(root);
+  return locked([hash3(primary)], () => {
+    check(projectRoot(root) === primary, "PROJECT_BINDING_CHANGED");
+    return run();
+  });
+}
+function publish(path12, bytes) {
+  const tmp = join(dirname(path12), randomUUID() + ".tmp");
+  const fd = fs5.openSync(tmp, "wx", 384);
+  try {
+    try {
+      fs5.writeFileSync(fd, bytes);
+      fs5.fsyncSync(fd);
+    } finally {
+      fs5.closeSync(fd);
+    }
+    fs5.renameSync(tmp, path12);
+  } finally {
+    fs5.rmSync(tmp, { force: true });
+  }
+}
+function bytesFor(doc) {
+  const bytes = Buffer.from(JSON.stringify(doc));
+  parseRoutingJson(bytes);
+  return bytes;
+}
+function writeProject(path12, doc) {
+  const root = projectRoot(path12);
+  check(root === doc.root && id2(stat(root)) === doc.physical, "PROJECT_BINDING_CHANGED");
+  const dir = directory(true), key = hash3(root), file = join(dir, key + ".json");
+  const previous = readProject(path12);
+  check(doc.revision === previous.revision + 1 && doc.binding === previous.binding, "CONFLICT");
+  const bytes = bytesFor(previous.revision ? doc : { ...doc, binding: randomUUID() });
+  if (previous.revision) publish(file + ".bak", bytesFor(previous));
+  else publish(reference(dir, doc.physical), Buffer.from(key));
+  publish(file, bytes);
+}
+function retire(file, receipt2) {
+  const doc = read(file);
+  check(doc, "CONFLICT");
+  if (!receipt2) return fs5.renameSync(file, file + ".bak");
+  publish(file + ".bak", bytesFor({ ...doc, withdrawal: receipt2 }));
+  fs5.unlinkSync(file);
+}
+function detachProject(path12, receipt2) {
+  const doc = readProject(path12);
+  if (doc.revision) retire(join(directory(), hash3(doc.root) + ".json"), receipt2 && { ...receipt2, physical: doc.physical });
+}
+function moveDocument(doc, root, binding, receipt2) {
+  return { ...doc, root, binding, revision: doc.revision + 1, receipts: receipt2 ? [receipt2] : [] };
+}
+function rebindProject(path12, ticket, receipt2, revalidate) {
+  const old = locate(path12, true);
+  check(old.changed && old.digest === ticket, "CONFLICT");
+  return locked([old.key, hash3(old.previous)], () => {
+    const { doc, key, root, physical, digest: digest3, pending } = locate(path12, true);
+    check(ticket === digest3, "CONFLICT");
+    const dir = directory(), source = hash3(doc.root), from = join(dir, source + ".json"), to = join(dir, key + ".json");
+    revalidate?.();
+    if (doc.physical !== physical) return retire(from, receipt2 && { ...receipt2, physical });
+    const marker = pending?.marker ?? join(dir, source + "." + key + ".move");
+    if (!stat(to)) {
+      const bytes = bytesFor(moveDocument(doc, root, randomUUID(), receipt2));
+      publish(marker, Buffer.from(JSON.stringify({ key, source, digest: hash3(bytes), receipt: receipt2 })));
+      publish(to, bytes);
+    } else {
+      check(pending, "PROJECT_BINDING_CONFLICT");
+    }
+    check(locate(path12, true).digest === ticket, "CONFLICT");
+    if (stat(from)) retire(from);
+    publish(reference(dir, physical), Buffer.from(key));
+    fs5.unlinkSync(marker);
+  });
+}
+function diagnoseProjects() {
+  const dir = directory();
+  return keys(dir).flatMap((key) => {
+    if (pendingMove(dir, key)) return [];
+    const d = read(join(dir, key + ".json"));
+    if (stat(d.root)) return [];
+    const parent = stat(dirname(d.root));
+    if (!parent?.isDirectory() || String(parent.dev) !== d.physical.split("-")[0]) return [];
+    return [{ key, project: basename(d.root), revision: d.revision, digest: hash3(bytesFor(d)) }];
+  });
+}
+function retireOrphan(key, ticket) {
+  return locked([key], () => {
+    const item = diagnoseProjects().find((d) => d.key === key);
+    check(item && item.digest === ticket, "CONFLICT");
+    retire(join(directory(), key + ".json"));
+  });
+}
+function openingStamp(path12) {
+  const root = projectRoot(path12), dir = directory();
+  const linked = root !== path12 || !!stat(join(root, ".git", "worktrees"));
+  return { linked, stamp: dir ? readPrivate(join(dir, hash3(root) + ".generation"))?.toString() ?? null : null };
+}
+var hash3, check, stat, real, keyPattern, id2, reference;
+var init_project_store = __esm({
+  "core/project-store.mjs"() {
+    init_routing_schema();
+    hash3 = (text6) => createHash2("sha256").update(text6).digest("hex");
+    check = (ok, code = "CONFIG_UNSAFE") => {
+      if (!ok) throw Error(code);
+    };
+    stat = (path12) => fs5.lstatSync(path12, { bigint: true, throwIfNoEntry: false });
+    real = (path12) => fs5.realpathSync.native(path12);
+    keyPattern = /^[a-f0-9]{64}$/;
+    id2 = (s) => {
+      check(s?.isDirectory() && s.ino > 0n, "PROJECT_IDENTITY_UNKNOWN");
+      return s.dev + "-" + s.ino;
+    };
+    reference = (dir, physical) => join(dir, hash3(physical) + ".ref");
+  }
+});
+
+// core/references.mjs
+import fs6 from "node:fs";
 import path5 from "node:path";
 function requireValid2(condition, code = invalid) {
   if (!condition) throw new ReferenceErrorCode(code);
@@ -1564,16 +1886,16 @@ function rootPath2(root) {
   requireValid2(!/^[\\/]{2}/.test(root) && !/^[\\/]{2}/.test(absolute), denied);
   return absolute;
 }
-function directory(name) {
-  const entry = fs5.lstatSync(name, stats);
+function directory2(name) {
+  const entry = fs6.lstatSync(name, stats);
   requireValid2(entry.isDirectory() && !entry.isSymbolicLink(), denied);
   return entry;
 }
 function physicalRoot(absolute) {
-  const before = directory(absolute);
-  const canonical3 = fs5.realpathSync(absolute);
+  const before = directory2(absolute);
+  const canonical3 = fs6.realpathSync(absolute);
   requireValid2(canonical3 === absolute, denied);
-  requireValid2(same4(before, directory(absolute)), stale);
+  requireValid2(same4(before, directory2(absolute)), stale);
   return { root: canonical3, rootId: identity2(before) };
 }
 function projectId(root) {
@@ -1587,7 +1909,7 @@ function snapshot(root, file) {
   let parent = root;
   for (const name of file.split("/").slice(0, -1)) {
     parent = path5.join(parent, name);
-    parents.push(directory(parent));
+    parents.push(directory2(parent));
   }
   return { ...found, project, parents };
 }
@@ -1600,23 +1922,23 @@ function confirm(root, file, before) {
   checkFile(before.stat, current.stat);
 }
 function capture(root, file, before) {
-  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs5.constants;
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs6.constants;
   try {
-    const fd = fs5.openSync(before.absolute, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+    const fd = fs6.openSync(before.absolute, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
     try {
-      checkFile(before.stat, fs5.fstatSync(fd, stats));
+      checkFile(before.stat, fs6.fstatSync(fd, stats));
       confirm(root, file, before);
       const bytes = Buffer.alloc(Number(before.stat.size));
       for (let offset = 0; offset < bytes.length; ) {
-        const count = fs5.readSync(fd, bytes, offset, bytes.length - offset, offset);
+        const count = fs6.readSync(fd, bytes, offset, bytes.length - offset, offset);
         requireValid2(count > 0, stale);
         offset += count;
       }
-      checkFile(before.stat, fs5.fstatSync(fd, stats));
+      checkFile(before.stat, fs6.fstatSync(fd, stats));
       confirm(root, file, before);
       return bytes;
     } finally {
-      fs5.closeSync(fd);
+      fs6.closeSync(fd);
     }
   } catch (error) {
     throw Error(["EACCES", "EPERM"].includes(error.code) ? denied : stale);
@@ -1670,7 +1992,7 @@ function checkSource(source) {
   if (offsets.has(source)) return;
   shape(source, ["project", "path", "sha256", "identity", "size", "text"]);
   sourcePath(source.path);
-  requireValid2(hash3(source.project) && hash3(source.sha256) && hash3(source.identity) && Number.isSafeInteger(source.size) && source.size >= 0 && validText(source.text));
+  requireValid2(hash4(source.project) && hash4(source.sha256) && hash4(source.identity) && Number.isSafeInteger(source.size) && source.size >= 0 && validText(source.text));
   requireValid2(source.size <= maxSource, limit);
   requireValid2(Buffer.byteLength(source.text) === source.size && sha(source.text) === source.sha256, stale);
 }
@@ -1696,14 +2018,14 @@ function makeReference(source, location) {
 }
 function verifyReference(source, ref) {
   shape(ref, refKeys, "anchor");
-  requireValid2(ref.version === 1 && hash3(ref.project) && hash3(ref.sha256));
+  requireValid2(ref.version === 1 && hash4(ref.project) && hash4(ref.sha256));
   sourcePath(ref.path);
   validateLocation(ref);
   checkSource(source);
   requireValid2(source.project === ref.project && source.path === ref.path && source.sha256 === ref.sha256, stale);
   return excerpt(source, ref);
 }
-var maxSource, kinds, privateNames, invalid, denied, stale, limit, stats, decoder2, hash3, identity2, same4, ReferenceErrorCode, offsets, locationKeys, refKeys;
+var maxSource, kinds, privateNames, invalid, denied, stale, limit, stats, decoder2, hash4, identity2, same4, ReferenceErrorCode, offsets, locationKeys, refKeys;
 var init_references = __esm({
   "core/references.mjs"() {
     init_factory_config();
@@ -1752,7 +2074,7 @@ var init_references = __esm({
     limit = "REFERENCE_LIMIT";
     stats = { bigint: true };
     decoder2 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-    hash3 = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+    hash4 = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
     identity2 = (stat2) => [String(stat2.dev), String(stat2.ino)];
     same4 = (a, b) => a.dev === b.dev && a.ino === b.ino;
     ReferenceErrorCode = class extends Error {
@@ -1764,24 +2086,24 @@ var init_references = __esm({
 });
 
 // core/impact.mjs
-import fs6 from "node:fs";
+import fs7 from "node:fs";
 import path6 from "node:path";
-function check(ok, code = invalid2) {
+function check2(ok, code = invalid2) {
   if (!ok) throw Error(code);
 }
 function fields2(value, required, optional3 = []) {
-  check(value && typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value)));
-  for (const name of required) check(Object.hasOwn(value, name));
+  check2(value && typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value)));
+  for (const name of required) check2(Object.hasOwn(value, name));
   for (const key of Reflect.ownKeys(value)) {
     const d = Object.getOwnPropertyDescriptor(value, key);
-    check((required.includes(key) || optional3.includes(key)) && d.enumerable && d.value !== void 0 && d.value !== null);
+    check2((required.includes(key) || optional3.includes(key)) && d.enumerable && d.value !== void 0 && d.value !== null);
   }
 }
 function list2(values, predicate, code = invalid2) {
-  check(Array.isArray(values), code);
-  check(values.length <= maxItems, limit2);
-  check(new Set(values).size === values.length, code);
-  for (const value of values) check(predicate(value), code);
+  check2(Array.isArray(values), code);
+  check2(values.length <= maxItems, limit2);
+  check2(new Set(values).size === values.length, code);
+  for (const value of values) check2(predicate(value), code);
 }
 function portable(file) {
   return text4(file) && !/[\\:\x00-\x1f]/.test(file) && file.split("/").every((name) => isPortableRunId(name) && ![".", ".."].includes(name) && !/^(?:\.git|\.factory|\.omp|node_modules|\.aws|\.ssh|\.gnupg|\.azure|\.kube|\.docker|\.config|\.codex|\.paseo|\.npmrc|\.netrc|_netrc|\.pypirc|\.git-credentials|\.gitconfig|\.yarnrc(?:\.yml)?|id_(?:rsa|dsa|ed25519|ecdsa))$/i.test(name) && !/(?:^|\.)(?:env|envrc|credentials?|secrets?)(?:[._-]|$)|\.(?:pem|key|p12|pfx|jks|kdbx)$/i.test(name));
@@ -1790,16 +2112,16 @@ function validate(request) {
   const arrays = ["esm", "contracts", "manual", "tests", "writes", "changes", "coverage"];
   fields2(request, ["version", "goal", "seeds", "scope"], [...arrays, "capacity"]);
   const r = { capacity: 1, ...Object.fromEntries(arrays.map((key) => [key, []])), ...request };
-  check(r.version === 1 && text4(r.goal) && positive2(r.capacity));
+  check2(r.version === 1 && text4(r.goal) && positive2(r.capacity));
   fields2(r.scope, ["files", "directories"]);
   list2(r.scope.files, portable);
   list2(r.scope.directories, (p) => p === "." || portable(p));
-  check(r.scope.files.length + r.scope.directories.length > 0);
+  check2(r.scope.files.length + r.scope.directories.length > 0);
   list2(r.seeds, (s) => {
     fields2(s, [], ["path", "symbol", "contract"]);
     return Object.keys(s).length === 1 && (s.path ? portable(s.path) : s.contract ? identifier2(s.contract) : text4(s.symbol) && /^[$_\p{ID_Start}][$\p{ID_Continue}]*$/u.test(s.symbol));
   });
-  check(r.seeds.length > 0 && new Set(r.seeds.map((s) => JSON.stringify(s))).size === r.seeds.length);
+  check2(r.seeds.length > 0 && new Set(r.seeds.map((s) => JSON.stringify(s))).size === r.seeds.length);
   list2(r.esm, (p) => portable(p) && p.endsWith(".js"));
   list2(r.writes, portable);
   list2(r.contracts, (c) => {
@@ -1837,9 +2159,9 @@ function directoryKey(root, relative2) {
   const ids2 = [];
   for (const part of relative2 === "." ? ["."] : [".", ...relative2.split("/")]) {
     current = path6.join(current, part);
-    const st = fs6.lstatSync(current, { bigint: true });
-    check(st.isDirectory() && !st.isSymbolicLink() && fs6.realpathSync(current) === current, denied2);
-    if (part !== ".") check(path6.basename(fs6.realpathSync.native(current)) === part, denied2);
+    const st = fs7.lstatSync(current, { bigint: true });
+    check2(st.isDirectory() && !st.isSymbolicLink() && fs7.realpathSync(current) === current, denied2);
+    if (part !== ".") check2(path6.basename(fs7.realpathSync.native(current)) === part, denied2);
     ids2.push(String(st.dev), String(st.ino));
   }
   return ids2.join("/");
@@ -1848,21 +2170,21 @@ function selection(root, scope2, project) {
   const names = new Set(scope2.files);
   const absolute = path6.resolve(root);
   for (const dir of scope2.directories) {
-    check(projectId(root) === project, stale2);
+    check2(projectId(root) === project, stale2);
     const key = directoryKey(absolute, dir);
-    const handle = fs6.opendirSync(path6.join(absolute, dir));
+    const handle = fs7.opendirSync(path6.join(absolute, dir));
     try {
-      check(directoryKey(absolute, dir) === key, stale2);
+      check2(directoryKey(absolute, dir) === key, stale2);
       for (let entry; entry = handle.readSync(); ) {
         if (!/\.m?js$/.test(entry.name) || entry.isDirectory()) continue;
-        check(entry.isFile() && portable(entry.name), denied2);
+        check2(entry.isFile() && portable(entry.name), denied2);
         names.add(dir === "." ? entry.name : dir + "/" + entry.name);
-        check(names.size <= maxItems, limit2);
+        check2(names.size <= maxItems, limit2);
       }
     } finally {
       handle.closeSync();
     }
-    check(directoryKey(absolute, dir) === key, stale2);
+    check2(directoryKey(absolute, dir) === key, stale2);
   }
   return [...names].sort();
 }
@@ -1871,7 +2193,7 @@ function capture2(root, scope2, project) {
   let remaining = 16 * maxBytes2;
   for (const file of selection(root, scope2, project)) {
     const source = readSourceFile(root, file, [file], remaining);
-    check(source.project === project, stale2);
+    check2(source.project === project, stale2);
     sources.set(file, source);
     remaining -= source.size;
   }
@@ -1887,14 +2209,14 @@ function ordered(values) {
 }
 function parseDeclaration(raw, keys3) {
   const separators = raw.replace(/"(?:[^"\\]|\\.)*"/g, "").match(/:/g);
-  check(separators?.length === keys3.length);
+  check2(separators?.length === keys3.length);
   const parsed = JSON.parse(raw);
   fields2(parsed, keys3);
   return parsed;
 }
 function declaration(raw, expected2) {
   const parsed = parseDeclaration(raw, Object.keys(expected2));
-  for (const key of Object.keys(expected2)) check(JSON.stringify(parsed[key]) === JSON.stringify(expected2[key]));
+  for (const key of Object.keys(expected2)) check2(JSON.stringify(parsed[key]) === JSON.stringify(expected2[key]));
 }
 function pendingDeclarations(edited, sources, gap) {
   const whole = /* @__PURE__ */ new Set();
@@ -1905,7 +2227,7 @@ function pendingDeclarations(edited, sources, gap) {
         const current = makeReference(source, location);
         const raw = verifyReference(source, current);
         const entry = parseDeclaration(raw, manual ? ["consumer", "provider"] : ["id", "provider", "consumers"]);
-        check((manual || identifier2(entry.id)) && sources.has(entry.provider));
+        check2((manual || identifier2(entry.id)) && sources.has(entry.provider));
         const consumers = manual ? [entry.consumer] : entry.consumers;
         list2(consumers, (c) => portable(c) && (sources.has(c) || identifier2(c)));
         return { consumers, current };
@@ -1937,21 +2259,21 @@ function pendingDeclarations(edited, sources, gap) {
 }
 function evidence(r, sources, edge, gap) {
   function excerpt2(ref) {
-    check(ref && portable(ref.path));
+    check2(ref && portable(ref.path));
     const source = sources.get(ref.path);
-    check(source, denied2);
+    check2(source, denied2);
     return verifyReference(source, ref);
   }
   for (const { id: id3, provider, consumers, ref } of r.contracts) {
-    check(sources.has(provider) && ref.kind === "contract");
+    check2(sources.has(provider) && ref.kind === "contract");
     declaration(excerpt2(ref), { id: id3, provider, consumers });
     for (const consumer of consumers) {
-      check(sources.has(consumer) || identifier2(consumer));
+      check2(sources.has(consumer) || identifier2(consumer));
       edge({ consumer, provider, relation: "contract", ref });
     }
   }
   for (const { consumer, provider, ref } of r.manual) {
-    check(sources.has(provider) && (sources.has(consumer) || identifier2(consumer)));
+    check2(sources.has(provider) && (sources.has(consumer) || identifier2(consumer)));
     if (ref === void 0) {
       gap(consumer, "V\xEDnculo sem prova", "Confirmar a declara\xE7\xE3o com refer\xEAncia local.");
       continue;
@@ -2124,7 +2446,7 @@ function moduleEdges(source, modules, symbols, edge, gap) {
     const exporting = token.value === "export";
     const names = [];
     function add(imported, local) {
-      check(names.length < maxItems && Buffer.byteLength(imported) + Buffer.byteLength(local) <= 512, limit2);
+      check2(names.length < maxItems && Buffer.byteLength(imported) + Buffer.byteLength(local) <= 512, limit2);
       names.push({ imported, local });
     }
     const sideEffect = !exporting && current?.value === "#string";
@@ -2259,7 +2581,7 @@ function moduleEdges(source, modules, symbols, edge, gap) {
 }
 function analyze(r, sources, edge, gap) {
   const modules = new Set(r.esm);
-  for (const file of modules) check(sources.has(file));
+  for (const file of modules) check2(sources.has(file));
   for (const file of sources.keys()) if (file.endsWith(".mjs")) modules.add(file);
   const symbols = new Map(r.seeds.filter((s) => s.symbol).map((s) => [s.symbol, /* @__PURE__ */ new Set()]));
   evidence(r, sources, edge, gap);
@@ -2376,12 +2698,12 @@ function suggest(r, sources, affected, append) {
     const slice = { ...change2, dependsOn: [...change2.dependsOn] };
     slices.set(slice.id, slice);
     for (const file of slice.tests) {
-      check(!tests.has(file), graphError);
+      check2(!tests.has(file), graphError);
       tests.add(file);
     }
     for (const file of [...slice.sources, ...slice.tests]) {
       const key = file.toLowerCase();
-      check(!spellings.has(key) || spellings.get(key) === file, graphError);
+      check2(!spellings.has(key) || spellings.get(key) === file, graphError);
       spellings.set(key, file);
       if (!writers.has(file)) writers.set(file, []);
       writers.get(file).push(slice.id);
@@ -2389,11 +2711,11 @@ function suggest(r, sources, affected, append) {
   }
   for (const { id: id3, reads, sources: files } of r.changes) {
     const slice = slices.get(id3);
-    for (const file of files) check(!tests.has(file), graphError);
+    for (const file of files) check2(!tests.has(file), graphError);
     for (const file of reads) {
       const writePath = spellings.get(file.toLowerCase());
-      check(!writePath || writePath === file, graphError);
-      check(sources.has(file) || writers.has(file));
+      check2(!writePath || writePath === file, graphError);
+      check2(sources.has(file) || writers.has(file));
       for (const writer of writers.get(file) ?? []) {
         if (writer !== id3 && !slice.dependsOn.includes(writer)) slice.dependsOn.push(writer);
       }
@@ -2402,7 +2724,7 @@ function suggest(r, sources, affected, append) {
   const ancestors = /* @__PURE__ */ new Map(), visiting = /* @__PURE__ */ new Set();
   function dependencies(id3) {
     if (ancestors.has(id3)) return ancestors.get(id3);
-    check(slices.has(id3) && !visiting.has(id3), graphError);
+    check2(slices.has(id3) && !visiting.has(id3), graphError);
     visiting.add(id3);
     const result = /* @__PURE__ */ new Set();
     for (const dep of slices.get(id3).dependsOn) {
@@ -2416,7 +2738,7 @@ function suggest(r, sources, affected, append) {
   for (const id3 of slices.keys()) dependencies(id3);
   for (const owners of writers.values()) {
     for (const a of owners) for (const b of owners) {
-      check(a === b || ancestors.get(a).has(b) || ancestors.get(b).has(a), graphError);
+      check2(a === b || ancestors.get(a).has(b) || ancestors.get(b).has(a), graphError);
     }
   }
   const allowed = new Set(r.writes);
@@ -2426,12 +2748,12 @@ function suggest(r, sources, affected, append) {
     testPaths.get(component).add(path12);
   }
   for (const c of r.changes) {
-    check(affected.has(c.component) && sources.has(c.component));
+    check2(affected.has(c.component) && sources.has(c.component));
     for (const file of c.sources) {
       const anchored = !sources.has(file) && r.coverage.some((entry) => entry.component === file && entry.slice === c.id && entry.ref && entry.question);
-      check(anchored || affected.has(file) && sources.has(file));
+      check2(anchored || affected.has(file) && sources.has(file));
     }
-    for (const file of c.tests) check(testPaths.get(c.component)?.has(file));
+    for (const file of c.tests) check2(testPaths.get(c.component)?.has(file));
     for (const file of [...c.sources, ...c.tests]) {
       if (allowed.has(file)) continue;
       withheld.add(c.id);
@@ -2474,9 +2796,9 @@ function mapWithPendingDeclarations(root, request, edited, inspectTest) {
   const result = emptyMap(project);
   let remaining = maxBytes2 - Buffer.byteLength(JSON.stringify(result));
   function append(key, item) {
-    check(result[key].length < maxItems, limit2);
+    check2(result[key].length < maxItems, limit2);
     remaining -= Buffer.byteLength(JSON.stringify(item)) + Number(result[key].length > 0);
-    check(remaining >= 0, limit2);
+    check2(remaining >= 0, limit2);
     result[key].push(item);
   }
   function gap(component, reason, action, ref, pendingDeclaration = false) {
@@ -2503,7 +2825,7 @@ function mapWithPendingDeclarations(root, request, edited, inspectTest) {
     for (const group of cycles(reverse)) append("cycles", group);
     const affected = traverse(roots, reverse, r, append);
     suggest(r, sources, affected, append);
-    check(projectId(root) === project, stale2);
+    check2(projectId(root) === project, stale2);
     return result;
   } catch (error) {
     if ([limit2, "REFERENCE_LIMIT"].includes(error.message)) {
@@ -2586,22 +2908,22 @@ var init_impact = __esm({
 });
 
 // core/impact-coverage.mjs
-function check2(condition, code = invalid3) {
+function check3(condition, code = invalid3) {
   if (!condition) throw Error(code);
 }
 function decisionPairs(alignment) {
-  check2(alignment.status === "READY" && !alignment.questions?.length && (alignment.decisions === void 0 || Array.isArray(alignment.decisions)));
+  check3(alignment.status === "READY" && !alignment.questions?.length && (alignment.decisions === void 0 || Array.isArray(alignment.decisions)));
   const answers = /* @__PURE__ */ new Map();
   for (const { question, answer } of alignment.decisions ?? []) {
-    check2(text5(question) && text5(answer) && (!answers.has(question) || answers.get(question) === answer));
+    check3(text5(question) && text5(answer) && (!answers.has(question) || answers.get(question) === answer));
     answers.set(question, answer);
   }
   return [...answers.keys()].sort().map((question) => [question, answers.get(question)]);
 }
 function planSlices(plan) {
   if (Object.hasOwn(plan, "slices")) {
-    check2(!Object.hasOwn(plan, "sources") && !Object.hasOwn(plan, "tests"));
-    check2(Array.isArray(plan.slices) && plan.slices.length);
+    check3(!Object.hasOwn(plan, "sources") && !Object.hasOwn(plan, "tests"));
+    check3(Array.isArray(plan.slices) && plan.slices.length);
     return plan.slices;
   }
   return [{
@@ -2618,42 +2940,42 @@ function destinations(plan, request, map2, pairs) {
   const tests = /* @__PURE__ */ new Set();
   const owners = /* @__PURE__ */ new Map();
   for (const slice of slices) {
-    check2(text5(slice.id) && slice.id !== "global" && !owners.has(slice.id));
+    check3(text5(slice.id) && slice.id !== "global" && !owners.has(slice.id));
     owners.set(slice.id, slice);
-    check2(unique(slice.criteria) && slice.criteria.length);
+    check3(unique(slice.criteria) && slice.criteria.length);
     for (const index of slice.criteria) {
-      check2(positive3(index) && index <= plan.demand.criteria.length);
+      check3(positive3(index) && index <= plan.demand.criteria.length);
       criteria.add(index);
     }
     for (const paths of [slice.sources, slice.tests]) {
-      check2(unique(paths) && paths.length && paths.every((path12) => writes.has(path12)));
+      check3(unique(paths) && paths.length && paths.every((path12) => writes.has(path12)));
     }
     for (const path12 of slice.tests) {
-      check2(path12.endsWith(".test.mjs") && !tests.has(path12));
+      check3(path12.endsWith(".test.mjs") && !tests.has(path12));
       tests.add(path12);
     }
   }
-  check2(criteria.size === plan.demand.criteria.length && slices.every((slice) => slice.sources.every((path12) => !tests.has(path12))));
+  check3(criteria.size === plan.demand.criteria.length && slices.every((slice) => slice.sources.every((path12) => !tests.has(path12))));
   const answers = new Map(pairs);
   const coverage = byComponent(request.coverage ?? []);
-  check2(coverage.size === (request.coverage?.length ?? 0));
+  check3(coverage.size === (request.coverage?.length ?? 0));
   for (const [component, entry] of coverage) {
     const known = (request.tests ?? []).filter((t) => t.component === component);
     if (entry.slice) {
       const slice = owners.get(entry.slice);
-      check2(slice && (slice.sources.includes(component) || known.some((t) => slice.tests.includes(t.path) && (!entry.test || entry.test === t.path))));
+      check3(slice && (slice.sources.includes(component) || known.some((t) => slice.tests.includes(t.path) && (!entry.test || entry.test === t.path))));
     }
     if (entry.test) {
-      check2(known.some((t) => t.path === entry.test && (t.ref || tests.has(t.path))));
+      check3(known.some((t) => t.path === entry.test && (t.ref || tests.has(t.path))));
     }
     if (entry.ref || entry.question) {
-      check2(answers.has(entry.question) && entry.ref);
+      check3(answers.has(entry.question) && entry.ref);
     }
   }
-  for (const { component } of map2.impacts) check2(coverage.has(component));
+  for (const { component } of map2.impacts) check3(coverage.has(component));
   for (const { component, ref } of map2.gaps) {
     const acceptance = coverage.get(component);
-    check2(ref && acceptance?.ref && acceptance.question && (acceptance.ref.kind === "decision" || acceptance.ref.path === ref.path && acceptance.ref.startLine <= ref.startLine && acceptance.ref.endLine >= ref.endLine));
+    check3(ref && acceptance?.ref && acceptance.question && (acceptance.ref.kind === "decision" || acceptance.ref.path === ref.path && acceptance.ref.startLine <= ref.startLine && acceptance.ref.endLine >= ref.endLine));
   }
 }
 function writablePaths(plan) {
@@ -2690,16 +3012,16 @@ function followOrigins(roots, origins, visit) {
   }
 }
 function receipt(plan, request, map2) {
-  check2(plan && typeof plan === "object" && !Object.hasOwn(plan, "impact") && text5(plan.runId) && plan.routing?.version === 2 && text5(plan.routing.dataClass) && plan.demand?.delivery === "local" && plan.demand.goal === request.goal && Array.isArray(plan.demand.criteria) && plan.demand.criteria.length && plan.demand.criteria.every(text5));
+  check3(plan && typeof plan === "object" && !Object.hasOwn(plan, "impact") && text5(plan.runId) && plan.routing?.version === 2 && text5(plan.routing.dataClass) && plan.demand?.delivery === "local" && plan.demand.goal === request.goal && Array.isArray(plan.demand.criteria) && plan.demand.criteria.length && plan.demand.criteria.every(text5));
   for (const field of ["capacity", "limit"]) {
-    if (Object.hasOwn(plan, field)) check2(positive3(plan[field]));
+    if (Object.hasOwn(plan, field)) check3(positive3(plan[field]));
   }
   const alignment = align(plan.demand);
   const pairs = decisionPairs(alignment);
   if (plan.limit !== void 0) {
-    check2(plan.limit >= 2 * planSlices(plan).length + (alignment.route === "full" ? 6 : 3));
+    check3(plan.limit >= 2 * planSlices(plan).length + (alignment.route === "full" ? 6 : 3));
   }
-  check2(pairs.length === (plan.demand.decisions?.length ?? 0));
+  check3(pairs.length === (plan.demand.decisions?.length ?? 0));
   destinations(plan, request, map2, pairs);
   const { project, files, edges, gaps } = map2;
   const origins = map2.impacts.filter((i) => i.certainty === "confirmed").map((i) => origin(i.component, i.via, i.relation, i.ref));
@@ -2741,11 +3063,11 @@ function limited(map2) {
   };
 }
 function prepareImpact(root, input) {
-  check2(input && typeof input === "object" && !Array.isArray(input));
+  check3(input && typeof input === "object" && !Array.isArray(input));
   const { proposedPlan, ...exploration } = input;
   if (Object.hasOwn(input, "proposedPlan")) {
     try {
-      check2(proposedPlan && !Object.hasOwn(proposedPlan, "impact"));
+      check3(proposedPlan && !Object.hasOwn(proposedPlan, "impact"));
       parseRoutingJson(Buffer.from(JSON.stringify(proposedPlan)));
     } catch {
       throw Error("ROUTING_PLAN_INVALID");
@@ -2776,26 +3098,26 @@ function projection(scope2, inventory) {
     if (!/\.m?js$/.test(path12)) continue;
     const split = path12.lastIndexOf("/");
     if (directories.has(split < 0 ? "." : path12.slice(0, split))) paths.add(path12);
-    check2(paths.size <= maxItems2, limit3);
+    check3(paths.size <= maxItems2, limit3);
   }
   return paths;
 }
 function checkFiles(paths, files, inventory) {
-  check2(paths.size === files.length, stale3);
+  check3(paths.size === files.length, stale3);
   for (const { path: path12, sha256: sha2563 } of files) {
-    check2(paths.has(path12) && inventory.files[path12] === sha2563, stale3);
+    check3(paths.has(path12) && inventory.files[path12] === sha2563, stale3);
   }
 }
 function verifyImpact(root, plan, baseline) {
   if (!Object.hasOwn(plan, "impact")) return true;
   try {
     const { impact, ...proposedPlan } = plan;
-    check2(impact.version === 1 && impact.project === projectId(root) && impact.planDigest === digest2(proposedPlan));
+    check3(impact.version === 1 && impact.project === projectId(root) && impact.planDigest === digest2(proposedPlan));
     const { request, files } = impact;
-    check2(!["proposedPlan", "changes", "capacity"].some((key) => Object.hasOwn(request, key)) && impact.scopeDigest === digest2({ scope: request.scope, files }));
+    check3(!["proposedPlan", "changes", "capacity"].some((key) => Object.hasOwn(request, key)) && impact.scopeDigest === digest2({ scope: request.scope, files }));
     if (baseline !== void 0) checkFiles(projection(request.scope, baseline), files, baseline);
     const fresh = prepareImpact(root, { ...request, proposedPlan });
-    check2(fresh.impact && digest2(fresh.impact) === digest2(impact));
+    check3(fresh.impact && digest2(fresh.impact) === digest2(impact));
     return true;
   } catch {
     throw Error(stale3);
@@ -2820,318 +3142,6 @@ var init_impact_coverage = __esm({
     unique = (list3) => Array.isArray(list3) && new Set(list3).size === list3.length;
     byComponent = (entries) => new Map(entries.map((entry) => [entry.component, entry]));
     size = (value) => Buffer.byteLength(JSON.stringify(value));
-  }
-});
-
-// core/project-store.mjs
-import fs7 from "node:fs";
-import { basename, dirname, join, relative, isAbsolute } from "node:path";
-import { homedir, hostname as hostname2 } from "node:os";
-import { randomUUID, createHash as createHash2 } from "node:crypto";
-import { execFileSync } from "node:child_process";
-function projectRoot(path12) {
-  const root = real(path12);
-  id2(stat(root));
-  if (!stat(join(root, ".git"))?.isFile()) return root;
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
-  for (const name of ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR"]) delete env[name];
-  const git2 = (...args) => execFileSync(
-    "git",
-    ["-C", root, ...args],
-    { cwd: root, env, encoding: "utf8", windowsHide: true, timeout: 3e3, stdio: ["ignore", "pipe", "ignore"] }
-  );
-  try {
-    const common = real(git2("rev-parse", "--path-format=absolute", "--git-common-dir").trim());
-    const list3 = git2("worktree", "list", "--porcelain", "-z").split("\0").filter((v) => v.startsWith("worktree ")).map((v) => v.slice(9));
-    const primary = real(list3[0]);
-    if (primary === root) return root;
-    check3(list3.some((p) => !relative(p, root)) && !relative(real(join(primary, ".git")), common));
-    return primary;
-  } catch {
-    throw Error("PROJECT_IDENTITY_UNKNOWN");
-  }
-}
-function directory2(create = false) {
-  let dir = real(homedir());
-  for (const part of [".config", "fabrica", "projects"]) {
-    dir = join(dir, part);
-    if (!stat(dir)) {
-      if (!create) return null;
-      try {
-        fs7.mkdirSync(dir, { mode: 448 });
-      } catch (e) {
-        if (e.code !== "EEXIST") throw e;
-      }
-    }
-    check3(stat(dir)?.isDirectory() && real(dir) === dir);
-  }
-  return dir;
-}
-function readPrivate(path12) {
-  const s = stat(path12);
-  if (!s) return;
-  check3(s.isFile() && s.nlink === 1n && s.size <= 1048576n && real(path12) === path12);
-  const bytes = fs7.readFileSync(path12);
-  const after = stat(path12);
-  check3(after?.dev === s.dev && after.ino === s.ino && after.mtimeNs === s.mtimeNs && after.size === s.size, "CONFLICT");
-  return bytes;
-}
-function read(path12) {
-  const bytes = readPrivate(path12);
-  if (!bytes) return;
-  try {
-    const doc = parseRoutingJson(bytes);
-    check3(doc.version === 1 && Number.isSafeInteger(doc.revision) && doc.revision >= 0 && typeof doc.root === "string" && isAbsolute(doc.root) && typeof doc.physical === "string" && typeof doc.binding === "string" && doc.patch && typeof doc.patch === "object" && !Array.isArray(doc.patch) && Array.isArray(doc.history) && Array.isArray(doc.receipts) && doc.history.length <= 20 && doc.receipts.length <= 32 && basename(path12, ".bak") === hash4(doc.root) + ".json");
-    return doc;
-  } catch {
-    throw Error("PROJECT_CONFIG_INVALID");
-  }
-}
-function keys(dir) {
-  if (!dir) return [];
-  const names = fs7.readdirSync(dir);
-  return names.filter((n) => n.endsWith(".json")).map((n) => {
-    const key = n.slice(0, -5);
-    check3(keyPattern.test(key));
-    return key;
-  });
-}
-function pendingMove(dir, key) {
-  if (!dir) return;
-  let pending;
-  for (const name of fs7.readdirSync(dir)) {
-    if (!name.endsWith(".move")) continue;
-    const [source, target2] = name.slice(0, -5).split(".");
-    if (target2 && source !== key && target2 !== key) continue;
-    const marker = join(dir, name);
-    const bytes = readPrivate(marker);
-    if (!bytes) continue;
-    const record2 = parseRoutingJson(bytes);
-    if (source !== key && record2.key !== key) continue;
-    check3(!pending && source === record2.source && (!target2 || target2 === record2.key) && [source, record2.key, record2.digest].every((k) => typeof k === "string" && keyPattern.test(k)), "RECOVERY_REQUIRED");
-    pending = { ...record2, marker };
-  }
-  return pending;
-}
-function locate(path12, recover = false) {
-  const root = projectRoot(path12), physical = id2(stat(root)), key = hash4(root), dir = directory2();
-  const pending = pendingMove(dir, key);
-  check3(!pending || recover && pending.key === key, "RECOVERY_REQUIRED");
-  let doc = dir ? read(join(dir, key + ".json")) : void 0;
-  const prior = dir && readPrivate(reference(dir, physical))?.toString();
-  if (pending) {
-    const from = join(dir, pending.source + ".json");
-    const previous2 = read(from) ?? read(from + ".bak");
-    check3(previous2?.physical === physical && (!prior || prior === pending.source || prior === key), "RECOVERY_REQUIRED");
-    if (doc) {
-      const expected2 = moveDocument(previous2, root, doc.binding);
-      check3(hash4(bytesFor(doc)) === pending.digest && hash4(bytesFor(expected2)) === pending.digest, "PROJECT_BINDING_CONFLICT");
-    } else check3(stat(from), "RECOVERY_REQUIRED");
-    doc = previous2;
-  } else if (prior && prior !== key) {
-    check3(keyPattern.test(prior));
-    check3(!pendingMove(dir, prior), "RECOVERY_REQUIRED");
-    const candidate2 = read(join(dir, prior + ".json"));
-    if (candidate2?.physical === physical) {
-      check3(!doc, "PROJECT_BINDING_CONFLICT");
-      doc = candidate2;
-    }
-  }
-  const previous = doc?.root ?? root;
-  return {
-    root,
-    key,
-    physical,
-    doc,
-    previous,
-    pending,
-    changed: !!doc && (doc.root !== root || doc.physical !== physical),
-    digest: hash4(JSON.stringify([root, physical, doc ?? null]))
-  };
-}
-function bindingInfo(root) {
-  const { previous, digest: digest3, changed, doc, physical } = locate(root, true);
-  return { previous: basename(previous), digest: digest3, changed, replaced: !!doc && doc.physical !== physical };
-}
-function readProject(path12) {
-  const { root, key, physical, doc, changed } = locate(path12);
-  check3(!changed, "PROJECT_BINDING_CHANGED");
-  if (doc) return doc;
-  const dir = directory2();
-  const retired = dir && read(join(dir, key + ".json.bak"));
-  const binding = hash4(JSON.stringify([root, physical, retired?.binding ?? null, retired?.revision ?? 0]));
-  return { root, physical, binding, version: 1, revision: 0, patch: {}, history: [], receipts: [] };
-}
-function recoverLock(path12, key) {
-  try {
-    check3(stat(path12)?.isDirectory() && real(path12) === path12);
-    const bytes = readPrivate(join(path12, "owner"));
-    const owner = parseRoutingJson(bytes);
-    check3(owner.key === key && owner.host === hostname2() && Number.isSafeInteger(owner.pid) && owner.pid > 0 && owner.pid <= 2147483647 && /^[0-9a-f-]{36}$/.test(owner.nonce));
-    check3(fs7.readdirSync(path12).length === 1);
-    try {
-      process.kill(owner.pid, 0);
-      throw Error("PROJECT_BUSY");
-    } catch (error) {
-      check3(error.code === "ESRCH");
-    }
-    const archive = path12 + ".abandoned-" + hash4(bytes);
-    check3(!stat(archive) && readPrivate(join(path12, "owner")).equals(bytes));
-    fs7.renameSync(path12, archive);
-    check3(readPrivate(join(archive, "owner")).equals(bytes));
-  } catch {
-    throw Error("PROJECT_BUSY");
-  }
-}
-function takeLock(dir, key) {
-  const path12 = join(dir, key + ".lock");
-  if (stat(path12)) recoverLock(path12, key);
-  const owner = { key, host: hostname2(), pid: process.pid, nonce: randomUUID() };
-  const bytes = Buffer.from(JSON.stringify(owner));
-  const stage2 = join(dir, owner.nonce + ".pending");
-  const file = join(stage2, "owner");
-  const discard = () => {
-    if (stat(file)) fs7.unlinkSync(file);
-    fs7.rmdirSync(stage2);
-  };
-  fs7.mkdirSync(stage2, { mode: 448 });
-  try {
-    fs7.writeFileSync(file, bytes, { flag: "wx", mode: 384, flush: true });
-    fs7.renameSync(stage2, path12);
-  } catch (error) {
-    discard();
-    if (stat(path12)) throw Error("PROJECT_BUSY");
-    throw error;
-  }
-  return () => {
-    check3(stat(path12)?.isDirectory() && readPrivate(join(path12, "owner"))?.equals(bytes), "RECOVERY_REQUIRED");
-    fs7.renameSync(path12, stage2);
-    discard();
-  };
-}
-function locked(paths, run) {
-  const dir = directory2(true), taken = [];
-  try {
-    for (const key of [...new Set(paths)].sort()) {
-      check3(keyPattern.test(key));
-      taken.push(takeLock(dir, key));
-    }
-    return run();
-  } finally {
-    let failure;
-    for (const release of taken.reverse()) try {
-      release();
-    } catch (e) {
-      failure = e;
-    }
-    if (failure) throw failure;
-  }
-}
-function withProjectLock(root, run) {
-  const primary = projectRoot(root);
-  return locked([hash4(primary)], () => {
-    check3(projectRoot(root) === primary, "PROJECT_BINDING_CHANGED");
-    return run();
-  });
-}
-function publish(path12, bytes) {
-  const tmp = join(dirname(path12), randomUUID() + ".tmp");
-  const fd = fs7.openSync(tmp, "wx", 384);
-  try {
-    try {
-      fs7.writeFileSync(fd, bytes);
-      fs7.fsyncSync(fd);
-    } finally {
-      fs7.closeSync(fd);
-    }
-    fs7.renameSync(tmp, path12);
-  } finally {
-    fs7.rmSync(tmp, { force: true });
-  }
-}
-function bytesFor(doc) {
-  const bytes = Buffer.from(JSON.stringify(doc));
-  parseRoutingJson(bytes);
-  return bytes;
-}
-function writeProject(path12, doc) {
-  const root = projectRoot(path12);
-  check3(root === doc.root && id2(stat(root)) === doc.physical, "PROJECT_BINDING_CHANGED");
-  const dir = directory2(true), key = hash4(root), file = join(dir, key + ".json");
-  const previous = readProject(path12);
-  check3(doc.revision === previous.revision + 1 && doc.binding === previous.binding, "CONFLICT");
-  const bytes = bytesFor(previous.revision ? doc : { ...doc, binding: randomUUID() });
-  if (previous.revision) publish(file + ".bak", bytesFor(previous));
-  else publish(reference(dir, doc.physical), Buffer.from(key));
-  publish(file, bytes);
-}
-function retire(file) {
-  check3(read(file), "CONFLICT");
-  fs7.renameSync(file, file + ".bak");
-}
-function detachProject(path12) {
-  const doc = readProject(path12);
-  if (doc.revision) retire(join(directory2(), hash4(doc.root) + ".json"));
-}
-function moveDocument(doc, root, binding) {
-  return { ...doc, root, binding, revision: doc.revision + 1, receipts: [] };
-}
-function rebindProject(path12, ticket) {
-  const old = locate(path12, true);
-  check3(old.changed && old.digest === ticket, "CONFLICT");
-  return locked([old.key, hash4(old.previous)], () => {
-    const { doc, key, root, physical, digest: digest3, pending } = locate(path12, true);
-    check3(ticket === digest3, "CONFLICT");
-    const dir = directory2(), source = hash4(doc.root), from = join(dir, source + ".json"), to = join(dir, key + ".json");
-    if (doc.physical !== physical) return retire(from);
-    const marker = pending?.marker ?? join(dir, source + "." + key + ".move");
-    if (!stat(to)) {
-      const bytes = bytesFor(moveDocument(doc, root, randomUUID()));
-      publish(marker, Buffer.from(JSON.stringify({ key, source, digest: hash4(bytes) })));
-      publish(to, bytes);
-    } else {
-      check3(pending, "PROJECT_BINDING_CONFLICT");
-    }
-    check3(locate(path12, true).digest === ticket, "CONFLICT");
-    if (stat(from)) retire(from);
-    publish(reference(dir, physical), Buffer.from(key));
-    fs7.unlinkSync(marker);
-  });
-}
-function diagnoseProjects() {
-  const dir = directory2();
-  return keys(dir).flatMap((key) => {
-    if (pendingMove(dir, key)) return [];
-    const d = read(join(dir, key + ".json"));
-    if (stat(d.root)) return [];
-    const parent = stat(dirname(d.root));
-    if (!parent?.isDirectory() || String(parent.dev) !== d.physical.split("-")[0]) return [];
-    return [{ key, project: basename(d.root), revision: d.revision, digest: hash4(bytesFor(d)) }];
-  });
-}
-function retireOrphan(key, ticket) {
-  return locked([key], () => {
-    const item = diagnoseProjects().find((d) => d.key === key);
-    check3(item && item.digest === ticket, "CONFLICT");
-    retire(join(directory2(), key + ".json"));
-  });
-}
-var hash4, check3, stat, real, keyPattern, id2, reference;
-var init_project_store = __esm({
-  "core/project-store.mjs"() {
-    init_routing_schema();
-    hash4 = (text6) => createHash2("sha256").update(text6).digest("hex");
-    check3 = (ok, code = "CONFIG_UNSAFE") => {
-      if (!ok) throw Error(code);
-    };
-    stat = (path12) => fs7.lstatSync(path12, { bigint: true, throwIfNoEntry: false });
-    real = (path12) => fs7.realpathSync.native(path12);
-    keyPattern = /^[a-f0-9]{64}$/;
-    id2 = (s) => {
-      check3(s?.isDirectory() && s.ino > 0n, "PROJECT_IDENTITY_UNKNOWN");
-      return s.dev + "-" + s.ino;
-    };
-    reference = (dir, physical) => join(dir, hash4(physical) + ".ref");
   }
 });
 
@@ -3514,6 +3524,9 @@ function resolveProfile(risk, registry, patch, normalize2, context3) {
     if (result[key] === void 0 || object(result[key]) && !Object.keys(result[key]).length) delete result[key];
   return result;
 }
+function revisionFor(doc, sourceDigest) {
+  return digest2([doc.version ?? 1, doc.binding, doc.revision, doc.patch ?? null, doc.authorizationsDigest ?? null, sourceDigest]);
+}
 function compose(root, registry, patch, saved) {
   validatePatch(patch);
   const { config: base, defaults } = registry;
@@ -3583,7 +3596,7 @@ function compose(root, registry, patch, saved) {
     config.profiles[risk] = resolveProfile(risk, registry, change2, normalize2, context3);
   }
   const profiles = validateConfig(config);
-  const projectRevision = saved?.revision ? digest2([saved.binding, saved.revision, canonical3, sourceDigest]) : null;
+  const projectRevision = saved?.revision ? revisionFor(saved, sourceDigest) : null;
   return {
     config,
     profiles,
@@ -3713,6 +3726,7 @@ function buildProjectView(root, patch, input = {}) {
     ensure(patch?.parallelism?.workspace !== "worktree", "WORKTREE_BASE_MISMATCH");
     warnings.push("WORKTREE_BASE_MISMATCH");
   }
+  if (openingStamp(root).linked) warnings.push("PROJECT_LINKED_SCOPE");
   const plans = /* @__PURE__ */ new Map();
   const impacts = activeImpacts(root, registry, plans);
   if (Object.hasOwn(input, "runId")) {
@@ -3823,6 +3837,7 @@ var init_slice = __esm({
     init_routing_origin();
     init_execution_identity();
     init_routing_authority();
+    init_project_store();
     init_project_config();
     init_factory_plan();
     validRunId = (value) => typeof value === "string" && /^[a-zA-Z0-9][\w.-]{0,100}$/.test(value);
@@ -6014,7 +6029,7 @@ function scope(root, actor) {
 }
 function view2(root, doc, patch, simulation2) {
   const { personal, effective, sourceDigest, ...rest } = buildProjectView(root, patch, simulation2);
-  const revision = digest2([doc.binding, doc.revision, root, sourceDigest]);
+  const revision = revisionFor(doc, sourceDigest);
   return { project: basename2(root), revision, base: personal, config: effective, patch: patch ?? doc.patch, ...rest };
 }
 function review(root, doc, request, actor) {
@@ -6023,7 +6038,7 @@ function review(root, doc, request, actor) {
   ensure(patch && typeof patch === "object" && !Array.isArray(patch), "INVALID_PATCH");
   const result = view2(root, doc, patch, simulation2);
   ensure(result.revision === revision, "CONFLICT");
-  const previewId = digest2([scope(root, actor), revision, patch, result.impacts, result.authorizationsDigest]);
+  const previewId = digest2([scope(root, actor), openingStamp(root), revision, patch, result.impacts, result.authorizationsDigest]);
   return { ...result, previewId };
 }
 function commit(root, doc, request, actor) {
@@ -6056,28 +6071,38 @@ function lifecycle(action, root, input, actor) {
   const bind = action === "rebind";
   const info = bindingInfo(root);
   ensure(info.changed === bind, bind ? "PROJECT_UNCHANGED" : "PROJECT_BINDING_CHANGED");
-  const check5 = () => bind ? null : view2(root, readProject(root), {});
-  const key = (value) => digest2([action, scope(root, actor), info.digest, value?.revision ?? null, value?.impacts ?? []]);
-  const reset = check5();
-  const previewId = key(reset);
+  const moving = bind && !info.replaced;
+  const nextPatch = moving ? info.previousPatch : {};
+  const check5 = () => view2(root, { binding: info.digest, revision: info.revision }, nextPatch);
+  const key = (value) => digest2([action, scope(root, actor), openingStamp(root), info.digest, value.revision, value.impacts, value.warnings]);
+  const result = check5();
+  const previewId = key(result);
   const preview2 = {
     previous: info.previous,
     project: basename2(root),
     revision: info.digest,
     previewId,
-    impacts: reset?.impacts ?? [],
-    warnings: [...reset?.warnings ?? [], bind && !info.replaced ? "PROJECT_MOVED" : "PROJECT_RESET"]
+    previousPatch: info.previousPatch,
+    nextPatch,
+    after: result,
+    impacts: result.impacts,
+    warnings: [...result.warnings, moving ? "PROJECT_MOVED" : "PROJECT_RESET"]
   };
   if (!input.confirm) return preview2;
   validOperation(input.operationId);
   ensure(previewId === input.previewId, "CONFLICT");
-  if (bind) rebindProject(root, info.digest);
-  else withProjectLock(root, () => {
+  const receipt2 = { id: input.operationId, writer: scope(root, actor), proof: previewId, revision: moving ? info.revision + 1 : 0 };
+  const revalidate = () => {
     ensure(bindingInfo(root).digest === info.digest, "CONFLICT");
     const current = check5();
     ensure(key(current) === previewId, "CONFLICT");
     ensure(!current.impacts.some((i) => i.veto), "ACTIVE_CONFLICT");
-    detachProject(root);
+  };
+  if (bind) rebindProject(root, info.digest, receipt2, revalidate);
+  else withProjectLock(root, () => {
+    revalidate();
+    ensure(info.revision > 0, "CONFLICT");
+    detachProject(root, receipt2);
   });
   return view2(root, readProject(root));
 }
@@ -6106,7 +6131,7 @@ function projectCommand(action, path12, body = {}, actor = "cli") {
   }
   ensure(["read", "watch", "options"].includes(action));
   if (action === "watch" || action === "read" && request.ifRevision && !request.simulation) {
-    const revision = digest2([doc.binding, doc.revision, root, projectSourceDigest(root)]);
+    const revision = revisionFor(doc, projectSourceDigest(root));
     if (action === "watch" || request.ifRevision === revision) return { revision, unchanged: request.ifRevision === revision };
   }
   const current = view2(root, doc, void 0, request.simulation);

@@ -2,8 +2,8 @@ import { basename } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { digest, ensure } from './factory-config.mjs';
-import { buildProjectView, projectSourceDigest } from './project-config.mjs';
-import { readProject, withProjectLock, writeProject, detachProject, rebindProject,
+import { buildProjectView, projectSourceDigest, revisionFor } from './project-config.mjs';
+import { openingStamp, readProject, withProjectLock, writeProject, detachProject, rebindProject,
   bindingInfo, diagnoseProjects, retireOrphan } from './project-store.mjs';
 import { parseRoutingJson, maxBytes } from './routing-schema.mjs';
 
@@ -14,7 +14,7 @@ const normalize = value => parseRoutingJson(Buffer.from(JSON.stringify(value)));
 function scope(root,actor) { return digest([root,actor]); }
 function view(root,doc,patch,simulation) {
   const {personal,effective,sourceDigest,...rest}=buildProjectView(root,patch,simulation);
-  const revision=digest([doc.binding,doc.revision,root,sourceDigest]);
+  const revision=revisionFor(doc,sourceDigest);
   return {project:basename(root),revision,base:personal,config:effective,patch:patch??doc.patch,...rest};
 }
 
@@ -24,7 +24,7 @@ function review(root,doc,request,actor) {
   ensure(patch && typeof patch==='object' && !Array.isArray(patch),'INVALID_PATCH');
   const result=view(root,doc,patch,simulation);
   ensure(result.revision===revision,'CONFLICT');
-  const previewId=digest([scope(root,actor),revision,patch,result.impacts,result.authorizationsDigest]);
+  const previewId=digest([scope(root,actor),openingStamp(root),revision,patch,result.impacts,result.authorizationsDigest]);
   return {...result,previewId};
 }
 
@@ -61,22 +61,30 @@ function lifecycle(action,root,input,actor) {
   const bind=action==='rebind';
   const info=bindingInfo(root);
   ensure(info.changed===bind,bind?'PROJECT_UNCHANGED':'PROJECT_BINDING_CHANGED');
-  const check=()=>bind?null:view(root,readProject(root),{});
-  const key=value=>digest([action,scope(root,actor),info.digest,value?.revision??null,value?.impacts??[]]);
-  const reset=check();
-  const previewId=key(reset);
+  const moving=bind&&!info.replaced;
+  const nextPatch=moving?info.previousPatch:{};
+  const check=()=>view(root,{binding:info.digest,revision:info.revision},nextPatch);
+  const key=value=>digest([action,scope(root,actor),openingStamp(root),info.digest,value.revision,value.impacts,value.warnings]);
+  const result=check();
+  const previewId=key(result);
   const preview={previous:info.previous,project:basename(root),revision:info.digest,previewId,
-    impacts:reset?.impacts??[],warnings:[...(reset?.warnings??[]),bind&&!info.replaced?'PROJECT_MOVED':'PROJECT_RESET']};
+    previousPatch:info.previousPatch,nextPatch,after:result,impacts:result.impacts,
+    warnings:[...result.warnings,moving?'PROJECT_MOVED':'PROJECT_RESET']};
   if(!input.confirm) return preview;
   validOperation(input.operationId);
   ensure(previewId===input.previewId,'CONFLICT');
-  if(bind) rebindProject(root,info.digest);
-  else withProjectLock(root,()=>{
+  const receipt={id:input.operationId,writer:scope(root,actor),proof:previewId,revision:moving?info.revision+1:0};
+  const revalidate=()=>{
     ensure(bindingInfo(root).digest===info.digest,'CONFLICT');
     const current=check();
     ensure(key(current)===previewId,'CONFLICT');
     ensure(!current.impacts.some(i=>i.veto),'ACTIVE_CONFLICT');
-    detachProject(root);
+  };
+  if(bind) rebindProject(root,info.digest,receipt,revalidate);
+  else withProjectLock(root,()=>{
+    revalidate();
+    ensure(info.revision>0,'CONFLICT');
+    detachProject(root,receipt);
   });
   return view(root,readProject(root));
 }
@@ -106,7 +114,7 @@ export function projectCommand(action,path,body={},actor='cli') {
   }
   ensure(['read','watch','options'].includes(action));
   if(action==='watch'||(action==='read' && request.ifRevision && !request.simulation)) {
-    const revision=digest([doc.binding,doc.revision,root,projectSourceDigest(root)]);
+    const revision=revisionFor(doc,projectSourceDigest(root));
     if(action==='watch'||request.ifRevision===revision) return {revision,unchanged:request.ifRevision===revision};
   }
   const current=view(root,doc,undefined,request.simulation);

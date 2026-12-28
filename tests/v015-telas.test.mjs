@@ -304,12 +304,17 @@ test('C09 limite de política recusado não apaga rascunho. Revogação da conta
 });
 
 test('C37 o aviso de pasta movida não invalida a prévia de recuperação em cada consulta', async t => {
+  const patch = { restrictions: { capacity: 4 }, autonomy: 'manual' };
   const p = await render(t, {
     configRead: () => ({ ok: false, error: 'PROJECT_BINDING_CHANGED' }),
-    configRebind: () => ({ previous: 'Aurora', project: 'Boreal', revision: 'r2', previewId: 'prev', warnings: ['PROJECT_MOVED'] }),
+    configRebind: () => ({ previous: 'Aurora', project: 'Boreal', revision: 'r2', previewId: 'prev',
+      previousPatch: patch, nextPatch: patch, impacts: [], warnings: ['PROJECT_MOVED'] }),
   });
   await p.tap('Revisar vínculo');
   await p.tick();
+  assert.match(p.text(), /Mantido.*Máximo de vagas.*4/);
+  assert.match(p.text(), /Mantido.*Autonomia.*Manual/);
+  assert.equal(p.calls.filter(c => c.name === 'configRebind').length, 1);
   await p.tap('Confirmar vínculo');
   const recovery = p.calls.filter(c => c.name === 'configRebind');
   assert.equal(recovery.length, 2);
@@ -360,4 +365,99 @@ test('C23/C36 ao fechar a folha, o foco retorna à ação que a abriu', async t 
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.equal(p.control.focused, field);
   }
+});
+
+test('C32 Equilibrado restaura a operação sem retirar worktree, estratégia fixa ou limites', async t => {
+  const patch = {
+    parallelism: { workspace: 'worktree', default: 2 },
+    profiles: { low: { strategy: 'fixed', defaultTarget: 't-high', fixedByAssignment: { draft: 't-medium' } } },
+    restrictions: { capacity: 4 }, autonomy: 'manual',
+  };
+  const p = await render(t, {
+    configRead: () => ({ ...fixture('Aurora'), patch, worktree: true }),
+    configPreview: ({ patch }) => ({ ...fixture('Aurora'), patch, previewId: 'ticket' }),
+  });
+  await p.tap('Equilibrado');
+  await p.tap('Usar no rascunho');
+  await p.tap('Revisar 1 alteração');
+  assert.deepEqual(p.calls.find(c => c.name === 'configPreview').input.patch,
+    { ...patch, parallelism: { workspace: 'worktree' } });
+});
+
+test('C29 a comparação identifica as fontes e usa os resultados do motor por risco', async t => {
+  const project = (initial) => {
+    const state = fixture('Aurora', 'r1', { parallelism: { default: initial } });
+    state.rootRestrictions = { capacity: 10 };
+    state.risks.high = { initialCapacity: 2, ceiling: 2, eligibility: [] };
+    return state;
+  };
+  const p = await render(t, {
+    configRead: () => project(5),
+    configPreview: ({ patch }) => ({ ...project(patch.parallelism.default), previewId: 'ticket' }),
+  });
+  await p.tap('Seções');
+  await p.tap('Comparar padrão');
+  assert.match(p.text(), /Pessoal · 8.*Raiz · 10/);
+  assert.match(p.text(), /Limite obrigatório · 8/);
+  assert.match(p.text(), /Solicitadas · 5.*Baixo risco · 5 de 8.*Alto risco · 2 de 2/);
+  await p.tap('Editar Vagas iniciais');
+  await p.tap('Diminuir Vagas iniciais');
+  await p.tap('Seções');
+  await p.tap('Comparar padrão');
+  assert.match(p.text(), /Solicitadas · 4.*Baixo risco · 4 de 8.*Alto risco · 2 de 2/);
+  assert.equal(p.find('Pressable', 'Aplicar ao projeto Aurora'), undefined);
+});
+
+test('C16/C30 a revisão limita a análise à pasta atual e alerta sobre worktrees vinculadas', async t => {
+  const p = await render(t, {
+    configPreview: () => ({ ...fixture('Aurora'), warnings: ['PROJECT_LINKED_SCOPE'], previewId: 'ticket' }),
+  });
+  await p.tap('Diminuir Vagas iniciais');
+  await p.tap('Revisar 1 alteração');
+  assert.match(p.text(), /pasta atual.*outras worktrees.*não foi verificado.*pode ser bloqueada/i);
+  assert.doesNotMatch(p.text(), /Nenhuma demanda aberta identificada pelo motor/);
+  assert.equal(p.calls.some(c => c.name === 'configApply'), false);
+});
+
+test('C26/C37 retirada mostra limites perdidos, valores seguintes e impacto antes de confirmar', async t => {
+  const previousPatch = { restrictions: { capacity: 4 }, autonomy: 'manual' };
+  const after = fixture('Aurora');
+  after.base.autonomy = 'advance';
+  const p = await render(t, {
+    configRead: () => ({ ...fixture('Aurora'), patch: previousPatch }),
+    configHistory: () => ({ history: [] }),
+    configDetach: () => ({ previous: 'Aurora', project: 'Aurora', revision: 'r1', previewId: 'prev',
+      previousPatch, nextPatch: {}, after, warnings: ['PROJECT_RESET', 'PROJECT_LINKED_SCOPE'],
+      impacts: [{ runId: 'demanda-local', route: 'v3', veto: false, autonomy: 'advance' }] }),
+  });
+  await p.tap('Seções');
+  await p.tap('Histórico');
+  await p.tap('Revisar retirada do documento');
+  assert.match(p.text(), /Removido.*Máximo de vagas.*4 → 8/);
+  assert.match(p.text(), /Removido.*Autonomia.*Manual → Avançar/);
+  assert.match(p.text(), /demanda-local.*Avançar/);
+  assert.match(p.text(), /outras worktrees.*pode ser bloqueada/);
+  await p.tap('Cancelar');
+  assert.equal(p.calls.filter(c => c.name === 'configDetach').length, 1);
+});
+
+test('C17/C37 após revincular sem resposta, nova leitura não substitui consulta ao recibo', async t => {
+  let moved = false;
+  const p = await render(t, {
+    configRead: () => moved ? fixture('Boreal') : { ok: false, error: 'PROJECT_BINDING_CHANGED' },
+    configRebind: ({ confirm }) => {
+      if (confirm) { moved = true; throw Error('network error'); }
+      return { previous: 'Aurora', project: 'Boreal', revision: 'r2', previewId: 'prev',
+        previousPatch: {}, nextPatch: {}, impacts: [], warnings: ['PROJECT_MOVED'] };
+    },
+    configStatus: () => ({ applied: true }),
+  });
+  await p.tap('Revisar vínculo');
+  await p.tap('Confirmar vínculo');
+  await p.tick();
+  await p.tap('Consultar operação');
+  const calls = p.calls.filter(c => c.name === 'configRebind');
+  assert.equal(calls.length, 2);
+  assert.equal(p.calls.find(c => c.name === 'configStatus').input.operationId, calls[1].input.operationId);
+  assert.match(p.text(), /Boreal/);
 });

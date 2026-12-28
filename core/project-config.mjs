@@ -9,7 +9,7 @@ import { loadProject, materialize, normalizer, readSource } from './routing-conf
 import { fields, id, parseRoutingJson, restrictionRules, restrictions, selector } from './routing-schema.mjs';
 import { assignments } from './routing-policy.mjs';
 import { isPortableRunId, listRunIds, openRun } from './store.mjs';
-import { readProject } from './project-store.mjs';
+import { openingStamp, readProject } from './project-store.mjs';
 
 const risks = ['low', 'high'];
 const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -113,6 +113,10 @@ function resolveProfile(risk,registry,patch,normalize,context) {
   return result;
 }
 
+export function revisionFor(doc,sourceDigest) {
+  return digest([doc.version??1,doc.binding,doc.revision,doc.patch??null,doc.authorizationsDigest??null,sourceDigest]);
+}
+
 function compose(root,registry,patch,saved) {
   validatePatch(patch);
   const {config:base,defaults}=registry;
@@ -178,7 +182,7 @@ function compose(root,registry,patch,saved) {
     config.profiles[risk]=resolveProfile(risk,registry,change,normalize,context);
   }
   const profiles=validateConfig(config);
-  const projectRevision=saved?.revision ? digest([saved.binding,saved.revision,canonical,sourceDigest]) : null;
+  const projectRevision=saved?.revision ? revisionFor(saved,sourceDigest) : null;
   return {config,profiles,defaults,project,personal,legacyPrefer,requestedDefault,projectRevision,
     sourceDigest,authorizationsDigest,patch,expansions:context.expansions,warnings:context.warnings};
 }
@@ -300,6 +304,7 @@ export function buildProjectView(root,patch,input={}) {
     ensure(patch?.parallelism?.workspace!=='worktree','WORKTREE_BASE_MISMATCH');
     warnings.push('WORKTREE_BASE_MISMATCH');
   }
+  if(openingStamp(root).linked) warnings.push('PROJECT_LINKED_SCOPE');
   const plans=new Map();
   const impacts=activeImpacts(root,registry,plans);
   if (Object.hasOwn(input,'runId')) {
