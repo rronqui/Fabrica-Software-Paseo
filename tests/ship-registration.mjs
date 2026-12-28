@@ -6,10 +6,10 @@ import { openRun } from '../core/store.mjs';
 import { fixture } from './v011-config.test.mjs';
 
 // Use the real opening and monitor chain with a synthetic operator.
-export function registerShipRun(root, runId) {
+export function registerShipRun(root, runId, onCleanup = after) {
   const run = openRun(root, runId);
   if (run.read().version) return;
-  const operator = fixture({ after });
+  const operator = fixture({ after: onCleanup });
   const homedir = os.homedir;
   try {
     os.homedir = () => operator.home;
