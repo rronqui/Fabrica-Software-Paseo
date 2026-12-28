@@ -1932,3 +1932,13 @@ Impacto funcional do critério 1 no [guia](docs/monitor.md) e no [contrato](cont
 Reproduzir o prazo excedido com o SDK do host e comparar as mesmas execuções em processos frios. Separar o custo da descoberta, da validação dos históricos e da confirmação. Dividir o catálogo dentro de cada projeto e a validação entre ancestrais inéditos. Usar a memória de validação já existente, com nova conferência dos bytes na retomada. Conservar a expiração do cliente e a autorização antes e depois de cada lote.
 
 Verificar em paralelo o inventário com origens locais, Git e npm. Restringir instalação e reversão ao diretório comprovado do Monitor. Congelar a revisão conjunta para os controles de qualidade, ensaiar o pacote em destino separado e conferir o host após a atualização autorizada. Preservar a tag 0.14.0, os backups e os registros de terceiros.
+
+## Monitor 0.14.2 · Vincular o botão ao projeto
+
+Isolar o vínculo de cada botão na contribuição do cliente. Conferir a inscrição vigente no momento do toque. Manter o painel e as interfaces do Paseo. Reproduzir primeiro com uma conversa aberta no Android, comparar projetos distintos e validar separadamente o computador. Repetir os controles de produto, pacote e reversão, mantendo as evidências em `.factory/runs/`.
+
+## Monitor 0.14.2 · Registrar a coordenação
+
+Reutilizar a cadeia do motor e o leitor do [§25](contracts/interface-contract.md#registro-0142). Manter o ID na raiz física do projeto. Na coordenação manual, gravar os eventos por chave e vincular a pasta externa antes da passagem ao Ship. Verificar o workspace pela interface de leitura do Paseo e confirmar separadamente a projeção, sem serviço residente. Manter privados chaves, caminhos e identificadores internos.
+
+Conferir os dois READMEs, as skills e os [exemplos da CLI](docs/cli.md#registro-da-demanda) com perfil descartável. Exercitar o vínculo e a retomada na entrega. Comparar o histórico com o [Monitor](docs/monitor.md#conferir-o-registro) no computador e no Android, distinguindo provas locais de observações nos clientes.

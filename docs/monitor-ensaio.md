@@ -118,3 +118,7 @@ No cenário da CLI 0.22.4, compare também a chave `pluginsEnabled` com `set: fa
 ## Fechamento
 
 Reúna as fichas da mesma candidata, inclusive divergências, correções e novas medições. Exija revisão independente da experiência e dos contratos, instalação conferida e controles de qualidade da Fábrica. Os 34 casos nas duas classes permanecem pendentes até obter as respectivas evidências e a decisão responsável.
+
+## Regressão 0.14.2 · Botão no topo
+
+Em um host de teste com vários projetos, mantenha uma conversa em primeiro plano em um projeto que não seja o último da lista. Anote o projeto e o número de abas. No Android, abra **Ações do projeto → Fábrica**. Confirme que o título do projeto e a demanda do painel correspondem à origem. Volte à conversa e reabra o Monitor. O número de abas deve permanecer estável depois da primeira abertura. Repita em outro projeto com dados distintos. Confira também o botão em layout largo e o comando **Abrir Fábrica**. Não misture o código publicado com a cópia de teste.

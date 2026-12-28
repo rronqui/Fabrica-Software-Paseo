@@ -10,7 +10,7 @@ import { changes, freshness, rankRows } from '../shared/model'
 import type { Event, Location, State } from '../shared/model'
 import { flowEntries, type Entry } from './Flow'
 import {
-  coverage, describe, duration, elapsed, facts, kinds, layoutFor, monitorTheme, phases,
+  coordinationLabel, coverage, currentStage, describe, duration, elapsed, facts, kinds, layoutFor, monitorTheme, phases,
   proofs, reasons, roles, stages, stamp, status, tone,
 } from './theme'
 
@@ -165,9 +165,11 @@ function Catalog({ ui }: Props) {
     return { id, render: () => <Card ui={ui} signal={attentionColor(ui, s.group)}>
       <Line ui={ui} heading>{projectName} · {s.alias}</Line>
       <Line ui={ui} muted>{join(classes[s.kind], 'Abertura ' + stamp(s.opened), coverage[s.coverage])}</Line>
-      <Line ui={ui}>{join(groups[s.group], phases[s.phase], 'Geração ' + generation, stamp(at))}</Line>
-      {[...new Set([s.next, ...s.reasons].map(describe))].map(text => <Line key={text} ui={ui}>{text}</Line>)}
-      <Line ui={ui} muted>Impacto · {s.impact ?? 'desconhecido'}{s.waitingSince ? ' · Espera observada ' + elapsed(s.waitingSince, at) : ''}</Line>
+      <Line ui={ui}>{join(!s.coordination && groups[s.group], currentStage(s), 'Geração ' + generation, stamp(at))}</Line>
+      {s.coordination ? <Line ui={ui}>{coordinationLabel(s.coordination)}</Line> : <>
+        {[...new Set([s.next, ...s.reasons].map(describe))].map(text => <Line key={text} ui={ui}>{text}</Line>)}
+        <Line ui={ui} muted>Impacto · {s.impact ?? 'desconhecido'}{s.waitingSince ? ' · Espera observada ' + elapsed(s.waitingSince, at) : ''}</Line>
+      </>}
       {old ? <Line ui={ui}>Somente resumo datado · sem navegação ou reprodução</Line> :
         <Button ui={ui} id={id} label={join(open, projectName, s.alias)} onFocus={() => pin({ target, index })}
           press={() => { ui.move({ focus: id }); ui.dispatch({ type: 'choose', target }) }} />}
@@ -249,6 +251,7 @@ function ActionLine({ ui, action }: { ui: Current, action: Action }) {
 function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
   const { frame: f, state: s, live, colors } = ui
   const summary = f.summary
+  const { coordination } = summary
   const project = ui.rows.find(r => same(r.target, live.target))
   const loc = s.location
   const fresh = freshness(s, ui.now)
@@ -281,7 +284,8 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
     <Notice ui={ui} />
     <Card ui={ui} signal={attentionColor(ui, summary.group) ?? colors.accent}>
       <View accessibilityLiveRegion="polite" style={rowStyle}>
-        <Line ui={ui} heading>{join(mode, phases[summary.phase], lastWave && waveName(lastWave.key))}</Line>
+        <Line ui={ui} heading>{join(mode, currentStage(summary), !coordination && lastWave && waveName(lastWave.key))}</Line>
+        {coordination && <Line ui={ui}>{coordinationLabel(coordination)}</Line>}
         <Line ui={ui} color={current ? colors.statusSuccess : colors.statusWarning}>
           {s.mode === 'live' ? confirmation[fresh] : fresh === 'live' ? 'Quadro fixo' : confirmation[fresh]}
           {newer > 0 ? ' · ' + newer + ' novas gerações' : ''}
@@ -296,13 +300,18 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
           {j.state === 'active' && <Line ui={ui} muted>{join(roles[j.role], j.started && j.provider)}</Line>}
         </View>)}
       </View>}
-      <ActionLine ui={ui} action={summary.next} />
-      {local.map((action, i) => <ActionLine key={i} ui={ui} action={action} />)}
+      {!coordination && <>
+        <ActionLine ui={ui} action={summary.next} />
+        {local.map((action, i) => <ActionLine key={i} ui={ui} action={action} />)}
+      </>}
       {summary.outcome === 'adverse' && <Line ui={ui} color={colors.statusDanger}>Término adverso · sem entrega</Line>}
       {summary.outcome === 'delivered' && <Line ui={ui} color={colors.statusSuccess}>Entrega local registrada</Line>}
       <View style={rowStyle}>
-        <Line ui={ui}>Em execução · {f.active ?? '—'}   Vagas ocupadas · {f.occupied ?? '—'} de {f.capacity ?? '—'}   Tentativas restantes · {f.remaining ?? '—'}</Line>
-        <Line ui={ui}>{f.integrated ?? '—'} de {f.total ?? '—'} fatias integradas</Line>
+        {(!coordination || info) && <>
+          {coordination && <Line ui={ui} heading>Atividade do motor</Line>}
+          <Line ui={ui}>Em execução · {f.active ?? '—'}   Vagas ocupadas · {f.occupied ?? '—'} de {f.capacity ?? '—'}   Tentativas restantes · {f.remaining ?? '—'}</Line>
+          <Line ui={ui}>{f.integrated ?? '—'} de {f.total ?? '—'} fatias integradas</Line>
+        </>}
         <Line ui={ui} muted>Geração {f.generation} · {stamp(f.at)}</Line>
       </View>
       {f.slices.some(x => x.state === 'stale' || x.reason === 'revalidation') &&
@@ -312,11 +321,11 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
       {info && <>
         <Line ui={ui}>Decorrido até o corte · {elapsed(summary.opened, f.at)}</Line>
         <Line ui={ui} muted>{join('Abertura ' + stamp(summary.opened), coverage[summary.coverage])}</Line>
-        {!!f.stages.length && <Line ui={ui}>Etapas previstas · {f.stages.map(stage => stages[stage]).join(' → ')}</Line>}
+        {!coordination && !!f.stages.length && <Line ui={ui}>Etapas previstas · {f.stages.map(stage => stages[stage]).join(' → ')}</Line>}
       </>}
       {s.mode === 'paused' && <Line ui={ui}>Somente a leitura foi pausada. A execução continua independente.</Line>}
       {estimate ? <Line ui={ui}>Histórico restante · mediana {duration(estimate.medianMs)} · mínimo {duration(estimate.minMs)} · máximo {duration(estimate.maxMs)} · {estimate.count} ciclos comparáveis</Line>
-        : !closed && info && <Line ui={ui} muted>Sem estimativa válida para esta leitura.</Line>}
+        : !closed && !coordination && info && <Line ui={ui} muted>Sem estimativa válida para esta leitura.</Line>}
       <View style={rowStyle}>
         {s.mode === 'live' ? <Button ui={ui} icon="Pause" label="Pausar a visualização" press={() => ui.dispatch({ type: 'pause' })} />
           : <Button ui={ui} label="Voltar ao agora" icon="RotateCcw" press={() => ui.dispatch({ type: 'now' })} />}
@@ -328,7 +337,7 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
           press={() => ui.move({ view: 'balance', scroll: 0, detail: false, window: undefined }, true)} />}
       </View>
     </Card>
-    {(ui.layout !== 'compact' || expanded) && <View style={rowStyle}>
+    {!coordination && (ui.layout !== 'compact' || expanded) && <View style={rowStyle}>
       {f.route.map((phase, i) => <View key={phase} style={{ borderBottomWidth: 3, paddingVertical: 8,
         borderColor: i === phaseIndex ? colors.accent : colors.border }}>
         <Line ui={ui} muted={i !== phaseIndex}>{i === phaseIndex ? '▶ ' : ''}{i + 1} · {phases[phase]}</Line>
@@ -393,7 +402,7 @@ function Inspector({ ui }: { ui: Current }) {
     keyboardShouldPersistTaps="handled">
     <Button ui={ui} id="close" icon="ArrowLeft" label="Voltar ao contexto" press={() => ui.dispatch({ type: 'back' })} />
     <Notice ui={ui} />
-    <Line ui={ui} muted>{join(frame.summary.alias, phases[frame.summary.phase], 'Geração ' + frame.generation)}</Line>
+    <Line ui={ui} muted>{join(frame.summary.alias, currentStage(frame.summary), 'Geração ' + frame.generation)}</Line>
     <CutStatus ui={ui} />
     {((loc.slice && !slice) || (loc.job && !job)) && <Line ui={ui}>Atividade indisponível neste corte.</Line>}
     {job && <JobCard ui={ui} job={job} detail />}
@@ -413,7 +422,7 @@ function Inspector({ ui }: { ui: Current }) {
       {frame.jobs.filter(j => j.slice === slice.key && j.key !== job?.key).map(other =>
         <JobCard ui={ui} key={other.key} job={other} />)}
     </>}
-    <Line ui={ui} heading>Próxima condição</Line>
+    <Line ui={ui} heading>{frame.summary.coordination ? 'Condição do motor' : 'Próxima condição'}</Line>
     <Line ui={ui}>{describe(frame.summary.reasons.find(a => a.slice === slice?.key) ?? frame.summary.next)}</Line>
     {relevant.slice(-5).map(f => <Jump ui={ui} key={pointId(f.point)} point={f.point} label={join(facts[f.type], stamp(f.at))} />)}
     <Button ui={ui} label="Ver no tempo" press={() => ui.move({ view: 'time', detail: false, scroll: 0,
@@ -451,11 +460,12 @@ function Changes({ ui }: { ui: Current }) {
   const canMark = complete && state.mode === 'live' && freshness(state, ui.now) === 'live' &&
     frame.generation === state.latest?.frame.generation
   return <List ui={ui} entries={historyRows(ui, page.events)} more
-    empty={complete ? 'Sem eventos registrados no intervalo.' : 'Histórico incompleto.'}
+    empty={!complete ? 'Histórico incompleto.' : frame.summary.coordination
+      ? 'Sem eventos do motor no intervalo.' : 'Sem eventos registrados no intervalo.'}
     header={<>
       <View style={rowStyle}>
         <Button ui={ui} label="Voltar" icon="ArrowLeft" press={() => ui.dispatch({ type: 'back' })} />
-        <Line ui={ui} heading>{join(project?.projectName, frame.summary.alias, phases[frame.summary.phase])}</Line>
+        <Line ui={ui} heading>{join(project?.projectName, frame.summary.alias, currentStage(frame.summary))}</Line>
         <Button ui={ui} label="Todos os projetos" press={() => ui.dispatch({ type: 'all' })} />
       </View>
       <Notice ui={ui} />
@@ -475,7 +485,11 @@ function Changes({ ui }: { ui: Current }) {
         })}
         {failures.length > 4 && <Line ui={ui} muted>Consulte as demais na lista de registros.</Line>}
       </Card>}
-      <ActionLine ui={ui} action={frame.summary.next} />
+      {frame.summary.coordination ? <>
+        <Line ui={ui}>{coordinationLabel(frame.summary.coordination)}</Line>
+        <Button ui={ui} label="Ver etapas por geração em Tempo"
+          press={() => ui.move({ view: 'time', scroll: 0 }, true)} />
+      </> : <ActionLine ui={ui} action={frame.summary.next} />}
       {canMark && <Button ui={ui} label="Marcar como visto" press={() => ui.dispatch({ type: 'seen', complete: true })} />}
     </>} />
 }
@@ -695,7 +709,8 @@ function Workspace({ ui }: { ui: Current }) {
     header={<>
       {overview}
       <View style={rowStyle}>
-        <Line ui={ui} heading>{agents ? 'Agentes e tentativas' : loc.compare ? 'Plano e execução' : 'Fluxo da etapa'}</Line>
+        <Line ui={ui} heading>{agents ? 'Agentes e tentativas' : loc.compare ? 'Plano e execução'
+          : frame.summary.coordination ? 'Fatias do motor' : 'Fluxo da etapa'}</Line>
         {!agents && <>
           <Button ui={ui} label={expanded ? 'Recolher fluxo' : 'Fluxo completo'} expanded={expanded}
             press={() => expand(!expanded)} />
@@ -709,7 +724,9 @@ function Workspace({ ui }: { ui: Current }) {
         <Line ui={ui}>? Reconciliação indica incerteza · ▶ Execução confirmada · ! Falha exige análise.</Line>
         <Line ui={ui}>✓ Conclusão ainda pode exigir prova e integração · ↩ Retorno para correção ou revalidação.</Line>
       </Card>}
-      {agents && <Line ui={ui} muted>Vagas incluem reservas. Apenas execuções confirmadas entram nos ativos.</Line>}
+      {agents && <Line ui={ui} muted>{frame.summary.coordination
+        ? 'O papel informado pela coordenação fica separado das tentativas e vagas do motor.'
+        : 'Vagas incluem reservas. Apenas execuções confirmadas entram nos ativos.'}</Line>}
       {!agents && <>
         {loc.compare && <>
           <Line ui={ui}>O plano define dependências e etapas. Sem datas planejadas, o desvio de prazo é desconhecido.</Line>

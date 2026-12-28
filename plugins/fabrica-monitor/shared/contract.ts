@@ -93,14 +93,29 @@ export const WaveWindowSchema = z.strictObject({
   (w.coverage !== 'full' || (w.from !== null && w.to !== null && w.gaps.length === 0)))
 export type WaveWindow = z.infer<typeof WaveWindowSchema>
 
+const CoordinationSchema = z.strictObject({
+  stage: z.enum(['planning', 'implementation', 'review', 'validation', 'delivery', 'release', 'deployment', 'closure']),
+  role: z.enum(['coordinator', 'developer', 'reviewer', 'validator', 'operator']),
+  status: z.enum(['running', 'waiting', 'passed', 'failed']),
+  generation: GSchema,
+})
+export type Coordination = z.infer<typeof CoordinationSchema>
+
 export const SummarySchema = z.strictObject({
   alias: demandKey, kind: z.enum(['real', 'drill', 'unknown']), opened: TSchema.nullable(), phase: PhaseSchema,
   outcome: z.enum(['open', 'delivered', 'adverse', 'unknown']),
   group: z.enum(['decision', 'blocked', 'normal', 'closed', 'unknown']),
   impact: NSchema.nullable(), waitingSince: TSchema.nullable(), next: ActionSchema,
-  reasons: z.array(ActionSchema), coverage: CoverageSchema,
+  reasons: z.array(ActionSchema), coverage: CoverageSchema, coordination: CoordinationSchema.optional(),
 }).refine(s => ordered(s.opened, s.waitingSince))
 export type Summary = z.infer<typeof SummarySchema>
+
+export function isOpen(summary: Summary) {
+  return summary.coverage !== 'legacy' && (summary.coordination ? summary.group !== 'closed' : summary.outcome === 'open')
+}
+
+const coordinationInCut = ({ summary, generation }: { summary: Summary, generation: G }) =>
+  !summary.coordination || (summary.coverage !== 'legacy' && summary.coordination.generation <= generation)
 
 const frameFields = z.strictObject({
   generation: GSchema, at: TSchema.nullable(), summary: SummarySchema,
@@ -168,7 +183,7 @@ function consistentFrame(f: z.infer<typeof frameFields>) {
     (f.active === null || (f.active <= active && (active === 0 || f.active > 0)))
 }
 
-export const FrameSchema = frameFields.refine(consistentFrame)
+export const FrameSchema = frameFields.refine(coordinationInCut).refine(consistentFrame)
 export type Frame = z.infer<typeof FrameSchema>
 
 export const FactSchema = z.strictObject({
@@ -246,13 +261,12 @@ const projectName = visible.max(160).refine(name =>
 
 export const RowSchema = z.strictObject({
   target: TargetSchema, projectName, summary: SummarySchema, generation: GSchema, at: TSchema.nullable(),
-}).refine(row => [row.summary.next, ...row.summary.reasons].every(a =>
+}).refine(coordinationInCut).refine(row => [row.summary.next, ...row.summary.reasons].every(a =>
   a.point === null || a.point.generation <= row.generation))
 export type Row = z.infer<typeof RowSchema>
 export const LiveSchema = z.strictObject({
   target: TargetSchema, frame: FrameSchema, checkedAt: TSchema, estimate: EstimateSchema.nullable(),
-}).refine(live => live.estimate === null || (live.frame.summary.outcome === 'open' &&
-  live.frame.summary.coverage !== 'legacy'))
+}).refine(live => live.estimate === null || (!live.frame.summary.coordination && isOpen(live.frame.summary)))
 export type Live = z.infer<typeof LiveSchema>
 
 export const CatalogSchema = z.strictObject({

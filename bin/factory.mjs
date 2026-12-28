@@ -137,7 +137,12 @@ async function retroIssues(argv) {
 }
 
 try {
-  if (['impact','memory','config','wave','run','resume','report'].includes(command)) {
+  if (command==='track') {
+    const { track } = await import('../core/registration.mjs');
+    const result = await track(directory,runId,process.argv.slice(5));
+    console.log(JSON.stringify(result));
+    process.exitCode = result.error ? 1 : 0;
+  } else if (['impact','memory','config','wave','run','resume','report'].includes(command)) {
     const result=await factoryCommand(process.argv.slice(2),progress);
     console.log(JSON.stringify(result));
     process.exitCode=['run','resume'].includes(command) && result.result?.status==='interrupted' ? 130 : result.error ? 1 : 0;

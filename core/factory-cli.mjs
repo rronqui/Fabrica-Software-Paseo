@@ -131,6 +131,19 @@ async function followUp({root,runId,retro,delivery}) {
   return {revision:delivery.revision,ship,retro:{status:retro?.decision?.decision_status??'pending',items}};
 }
 
+// Verificar a publicação antes de iniciar uma onda. Coleta e recuperação
+// pendentes continuam disponíveis mesmo durante indisponibilidade do host.
+async function registrationGate(run, snapshot, warnings) {
+  const s = snapshot.value;
+  if (s?.coordination) return 'COORDINATED_RUN';
+  if (s?.routing?.kind !== 'real' || s.routing.rule !== 2 || s.delivery || s.finished ||
+      s.pending.length || s.jobs.some(active)) return null;
+  const { track } = await import('./registration.mjs');
+  const check = await track(run.projectRoot, run.runId, ['check']);
+  warnings.push(...check.warnings);
+  return check.error ?? (check.generation !== snapshot.version ? 'REGISTRATION_CHANGED' : null);
+}
+
 async function control(args,binding) {
   const [action,dir,arg,flag,file]=args;
   const warnings=[];
@@ -168,6 +181,9 @@ async function control(args,binding) {
       confirmRouting(run,snapshot.version);
       return output;
     }
+    const blocked = await registrationGate(run,snapshot,warnings);
+    if (blocked) return response(blocked,{runId,generation:snapshot.version,status:'blocked',
+      nextAction: blocked === 'COORDINATED_RUN' ? 'track history' : 'track check'});
     observer=progressObserver(run,binding,{opening,warnings,signal:controller.signal});
     const state=snapshot.value;
     if (!state.delivery && !state.pending.length && !state.jobs.some(active))
@@ -216,8 +232,9 @@ export async function factoryCommand(args,binding) {
   const [command,verb,dir,arg]=args;
   const action=command+' '+verb;
   let run,observer,initial;
+  const warnings=[];
   const response=(error,result=null)=>({version:1,action,status:error?'blocked':'ok',
-    warnings:result?.optimization?.reason==='OPTIMIZATION_BASELINE'?['OPTIMIZATION_BASELINE']:[],error,result});
+    warnings:result?.optimization?.reason==='OPTIMIZATION_BASELINE'?[...warnings,'OPTIMIZATION_BASELINE']:warnings,error,result});
   try {
     if (command==='config' && verb==='validate' && args.length===2) return response(null,validate());
     ensure(args.length===4 && dir && !/^[\\/]{2}/.test(dir));
@@ -233,8 +250,16 @@ export async function factoryCommand(args,binding) {
       ensure(snapshot.value?.routing?.version===3,'ROUTING_RUN_INELIGIBLE');
       return response(null,view(snapshot));
     }
+    const before = run.read();
+    if (before.value?.coordination) return response('COORDINATED_RUN');
+    if (verb === 'next') {
+      const blocked = await registrationGate(run,before,warnings);
+      if (blocked) return response(blocked);
+    }
     observer=progressObserver(run,binding);
     const decided=await exclusive(run,async ctx=>{
+      if (ctx.state.coordination || (verb === 'next' && ctx.state.routing.kind === 'real' &&
+          ctx.state.integrity !== before.value?.integrity)) throw Error('ROUTING_RESERVATION_CONFLICT');
       initial=ctx.version;
       if (observer?.automatic) {
         // Vincular a leitura sob exclusão e cada save próprio, nunca um refresh concorrente.
@@ -360,6 +385,8 @@ export async function retroOperation(run,request) {
 const observedOperations=new Set(['collect','answer','accept','request','review','validate','retry-absent','promote']);
 
 export async function factoryOperation(run,command,args,snapshot=run.read(),binding) {
+  if (snapshot.value?.coordination && observedOperations.has(command))
+    throw routingError('ROUTING_RUN_INELIGIBLE');
   const observer=observedOperations.has(command) && progressObserver(run,binding);
   let failure;
   const [arg,second,third]=args;

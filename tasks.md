@@ -2684,3 +2684,17 @@ Após RED confirmado, o autor GREEN usa os mecanismos existentes nos três arqui
 2. Executar os casos de pausa, retomada, perda de acesso, navegação e indisponibilidade de `v014-leitura`, `v014-servidor`, `v014-cliente` e `v014-visual` no produto construído.
 3. Exercitar diretórios, Git e npm, troca após consentimento e reversão em `v014-instalacao` e `v014-posse`.
 4. Conferir revisão conjunta, tipos, construção, testes e pacote. Verificar suporte global, carregamento, catálogo e abertura de quadro após implantar a versão autorizada.
+
+## Monitor 0.14.2 · Abertura pelo cabeçalho
+
+1. Reproduzir no Android a abertura de um projeto enquanto há vários na lista e a conversa ocupa a tela.
+2. Cobrir em `tests/v014-cliente.test.mjs` o vínculo compartilhado do laço e a retirada e reinscrição do botão.
+3. Conferir abertura em dois projetos, repetição sem duplicar abas, comando no computador, catálogo e retorno.
+4. Confirmar os controles de revisão e validação, distribuição, instalação e reversão.
+
+## Monitor 0.14.2 · Registro e continuidade
+
+1. Verificar abertura real manual, retomada, chave repetida ou conflitante, perda de visibilidade e leitura offline. Recusar provas avulsas e cadeia inválida.
+2. Confirmar no Ship e na release o ID original e o vínculo físico da pasta externa. Cobrir ausência, troca e divergência antes dos efeitos.
+3. Comparar catálogo, geração atual e histórico de coordenação com o leitor. Conferir privacidade, estados de espera, falha e encerramento, preservando as provas nativas.
+4. Validar os guias e exemplos. Conferir a abertura e a geração final no computador e no Android e registrar quais observações foram possíveis em cada cliente.

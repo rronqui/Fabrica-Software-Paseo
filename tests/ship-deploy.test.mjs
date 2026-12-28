@@ -103,9 +103,10 @@ function simulate(scenario) {
   };
 }
 
-function deploy(scenario) {
+function deploy(scenario, runId) {
   const result = processes.spawnSync(process.execPath, ['--import', import.meta.url, ship, 'deploy'], {
-    cwd, encoding: 'utf8', timeout: 2000, env: { ...process.env, NODE_OPTIONS: '', SHIP_DEPLOY_DOUBLE: scenario },
+    cwd, encoding: 'utf8', timeout: 2000, env: { ...process.env, NODE_OPTIONS: '', SHIP_DEPLOY_DOUBLE: scenario,
+      FABRICA_RUN_ROOT: undefined, FABRICA_RUN_ID: runId },
   });
   if (result.error) throw result.error;
   return result;
@@ -120,6 +121,14 @@ function probe(stage, count) {
 if (process.env.SHIP_DEPLOY_DOUBLE) {
   simulate(process.env.SHIP_DEPLOY_DOUBLE);
 } else {
+  test('0142 · deploy da demanda sem registro bloqueia antes da parada', () => {
+    const result = deploy('sucesso', 'registro-ausente-0142');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /REGISTRATION_REQUIRED/);
+    assert.match(result.stderr, /^DEPLOY .*"status":"BLOCKED"/m);
+    assert.doesNotMatch(result.stderr, /^EVENTO /m);
+  });
+
   test('deploy · preserva resumo de bloqueio com stderr assíncrono', () => {
     const result = deploy('bloqueio assíncrono');
     assert.equal(result.status, 1, result.stderr);

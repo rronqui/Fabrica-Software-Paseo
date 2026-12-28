@@ -88,7 +88,11 @@ function offline(cp, fs, path, net, syncBuiltinESMExports, promisify, options) {
     if (op === 'provider models') return reply([{ id: 'modelo-a', thinkingOptionIds: options.efforts ?? ['medium', 'high'] }]);
     if (op === 'status') return reply({ serverId: 'local-a', home: process.env.PASEO_HOME,
       localDaemon: 'running', connectedDaemon: 'reachable' });
-    if (op === 'workspace ls') return reply(workspaces());
+    if (op === 'workspace ls') {
+      if (options.archiveAfterCheck && !cli.includes('--background') &&
+          fs.readFileSync(trace, 'utf8').split('"op":"workspace ls"').length > 2) return reply([]);
+      return reply(workspaces());
+    }
     if (op === 'workspace create') {
       const cwd = arg('--path');
       if (!local(cwd) || cwd === root) return deny();

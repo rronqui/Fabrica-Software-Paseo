@@ -14,6 +14,7 @@ import { validateShipQuality } from '../ship/bin/lib.mjs';
 import { decideF6 } from '../ship/lib/f6-decision.mjs';
 import { Refusal } from '../ship/lib/f6-github.mjs';
 import { delivery, prepareDelivery } from '../ship/lib/f6-publish.mjs';
+import { registerShipRun } from './ship-registration.mjs';
 import { branchA, call, cli, contextPath, fixture, product, reportPath, snapshot, withTransport, write, writeQuality }
   from './ship-run.test.mjs';
 
@@ -128,6 +129,7 @@ function scenario(t, options = {}) {
       copyFixture(template.root, checkout.root);
     }
   }
+  if (options.registered !== false) registerShipRun(checkout.root, 'direct');
   const privateDir = privateDirectory(t);
   write(privateDir, 'policy.json', policy);
   write(privateDir, 'proof.json', checkout.proof);
@@ -277,6 +279,7 @@ function copyFixture(source, destination) {
   // Capture the immutable prefix once. Write independent files, never links.
   if (!fixtureFiles.has(source)) fixtureFiles.set(source, snapshot(source, bytes => bytes));
   for (const [relative, bytes] of fixtureFiles.get(source)) {
+    if (relative.split(path.sep)[0] === '.factory') continue; // Reopen for the new physical root.
     const file = path.join(destination, relative);
     if (bytes === null) fs.mkdirSync(file);
     else fs.writeFileSync(file, bytes);
@@ -371,6 +374,28 @@ export {
 };
 
 if (path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  test('0142 · a prova privada de outra demanda registrada não libera push', t => {
+    const { root, proof, privateDir, run } = scenario(t, { mixed: 'none' });
+    registerShipRun(root, 'outra');
+    proof.material.report.context.run_id = 'outra';
+    write(privateDir, 'proof.json', proof);
+    const result = run();
+    assert.equal(call(result, 'git', 'push'), undefined);
+    assert.match(result.stderr, /registro/i);
+  });
+
+  test('0142 · F6 de produto exige registro antes do push e na reconciliação direta', t => {
+    const { run } = scenario(t, { mixed: 'none', registered: false });
+    const initial = run();
+    refused(initial, 'sem registro de produto');
+    assert.match(initial.stderr, /registro/i);
+    assert.equal(call(initial, 'git', 'add'), undefined);
+    assert.equal(call(initial, 'git', 'push'), undefined);
+    const result = resume(run);
+    refused(result, 'reconcile sem registro');
+    assert.match(result.stderr, /registro/i);
+  });
+
   for (const existing of [false, true]) {
     const route = existing ? 'existente com --body-file' : 'novo';
     test('AC6.1/2/3 PR ' + route + ' só pede merge após o par, três sucessos e releitura', t => {

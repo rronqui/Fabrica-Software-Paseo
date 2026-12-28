@@ -7,7 +7,7 @@ import {
 } from '@getpaseo/plugin/client'
 import { WorkspaceRowBadge } from '@getpaseo/plugin/client/ui'
 import {
-  monitorCatalog, monitorRead, monitorWatch, monitorEvents, monitorReplay, monitorDetail, monitorNavigate,
+  isOpen, monitorCatalog, monitorRead, monitorWatch, monitorEvents, monitorReplay, monitorDetail, monitorNavigate,
   type Catalog, type Code, type Fact, type Point, type HistoryInput, type LiveReply, type ReplayPage, type Reply, type Row, type Target,
 } from '../shared/contract'
 import { changes, freshness, initialState, rankRows, reduceMonitor, type Location, type State } from '../shared/model'
@@ -23,7 +23,7 @@ type Saved = { state: State, selected: Target | null, positions: Position[] }
 const same = (a: Target, b: Target) =>
   a.project === b.project && a.run === b.run && a.edition === b.edition
 const valid = (id: string) => !!id?.trim() && id.length <= 512 && !/[\u0000-\u001f\u007f-\u009f]/.test(id)
-const active = (row: Row) => row.summary.outcome === 'open' && row.summary.coverage !== 'legacy'
+const active = (row: Row) => isOpen(row.summary)
 const clock = () => Math.floor(performance.now())
 const ttl = 15000
 

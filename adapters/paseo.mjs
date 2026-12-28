@@ -121,6 +121,23 @@ async function identity(executionId, routed = false, collection) {
   return info;
 }
 
+// Verificação de presença. Nunca criar um workspace nem alterar plugins.
+export async function visibleWorkspace(root) {
+  const rows = await invoke(['workspace', 'ls'], { timeout: 5000 });
+  return resolveListedWorkspace(rows.filter(row => !row.background), root);
+}
+
+export async function monitorPresence(root) {
+  const { workspaceId } = await visibleWorkspace(root);
+  let monitor = false;
+  try {
+    const plugins = await invoke(['plugin', 'ls'], { timeout: 5000 });
+    const matches = plugins.filter(p => p.id === 'fabrica-monitor');
+    monitor = matches.length === 1 && matches[0].enabled === true && matches[0].status === 'running';
+  } catch { /* Workspace acessível, sem confirmação do plugin. */ }
+  return { workspaceId, monitor };
+}
+
 export class Paseo {
   parseResult = parseResult;
   #expectedCwd;
@@ -323,5 +340,3 @@ export class Paseo {
     await cli('stop', '--', executionId);
   }
 }
-
-

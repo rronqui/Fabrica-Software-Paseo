@@ -21,6 +21,16 @@ node install.mjs --dest ../fabrica-local --check
 4. No Android, se o Monitor não aparecer, confira **Configurações > Plugins > Permitir neste dispositivo**. Leia o pedido e decida se quer permitir. Essa escolha cabe à pessoa que usa o dispositivo. Se recusar, a ativação no host pode continuar e o painel local permanece indisponível.
 5. No projeto, abra **Fábrica** pela aba, pelo cabeçalho ou pelo comando. Uma resposta compatível do painel confirma a comunicação daquele cliente mesmo quando não há demandas. Repita no outro cliente. Um processo em execução, sozinho, não comprova essa leitura.
 
+<a id="conferir-o-registro"></a>
+
+## Conferir o registro da demanda
+
+No computador, abra **Fábrica** no projeto original. No Android, use **Ações do projeto → Fábrica** nesse mesmo workspace. No início e ao terminar, confira o alias, a abertura e a geração atual contra o [registro da CLI](cli.md#registro-da-demanda). Em **Tempo**, volte ao agora antes de comparar. Pela RPC do projeto, a coordenação pode localizar o alvo com `monitor.catalog` e confirmar a mesma edição e geração com `monitor.read`. Uma resposta vazia confirma apenas a comunicação.
+
+Acompanhe as atividades por geração. Nas etapas conduzidas por fora, confira a etapa, o papel de quem atuou e o resultado que a coordenação registrou. Uma espera ou falha pede atenção. O encerramento da coordenação leva a demanda às encerradas. As sessões de agentes, provas e promoções do motor conservam seus registros próprios.
+
+Se o painel perder acesso ou não confirmar a geração, informe a perda de visibilidade. Consulte `track ALVO ID history` na CLI, mesmo offline. Ao recuperar a conexão, reconfirme o mesmo registro no projeto original, inclusive se o trabalho continuou em outra pasta.
+
 ## Onde precisam de atenção?
 
 Projetos com históricos longos aparecem em lotes. Enquanto **Conferindo registros…** estiver visível, você já pode buscar ou abrir uma demanda da lista. O total e a ordem são atualizados a cada confirmação. Use **Carregar mais** quando houver outra página. Se restar apenas um aviso de leitura indisponível, escolha **Atualizar lista** para tentar de novo.
@@ -116,3 +126,9 @@ Se você marcou a geração 101 como vista e a demanda chegou a 111, abra **Dema
 Em **Tempo**, retome o exemplo de A após consultar B ou suspender o aplicativo. Enquanto o histórico é conferido, você pode trocar de aba. Mesmo se suspender de novo, a geração 111 não conta como vista. Confira **Reprodução · 50 de 101**. **Próximo** e **Reproduzir** param em 101. Use **Voltar ao agora** para acompanhar a geração atual.
 
 Após uma falha temporária, mantenha o painel aberto e confira se a próxima mudança chega sem reabrir a demanda. Se o acesso for revogado, a leitura e a posição desaparecem.
+
+## Abrir a Fábrica no Android
+
+No projeto que deseja acompanhar, abra **Ações do projeto** no topo e toque em **Fábrica**. O painel deve aparecer no mesmo projeto, inclusive se uma conversa estiver aberta. Um novo toque revela a aba existente. Para voltar à conversa, toque no contador de abas e selecione a conversa. No computador, o botão e o comando **Abrir Fábrica** continuam abrindo a aba do projeto.
+
+Se o menu fechar e a conversa continuar visível, confira se o host executa o Monitor 0.14.2 ou posterior. Em versões anteriores, o atalho pode atingir outro projeto da lista. Use o seletor de abas para escolher **Fábrica** no projeto correto, se a aba já estiver aberta.

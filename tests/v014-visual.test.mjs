@@ -678,6 +678,41 @@ async function withViews(scenario) {
 
 test('Apresenta fluxo nativo adaptável e acessível com detalhes, histórico, agentes e relações textuais', () => withViews(scenarios));
 
+test('Coordenação aparece por geração no catálogo, agora, agentes e histórico sem simular entregas',
+  () => withViews(({ api, move, current, view, live, reduceMonitor }) => {
+    const publicEvent = { stage: 'deployment', role: 'operator', status: 'running', generation: 17 };
+    const coordinated = (coordination, group = 'normal') => ({
+      ...graph(), generation: coordination.generation, at: at(coordination.generation),
+      summary: { ...summary, phase: 'preparation', coordination, group, impact: 0 },
+      jobs: [], waves: [], active: 0, occupied: 0, integrated: 0, total: 1,
+      slices: [{ ...graph().slices[0], state: 'ready' }],
+    });
+    const frame = coordinated(publicEvent);
+    assert.ok(api.FrameSchema.safeParse(frame).success, 'quadro com coordenação pública válida');
+    assert.ok(api.FrameSchema.safeParse({ ...frame, generation: 18 }).success, 'vínculo preserva a geração do registro');
+    assert.ok(api.RowSchema.safeParse({ ...row, summary: frame.summary, generation: 18 }).success);
+    const now = current(frame);
+    for (const patch of [{ key: 'privado' }, { role: 'desconhecido' }, { generation: 18 }]) {
+      const invalid = { ...frame.summary, coordination: { ...publicEvent, ...patch } };
+      assert.equal(api.FrameSchema.safeParse({ ...frame, summary: invalid }).success, false);
+      assert.equal(api.RowSchema.safeParse({ ...row, summary: invalid }).success, false);
+    }
+    for (const tab of ['catalog', 'process', 'agents', 'changes']) {
+      const ui = view(move(now, { view: tab, search: 'operador' }), {}, tab === 'agents' ? 1440 : 320, 2);
+      expectText(ui, /implantacao/, /operador/, /em andamento/, /coordenacao/);
+      assert.doesNotMatch(ui.text, /preparacao|proxima etapa disponivel|promocao|abrir agente/);
+      ui.close();
+    }
+    const earlier = coordinated({ stage: 'review', role: 'reviewer', status: 'waiting', generation: 16 }, 'blocked');
+    const replay = reduceMonitor(now, { type: 'replay', epoch: now.epoch, value: live(earlier) });
+    const history = view(move(replay, { view: 'time' }));
+    expectText(history, /reproducao historica/, /revisao/, /revisor/, /aguardando/);
+    assert.doesNotMatch(history.text, /implantacao|operador/);
+    const closed = view(current(coordinated({ ...publicEvent, stage: 'closure', status: 'passed' }, 'closed')));
+    expectText(closed, /encerrada/);
+    assert.doesNotMatch(closed.text, /entrega local registrada|balanco|promocao/);
+  }));
+
 test('Conserva novidades e o limite de replay durante a retomada e recupera o canal após erro transitório', () => withViews(replayLimit));
 
 test('Mostra a confirmação do catálogo, sua defasagem e o número de leituras indisponíveis nos dois layouts', async () => {

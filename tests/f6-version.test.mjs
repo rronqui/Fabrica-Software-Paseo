@@ -7,11 +7,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { inventory } from '../core/store.mjs';
+import { track } from '../core/registration.mjs';
 import { gateNames } from '../core/validation.mjs';
 import { validateShipQuality } from '../ship/bin/lib.mjs';
 import { decideF6 } from '../ship/lib/f6-decision.mjs';
 import { Refusal } from '../ship/lib/f6-github.mjs';
 import { delivery, prepareDelivery } from '../ship/lib/f6-publish.mjs';
+import { registerShipRun } from './ship-registration.mjs';
 import { bootstrap, branchA, cli, contextPath, fixture, product, reportPath, withTransport, write, writeQuality }
   from './ship-run.test.mjs';
 
@@ -78,9 +80,10 @@ function evaluation(root, baseline, proven, generated) {
     validation: { current, executionId, revision, sourceDigest, gates } };
 }
 
-function scenario(t, { base = 'main', name = component, version = next, common = false,
+function scenario(t, { base = 'main', name = component, version = next, common = false, registered = true,
   branch = common ? branchA : source(base, name), change, lock = true } = {}) {
   const root = fixture(t);
+  if (registered) registerShipRun(root, 'direct');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-04d-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { GH_HOST: host, FABRICA_POLICY: path.join(dir, 'policy.json'), FABRICA_PROOF: path.join(dir, 'proof.json') };
@@ -193,6 +196,38 @@ export {
 };
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  test('0142 · a pasta de versão vinculada usa o checkpoint original sem abrir nova demanda', async t => {
+    const source = fixture(t);
+    registerShipRun(source, 'direct');
+    const s = scenario(t, { registered: false });
+    const root = s.proof.material.root;
+    s.env.FABRICA_RUN_ROOT = source;
+    s.env.FABRICA_RUN_ID = 'direct';
+    const unlinked = reconcile(s);
+    assert.equal(unlinked.status, 1);
+    assert.ok(!unlinked.calls.some(post));
+    const bound = await track(source, 'direct', ['link', root], async () => ({ workspaceId: 'ws', monitor: true }));
+    assert.equal(bound.status, 'ok');
+    delete s.env.FABRICA_RUN_ID;
+    const anonymous = reconcile(s);
+    assert.equal(anonymous.status, 1);
+    assert.ok(!anonymous.calls.some(post));
+    s.env.FABRICA_RUN_ID = 'direct';
+    approved(s);
+    assert.equal(fs.existsSync(path.join(root, '.factory/runs/direct/checkpoints')), false);
+  });
+
+  test('0142 · a versão gerada não pode avançar sem o registro da mesma demanda', t => {
+    for (const registered of [false, true]) {
+      const s = scenario(t, { registered });
+      if (registered) s.env.FABRICA_RUN_ID = 'outra';
+      const result = reconcile(s, { flow: 'cli' });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /registro/i);
+      assert.ok(!result.calls.some(post));
+    }
+  });
+
   test('AC6.3.1–2 · gerados Node sem TDD, com base, componente e lock do projeto', t => {
     for (const options of [{}, { base: 'stable', name: 'outro-pacote', lock: false, version: '0.10.0' }]) {
       const s = scenario(t, options);

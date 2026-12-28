@@ -40,6 +40,8 @@ Confira o projeto e as permissões antes do [primeiro envio](docs/cli.md#primeir
 
 ### Acompanhe uma demanda
 
+Desde o início, a coordenação [registra a demanda](docs/cli.md#registro-da-demanda) no projeto e confere o workspace antes de implementar. Até uma correção rápida ou release mantém o mesmo ID. Se o painel ficar indisponível, consulte o histórico local com `node bin/factory.mjs track "ALVO" ID history`.
+
 O [Monitor da Fábrica](docs/monitor.md) é um painel opcional de leitura no Paseo. Abra **Fábrica** para ver quem precisa agir ou **Todos os projetos** para localizar um bloqueio. A consulta não chama modelos nem consome créditos de agente. A ativação executa código local no host e depende da sua escolha. Consulte o [roteiro de ensaio](docs/monitor-ensaio.md) para o computador Windows e o emulador oficial do Android.
 
 <a id="por-que-usar-a-fábrica"></a>
@@ -86,6 +88,8 @@ Prepare o [perfil descartável e o módulo de exemplo](docs/installation.md#conf
 ```sh
 node bin/factory.mjs config preview "ALVO" "examples/plano-012.json"
 node bin/factory.mjs run "ALVO" "examples/plano-012.json"
+node bin/factory.mjs summary "ALVO" simples-012
+node bin/factory.mjs status "ALVO" simples-012
 node bin/factory.mjs resume "ALVO" simples-012
 node bin/factory.mjs report "ALVO" simples-012
 ```
@@ -131,7 +135,7 @@ node bin/factory.mjs summary "ALVO" demo-roteado
 
 ### Estado e retomada
 
-Para planos locais v2 da regra 2, use `resume` com o ID original. Para os fluxos anteriores, consulte o [guia de retomada](docs/cli.md#revisar-e-retomar).
+Confira `summary` e `status` em privado. Nos planos locais v2 da regra 2, use `resume` com o ID original para retomar o fluxo nativo. Para os fluxos anteriores, consulte o [guia de retomada](docs/cli.md#revisar-e-retomar).
 
 ```sh
 node bin/factory.mjs summary "ALVO" ID

@@ -1,4 +1,4 @@
-import type { Coverage, Fact, Filters, G, Key, Live, N, Role, Row, Target, Window } from './contract'
+import type { Coordination, Coverage, Fact, Filters, G, Key, Live, N, Role, Row, Target, Window } from './contract'
 
 export type View = 'process' | 'agents' | 'time' | 'changes' | 'impact' | 'balance' | 'catalog'
 export type Location = {
@@ -174,7 +174,8 @@ export function reduceMonitor(s: State, event: Event): State {
 }
 
 const priority = { decision: 0, blocked: 1, normal: 2, closed: 3, unknown: 4 }
-const labels: Record<Role, string> = {
+const labels: Record<Role | Coordination['role'], string> = {
+  operator: 'operador',
   owner: 'responsável', coordinator: 'coordenador', reviewer: 'revisor', author: 'autor',
   developer: 'desenvolvedor', architect: 'arquiteto', validator: 'validador', unknown: 'não reconhecido',
 }
@@ -207,7 +208,8 @@ export function rankRows(rows: Row[], search: string, attention: boolean): Row[]
   return [...distinct.values()].filter(({ projectName, summary: s }) => {
     if (attention && s.group !== 'decision' && s.group !== 'blocked') return false
     return !query || normalize(projectName).includes(query) || normalize(s.alias).includes(query) ||
-      [s.next, ...s.reasons].some(action => normalize(labels[action.role]).includes(query))
+      (s.coordination ? [s.coordination] : [s.next, ...s.reasons])
+        .some(action => normalize(labels[action.role]).includes(query))
   }).sort(compareRows)
 }
 

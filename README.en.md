@@ -38,6 +38,8 @@ Check the workspace and permissions before the [first dispatch](docs/cli.md#prim
 
 ### Track a request
 
+The coordinator [registers the request](docs/cli.md#registro-da-demanda) in the project at the start and checks the workspace before implementation. Keep the same ID even for a quick fix or release. If the panel is unavailable, read local history with `node bin/factory.mjs track "TARGET" ID history`.
+
 The [Fábrica Monitor](docs/monitor.md) is an optional read-only panel in Paseo. Open **Fábrica** to see who needs to act or **Todos os projetos** to find a blocker across projects. Viewing the panel makes no model calls and uses no agent credits. Activation runs local code on the host and requires your consent. See the [experimental test procedure](docs/monitor-ensaio.md) for Windows desktop and the official Android Emulator.
 
 <a id="why-use-fábrica"></a>
@@ -84,6 +86,8 @@ Prepare the [disposable profile and sample file](docs/installation.md#configurar
 ```sh
 node bin/factory.mjs config preview "TARGET" "examples/plano-012.json"
 node bin/factory.mjs run "TARGET" "examples/plano-012.json"
+node bin/factory.mjs summary "TARGET" simples-012
+node bin/factory.mjs status "TARGET" simples-012
 node bin/factory.mjs resume "TARGET" simples-012
 node bin/factory.mjs report "TARGET" simples-012
 ```
@@ -128,7 +132,7 @@ Detailed guides are in Portuguese.
 
 ### Resume work
 
-For local v2 plans using rule 2, use `resume` with the original ID. For earlier workflows, see the [recovery instructions](docs/cli.md#revisar-e-retomar).
+Check `summary` and `status` in private. For local v2 plans using rule 2, use `resume` with the original ID to continue the native workflow. For earlier workflows, see the [recovery instructions](docs/cli.md#revisar-e-retomar).
 
 ```sh
 node bin/factory.mjs summary "TARGET" ID

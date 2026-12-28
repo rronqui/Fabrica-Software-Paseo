@@ -301,6 +301,17 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
   const repair=state.waves.at(-1)?.repairs?.find(r=>r.sliceId===sliceId);
   const correcting=tree && state.reopening?.sliceId===sliceId && !repair;
   async function guard() {
+    // A coleta pode terminar numa chamada que já inicia outra onda. A árvore
+    // de trabalho do agente não comprova a visibilidade do projeto original.
+    if (state.routing.kind === 'real' && state.routing.rule === 2) {
+      const { visibleWorkspace } = await import('../adapters/paseo.mjs');
+      const { requireRegistration } = await import('./registration.mjs');
+      try {
+        await visibleWorkspace(state.root);
+        const { snapshot } = requireRegistration(state.root, state.runId, state.root);
+        ensure(snapshot.version === ctx.version && snapshot.value.integrity === state.integrity);
+      } catch { throw Error('ROUTING_IDENTITY_UNVERIFIED'); }
+    }
     if (correcting) await authorizeCorrection(ctx,adapter,tree,j,home);
     else {
       if (prior && state.routing.rule===2) ensure(prior.workspaceId===workspaceId && prior.cwd===cwd &&

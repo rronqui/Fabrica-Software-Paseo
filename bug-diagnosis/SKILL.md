@@ -7,6 +7,8 @@ description: Reproduz e minimiza defeitos ou regressões de desempenho, testa hi
 
 Use o ciclo em curso de [TDD](../tdd-orchestrator/SKILL.md) e a [política de qualidade](../tdd-orchestrator/references/quality-policy.md). Entregue ao chamador o diagnóstico, o vínculo entre aceite, teste e documentação e os resultados observados. Se já existe RED aprovado na costura correta, reutilize o teste, a revisão e a prova. A correção segue para GREEN na mesma fatia, com revisão e validação do chamador.
 
+Mesmo em correção rápida, confirme com a coordenação o [registro da demanda](../docs/cli.md#registro-da-demanda) antes de implementar. Se a correção ocorrer fora da onda, comunique início e resultado reais para registro no mesmo ID.
+
 ## Reproduzir e minimizar
 
 1. Identifique a entrada, o cenário e o resultado esperado. Execute um comando rápido, repetível e capaz de falhar pelo sintoma observado. Comece por teste na API afetada, invocação de CLI com dados de teste, chamada ao serviço de desenvolvimento ou interação automatizada com a interface. Use um replay redigido, ambiente descartável, comparação entre versões, teste de propriedades ou bisseção quando aplicável. Limite os efeitos ao ambiente autorizado.

@@ -3559,3 +3559,21 @@ O cursor opaco vincula o chamador e a sessão, o filtro, o seletor e o prefixo o
 A continuação devolve `verifiedPrefix?: Ref` igual ao cursor recebido somente após as duas conferências do prefixo. Nesse caso o cliente pode renovar a confirmação das linhas anteriores e anexar o lote. Na divergência responder `EXPIRED` e descartar a sequência. Sem esse campo vale o protocolo de releitura do §25.11. A seleção ou troca de contexto invalida pedidos antigos. Em `ViewProps`, `catalogMore?: boolean` distingue cursor disponível de cobertura parcial por falha.
 
 O inventário aceita terceiros de diretório, Git ou npm com caminho absoluto e identidade coerente. Conferir a origem, inclusive subcaminho e registro quando informados, em memória antes da alteração. Não publicar endereços privados. O próprio Monitor continua exigindo diretório local e prova de posse. A inferência de chave global ausente permanece restrita a inventários exclusivamente de diretórios.
+
+### 25.13. Abertura da Fábrica por projeto · 0.14.2
+
+Cada botão do cabeçalho deve capturar o workspace da própria inscrição em uma chamada separada. No toque, exigir que a contribuição ainda esteja ativa e que o registro continue sendo o atual daquele workspace. Remover e reinscrever o mesmo ID não revalida o botão antigo. O comando continua usando o layout fornecido pelo Paseo. Ambos revelam o painel `fabrica` já existente ou criam uma aba quando ausente, sem enviar parâmetros de navegação ou guardar o projeto em URL.
+
+<a id="registro-0142"></a>
+
+### 25.14. Registro da coordenação · 0.14.2
+
+A [CLI](../docs/cli.md#registro-da-demanda) opera sobre a abertura original do motor. `track ALVO ID check` exige cadeia íntegra com cobertura completa, mesma raiz física e ID, e workspace visível do alvo no Paseo. A falta de registro bloqueia com `REGISTRATION_REQUIRED`. O sucesso informa `reader`, `generation`, `workspaceId` e `plugin`. A ausência de confirmação do plugin produz `VISIBILITY_LOST`. O estado `running` não comprova leitura. A coordenação confere o projeto, edição e geração no painel ou por `monitor.catalog` e `monitor.read` antes de implementar e ao terminar.
+
+Na regra 2, `run`, `resume` e `wave next` conferem o registro antes de iniciar trabalho real. A verificação preserva a coleta e a recuperação pendentes. A coordenação manual com eventos impede iniciar ondas nativas (`COORDINATED_RUN`). Uma execução nativa já em curso recusa eventos manuais (`NATIVE_EXECUTION`).
+
+Em abertura manual sem execução nativa, `track ALVO ID CHAVE ETAPA PAPEL RESULTADO` registra atividade externa. A chave local identifica um evento. Repetição idêntica preserva a geração, divergência retorna `EVENT_CONFLICT`. `track ALVO ID link PASTA` vincula a identidade física de outra pasta. No processo externo, `FABRICA_RUN_ROOT` aponta para a raiz absoluta original e `FABRICA_RUN_ID` identifica a demanda. O Ship controlado exige o mesmo ID em `report.context.run_id`. A pasta de provas não substitui o registro.
+
+Sem workspace confirmado, `check`, `link` e início de atividade retornam `WORKSPACE_UNAVAILABLE`. Resultados observados ainda podem ser registrados. `track ALVO ID history` retorna a sequência local de eventos de coordenação, com chaves, gerações e instantes, mesmo offline. Uma mudança concorrente exige releitura antes de repetir. O encerramento coordenado com sucesso impede novos eventos.
+
+O resumo público v1 admite `coordination?: { stage, role, status, generation }` para a última atividade de coordenação registrada até o corte, com os [valores da CLI](../docs/cli.md#registro-da-demanda). Omitir chave, caminho e identidade privada. O grupo é `blocked` em espera ou falha, `closed` em `closure` com `passed` e `normal` nos demais eventos. Preservar a fase nativa, `outcome`, sessões, provas, ocupação e recibos do motor. Ao vincular uma pasta externa, preserve a última atividade e a geração original do evento. Antes da primeira atividade ou quando houver sessões, ondas, entrega ou encerramento do motor, vale a projeção nativa.

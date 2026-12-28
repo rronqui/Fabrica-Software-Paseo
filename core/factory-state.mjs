@@ -585,6 +585,13 @@ function validateTransition(s) {
 export function verifyFactStep(before,s,seen) {
   const {at,facts}=s.transition;
   const expected=milestones(before,s,at,seen);
+  const links = before?.coordinationLinks ?? [];
+  const current = s.coordinationLinks ?? [];
+  ensure(same(current.slice(0,links.length),links) && current.length <= links.length + 1);
+  if (!same(s.coordination,before?.coordination)) {
+    ensure(before && s.coordination?.generation === s.generation &&
+      !(before.coordination?.stage === 'closure' && before.coordination.status === 'passed'));
+  }
   ensure(same(facts.slice(0,expected.length),expected));
   if (before) {
     const reintegrated=before.reopening && !s.reopening && s.waves.at(-1)?.integrated;
@@ -665,7 +672,22 @@ export function verifyFactStep(before,s,seen) {
   return added;
 }
 
+export function validateCoordination(event, generation) {
+  fields(event, {
+    key: v => typeof v === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(v),
+    generation: v => Number.isSafeInteger(v) && v > 1 && v <= generation,
+    stage: v => ['planning','implementation','review','validation','delivery','release','deployment','closure'].includes(v),
+    role: v => ['coordinator','developer','reviewer','validator','operator'].includes(v),
+    status: v => ['running','waiting','passed','failed'].includes(v)
+  });
+}
+
 export function validateState(state) {
+  if (Object.hasOwn(state,'coordination')) validateCoordination(state.coordination, state.generation);
+  if (Object.hasOwn(state,'coordinationLinks')) {
+    const links = state.coordinationLinks;
+    ensure(Array.isArray(links) && links.every(hash) && new Set(links).size === links.length);
+  }
   const {routing:r,jobs} = state;
   const {digest:expected,...body} = r;
   ensure(decisionHistory(state.alignment.decisions) &&

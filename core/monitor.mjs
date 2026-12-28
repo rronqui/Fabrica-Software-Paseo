@@ -320,6 +320,18 @@ function action(verb, reason = null, slice = null, point = null) {
   return { verb, role, slice, reason, point };
 }
 
+function projectCoordination(state) {
+  const current = state.coordination;
+  // Vincular uma pasta avança o corte, mas conserva a geração do último registro.
+  if (current === undefined || state.jobs.length || state.waves.length || state.delivery || state.finished) return;
+  const { stage, role, status, generation } = current;
+  check(Number.isSafeInteger(generation) && generation > 0 && generation <= state.generation &&
+    ['planning', 'implementation', 'review', 'validation', 'delivery', 'release', 'deployment', 'closure'].includes(stage) &&
+    ['coordinator', 'developer', 'reviewer', 'validator', 'operator'].includes(role) &&
+    ['running', 'waiting', 'passed', 'failed'].includes(status));
+  return { stage, role, status, generation };
+}
+
 function summary(alias, state, view, slices, batch, nodes, marks, gaps) {
   const phase = known(phases, view.phase);
   const verb = verbs.get(view.nextAction) ?? 'unknown';
@@ -348,8 +360,13 @@ function summary(alias, state, view, slices, batch, nodes, marks, gaps) {
   const next = reasons.find(a => a.verb === verb) ??
     action(verb, verb === 'blocked' ? 'unknown' : null, null, marks.finish ?? marks.phase);
   const decision = reasons.some(a => ['accept', 'answer', 'promote'].includes(a.verb));
-  const group = outcome !== 'open' ? 'closed' : decision ? 'decision' :
+  const coordination = projectCoordination(state);
+  const nativeGroup = outcome !== 'open' ? 'closed' : decision ? 'decision' :
     reasons.length || verb === 'blocked' ? 'blocked' : verb === 'unknown' ? 'unknown' : 'normal';
+  // O agrupamento acompanha o registro atual. O resultado continua exigindo prova do motor.
+  const group = !coordination ? nativeGroup :
+    coordination.stage === 'closure' && coordination.status === 'passed' ? 'closed' :
+    ['failed', 'waiting'].includes(coordination.status) ? 'blocked' : 'normal';
   const affected = new Set();
   const branches = reasons.length ? reasons.map(a => a.slice) :
     batch.jobs.filter(j => ['reserved', 'reconciling', 'active'].includes(j.state)).map(j => j.slice);
@@ -364,6 +381,7 @@ function summary(alias, state, view, slices, batch, nodes, marks, gaps) {
     waitingSince = null;
   }
   return { alias, kind: kindOf(state), opened: marks.opened, phase, outcome, group,
+    ...(coordination && { coordination }),
     impact: affected.size, waitingSince, next, reasons, coverage: gaps.size ? 'partial' : 'full' };
 }
 

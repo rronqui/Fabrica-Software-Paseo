@@ -1,5 +1,5 @@
 import type { PluginTheme } from '@getpaseo/plugin'
-import type { Action, Coverage, Fact, Job, Phase, Reason, Role, Span, Stage, Status } from '../shared/contract'
+import type { Action, Coordination, Coverage, Fact, Job, Phase, Reason, Role, Span, Stage, Status, Summary } from '../shared/contract'
 
 export function layoutFor(width: number, fontScale: number, compact: boolean): 'compact' | 'medium' | 'wide' {
   const available = width / Math.max(1, fontScale)
@@ -21,9 +21,23 @@ export const stages: Record<Stage, string> = {
   'review-technical': 'Revisão técnica', 'review-requirements': 'Revisão de requisitos',
   validate: 'Validação', promote: 'Promoção', unknown: 'Etapa não reconhecida',
 }
-export const roles: Record<Role, string> = {
+export const roles: Record<Role | Coordination['role'], string> = {
+  operator: 'Operador',
   owner: 'Responsável', coordinator: 'Coordenador', reviewer: 'Revisor', developer: 'Desenvolvedor',
   validator: 'Validador', architect: 'Arquiteto', author: 'Autor', unknown: 'Papel não reconhecido',
+}
+const coordinatedStages: Record<Coordination['stage'], string> = {
+  planning: 'Planejamento', implementation: 'Implementação', review: 'Revisão', validation: 'Validação',
+  delivery: 'Entrega', release: 'Publicação da versão', deployment: 'Implantação', closure: 'Encerramento',
+}
+export function currentStage(s: Summary) {
+  return s.coordination ? coordinatedStages[s.coordination.stage] : phases[s.phase]
+}
+
+export function coordinationLabel(c: Coordination) {
+  const label = { running: 'Em andamento', waiting: 'Aguardando', failed: 'Falha', passed: 'Etapa concluída' }
+  const result = c.stage === 'closure' && c.status === 'passed' ? 'Encerrada' : label[c.status]
+  return ['Coordenação externa', roles[c.role], result].join(' · ')
 }
 export const reasons: Record<Reason, string> = {
   requirement: 'Requisito pendente', review: 'Revisão', promotion: 'Promoção', dependency: 'Dependência',

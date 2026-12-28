@@ -1,12 +1,13 @@
-import { test, afterEach, vi } from 'vitest';
+import { test, afterEach, onTestFinished, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
-import { captureInventory } from '../tdd-orchestrator/lib/quality.mjs';
+import { captureInventory, validateQualityReportFile } from '../tdd-orchestrator/lib/quality.mjs';
 import { validateShipQuality } from '../ship/bin/lib.mjs';
+import { registerShipRun } from '../tests/ship-registration.mjs';
 import { reconcile } from '../core/dispatch.mjs';
 import { acceptChange, begin, requestChange } from '../core/slice.mjs';
 import { openRun } from '../core/store.mjs';
@@ -363,8 +364,10 @@ for (const explicit of [false, true]) test('AC021 valid quality produces seven s
   const fixture = validFixture();
   const paths = [];
   if (explicit) {
+    const runId = fixture.report.context.run_id;
+    registerShipRun(fixture.root, runId, onTestFinished);
     for (const [flag, key] of [['--report','reportPath'],['--context','contextPath']]) {
-      const destination = '.factory/runs/plan-example/' + path.basename(fixture[key]);
+      const destination = `.factory/runs/${runId}/` + path.basename(fixture[key]);
       put(fixture.root, destination, fs.readFileSync(path.join(fixture.root, fixture[key])));
       fs.rmSync(path.join(fixture.root, fixture[key]));
       paths.push(flag, destination);
@@ -404,7 +407,7 @@ for (const explicit of [false, true]) test('AC021 valid quality produces seven s
 
 test('Ship plan consumes a promoted Git run with genuine RED and GREEN evidence', async () => {
   const { root, runId, state, reportPath, contextPath } = await waveFixture();
-  const checked = validateShipQuality(root, { required: true, reportPath, contextPath });
+  const checked = validateShipQuality(root, { required: true, runId, reportPath, contextPath });
   assert.equal(checked.ok, true, JSON.stringify(checked.errors));
   const before = treeSnapshot(root);
   const mutations = trackMutations();
@@ -481,7 +484,8 @@ const rejectedHandoffs = [
 for (const [label, fixture, reason] of rejectedHandoffs) {
   test(`Ship plan rejects ${label} before effects`, async () => {
     const { root, runId, reportPath, contextPath } = await fixture();
-    const checked = validateShipQuality(root, { required: true, reportPath, contextPath });
+    // Verify the independent quality pair before testing the failing handoff through the CLI.
+    const checked = validateQualityReportFile(root, reportPath, contextPath);
     assert.equal(checked.ok, true, JSON.stringify(checked.errors));
     const before = treeSnapshot(root);
     const mutations = trackMutations();

@@ -7,7 +7,7 @@ import type { Cut, Stamp } from './reader.js'
 import {
   CatalogInputSchema, CatalogSchema, CodeSchema, DestinationSchema, DetailInputSchema, DetailSchema,
   HistoryInputSchema, LiveSchema, NavigateInputSchema, PageSchema, ReadInputSchema, ReplayInputSchema,
-  ReplayPageSchema, RowSchema,
+  ReplayPageSchema, RowSchema, isOpen,
   type Catalog, type CatalogInput, type Code, type Destination, type Detail, type DetailInput,
   type HistoryInput, type Live, type NavigateInput, type Page, type ReadInput, type ReplayInput,
   type ReplayPage, type Reply, type Row, type Target,
@@ -282,7 +282,7 @@ export function createMonitorService(deps: Deps): Service {
         const row = checked(RowSchema, { target, projectName: p.name, summary, generation, at })
         if (!reader.confirmMonitorRun(p.root, id, cut)) continue
         const include = query.filter === 'all' || summary.group === 'decision' || summary.group === 'blocked'
-        if (single && include && summary.outcome === 'open' && summary.coverage !== 'legacy') first = frame
+        if (single && include && isOpen(summary)) first = frame
         results.set(key, { stamp, failed: false, ...(include ? { row } : {}) })
       } catch (error) {
         if (error && typeof error === 'object' && 'code' in error && error.code === 'YIELD') {
@@ -349,7 +349,7 @@ export function createMonitorService(deps: Deps): Service {
   // Nenhum corte histórico sobrevive à consulta. Ao avançar a ponta sem
   // mudar de marco, comparar somente os selos dos ciclos da mesma raiz.
   function sampleKey(s: Selection, frame: Live['frame']) {
-    if (s.ids.length <= 5 || frame.summary.kind !== 'real' || frame.summary.outcome !== 'open') return null
+    if (s.ids.length <= 5 || frame.summary.coordination || frame.summary.kind !== 'real' || !isOpen(frame.summary)) return null
     const tips: string[] = []
     for (const id of s.ids) {
       if (id === s.id) continue
