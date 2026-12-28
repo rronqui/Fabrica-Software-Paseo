@@ -1797,3 +1797,7 @@ Mantêm-se R01–R17, o §25 e o [protocolo vigente](docs/monitor-ensaio.md). Es
 - AC-03. Exibir os lotes concluídos enquanto a busca prossegue. Preservar os filtros e a ordenação. Permitir abrir uma demanda confirmada e descartar a continuação ao sair. Oferecer paginação manual apenas quando existir cursor.
 - AC-04. Aceitar inventários válidos com terceiros Git e npm. Uma troca de origem invalida a confirmação. Nunca assumir um Monitor de outra origem ou mudar a preferência de um terceiro.
 - AC-05 e AC-06. Manter a compatibilidade de dados e a reversão. Verificar em cópia construída a suíte anterior e os casos novos. Conservar provas por execução e exigir os controles da entrega antes de integrar.
+
+## Monitor 0.14.2 · Atalho no Android
+
+Com vários projetos no mesmo host e uma conversa à frente, tocar em **Fábrica** no topo deve abrir o Monitor do projeto visível, qualquer que seja a ordem da lista. Repetir o toque deve revelar a mesma aba. Um botão retirado perde o efeito, inclusive após a volta do projeto à lista. Conservar o comando, o catálogo geral e o comportamento do computador.

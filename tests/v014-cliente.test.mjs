@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 // O limite observado é ViewProps. As vistas nativas têm prova própria em v014-visual.
-async function compile() {
+async function compile({ sharedLoopBinding = false } = {}) {
   const root = new URL('../plugins/fabrica-monitor/', import.meta.url);
   for (const file of ['index.client.tsx', 'client/Monitor.tsx', 'client/Views.tsx',
     'shared/contract.ts', 'shared/model.ts']) {
@@ -22,6 +22,12 @@ async function compile() {
     ].join('\n') },
     bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic',
     plugins: [{ name: 'cliente-local', setup(b) {
+      // O runtime Android observado compartilha a variável do laço entre
+      // callbacks. Reproduzir só essa condição na entrada, sem mudar o SDK.
+      if (sharedLoopBinding) b.onLoad({ filter: /index\.client\.tsx$/ }, ({ path }) => ({
+        loader: 'tsx',
+        contents: readFileSync(path, 'utf8').replace(/for\s*\(\s*(?:const|let)\s+(\w+)\s+of\b/g, 'for (var $1 of'),
+      }));
       b.onResolve({ filter: /^(react(-native)?(\/.*)?|@getpaseo\/plugin\/client(\/.*)?)$/ },
         ({ path }) => ({ path, external: true }));
       b.onResolve({ filter: /\/Views(\.[jt]sx?)?$/ }, () => ({ path: 'views', external: true }));
@@ -453,6 +459,24 @@ async function contributions(load) {
   assert.deepEqual(many.state().target, B);
   await many.close();
 }
+
+test('Cabeçalho Android abre o projeto do toque mesmo com variável de laço compartilhada', async () => {
+  const c = client(await compile({ sharedLoopBinding: true }), []);
+  await c.settle();
+  const press = id => c.headers.get(id).button.behavior.onPress;
+  const first = press('w');
+  await first();
+  await press('dest')();
+  assert.deepEqual(c.opens.map(o => o.workspaceId), ['w', 'dest']);
+  await c.reconcile(['dest', 'outro']);
+  await c.reconcile(['dest', 'outro', 'w']);
+  await first();
+  await press('outro')();
+  await press('w')();
+  assert.deepEqual(c.opens.map(o => o.workspaceId), ['w', 'dest', 'outro', 'w']);
+  assert.ok(c.opens.every(o => o.target.panelId === 'fabrica' && o.options?.intent !== 'new'));
+  await c.close();
+});
 
 async function navigationAndIsolation(load) {
   const global = client(load, [row(A), row(B)]);

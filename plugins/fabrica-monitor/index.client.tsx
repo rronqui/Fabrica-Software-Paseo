@@ -24,15 +24,18 @@ function headers(client: PluginClientContext, session: ReturnType<typeof createS
         buttons.delete(id)
       }
     }
-    for (const workspaceId of ids) {
-      if (buttons.has(workspaceId)) continue
-      buttons.set(workspaceId, client.addHeaderButton({
+    // Cada chamada conserva seu próprio projeto mesmo quando o runtime
+    // Android compartilha a variável de um laço entre os toques adiados.
+    ids.forEach(workspaceId => {
+      if (buttons.has(workspaceId)) return
+      const registration = client.addHeaderButton({
         workspaceId, id: 'fabrica',
         button: { title: 'Fábrica', icon, behavior: { kind: 'action', onPress() {
-          if (!disposed && buttons.has(workspaceId)) open(client.workspaceLayout(workspaceId))
+          if (!disposed && buttons.get(workspaceId) === registration) open(client.workspaceLayout(workspaceId))
         } } },
-      }))
-    }
+      })
+      buttons.set(workspaceId, registration)
+    })
   }
 
   async function refresh(snapshot?: List) {

@@ -1932,3 +1932,7 @@ Impacto funcional do critério 1 no [guia](docs/monitor.md) e no [contrato](cont
 Reproduzir o prazo excedido com o SDK do host e comparar as mesmas execuções em processos frios. Separar o custo da descoberta, da validação dos históricos e da confirmação. Dividir o catálogo dentro de cada projeto e a validação entre ancestrais inéditos. Usar a memória de validação já existente, com nova conferência dos bytes na retomada. Conservar a expiração do cliente e a autorização antes e depois de cada lote.
 
 Verificar em paralelo o inventário com origens locais, Git e npm. Restringir instalação e reversão ao diretório comprovado do Monitor. Congelar a revisão conjunta para os controles de qualidade, ensaiar o pacote em destino separado e conferir o host após a atualização autorizada. Preservar a tag 0.14.0, os backups e os registros de terceiros.
+
+## Monitor 0.14.2 · Vincular o botão ao projeto
+
+Isolar o vínculo de cada botão na contribuição do cliente. Conferir a inscrição vigente no momento do toque. Manter o painel e as interfaces do Paseo. Reproduzir primeiro com uma conversa aberta no Android, comparar projetos distintos e validar separadamente o computador. Repetir os controles de produto, pacote e reversão, mantendo as evidências em `.factory/runs/`.

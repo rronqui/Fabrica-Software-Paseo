@@ -3559,3 +3559,7 @@ O cursor opaco vincula o chamador e a sessão, o filtro, o seletor e o prefixo o
 A continuação devolve `verifiedPrefix?: Ref` igual ao cursor recebido somente após as duas conferências do prefixo. Nesse caso o cliente pode renovar a confirmação das linhas anteriores e anexar o lote. Na divergência responder `EXPIRED` e descartar a sequência. Sem esse campo vale o protocolo de releitura do §25.11. A seleção ou troca de contexto invalida pedidos antigos. Em `ViewProps`, `catalogMore?: boolean` distingue cursor disponível de cobertura parcial por falha.
 
 O inventário aceita terceiros de diretório, Git ou npm com caminho absoluto e identidade coerente. Conferir a origem, inclusive subcaminho e registro quando informados, em memória antes da alteração. Não publicar endereços privados. O próprio Monitor continua exigindo diretório local e prova de posse. A inferência de chave global ausente permanece restrita a inventários exclusivamente de diretórios.
+
+### 25.13. Abertura da Fábrica por projeto · 0.14.2
+
+Cada botão do cabeçalho deve capturar o workspace da própria inscrição em uma chamada separada. No toque, exigir que a contribuição ainda esteja ativa e que o registro continue sendo o atual daquele workspace. Remover e reinscrever o mesmo ID não revalida o botão antigo. O comando continua usando o layout fornecido pelo Paseo. Ambos revelam o painel `fabrica` já existente ou criam uma aba quando ausente, sem enviar parâmetros de navegação ou guardar o projeto em URL.

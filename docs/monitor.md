@@ -116,3 +116,9 @@ Se você marcou a geração 101 como vista e a demanda chegou a 111, abra **Dema
 Em **Tempo**, retome o exemplo de A após consultar B ou suspender o aplicativo. Enquanto o histórico é conferido, você pode trocar de aba. Mesmo se suspender de novo, a geração 111 não conta como vista. Confira **Reprodução · 50 de 101**. **Próximo** e **Reproduzir** param em 101. Use **Voltar ao agora** para acompanhar a geração atual.
 
 Após uma falha temporária, mantenha o painel aberto e confira se a próxima mudança chega sem reabrir a demanda. Se o acesso for revogado, a leitura e a posição desaparecem.
+
+## Abrir a Fábrica no Android
+
+No projeto que deseja acompanhar, abra **Ações do projeto** no topo e toque em **Fábrica**. O painel deve aparecer no mesmo projeto, inclusive se uma conversa estiver aberta. Um novo toque revela a aba existente. Para voltar à conversa, toque no contador de abas e selecione a conversa. No computador, o botão e o comando **Abrir Fábrica** continuam abrindo a aba do projeto.
+
+Se o menu fechar e a conversa continuar visível, confira se o host executa o Monitor 0.14.2 ou posterior. Em versões anteriores, o atalho pode atingir outro projeto da lista. Use o seletor de abas para escolher **Fábrica** no projeto correto, se a aba já estiver aberta.
