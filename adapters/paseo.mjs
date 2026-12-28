@@ -122,9 +122,13 @@ async function identity(executionId, routed = false, collection) {
 }
 
 // Verificação de presença. Nunca criar um workspace nem alterar plugins.
-export async function monitorPresence(root) {
+export async function visibleWorkspace(root) {
   const rows = await invoke(['workspace', 'ls'], { timeout: 5000 });
-  const { workspaceId } = resolveListedWorkspace(rows.filter(row => !row.background), root);
+  return resolveListedWorkspace(rows.filter(row => !row.background), root);
+}
+
+export async function monitorPresence(root) {
+  const { workspaceId } = await visibleWorkspace(root);
   let monitor = false;
   try {
     const plugins = await invoke(['plugin', 'ls'], { timeout: 5000 });

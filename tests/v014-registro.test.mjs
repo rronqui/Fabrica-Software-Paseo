@@ -71,6 +71,19 @@ test('fluxo real · abertura confirma o leitor e avisa sobre plugin ausente ante
   assert.equal(f.starts().length, 0);
 });
 
+test('reserva real · o projeto arquivado depois da consulta inicial não recebe envio', t => {
+  const f = fixture(t);
+  Object.assign(f.plan.routing, { kind: 'real', dataClass: 'internal' });
+  for (const target of f.config.targets) target.allowedData = ['internal'];
+  f.env.FABRICA_ROUTING_DATA_CLASS = 'internal';
+  put(f.configFile, f.config);
+  f.begin();
+  f.mock.archiveAfterCheck = true;
+  const result = f.cli('wave', 'next', f.root, f.runId);
+  assert.equal(result.body.error, 'ROUTING_IDENTITY_UNVERIFIED');
+  assert.equal(f.starts().length, 0);
+});
+
 test('versão · pasta externa exige vínculo com a mesma identidade física e a cadeia íntegra', async t => {
   const f = fixture(t);
   f.begin();
