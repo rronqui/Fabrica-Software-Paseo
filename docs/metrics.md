@@ -8,6 +8,8 @@ O comando `balance` lê um JSON local sem consultar os checkpoints. Anonimize o 
 
 Em **Tempo** no [Monitor](monitor.md), selecione o evento e compare a geração com o relatório do mesmo corte. O replay não antecipa fatos da ponta atual. Se a cobertura for parcial, confira os marcos disponíveis antes de comparar durações.
 
+Uma [atividade coordenada por fora](cli.md#registro-da-demanda) registra etapa, papel e resultado. O horário do registro não comprova tempo de sessão nem gera previsão no Monitor.
+
 - Duas frentes simultâneas de dez minutos ocupam dez minutos decorridos. Com cobertura válida, o esforço somado é de vinte minutos. Uma reserva sem atividade comprovada não demonstra trabalho.
 - No **Balanço** da onda 2, D já esperava por B e C às 14h09. A integração às 14h24 encerra a janela observada de 15 minutos. Essa espera parcial por dependência fica separada das pausas globais. Compare intervalos fechados entre si. Sem marcos confiáveis, a duração é desconhecida.
 - Confira mediana, mínimo, máximo e amostra no mesmo marco. São necessários pelo menos cinco ciclos reais comparáveis distintos. Ensaio, replay, defasagem ou término suprimem a previsão. Um intervalo transcorrido não mede percentual de conclusão.

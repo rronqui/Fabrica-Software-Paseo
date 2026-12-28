@@ -11,6 +11,8 @@ seguem o protocolo abaixo.
 
 ## Integração e autorização de entrega
 
+Confira o [registro da Fábrica](../docs/cli.md#registro-da-demanda) desde o início, inclusive em correção rápida ou release. Exija `track ALVO ID check` antes de implementar. No Ship controlado, informe `FABRICA_RUN_ID` mesmo com caminhos de qualidade personalizados e mantenha `report.context.run_id` igual ao ID. Na coordenação manual, registre as etapas reais de entrega, release e deploy. Antes de operar em outra pasta, use `track ALVO ID link PASTA` e passe ao processo `FABRICA_RUN_ROOT` absoluto do alvo original e `FABRICA_RUN_ID`. Na retomada, confira o histórico e os efeitos já confirmados. Ao terminar, reconfirme a geração no Monitor ou sinalize a perda de visibilidade.
+
 Leia [entrega integrada](references/integrated-delivery.md) antes dos efeitos.
 O fluxo abaixo só opera as ações Git/publicação/deploy autorizadas. Alignment
 mantém short/full; entrega local fica com caller/TDD sem bootstrap obrigatório.

@@ -9,7 +9,7 @@ Siga o [contrato de execução](../contracts/interface-contract.md) e a [políti
 
 ## Entrada e retomada
 
-Para planos locais v2, siga a [CLI por fatias](../docs/cli.md). Confira `autonomy` na prévia e abra uma vez com `run`. Use `report` para conferir o corte e `resume` para retomar pelo ID. Em `manual`, a retomada preserva o estado local e pode atualizar o detalhe vinculado. Confira fase, responsável e próxima ação. Não confunda ausência de atualização do painel com ausência de sessão.
+Para planos locais v2, siga a [CLI por fatias](../docs/cli.md). Confira `autonomy` na prévia e abra uma vez com `run`. Antes de implementar, confirme o [registro da demanda](../docs/cli.md#registro-da-demanda) com `track ALVO ID check` e confira a geração no Monitor do projeto ou pelas RPCs de catálogo e leitura. Na retomada, leia `summary`, `status` e `track ALVO ID history` antes de usar `resume` pelo mesmo ID no fluxo nativo. Em `manual`, a retomada preserva o estado local e pode atualizar o detalhe vinculado. Confira fase, responsável e próxima ação. Não confunda ausência de atualização do painel com ausência de sessão.
 
 1. Consulte a demanda com `openRun(root, runId).read()` em [store.mjs](../core/store.mjs). A versão zero indica ausência de checkpoint. Se houver histórico, confira a revisão do produto e reconcilie as atribuições pendentes antes de planejar novos envios.
 2. Em uma demanda nova, confirme objetivo, critérios, risco, limites, modo local ou Git e decisões já tomadas. Capture o inventário inicial. Planeje fatias de comportamento verificáveis, dependências e recursos de escrita. Valide o plano antes de iniciar. No modo local, preserve o estado Git.
@@ -17,6 +17,8 @@ Para planos locais v2, siga a [CLI por fatias](../docs/cli.md). Confira `autonom
 4. Na reconciliação, acompanhe a execução ativa e conserve a reserva. Colete o término uma vez, inclusive em caso de falha. Só autorize novo envio após ausência comprovada e revalidação dos limites. Na dúvida, preserve a reserva e bloqueie o reenvio. Tempo esgotado e listagem vazia são inconclusivos.
 
 Preserve as versões em `.factory/runs/<runId>/checkpoints/`. Grave com a versão que leu. Se outro escritor avançou, releia e reconcilie. Se houver corrupção, interrompa o avanço e preserve as provas. O checksum protege a integridade do registro. Confira separadamente a revisão do produto, a origem do retorno e os arquivos alterados.
+
+Em abertura manual conduzida por fora, registre cada atividade real com `track ALVO ID CHAVE ETAPA PAPEL RESULTADO`, incluindo o início antes da implementação e o desfecho. Preserve a chave ao repetir o mesmo evento. Não duplique atribuições nativas. Ao concluir, reconfirme o histórico e a geração no Monitor. Com perda de visibilidade, informe a limitação e preserve o registro local.
 
 ## Acompanhamento automático no Paseo
 

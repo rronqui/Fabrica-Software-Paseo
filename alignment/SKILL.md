@@ -5,6 +5,8 @@ description: Alinhar objetivo, aceites, risco e modo de entrega antes de impleme
 
 # Alinhamento da demanda
 
+Identifique o alvo original e reserve um ID portátil estável desde o início, inclusive para correção rápida ou release. Se houver demanda em curso, recupere o mesmo ID. Abra ou confira o [registro pelo motor](../docs/cli.md#registro-da-demanda) antes de encaminhar a implementação. A coordenação confirma o checkpoint e o workspace com `track ALVO ID check` e verifica a visibilidade no Monitor do projeto.
+
 1. Registre o objetivo, ao menos um critério verificável, o escopo autorizado e as restrições de dados e permissões. Reaproveite o que a pessoa responsável já decidiu e verifique no projeto os fatos disponíveis.
 2. Liste em `questions` somente as decisões materiais abertas que já podem ser respondidas. Apresente a pergunta e a opção recomendada quando houver. Registre cada resposta em `decisions`, com a pergunta original e a resposta recebida. Demanda completa segue diretamente para o fechamento.
 3. Classifique uma mudança localizada, reversível e com verificação clara como `low` para usar a rota `short`. Classifique mudanças de risco relevante como `high` para usar a rota `full`, considerando dependências, migração e fronteiras de confiança. Registre no planejamento a razão da classificação. Escolha o modo de entrega separadamente, conforme a autorização da demanda.

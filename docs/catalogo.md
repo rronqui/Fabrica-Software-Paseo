@@ -8,7 +8,7 @@ Uma **capacidade** descreve o que a Fábrica precisa conseguir fazer. Uma **skil
 
 ## Acompanhamento opcional no Paseo
 
-O [Monitor da Fábrica](monitor.md) reúne demandas do host autorizado, destaca decisões e bloqueios e permite rever uma entrega por geração. A leitura não envia mensagens, inicia agentes ou consome créditos de modelo. Decisões e promoção continuam no fluxo da demanda. A adesão ocorre por host e o Android tem uma permissão local. A [validação nos dois clientes](monitor-ensaio.md) está pendente.
+O [Monitor da Fábrica](monitor.md) reúne demandas do host autorizado, destaca decisões e bloqueios e permite rever uma entrega por geração. Na [coordenação externa](cli.md#registro-da-demanda), cada evento informa etapa, papel e resultado na mesma demanda. A consulta local funciona mesmo offline. A leitura não envia mensagens, inicia agentes ou consome créditos de modelo. Decisões e promoção continuam no fluxo da demanda. A adesão ocorre por host e o Android tem uma permissão local. A [validação nos dois clientes](monitor-ensaio.md) está pendente.
 
 ## As 42 capacidades
 

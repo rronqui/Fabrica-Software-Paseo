@@ -11,6 +11,8 @@ e consulte [integração de controles](references/quality-enforcement.md) antes 
 O bootstrap prepara os controles. O `ship` opera a entrega e o `tdd-orchestrator`
 conduz a implementação comportamental. Uma demanda local pode concluir sem Git.
 
+Quando a preparação integrar uma demanda da Fábrica, confira o [registro original](../docs/cli.md#registro-da-demanda) antes de alterar o projeto. Preserve o mesmo ID na passagem ao Ship. A pasta das provas de bootstrap, sozinha, não registra uma demanda.
+
 ## Reconheça o destino
 
 1. Inventarie linguagem, manifests, lockfiles e comandos de instalação, lint, tipos,

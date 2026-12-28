@@ -105,6 +105,7 @@
     "core/progress-projection.mjs",
     "core/proof.mjs",
     "core/references.mjs",
+    "core/registration.mjs",
     "core/retro-issues-project.mjs",
     "core/retro-issues-store.mjs",
     "core/retro-issues.mjs",

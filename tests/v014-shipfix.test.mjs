@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { registerShipRun } from './ship-registration.mjs';
 
 // Adaptador de v014-ship. A CLI é importada somente após substituir os transportes.
 let captureInventory, qualityContextDigest, legacyGitHub;
@@ -210,6 +211,7 @@ test('Ship rejeita provas misturadas e protege transações de instalação no G
 
   for (const planning of [false, true]) {
     const root = project();
+    registerShipRun(root, 'outra');
     const validate = planning ? validateShipPlanning : validateShipQuality;
     const stage = planning ? 'planejamento' : 'entrega';
     const now = proof(root, 'release-bootstrap', planning);

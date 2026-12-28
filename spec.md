@@ -1801,3 +1801,10 @@ Mantêm-se R01–R17, o §25 e o [protocolo vigente](docs/monitor-ensaio.md). Es
 ## Monitor 0.14.2 · Atalho no Android
 
 Com vários projetos no mesmo host e uma conversa à frente, tocar em **Fábrica** no topo deve abrir o Monitor do projeto visível, qualquer que seja a ordem da lista. Repetir o toque deve revelar a mesma aba. Um botão retirado perde o efeito, inclusive após a volta do projeto à lista. Conservar o comando, o catálogo geral e o comportamento do computador.
+
+## Monitor 0.14.2 · Uma demanda do início ao resultado
+
+- Antes de implementar, inclusive em correção rápida ou release, exigir um ID estável, checkpoints íntegros do motor e workspace visível do alvo. Uma pasta de provas avulsa não atende ao critério.
+- Na retomada, reencontrar a mesma demanda sem duplicar eventos nem repetir efeitos. Preservar o vínculo com a pasta externa autorizada e recusar a substituição dessa pasta.
+- Conferir no computador e no Android a fase e o histórico de atividades, agentes e resultados reais. Distinguir eventos informados pela coordenação das sessões e promoções comprovadas pelo motor.
+- Na abertura e na conclusão, distinguir registro local, plugin ativo e leitura confirmada da geração. Com perda de visibilidade, preservar o histórico consultável offline e sinalizar a limitação.

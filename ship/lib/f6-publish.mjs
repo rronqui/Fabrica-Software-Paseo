@@ -1142,7 +1142,7 @@ function readReserved({ service, config, number, host, repository, branch, url, 
 
 export function delivery({ root, host, repository, branch, url, reconcile = false, prepared }) {
   try {
-    const service = github({ root, host, repository, reconcile });
+    const service = github({ root, host, repository, reconcile, runId: prepared?.runId });
     const config = service.protection();
     requireF6(reconcile || (prepared && samePolicy(prepared, config)), 'política alterada durante a entrega');
     const number = Number(url.split('/').at(-1));

@@ -6,6 +6,8 @@ import { randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { verifyGitHandoff } from "../../core/handoff.mjs";
+import { requireRegistration } from "../../core/registration.mjs";
 import { validateQualityReportFile } from "../../tdd-orchestrator/lib/quality.mjs";
 const DEFAULT_SCHEMA_WATCH_PATH = "src/lib/db.ts";
 
@@ -48,6 +50,20 @@ export function qualityOrigin(file) {
   return /^(\.omp\/state|\.factory\/runs\/[^/]+)\//.exec(file)?.[1];
 }
 
+export function requireShipRegistration(root, { reportPath, contextPath, report }, { mandatory = false, handoff } = {}) {
+  const id = report?.context?.run_id;
+  const declared = process.env.FABRICA_RUN_ID;
+  const directory = [reportPath, contextPath].map(qualityOrigin).find(origin => origin?.startsWith(".factory/runs/"));
+  if (process.env.FABRICA_RUN_ROOT !== undefined && !declared) throw Error("Registro externo exige FABRICA_RUN_ID.");
+  if ((declared !== undefined && declared !== id) || (directory && directory !== `.factory/runs/${id}`)) {
+    throw Error("O relatório pertence a outra execução. Confira o registro da demanda.");
+  }
+  // Standalone bootstrap and the older, promoted Git handoff have their own checks.
+  if (!mandatory && declared === undefined && (handoff || !directory || directory === ".factory/runs/release-bootstrap")) return;
+  if (!id) throw Error("Registro da demanda exige relatório com run_id.");
+  requireRegistration(root, id);
+}
+
 export function validateShipQuality(root, options = {}) {
   return checkQuality(root, options, "delivery");
 }
@@ -56,7 +72,7 @@ export function validateShipPlanning(root, options) {
   return checkQuality(root, options, "planning");
 }
 
-function checkQuality(root, { reportPath, required = false, contextPath, includeCause = false, onLosses }, stage) {
+function checkQuality(root, { runId, reportPath, required = false, contextPath, includeCause = false, onLosses, f6 }, stage) {
   try {
     if (typeof required !== "boolean") throw Error("quality required must be boolean");
     const automatic = reportPath === undefined && contextPath === undefined;
@@ -64,6 +80,7 @@ function checkQuality(root, { reportPath, required = false, contextPath, include
       const pair = defaultQuality(root);
       if (!pair) {
         if (required) throw Error("quality report required", { cause: "missing" });
+        requireShipRegistration(root, {}, { mandatory: f6 });
         return { ok: true, errors: [], report: null, legacy: true };
       }
       ({ reportPath, contextPath } = pair);
@@ -84,6 +101,13 @@ function checkQuality(root, { reportPath, required = false, contextPath, include
     const checked = validateQualityReportFile(root, reportPath, contextPath, stage, { includeCause, onLosses });
     if (automatic && checked.ok && defaultQuality(root)?.reportPath !== reportPath) {
       throw Error("quality source changed during validation", { cause: "mismatch" });
+    }
+    if (checked.ok) {
+      if (runId && checked.report.context.run_id !== runId) throw Error("O relatório pertence a outra execução");
+      if (runId && stage === "delivery") checked.handoff = verifyGitHandoff(root, runId, checked.report);
+      requireShipRegistration(root, { reportPath, contextPath, report: checked.report }, {
+        mandatory: f6 || (runId && stage === "planning"), handoff: checked.handoff,
+      });
     }
     return { ...checked, legacy: false };
   } catch (error) {

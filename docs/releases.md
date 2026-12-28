@@ -27,6 +27,8 @@ O instalador preserva hooks de terceiros e exige que o destino seja a raiz Git. 
 
 Este guia trata de contribuir com a própria Fábrica. Para entregar mudanças em outro projeto, confira a configuração e os controles do alvo. O modo `git` da CLI da Fábrica registra quem assume a entrega. A publicação usa o [procedimento Ship](../ship/SKILL.md) e o escopo autorizado.
 
+Desde o início, confira o [registro da demanda](cli.md#registro-da-demanda), inclusive em correção rápida ou release avulsa da Fábrica. Use `track ALVO ID check` antes de implementar. Na coordenação manual, registre a entrega, a release e o deploy autorizados no mesmo ID. Se a versão for preparada em outra pasta, vincule-a com `track ALVO ID link PASTA` e forneça ao processo `FABRICA_RUN_ROOT` com o caminho absoluto do alvo original e `FABRICA_RUN_ID` com o ID. Ao retomar, confira o histórico e o estado remoto antes de repetir uma operação. Confira a geração final no [Monitor](monitor.md#conferir-o-registro) e sinalize qualquer perda de visibilidade.
+
 1. Abra uma issue e trabalhe em uma branch própria. Use o tipo correspondente ao efeito da mudança no commit e no título do PR. Use `!` ou `BREAKING CHANGE:` para indicar uma quebra de compatibilidade. [Abertura por tipo](#abrir-e-entregar-por-tipo).
 2. Inclua `Closes #N` na descrição, substituindo N pelo número da issue local. O [CI](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/.github/workflows/ci.yml) verifica a referência e executa a auditoria de dependências, a busca de segredos, as suítes e a verificação do pacote no Linux e no Windows. A prova do instalador roda no Linux e pode ser reproduzida no Windows homologado.
 3. Confira o resultado de `quality` na revisão atualizada com a base. O [ruleset](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/.github/ruleset.json) exige PR, vincula o check ao GitHub Actions e bloqueia exclusão e atualização sem avanço direto de `main`. Com a [governança ativa](governance.md), confirme também `fabrica/review` e `fabrica/validation`. O Ship solicita o auto-merge para PRs comuns elegíveis. Reserve o merge de versão para decisão humana.
@@ -34,6 +36,8 @@ Este guia trata de contribuir com a própria Fábrica. Para entregar mudanças e
 A CLI lê a versão de `package.json`. O comando `npm run build:monitor` gera o leitor do plugin e atualiza seus metadados com a versão da raiz. Execute essa etapa em uma cópia de construção para preservar a árvore revisada. O CI compara a distribuição com o conteúdo extraído de `npm pack` e confere a CLI e o manifesto de versão. A entrega também exige parecer independente.
 
 ### Selecionar as provas da demanda
+
+No Ship controlado, informe `FABRICA_RUN_ID` também ao usar caminhos de qualidade personalizados. O registro íntegro deve corresponder a `report.context.run_id`. Arquivos de qualidade isolados não bastam. A seleção com `--run` abaixo corresponde à passagem Git nativa. Para entrega coordenada por fora, siga as instruções de relatório independente ao fim desta seção.
 
 Execute a partir da raiz do alvo. Coloque o relatório de planejamento em `.factory/runs/demanda-a/quality.json` e o contexto aprovado de forma independente em `.factory/runs/demanda-a/quality-context.json`. Use `context.run_id` igual a `demanda-a`. O Ship aplica a política vigente e revalida as provas após atualizar a branch padrão, antes de abrir a issue. Os caminhos do bootstrap em `ship.config.json` podem ficar intactos.
 

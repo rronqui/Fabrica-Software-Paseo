@@ -5,8 +5,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { extractServedVersion, flagValue, isValidSemVer, performBackup, qualityOrigin, qualityPaths, requireBackupPrerequisites, resolveSchemaWatch, slugify, validateShipPlanning, validateShipQuality } from "./lib.mjs";
-import { verifyGitHandoff } from "../../core/handoff.mjs";
 import { openRun } from "../../core/store.mjs";
+import { requireRegistration } from "../../core/registration.mjs";
 import { delivery, prepareDelivery } from "../lib/f6-publish.mjs";
 import { gitEnvironment, github } from "../lib/f6-github.mjs";
 import { semverLessThan } from "../lib/f6-version.mjs";
@@ -587,13 +587,14 @@ function cmdPlan(argv) {
   }
   const quality = validateShipQuality(workspace, {
     required: true,
+    runId,
     reportPath,
     contextPath,
   });
   if (!quality.ok || quality.legacy !== false) {
     throw new Error(`Qualidade bloqueou o plano: ${quality.errors.join("; ") || "relatório corrente e contexto independente obrigatórios"}`);
   }
-  const handoff = runId ? verifyGitHandoff(workspace, runId, quality.report) : null;
+  const { handoff } = quality;
   console.log(JSON.stringify({
     schema_version: 1,
     mode: "external",
@@ -648,12 +649,6 @@ function resolveRunQuality(runId) {
   // Opening the store validates the ID. Checkpoint writes require an explicit save.
   openRun(root, runId);
   return { runId, ...qualityPaths(`.factory/runs/${runId}`) };
-}
-
-function requireQualityRun(report, runId) {
-  if (report.context.run_id !== runId) {
-    throw new Error("O relatório pertence a outra execução");
-  }
 }
 
 // ---------- new ----------
@@ -728,7 +723,6 @@ function configuredQuality(config, runQuality, reportOverride, contextOverride) 
 function validatePlanningQuality(qualityConfig, runQuality) {
   const checked = validateShipPlanning(root, configuredQuality(qualityConfig, runQuality));
   if (!checked.ok) throw new Error(checked.errors.join("; "));
-  if (runQuality) requireQualityRun(checked.report, runQuality.runId);
   return checked;
 }
 
@@ -978,11 +972,9 @@ function cmdShip(argv) {
     if (!checked.ok) fail(`E_QUALITY: ${checked.errors.join("; ")}`);
     if (runQuality) {
       try {
-        requireQualityRun(checked.report, runQuality.runId);
         if (checked.report.context.environment.branch !== branch || git(["branch", "--show-current"]) !== branch) {
           throw new Error("A branch corrente diverge da branch aprovada no contexto de qualidade");
         }
-        verifyGitHandoff(root, runQuality.runId, checked.report);
       } catch (err) {
         fail(`E_QUALITY: ${err.message}`);
       }
@@ -1016,8 +1008,9 @@ function cmdShip(argv) {
   if (prUrl && !validateResourceUrl(prUrl, repository, "pull")) {
     fail(`PR existente retornou URL inválida: ${redactUrlForMessage(prUrl)}`);
   }
-  const options = { root, host: githubHost(), repository, branch };
+  const options = { root, host: githubHost(), repository, branch, runId: quality.report?.context.run_id };
   const prepared = prepareDelivery({ ...options, url: prUrl });
+  qualityOptions.f6 = !prepared.legacy;
   if (prepared.repo.default_branch !== def) fail("Branch padrão divergente. Reconcilie o destino.");
   if (prepared.resumeOnly) {
     checkQuality();
@@ -1231,6 +1224,11 @@ async function deploy() {
 }
 
 async function runDeployment(result) {
+  if (process.env.FABRICA_RUN_ID !== undefined || process.env.FABRICA_RUN_ROOT !== undefined) {
+    result.cause = "REGISTRATION_REQUIRED";
+    requireRegistration(root, process.env.FABRICA_RUN_ID);
+    result.cause = "CONFIG";
+  }
   if (!existsSync(CONFIG)) {
     throw new Error("ship.config.json ausente — rode 'ship.mjs setup' e preencha.");
   }

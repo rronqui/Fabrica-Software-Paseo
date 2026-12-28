@@ -16,6 +16,8 @@ O motor continua responsável pelas transições em `.factory/runs/<id>/` no pro
 
 O [Monitor](monitor.md) é um consumidor opcional. O servidor no host selecionado projeta a cadeia confirmada em respostas v1 de leitura para painel, catálogo e selo. Divergência de edição invalida histórico e seleção. A ausência do plugin ou do Progress não altera o motor, o relatório ou a exportação F9.
 
+Antes de iniciar trabalho real na regra 2, a CLI confirma a cadeia e a visibilidade do workspace do alvo no Paseo. A [coordenação externa](cli.md#registro-da-demanda) grava atividades e vínculos na mesma cadeia, preservando as atribuições e provas do motor. O plugin pode estar indisponível mesmo com o workspace acessível. Confirme a geração pela leitura do projeto.
+
 1. O servidor usa a capacidade atual do chamador. No SDK 0.22.4, percorre `entries` e `pageInfo` de `context.paseo.workspaces.list()` e confirma o alvo antes de ler e de responder ou emitir. A ausência de `account` e `origin` não identifica uma conta comum. Nome, alias, caminho recebido ou vínculo do Progress não conferem acesso.
 2. Catálogo, assinaturas e referências de navegação ficam restritos ao chamador. Só saem campos públicos. Sem autorização comprovável, a resposta não traz dados. Uma revogação limpa a vista mesmo que a geração não tenha mudado. O encerramento da última assinatura libera os observadores.
 3. O cliente descarta respostas atrasadas de outro host, contexto ou edição. Só um gesto explícito pode abrir uma sessão existente com vínculo reconfirmado. Aprovar, retomar e promover permanecem fora do [contrato de leitura](../contracts/interface-contract.md#monitor-014).
@@ -112,7 +114,7 @@ As provas históricas valem para os ambientes e as tarefas registrados. A elegib
 | [Paseo Desktop](https://paseo.sh/docs) no Windows | Integração legada exercitada com a versão 0.21.2 | Catálogo, espaços locais, envio, coleta, retomada, revisão e validação em demandas acompanhadas. Ver [histórico de execução](execucao.md#g1-aprovado-no-escopo-local-da-f1). |
 | Paseo em outro sistema | Caminho de CLI previsto pelo adaptador | Fora do Windows, ele chama `paseo` pelo PATH. CI no Ubuntu e ensaios no WSL não comprovam o ciclo completo com o daemon e todos os provedores nesses sistemas. |
 | T3 Code e Orca | Sem integração de sessões com a Fábrica | Os guias podem ser consultados nesses ambientes. A CLI continua usando Paseo para operar sessões. |
-| Terminal sem Paseo | Operações locais | Instalação, versão, abertura manual, `resume` em `manual` e leituras como `report`, `status`, `summary` e `balance`. Diagnósticos que consultam o catálogo e operações de sessão dependem do adaptador. |
+| Terminal sem Paseo | Operações locais | Instalação, versão, abertura e retomada manuais de ensaio, histórico local de `track` e leituras como `report`, `status`, `summary` e `balance`. Diagnósticos que consultam o catálogo e operações de sessão dependem do adaptador. |
 
 ### Harnesses e provedores
 

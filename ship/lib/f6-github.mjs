@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { verifyTarget } from '../../core/handoff.mjs';
+import { requireShipRegistration } from '../bin/lib.mjs';
 import { readBinding } from '../../release-bootstrap/scripts/lib/f6-binding.mjs';
 import { consistentProtectionControls, readableProtectionSources } from '../../release-bootstrap/scripts/lib/f6-policy.mjs';
 import { decideF6, lostF6Controls } from './f6-decision.mjs';
@@ -343,13 +344,13 @@ function inventory(git, root, target, material, title, observation, generation) 
 
 // Windows can preserve mixed-case names even though lookups ignore case.
 const privateGitKeys = new Set(['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN',
-  'FABRICA_PROOF', 'FABRICA_POLICY']);
+  'FABRICA_PROOF', 'FABRICA_POLICY', 'FABRICA_RUN_ID', 'FABRICA_RUN_ROOT']);
 
 export function gitEnvironment() {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => !privateGitKeys.has(key.toUpperCase())));
 }
 
-export function github({ root, repository, host, now = Date.now, reconcile = false, branch, url }) {
+export function github({ root, repository, host, now = Date.now, reconcile = false, branch, url, runId }) {
   root = realpathSync(root);
   requireF6(/^[\w.-]+\/[\w.-]+$/.test(repository) && /^[\w.-]+$/.test(host), 'destino inválido');
   const gitEnv = { ...gitEnvironment(), GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' };
@@ -459,6 +460,8 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
     try {
       const file = external(root, process.env.FABRICA_PROOF);
       input = readJSON(file);
+      // A missing ID is already ineligible. Preserve the loss checks for broken proofs.
+      if (input?.material?.report?.context?.run_id) checkRegistration(input.material);
       // Compare the original JSON before reconstruction. An unreadable file
       // proves no substitution, and eligible versions split off the trial.
       if (observation.compareInput) observation.fingerprint = fingerprint(input);
@@ -722,6 +725,13 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
     return quality(inspectChecks(commit), commit, config.app);
   }
 
+  function checkRegistration(material) {
+    try { requireShipRegistration(root, material, { mandatory: true }); }
+    catch { throw new Refusal('registro da demanda ausente, inválido ou divergente'); }
+    runId ??= material.report.context.run_id;
+    requireF6(material.report.context.run_id === runId, 'registro divergente');
+  }
+
   function prepare(readExisting = (_, number) => pull(number)) {
     requireF6(!releaseBranch(branch), 'classe de PR incerta ou versão');
     const config = protection();
@@ -730,6 +740,8 @@ export function github({ root, repository, host, now = Date.now, reconcile = fal
       requireF6(config.policy.state === 'active', 'preparação permite apenas reconcile em rascunho');
       const file = external(root, process.env.FABRICA_PROOF);
       requireF6(regular(file) && file !== config.file, 'E_QUALITY:prova privada ausente');
+      checkRegistration(readJSON(file).material);
+      config.runId = runId;
     }
     return config;
   }

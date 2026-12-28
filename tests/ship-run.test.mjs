@@ -12,6 +12,7 @@ import { verifyGitHandoff } from '../core/handoff.mjs';
 import { openRun } from '../core/store.mjs';
 import { gateNames } from '../core/validation.mjs';
 import { promote } from '../core/wave.mjs';
+import { registerShipRun } from './ship-registration.mjs';
 import { captureInventory, qualityContextDigest, validateQualityReportFile } from '../tdd-orchestrator/lib/quality.mjs';
 
 const ship = fileURLToPath(new URL('../ship/bin/ship.mjs', import.meta.url));
@@ -435,7 +436,9 @@ export function withTransport(root, double, env, execute) {
   const calls = [];
   try {
     process.env = { ...originalEnv, ...env };
-    for (const key of ['FABRICA_POLICY', 'FABRICA_PROOF']) if (!(key in env)) delete process.env[key];
+    for (const key of ['FABRICA_POLICY', 'FABRICA_PROOF', 'FABRICA_RUN_ID', 'FABRICA_RUN_ROOT']) {
+      if (!(key in env)) delete process.env[key];
+    }
     installDouble(double, root, calls);
     if (double.remote?.clock === 'sync') installClock(double.remote.session, true);
     return { calls, ...execute() };
@@ -452,7 +455,8 @@ function cli(root, argv, double = {}, env = {}) {
   const result = childProcess.spawnSync(process.execPath, ['--import', import.meta.url, ship, ...argv], {
     cwd: root, encoding: 'utf8', timeout: double.remote?.clock ? 10000 : 30000,
     env: { ...process.env, NODE_OPTIONS: '', GH_HOST: 'github.com',
-      FABRICA_POLICY: undefined, FABRICA_PROOF: undefined, ...env, SHIP_RUN_DOUBLE: JSON.stringify(double) },
+      FABRICA_POLICY: undefined, FABRICA_PROOF: undefined, FABRICA_RUN_ID: undefined, FABRICA_RUN_ROOT: undefined,
+      ...env, SHIP_RUN_DOUBLE: JSON.stringify(double) },
   });
   if (result.error) throw result.error;
   const lines = result.stderr.split(/\r?\n/);
@@ -519,6 +523,26 @@ export { fixture, write, product, writeQuality, cli, call, snapshot, bootstrap, 
 if (process.env.SHIP_RUN_DOUBLE) {
   installDouble(JSON.parse(process.env.SHIP_RUN_DOUBLE));
 } else if (path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  test('0142 · relatórios sem checkpoint não autorizam abertura nem entrega da demanda', t => {
+    const root = fixture(t);
+    const baseline = captureInventory(root);
+    const dir = runDir(runA);
+    writeQuality(root, dir, { id: runA, baseline });
+    const opened = cli(root, ['new', '--feat', 'Ajustar', '--run', runA]);
+    rejected(opened, 'abertura sem registro', { nextEffect: ['git', 'switch'], diagnostic: /REGISTRATION_REQUIRED/ });
+    product(root, 2);
+    writeQuality(root, dir, { id: runA, baseline, branch: branchA, stage: 'delivery' });
+    const shipped = cli(root, ['ship', 'Ajustar', '--quality-report', reportPath(dir),
+      '--quality-context', contextPath(dir)], { branch: branchA });
+    rejected(shipped, 'entrega sem registro', { diagnostic: /REGISTRATION_REQUIRED/ });
+  });
+
+  test('0142 · uma demanda declarada não pode recair no Ship avulso', t => {
+    const root = fixture(t, { legacy: true });
+    const result = cli(root, ['ship', 'Ajustar'], { branch: branchA }, { FABRICA_RUN_ID: runA });
+    rejected(result, 'legado sem registro', { diagnostic: /registro/i });
+  });
+
   test('AC4.1 new abre A e B no mesmo alvo com bootstrap obsoleto', async t => {
     const root = fixture(t);
     const config = fs.readFileSync(path.join(root, configFile));
@@ -526,6 +550,7 @@ if (process.env.SHIP_RUN_DOUBLE) {
     const baseline = captureInventory(root);
     const text = 'Ajustar --run demanda-a';
     const results = [runA, runB].map((id, index) => {
+      registerShipRun(root, id);
       writeQuality(root, runDir(id), { id, baseline });
       checkQuality(root, runDir(id), 'planning');
       return cli(root, ['new', '--feat', 'Ajustar', '--run', id, '--desc', text], {
@@ -612,6 +637,7 @@ if (process.env.SHIP_RUN_DOUBLE) {
     const root = fixture(t);
     const baseline = captureInventory(root);
     writeQuality(root, bootstrap, { id: 'bootstrap', baseline });
+    registerShipRun(root, runA);
     writeQuality(root, runDir(runA), { id: runA, baseline });
     writeQuality(root, runDir('trocada'), { id: runB, baseline });
     checkQuality(root, runDir('trocada'), 'planning');
@@ -929,6 +955,7 @@ if (process.env.SHIP_RUN_DOUBLE) {
     test(`AC7.1 new e ship preservam ${type}, com --desc e --run em posições válidas`, t => {
       const root = fixture(t);
       const baseline = captureInventory(root);
+      registerShipRun(root, runA);
       writeQuality(root, runDir(runA), { id: runA, baseline });
       const selection = ['--type', type, 'Estrutura'];
       const desc = ['--desc', 'Contexto --type docs'];

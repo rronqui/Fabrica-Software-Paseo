@@ -2691,3 +2691,10 @@ Após RED confirmado, o autor GREEN usa os mecanismos existentes nos três arqui
 2. Cobrir em `tests/v014-cliente.test.mjs` o vínculo compartilhado do laço e a retirada e reinscrição do botão.
 3. Conferir abertura em dois projetos, repetição sem duplicar abas, comando no computador, catálogo e retorno.
 4. Confirmar os controles de revisão e validação, distribuição, instalação e reversão.
+
+## Monitor 0.14.2 · Registro e continuidade
+
+1. Verificar abertura real manual, retomada, chave repetida ou conflitante, perda de visibilidade e leitura offline. Recusar provas avulsas e cadeia inválida.
+2. Confirmar no Ship e na release o ID original e o vínculo físico da pasta externa. Cobrir ausência, troca e divergência antes dos efeitos.
+3. Comparar catálogo, geração atual e histórico de coordenação com o leitor. Conferir privacidade, estados de espera, falha e encerramento, preservando as provas nativas.
+4. Validar os guias e exemplos. Conferir a abertura e a geração final no computador e no Android e registrar quais observações foram possíveis em cada cliente.

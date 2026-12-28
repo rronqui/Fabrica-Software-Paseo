@@ -16,6 +16,52 @@ Use `node install.mjs --dest "../fabrica-local"` com um [destino existente e sep
 
 Sem terminal interativo, a integração é omitida. Mesmo com o processo ativo no host, o cliente continua `unverified` para o instalador. A [primeira leitura v1](monitor-ensaio.md) do painel confirma a comunicação de cada cliente, inclusive sem demandas.
 
+<a id="registro-da-demanda"></a>
+
+## Registrar e acompanhar uma demanda no Paseo
+
+Aqui, `fabrica` abrevia `node bin/factory.mjs` na distribuição. Mantenha um único `runId` no projeto original desde o início, inclusive em correção rápida ou release. Uma pasta com provas, uma issue ou um ticket do Progress não cria o checkpoint da demanda.
+
+**Abertura.** Para trabalho real com dados internos autorizados, adapte o [plano de exemplo](../examples/plano-012.json) ao pedido, aos arquivos e aos critérios. Use `"routing": { "version": 2, "kind": "real", "dataClass": "internal" }` e `demand.delivery = "local"`. Confira a classe permitida no cadastro e a autonomia `manual` na prévia. A publicação exige autorização separada.
+
+```sh
+node bin/factory.mjs config preview ALVO PLANO.json
+node bin/factory.mjs run ALVO PLANO.json
+node bin/factory.mjs track ALVO ID check
+```
+
+Use em `ID` o `runId` do plano. **Antes de implementar**, exija que `check` confirme a cadeia atual pelo leitor do Monitor e o workspace do alvo visível no Paseo. Se faltar o workspace, cadastre o projeto pela interface autorizada do Paseo quando permitido e repita a conferência. Em caso de erro de leitura, preserve os checkpoints e investigue a origem.
+
+Na regra 2, `run`, `resume` e `wave next` verificam o registro antes de iniciar trabalho real. Se a abertura ficar bloqueada por falta de workspace após o primeiro checkpoint, corrija o acesso e retome o ID gravado. A coleta de trabalho pendente continua disponível.
+
+Com `status: "ok"`, confira `reader: "verified"`, `generation` e `workspaceId`. O campo `plugin` indica `running` ou, quando não há confirmação, `unconfirmed` com aviso `VISIBILITY_LOST`. Confira também a demanda e a geração no [Monitor do projeto](monitor.md#conferir-o-registro) ou pelas RPCs `monitor.catalog` e `monitor.read`. Com plugin indisponível ou leitura sem confirmação, sinalize a perda de visibilidade e preserve o histórico local. Não anuncie a demanda como visível.
+
+**Retomada.** Antes de agir, leia `fabrica summary ALVO ID`, `fabrica status ALVO ID` em privado e `fabrica track ALVO ID history`. Este último consulta os eventos locais e informa a visibilidade mesmo sem conexão. Confira o que já ocorreu e repita `check` antes de voltar a implementar. Preserve o ID e as tentativas.
+
+- **Fluxo nativo.** Retome com `fabrica resume ALVO ID` e siga a [próxima ação do motor](#conduzir-e-retomar-uma-demanda-local). Os checkpoints já registram fases, atribuições, agentes e resultados. Evite duplicar esses eventos.
+- **Coordenação externa.** Em uma abertura manual sem execução nativa, use `fabrica track ALVO ID CHAVE ETAPA PAPEL RESULTADO`. Registre o início antes de agir e cada espera, falha ou conclusão observada. Use uma chave única por evento, com 1 a 80 caracteres. Comece por letra ou dígito e use apenas letras ASCII, dígitos, `_` ou `-`. Se a resposta se perder, consulte o histórico e repita a mesma chave com os mesmos dados. Uma mudança de resultado exige outra chave.
+
+| Campo | Valores |
+| --- | --- |
+| `ETAPA` | `planning`, `implementation`, `review`, `validation`, `delivery`, `release`, `deployment`, `closure` |
+| `PAPEL` | `coordinator`, `developer`, `reviewer`, `validator`, `operator` |
+| `RESULTADO` | `running`, `waiting`, `passed`, `failed` |
+
+Depois do primeiro evento, `COORDINATED_RUN` impede iniciar ondas nativas. Continue pelo histórico. Se o motor já assumiu a execução, `NATIVE_EXECUTION` impede acrescentar eventos externos.
+
+Exemplo de dois momentos de uma correção externa. Execute a segunda linha somente depois de confirmar o resultado.
+
+```sh
+node bin/factory.mjs track ALVO ID ajuste-inicio implementation developer running
+node bin/factory.mjs track ALVO ID ajuste-fim implementation developer passed
+```
+
+**Outra pasta na coordenação externa.** Antes de trabalhar nela, use `fabrica track ALVO ID link PASTA`. Passe ao processo externo `FABRICA_RUN_ROOT` com o caminho absoluto do **ALVO original** e `FABRICA_RUN_ID` com o mesmo ID. No [Ship controlado](releases.md), mantenha `report.context.run_id` igual ao ID. Se a pasta for substituída, confira a identidade e o vínculo antes de prosseguir.
+
+Sem workspace confirmado, `WORKSPACE_UNAVAILABLE` bloqueia `check`, `link` e o início (`running`). Ainda é possível guardar o resultado observado de uma atividade iniciada. Se receber `REGISTRATION_CHANGED`, releia a cadeia e o histórico antes de repetir.
+
+**Conclusão.** Registre o resultado real de cada etapa externa autorizada. Só depois da última, use `fabrica track ALVO ID fim closure coordinator passed` para encerrar a coordenação. O registro não cria sessões, aprovações ou promoção. Nos dois fluxos, confira `history`, repita `check` e confirme a última geração no Monitor ou nas RPCs. Informe o resultado da entrega e qualquer perda de visibilidade separadamente.
+
 ## Simular a entrega com o Ship
 
 Na raiz da distribuição, substitua `../projeto` pelo projeto que já contém o relatório e o contexto independente da revisão.
@@ -68,7 +114,7 @@ node bin/factory.mjs config preview ALVO PLANO.json
 node bin/factory.mjs run ALVO PLANO.json
 ```
 
-Use o `runId` devolvido no lugar de `ID`. Para continuar uma demanda já aberta, execute `node bin/factory.mjs resume ALVO ID`. A repetição de `run` com ID publicado preserva a execução. Se a abertura caiu antes do primeiro checkpoint e a orientação confirma abandono, repita `run` com o plano original. Em `RECOVERY_REQUIRED` ou base incompleta, preserve os registros e siga a [recuperação](recovery.md). Não remova a trava nem refaça a base a partir de arquivos modificados. Para demandas anteriores à regra 2, use o fluxo manual da versão compatível.
+Use o `runId` devolvido no lugar de `ID`. Para continuar uma demanda nativa já aberta, confira `summary ALVO ID` e `status ALVO ID` antes de executar `node bin/factory.mjs resume ALVO ID`. A repetição de `run` com ID publicado preserva a execução. Se a abertura caiu antes do primeiro checkpoint e a orientação confirma abandono, repita `run` com o plano original. Em `RECOVERY_REQUIRED` ou base incompleta, preserve os registros e siga a [recuperação](recovery.md). Não remova a trava nem refaça a base a partir de arquivos modificados. Para demandas anteriores à regra 2, use o fluxo manual da versão compatível.
 
 Leia `result.status`, `reason`, `owner`, `nextAction`, `pending` e `remaining` no JSON. O `status` externo descreve o comando. Uma consulta bem-sucedida pode mostrar uma demanda pausada.
 
@@ -125,6 +171,8 @@ Por exemplo, em uma onda com duas vagas ocupadas, A pode estar em GREEN, B em re
 Se o detalhe parecer antigo, consulte o relatório local. Para quem já usa a CLI, os comandos abaixo retomam uma demanda manual aberta e consultam o corte confirmado. Substitua `ALVO` e `ID` como indicado no início deste guia.
 
 ```sh
+node bin/factory.mjs summary ALVO ID
+node bin/factory.mjs status ALVO ID
 node bin/factory.mjs resume ALVO ID
 node bin/factory.mjs report ALVO ID
 ```
