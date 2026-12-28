@@ -258,6 +258,7 @@ export type Live = z.infer<typeof LiveSchema>
 export const CatalogSchema = z.strictObject({
   rows: z.array(RowSchema), cursor: RefSchema.nullable(), partial: z.boolean(),
   unavailable: NSchema, checkedAt: TSchema, initial: LiveSchema.optional(),
+  verifiedPrefix: RefSchema.optional(), progressive: z.literal(true).optional(),
 }).refine(c => new Set(c.rows.map(r => r.target.project)).size <= 20 &&
   unique(c.rows.map(r => r.target.project + r.target.run)))
 export type Catalog = z.infer<typeof CatalogSchema>

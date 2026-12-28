@@ -88,3 +88,5 @@
 - 2026-12-27 [P1] Acessibilidade dos percursos: repita abertura e retorno de sessão com os leitores ativos e meça a largura útil com texto ampliado. (arquivo: docs/monitor-ensaio.md)
 - 2026-12-27 [P1] Adesão no dispositivo: comprove a autorização local do Android e a primeira consulta compatível em cada cliente. (arquivo: docs/monitor-ensaio.md)
 - 2026-12-27 [P1] Paridade e permissões: compare os comandos do motor e prove a independência das assinaturas com dois chamadores reais. (arquivo: docs/monitor-ensaio.md)
+- 2026-12-27 [P1] Navegação global: cancele a continuação do catálogo ao escolher uma demanda e teste a chegada de outro lote durante a abertura. (arquivo: plugins/fabrica-monitor/client/Monitor.tsx)
+- 2026-12-27 [P1] Retorno ao painel: preserve a origem, a busca, o foco e a rolagem também quando a escolha ocorrer antes da última página. (arquivo: plugins/fabrica-monitor/client/Monitor.tsx)

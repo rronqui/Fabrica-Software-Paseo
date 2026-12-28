@@ -186,6 +186,14 @@ test('Lista e lê somente cortes íntegros autorizados sem criar arquivos e isol
   reviewAndValidate(h, 2);
   assert.equal(h.wave('resume').nextAction, 'promote');
   const prior = unchanged(h.root, () => readMonitorRun(h.root, runId));
+  const cold = await import('../core/store.mjs?catalogo');
+  unchanged(h.root, () => {
+    const batch = () => cold.readStampedRun(h.root, runId, () => true);
+    for (let i = 1; i < prior.snapshot.version; i++) {
+      assert.throws(batch, { code: 'YIELD' }, 'somente ancestrais inéditos consomem o orçamento');
+    }
+    assert.ok(same(batch().cut, prior), 'a retomada reconfere a cadeia e devolve o corte inteiro');
+  });
   assert.equal(h.run('promote').code, 0);
   unchanged(h.root, () => {
     assert.equal(confirmMonitorRun(h.root, runId, prior), false);

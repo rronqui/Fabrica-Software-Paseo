@@ -801,6 +801,54 @@ test('Isola catálogo, assinaturas e navegação por chamador e libera observado
   time.empty();
 });
 
+test('Catálogo progressivo divide o mesmo projeto, revalida o prefixo e lê cada cadeia uma vez', async t => {
+  const { b, reader, trace, controls } = fixture(t);
+  const time = clock(reader);
+  let now = time.deps.now();
+  time.deps.now = () => now;
+  controls.afterRead = () => { now += 2400; };
+  const ids = ['privado-1', 'privado-2', 'privado-3'];
+  reader.listRunIds = () => ids;
+  for (const method of ['monitorStamp', 'readMonitorRun', 'confirmMonitorRun']) {
+    const original = reader[method];
+    reader[method] = (root, id, ...args) => original(root, runId, ...args);
+  }
+  const api = (await load())(reader);
+  const svc = api.createMonitorService(time.deps);
+  t.after(() => svc.dispose());
+  const host = caller(b);
+  const fetch = cursor => svc.catalog({ ...all, cursor }, host.context());
+  const original = reader.readMonitorRun;
+  let pending = 2;
+  reader.readMonitorRun = (...args) => {
+    if (pending-- > 0) throw Object.assign(Error(), { code: 'YIELD' });
+    return original(...args);
+  };
+  const start = data(await fetch());
+  assert.equal(start.progressive, true);
+  assert.deepEqual([start.rows, start.unavailable], [[], 0]);
+  const next = data(await fetch(start.cursor));
+  assert.ok(next.cursor && next.cursor !== start.cursor);
+  assert.equal(next.verifiedPrefix, start.cursor);
+  const pages = [];
+  do {
+    const prior = pages.at(-1)?.cursor ?? next.cursor;
+    const page = data(api.CatalogReplySchema.parse(await fetch(prior)));
+    assert.equal(page.rows.length, 1);
+    assert.equal(page.verifiedPrefix, prior);
+    assert.equal(!!page.progressive, pages.length < 2);
+    protect(page);
+    pages.push(page);
+    assert.ok(pages.length <= 3);
+  } while (pages.at(-1).cursor);
+  assert.equal(new Set(pages.map(p => p.rows[0].target.run)).size, 3);
+  for (const event of ['read', 'confirm']) assert.equal(trace.filter(([e]) => e === event).length, 3);
+  const cursor = pages[0].cursor;
+  controls.afterRead = () => { b.identity += '-changed'; };
+  assert.deepEqual(await fetch(cursor), expired);
+  assert.deepEqual(await fetch(cursor), expired);
+});
+
 async function withSubscription(t, scenario) {
   const { a, reader, controls, trace } = fixture(t);
   const api = (await load())(reader);

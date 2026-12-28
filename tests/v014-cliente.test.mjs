@@ -1250,6 +1250,70 @@ async function resumePendingReplay(load) {
   }
 }
 
+test('Catálogo progressivo mostra o primeiro lote e continua sem reler cadeias confirmadas', async () => {
+  const load = await compile();
+  const c = client(load, []);
+  const cursor = ref(43);
+  const seen = [];
+  let release;
+  c.override.catalog = q => {
+    seen.push(q.cursor);
+    assert.ok(seen.length <= 2);
+    const common = { checkedAt: c.clock.iso(), unavailable: 0 };
+    if (!q.cursor) return ok({ ...common, rows: [row(A)], cursor, partial: true, progressive: true });
+    return new Promise(resolve => {
+      release = () => resolve(ok({ ...common, rows: [row(B)], cursor: null, partial: false, verifiedPrefix: cursor }));
+    });
+  };
+  await c.mount('Screen');
+  assert.deepEqual(seen, [undefined, cursor]);
+  assert.deepEqual(c.view().rows.map(r => r.target), [A]);
+  assert.equal(c.view().catalogMore, true);
+  release();
+  await c.settle();
+  assert.equal(c.view().rows.length, 2);
+  assert.equal(c.view().partial, false);
+  assert.equal(c.view().catalogMore, false);
+  await c.close();
+});
+
+test('A escolha global mantém a navegação quando chega outro lote progressivo', async () => {
+  const c = client(await compile(), []);
+  const cursor = ref(43);
+  const page = { checkedAt: c.clock.iso(), unavailable: 0, partial: true, progressive: true };
+  let release;
+  c.override.catalog = q => {
+    if (!q.cursor) return ok({ ...page, rows: [row(A)], cursor });
+    return new Promise(resolve => {
+      release = () => resolve(ok({ ...page, rows: [row(B)], cursor: ref(44), verifiedPrefix: cursor }));
+    });
+  };
+  await c.mount('Screen');
+  const confirm = c.hold('navigate');
+  await c.send(choose(A));
+  release();
+  await c.settle();
+  confirm(ok({ kind: 'workspace', workspaceId: 'dest' }));
+  await c.settle();
+  assert.deepEqual(c.routes, [{ workspaceId: 'dest', serverId: 'h1' }]);
+  assert.equal(c.requests('catalog').length, 2);
+  await c.close();
+});
+
+test('A escolha durante a paginação local preserva a posição de origem', async () => {
+  const c = client(await compile(), []);
+  c.override.catalog = q => q.cursor ? new Promise(() => {}) : ok({
+    rows: [row(A)], cursor: ref(43), checkedAt: c.clock.iso(), unavailable: 0, partial: true, progressive: true,
+  });
+  await c.mount();
+  await c.send(move({ search: 'Atlas', focus: 'A', scroll: 41 }));
+  const origin = c.state().location;
+  await c.send(choose(A));
+  assert.deepEqual(c.state().target, A);
+  assert.deepEqual(c.state().stack.at(-1), { ...origin, view: 'catalog' });
+  await c.close();
+});
+
 async function refreshCatalogCursor(load) {
   const old = ref(42), fresh = ref(43);
   const revoked = { ...B, project: ref(5) }, current = { ...B, project: ref(6) };

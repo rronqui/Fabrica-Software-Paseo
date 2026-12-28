@@ -23,6 +23,8 @@ node install.mjs --dest ../fabrica-local --check
 
 ## Onde precisam de atenção?
 
+Projetos com históricos longos aparecem em lotes. Enquanto **Conferindo registros…** estiver visível, você já pode buscar ou abrir uma demanda da lista. O total e a ordem são atualizados a cada confirmação. Use **Carregar mais** quando houver outra página. Se restar apenas um aviso de leitura indisponível, escolha **Atualizar lista** para tentar de novo.
+
 Com uma demanda ativa, o painel abre no ponto atual. Com várias, escolha uma. Sem ativas, consulte as encerradas ou abra **Todos os projetos**. Confira o host, o nome do projeto, o alias da demanda, a hora de abertura e se o trabalho é ensaio ou real.
 
 Em **Todos os projetos**, escolha **Atenção**. Decisões vêm antes de bloqueios, seguidas de acompanhamento normal e encerradas quando voltar a **Todas**. Dentro de cada grupo, prevalecem maior impacto, espera comprovada mais antiga e alias. Valores desconhecidos ficam por último. A contagem considera uma vez cada demanda verificada. Um aviso de cobertura parcial indica que ainda há páginas ou leituras indisponíveis. A busca aceita nomes sem acento e papéis visíveis.

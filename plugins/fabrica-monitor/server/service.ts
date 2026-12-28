@@ -213,81 +213,105 @@ export function createMonitorService(deps: Deps): Service {
     return { project, ids, id, stamp }
   }
 
-  function pageOf(access: Access, input: CatalogInput) {
-    const unique = new Map<string, Project>()
-    for (const p of access.projects) if (!unique.has(p.project)) unique.set(p.project, p)
-    const ordered = [...unique.values()]
-    const anchor = (project: string, at: number) =>
-      access.sign('catalog', input.workspaceId ?? null, input.filter, project, at)
-    let start = 0
-    if (input.cursor) {
-      const now = minute()
-      start = ordered.findIndex(p => [now, now - 1].some(t => anchor(p.project, t) === input.cursor)) + 1
-      if (!start) fail('EXPIRED')
-    }
-    return { page: ordered.slice(start, start + 20), more: ordered.length > start + 20, anchor }
+  // O mesmo prefixo pode exigir várias passagens pela primeira cadeia.
+  // Variar o cursor sem revelar progresso interno nem guardar sessões.
+  function cursorFor(sign: Sign, prefix: string, at: number, nonce: string) {
+    return nonce + sign('after', prefix, at, nonce).slice(0, 35)
   }
 
-  function summaries(p: Project, sign: Sign, filter: CatalogInput['filter']) {
-    let first: Live['frame'] | undefined
-    const rows: { row: Row, id: string, stamp: Stamp }[] = []
-    let unavailable = 0
-    let ids: string[]
-    assertRoot(p, sign)
-    try { ids = reader.listRunIds(p.root) }
-    catch { return { rows, unavailable: 1, first: undefined } }
-    for (const id of ids) {
-      try {
-        const stamp = reader.monitorStamp(p.root, id)
-        if (!stamp) fail('MISSING')
-        const cut = reader.readMonitorRun(p.root, id)
-        const target = binding(sign, p.project, id, cut, stamp)
-        const frame = reader.projectMonitor(cut, { alias: aliasOf(target) })
-        const { summary, at, generation } = frame
-        const row = checked(RowSchema, { target, projectName: p.name, summary, generation, at })
-        if (!reader.confirmMonitorRun(p.root, id, cut)) fail('UNSTABLE')
-        if (filter === 'all' || summary.group === 'decision' || summary.group === 'blocked') {
-          if (ids.length === 1 && summary.outcome === 'open' && summary.coverage !== 'legacy') first = frame
-          rows.push({ row, id, stamp })
+  // O cursor vincula todo o prefixo ao chamador, à consulta e às publicações.
+  // Só a continuação reaproveita linhas já verificadas pelo mesmo cliente.
+  function *entries(access: Access, input: CatalogInput) {
+    const seen = new Set<string>()
+    const { sign } = access
+    const now = minute()
+    let prefix = sign('catalog', input.workspaceId ?? null, input.filter)
+    const matches = (value: string) => [now, now - 1].some(t =>
+      cursorFor(sign, value, t, input.cursor?.slice(0, 8) ?? '') === input.cursor)
+    let seeking = !!input.cursor && !matches(prefix)
+    for (const p of access.projects) {
+      if (seen.has(p.project)) continue
+      seen.add(p.project)
+      assertRoot(p, sign)
+      let ids: string[] = []
+      let failed = false
+      try { ids = reader.listRunIds(p.root) }
+      catch { failed = true }
+      // Mesmo um projeto vazio ou ilegível ocupa uma posição na paginação.
+      for (const id of ids.length ? ids : [null]) {
+        let stamp: Stamp | null = null
+        if (id) {
+          try { stamp = reader.monitorStamp(p.root, id) }
+          catch { /* Publicação indisponível */ }
         }
-      } catch { unavailable++ }
+        const key = sign('entry', p.project, id, Number(failed))
+        const before = prefix
+        prefix = sign('prefix-catalog', prefix, key, p.name, stamp?.directory ?? null,
+          stamp?.identity ?? null, stamp?.generation ?? null, stamp?.tip ?? null)
+        if (seeking) {
+          seeking = !matches(prefix)
+          continue
+        }
+        yield { p, key, id, failed, stamp, prefix, before, single: ids.length === 1 }
+      }
     }
-    return { rows, unavailable, first }
+    if (seeking) fail('EXPIRED')
   }
 
   const catalog: Service['catalog'] = (input, context) => run(CatalogSchema, async () => {
     const query = checked(CatalogInputSchema, input, 'INCOMPATIBLE')
     const initial = await authorize(context, query.workspaceId)
-    const { page } = pageOf(initial, query)
-    const results = new Map(page.map(p => [p.project, summaries(p, initial.sign, query.filter)]))
+    const results = new Map<string, { stamp: Stamp | null, row?: Row, failed: boolean }>()
+    const projects = new Set<string>()
+    let first: Live['frame'] | undefined
+    let progressive = false
+    // Reservar tempo para reconferir o prefixo e devolver o controle ao host.
+    let until = 0
+    for (const { p, id, key, stamp, failed, single } of entries(initial, query)) {
+      if (projects.size >= 20 && !projects.has(p.project)) break
+      if (!results.size) until = deps.now() + 1500
+      else if (deps.now() >= until) { progressive = true; break }
+      projects.add(p.project)
+      results.set(key, { stamp, failed: failed || !!id })
+      if (!id || !stamp) continue
+      try {
+        const cut = reader.readMonitorRun(p.root, id, () => deps.now() >= until)
+        const target = binding(initial.sign, p.project, id, cut, stamp)
+        const frame = reader.projectMonitor(cut, { alias: aliasOf(target) })
+        const { summary, at, generation } = frame
+        const row = checked(RowSchema, { target, projectName: p.name, summary, generation, at })
+        if (!reader.confirmMonitorRun(p.root, id, cut)) continue
+        const include = query.filter === 'all' || summary.group === 'decision' || summary.group === 'blocked'
+        if (single && include && summary.outcome === 'open' && summary.coverage !== 'legacy') first = frame
+        results.set(key, { stamp, failed: false, ...(include ? { row } : {}) })
+      } catch (error) {
+        if (error && typeof error === 'object' && 'code' in error && error.code === 'YIELD') {
+          results.delete(key)
+          progressive = true
+          break
+        }
+      }
+    }
     const final = await authorize(context, query.workspaceId)
-    const current = pageOf(final, query)
     const rows: Row[] = []
     let unavailable = 0
     let anchor: string | null = null
-    let partial = current.more
-    for (const p of current.page) {
-      const result = results.get(p.project)
-      // Não saltar um projeto novo ao emitir a próxima âncora.
-      if (!result) { partial = true; break }
-      assertRoot(p, final.sign)
-      anchor = p.project
-      unavailable += result.unavailable
-      for (const { row, stamp, id } of result.rows) {
-        try {
-          if (!sameStamp(stamp, reader.monitorStamp(p.root, id))) fail('UNSTABLE')
-          rows.push({ ...row, projectName: p.name })
-        } catch { unavailable++ }
-      }
+    let partial = false
+    for (const { p, key, prefix, before, stamp } of entries(final, query)) {
+      const result = results.get(key)
+      if (!result) { anchor = before; partial = true; break }
+      anchor = prefix
+      if (result.failed || (result.stamp && !sameStamp(result.stamp, stamp))) unavailable++
+      else if (result.row) rows.push({ ...result.row, projectName: p.name })
     }
-    const cursor = partial && anchor ? current.anchor(anchor, minute()) : null
-    // Uma única demanda local pode abrir no próprio corte já verificado.
-    // A assinatura ainda revalida acesso e publicação com a sessão atual.
-    const first = query.workspaceId && !query.cursor && !partial && !unavailable && rows.length === 1
-      ? results.get(rows[0].target.project)?.first : undefined
+    const nonce = final.sign('nonce', query.cursor ?? null, deps.now()).slice(0, 8)
+    const cursor = partial && anchor ? cursorFor(final.sign, anchor, minute(), nonce) : null
     const now = checkedAt()
-    const opening = first && { target: rows[0].target, frame: first, checkedAt: now, estimate: null }
+    const opening = query.workspaceId && !query.cursor && !partial && !unavailable && rows.length === 1 && first
+      ? { target: rows[0].target, frame: first, checkedAt: now, estimate: null } : undefined
     return { rows, cursor, partial: partial || unavailable > 0, unavailable, checkedAt: now,
+      ...(query.cursor ? { verifiedPrefix: query.cursor } : {}),
+      ...(progressive && cursor ? { progressive: true as const } : {}),
       ...(opening ? { initial: opening } : {}) }
   })
 

@@ -122,3 +122,7 @@ Antes da reversão de arquivos, o terminal pode oferecer `reverter` para desfaze
 O comando desfaz os efeitos registrados em `.factory-install/manifest.json`. Para arquivos que ainda correspondem ao conteúdo instalado, ele restaura o original registrado ou remove o arquivo criado pela instalação. Uma atualização mantém a referência ao original dos arquivos que continuam gerenciados. A versão imediatamente anterior pode já ter sido substituída e a CLI pode desaparecer se o destino começou vazio.
 
 Confira `restored`, `removed` e `preserved` mesmo com `ok: true`. `preserved` indica caminhos cujo estado diverge do instalado e do original esperado. Confira os arquivos e as cópias antes de limpar o destino. Conserve o manifesto e os backups. Se a reversão for interrompida e o manifesto ficar em `rolling-back`, preserve o estado, apure o erro e conclua a reversão pela mesma origem antes de reinstalar nesse destino. Para selecionar uma versão específica, use o [ensaio de retorno com o pacote anterior](recovery.md#ensaiar-o-retorno-à-080).
+
+## Monitor 0.14.1 em um host com outros plugins
+
+O instalador reconhece terceiros instalados por diretório, Git e npm. Confira a lista antes de autorizar uma alteração global. Se a origem de um plugin mudar durante a confirmação, confira o inventário de novo. A atualização e a reversão do Monitor exigem a cópia local gerenciada pela Fábrica. Preserve o recibo e as cópias em `.factory-install/monitor/`.

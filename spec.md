@@ -1790,3 +1790,10 @@ Mantêm-se R01–R17, o §25 e o [protocolo vigente](docs/monitor-ensaio.md). Es
 - **C11 e C27.** Ao voltar de B ou da suspensão, A recupera 50 de 101 após validação. Durante a espera, trocar de aba ou receber batidas preserva o corte. Até a validação, o painel não exibe 111 como ao vivo nem a marca como vista ao suspender de novo. O avanço manual e a reprodução param em 101.
 - **C14 e C03.** Após `UNAVAILABLE`, a mesma assinatura entrega a próxima mudança mesmo após uma consulta bem-sucedida. Perder acesso elimina a leitura e impede que respostas atrasadas a restaurem.
 - **C02 e C03.** Na virada do minuto, a lista continua sem duplicar ou recuperar linhas revogadas quando só o cursor muda.
+
+## Monitor 0.14.1 · Catálogo e coexistência de plugins
+
+- AC-01 e AC-02. Em 14 workspaces, obter cada lote dentro dos 15 s do cliente, inclusive em partida fria. Ao término, comparar os alvos, gerações e indisponíveis com a referência da mesma sessão, sem perda ou duplicação. Preservar a leitura exclusiva dos projetos autorizados e recusar um prefixo revogado.
+- AC-03. Exibir os lotes concluídos enquanto a busca prossegue. Preservar os filtros e a ordenação. Permitir abrir uma demanda confirmada e descartar a continuação ao sair. Oferecer paginação manual apenas quando existir cursor.
+- AC-04. Aceitar inventários válidos com terceiros Git e npm. Uma troca de origem invalida a confirmação. Nunca assumir um Monitor de outra origem ou mudar a preferência de um terceiro.
+- AC-05 e AC-06. Manter a compatibilidade de dados e a reversão. Verificar em cópia construída a suíte anterior e os casos novos. Conservar provas por execução e exigir os controles da entrega antes de integrar.

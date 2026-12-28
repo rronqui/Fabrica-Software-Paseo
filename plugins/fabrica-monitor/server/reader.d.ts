@@ -67,7 +67,7 @@ export function selfCheck(): boolean
 export function listRunIds(root: string): string[]
 export function listMonitorRuns(root: string): Found[]
 export function monitorStamp(root: string, runId: string): Stamp | null
-export function readMonitorRun(root: string, runId: string): Cut
+export function readMonitorRun(root: string, runId: string, yieldAfter?: () => boolean): Cut
 export function confirmMonitorRun(root: string, runId: string, cut: Cut): boolean
 export function projectMonitor(cut: Cut, options: { alias: Key, generation?: number }): Frame
 export function monitorImpact(frame: Frame, slice: Key): Impact

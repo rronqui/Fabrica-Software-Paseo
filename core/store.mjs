@@ -506,6 +506,9 @@ function verifyChain(location,root,runId,snapshot,bytes,openedIdentity,monitor) 
     if (!matches(n,entry.identity,entry.bytes)) {
       const current=decodeCheckpoint(entry.bytes,runId,n,root).value;
       append(current,entry.identity,entry.bytes);
+      // A próxima consulta relê todos os bytes. Só a validação de um
+      // ancestral inédito pode ceder a vez, garantindo avanço na retomada.
+      if (monitor?.yieldAfter?.()) throw monitorError('YIELD');
     }
     if (monitor?.frames) {
       // matches já reconferiu a identidade e todo o conteúdo. A referência
@@ -615,7 +618,7 @@ export function monitorStamp(root, runId) {
   }
 }
 
-function checkedRun(root, runId, rootStat) {
+function checkedRun(root, runId, rootStat, yieldAfter) {
   const current = publication(root, runId, rootStat);
   if (!current) throw monitorError('MISSING');
   const { location, stamp, opening, tip } = current;
@@ -637,7 +640,7 @@ function checkedRun(root, runId, rootStat) {
   const frames = [];
   let history;
   if (value.routing?.version === 3) {
-    history = verifyChain(location, root, runId, snapshot, tip.bytes, tip.identity, { opening, frames: full ? frames : null });
+    history = verifyChain(location, root, runId, snapshot, tip.bytes, tip.identity, { opening, frames: full ? frames : null, yieldAfter });
   } else if (version > 1) {
     // Uma ponta em formato antigo não pode reclassificar uma cadeia atual.
     const first = decodeCheckpoint(opening.bytes, runId, 1, root).value;
@@ -667,17 +670,18 @@ function checkedRun(root, runId, rootStat) {
 
 // Um único orçamento de tentativas para a leitura inteira, inclusive a
 // confirmação da edição. Nunca reaproveitar o resultado parcial de uma disputa.
-export function readStampedRun(root, runId) {
+export function readStampedRun(root, runId, yieldAfter) {
   try {
     const rootStat = monitorRoot(root);
     if (!rootStat) throw monitorError('MISSING');
     for (let attempt = 1; ; attempt++) {
-      try { return checkedRun(root, runId, rootStat); }
+      try { return checkedRun(root, runId, rootStat, yieldAfter); }
       catch (error) {
         if (error.code !== 'UNSTABLE' || attempt === 3) throw error;
       }
     }
   } catch (error) {
+    if (yieldAfter && error.code === 'YIELD') throw error;
     throw readError(error);
   }
 }
