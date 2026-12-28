@@ -263,6 +263,18 @@ test('Instala e reverte o Monitor com consentimento separado e preserva automaç
   }
   const yes = { install: true, global: true };
 
+  function mixed(global = true) {
+    const f = setup(global);
+    const [git, npm] = f.h.others;
+    git.source = 'git';
+    git.installation = { identity: { kind: 'git', remote: 'https://example.invalid/' + secret, pluginPath: 'plugins/a' } };
+    delete npm.source;
+    delete npm.name;
+    npm.installation = { identity: { kind: 'npm', packageName: '@teste/beta', pluginPath: '.',
+      registry: { url: 'https://example.invalid', id: secret } } };
+    return f;
+  }
+
   await t.test('check, automação e falha nos arquivos não consultam o host', async () => {
     for (const patch of [{ mode: 'check' }, { interactive: false }, { filesOk: false },
       { mode: 'rollback', interactive: false }, { mode: 'rollback', filesOk: false }]) {
@@ -398,13 +410,71 @@ test('Instala e reverte o Monitor com consentimento separado e preserva automaç
     }
   });
 
-  await t.test('troca autorizada, retorno à cópia anterior e remoção apenas do registro próprio', async () => {
-    const { input: a, run, box, h } = setup(true);
+  await t.test('Git e npm exigem aceite global separado e novo aceite se a identidade mudar sob o mesmo ID', async () => {
+    const { run, input } = mixed(false);
+    const refused = await run({ install: true, global: false });
+    stopped(refused);
+    assert.deepEqual(refused.prompts.map(p => p.choice), ['install', 'global']);
+    assert.deepEqual(refused.prompts[1].info.others, ['alpha', 'beta']);
+
+    for (const change of [
+      ([git]) => { git.remote += '/outro'; },
+      ([git]) => { git.pluginPath = 'plugins/b'; },
+      ([, npm]) => { npm.packageName = '@teste/outro'; },
+      ([, npm]) => { npm.registry.url += '/outro'; },
+      ([, npm]) => { npm.registry.id += '-novo'; },
+    ]) {
+      let requests = 0;
+      const renewed = await run({ install: true, global: () => ++requests === 1 }, {
+        read(op, h) {
+          if (op !== 'list' || !requests) return;
+          const rows = structuredClone(h.others);
+          change(rows.map(row => row.installation?.identity));
+          return success(rows);
+        },
+      });
+      stopped(renewed);
+      assert.equal(requests, 2);
+    }
+    assert.ok(!fs.existsSync(area(input)));
+    const accepted = await run(yes);
+    active(accepted, input.version, true);
+    assert.deepEqual(accepted.effects, ['global', 'install']);
+  });
+
+  await t.test('inventário misto incompleto ou contraditório impede consentimento e escrita', async () => {
+    for (const invalidate of [
+      (git) => { git.source = 'directory'; },
+      (git) => { git.installation.identity.remote = ' '; },
+      (git) => { git.installation.identity.path = git.path; },
+      (git) => { git.path = 'relativo'; },
+      (_, npm) => { delete npm.installation.identity.packageName; },
+      (_, npm) => { npm.installation.identity.registry = { id: 'origem' }; },
+      (_, npm) => { npm.installation.identity.pluginPath = false; },
+    ]) {
+      const { input, h, run } = mixed();
+      invalidate(...h.others);
+      const blocked = await run(yes);
+      stopped(blocked);
+      assert.deepEqual(blocked.prompts, []);
+      assert.ok(!fs.existsSync(area(input)));
+    }
+  });
+
+  await t.test('troca e reversão da cópia própria entre plugins de diretório, Git e npm', async () => {
+    const { input: a, run, box, h } = mixed();
     const first = await run({ install: true });
     active(first, a.version, false);
     assert.deepEqual(first.effects, ['install']);
     assert.deepEqual(first.prompts.map(p => p.choice), ['install']);
     const b = stage(box, '1.2.4');
+    const own = h.monitor;
+    h.monitor = { ...own, source: 'git', installation: h.others[0].installation };
+    const conflict = await run({ update: true }, {}, b);
+    stopped(conflict);
+    assert.deepEqual(conflict.prompts, []);
+    assert.ok(!fs.existsSync(copy(b)));
+    h.monitor = own;
     const rejected = await run({ update: false }, {}, b);
     assert.ok(rejected.events.includes('?update'));
     assert.deepEqual(rejected.effects, []);

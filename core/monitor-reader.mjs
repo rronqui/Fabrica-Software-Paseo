@@ -5,8 +5,8 @@ import { listRunIds, readStampedRun } from './store.mjs';
 // cópia idêntica. Guardar só o digest enquanto o próprio corte estiver vivo.
 const publications = new WeakMap();
 
-export function readMonitorRun(root, runId) {
-  const { cut, stamp } = readStampedRun(root, runId);
+export function readMonitorRun(root, runId, yieldAfter) {
+  const { cut, stamp } = readStampedRun(root, runId, yieldAfter);
   publications.set(cut, stamp.tip);
   return cut;
 }

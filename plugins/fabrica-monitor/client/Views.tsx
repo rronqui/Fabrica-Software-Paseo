@@ -21,7 +21,7 @@ export type Intent = Event | { type: 'all' | 'more' | 'refresh' | 'previous' | '
 export type ViewProps = {
   state: State, rows: Row[], detail: Detail | null, events: Fact[], partial: boolean,
   error: Code | null, busy: boolean, theme: PluginTheme, compact: boolean, now: N,
-  catalogCheckedAt?: string, catalogStale?: boolean, catalogUnavailable?: number,
+  catalogCheckedAt?: string, catalogStale?: boolean, catalogUnavailable?: number, catalogMore?: boolean,
   record?: Fact, replayThrough?: number,
   dispatch: (action: Intent) => void
 }
@@ -174,7 +174,7 @@ function Catalog({ ui }: Props) {
     </Card> }
   })
   return <List ui={ui} entries={entries} empty={search || attention ? 'Nenhuma demanda corresponde à busca.' : 'Nenhuma demanda disponível.'}
-    more header={<>
+    more={ui.catalogMore ?? true} header={<>
       <Line ui={ui} heading>{ui.state.workspace ? 'Demandas do projeto' : 'Todos os projetos'}</Line>
       {catalogCheckedAt && <Line ui={ui} muted>Última confirmação · {stamp(catalogCheckedAt)}</Line>}
       {catalogStale && <View accessibilityRole="alert" accessibilityLiveRegion="polite">

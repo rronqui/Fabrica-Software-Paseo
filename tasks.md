@@ -2677,3 +2677,10 @@ Após o aceite do adendo, o autor RED amplia os três harnesses com asserções 
 | `tests/v014-servidor.test.mjs` | C03/C14. Na mesma assinatura, provocar `UNAVAILABLE`, obter sucesso por RPC e observar nova geração por push sem reinscrição. Conferir espera sem repetição imediata, revogação, cancelamento e teto de quatro. | `server/service.ts` |
 
 Após RED confirmado, o autor GREEN usa os mecanismos existentes nos três arquivos, com tipagem e sem editar testes. Autores entregam só propostas no diretório atribuído, sem executar a suíte. O núcleo aplica e verifica offline tipagem, regressões, retomada com hook `live`, C23 e exemplos do guia. Revisores independentes de requisitos e técnica conferem transições, regressões e limites das provas. Todo achado segue `deep-review/lib/protocol.mjs`, inclusive em recusa, com título de até 80 caracteres e trecho de até 10 linhas.
+
+## Monitor 0.14.1 · Verificação da correção
+
+1. Medir o catálogo completo e a duração por chamada em partidas frias. Comparar respostas anonimizadas sob a mesma autorização.
+2. Executar os casos de pausa, retomada, perda de acesso, navegação e indisponibilidade de `v014-leitura`, `v014-servidor`, `v014-cliente` e `v014-visual` no produto construído.
+3. Exercitar diretórios, Git e npm, troca após consentimento e reversão em `v014-instalacao` e `v014-posse`.
+4. Conferir revisão conjunta, tipos, construção, testes e pacote. Verificar suporte global, carregamento, catálogo e abertura de quadro após implantar a versão autorizada.

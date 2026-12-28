@@ -1250,6 +1250,33 @@ async function resumePendingReplay(load) {
   }
 }
 
+test('Catálogo progressivo mostra o primeiro lote e continua sem reler cadeias confirmadas', async () => {
+  const load = await compile();
+  const c = client(load, []);
+  const cursor = ref(43);
+  const seen = [];
+  let release;
+  c.override.catalog = q => {
+    seen.push(q.cursor);
+    assert.ok(seen.length <= 2);
+    const common = { checkedAt: c.clock.iso(), unavailable: 0 };
+    if (!q.cursor) return ok({ ...common, rows: [row(A)], cursor, partial: true, progressive: true });
+    return new Promise(resolve => {
+      release = () => resolve(ok({ ...common, rows: [row(B)], cursor: null, partial: false, verifiedPrefix: cursor }));
+    });
+  };
+  await c.mount('Screen');
+  assert.deepEqual(seen, [undefined, cursor]);
+  assert.deepEqual(c.view().rows.map(r => r.target), [A]);
+  assert.equal(c.view().catalogMore, true);
+  release();
+  await c.settle();
+  assert.equal(c.view().rows.length, 2);
+  assert.equal(c.view().partial, false);
+  assert.equal(c.view().catalogMore, false);
+  await c.close();
+});
+
 async function refreshCatalogCursor(load) {
   const old = ref(42), fresh = ref(43);
   const revoked = { ...B, project: ref(5) }, current = { ...B, project: ref(6) };

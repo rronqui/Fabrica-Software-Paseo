@@ -713,6 +713,11 @@ test('Mostra a confirmação do catálogo, sua defasagem e o número de leituras
       expectText(ui, /confirm|confer/, /estaleiro/, /\bd8\b/);
       readable(count);
       assert.doesNotMatch(ui.text, stale);
+      ui.render({ partial: true, catalogMore: true });
+      button(ui, /carregar mais/);
+      ui.render({ catalogMore: false });
+      assert.doesNotMatch(ui.text, /carregar mais/);
+      readable(count);
 
       ui.render({ catalogStale: true, now: 15100 });
       readable(stale);

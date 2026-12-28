@@ -15,7 +15,7 @@ import { Views, type Intent, type ViewProps } from './Views'
 
 type Surface = PluginWorkspacePanelProps | PluginScreenProps
 type Snapshot = Omit<ViewProps, 'theme' | 'compact' | 'dispatch'> & {
-  hint?: string, catalogCheckedAt?: string, catalogStale?: boolean, catalogUnavailable?: number,
+  hint?: string, catalogCheckedAt?: string, catalogStale?: boolean, catalogUnavailable?: number, catalogMore?: boolean,
 }
 type Session = ReturnType<typeof createSession>
 type Position = { target: Target, generation: number, through: number, prefix?: string }
@@ -182,7 +182,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
   }
 
   const emptyCatalog = {
-    rows: [], catalogCheckedAt: undefined, catalogStale: false, catalogUnavailable: 0,
+    rows: [], catalogCheckedAt: undefined, catalogStale: false, catalogUnavailable: 0, catalogMore: false,
   }
 
   function revoke(code: Code) {
@@ -294,6 +294,12 @@ function controller(host: string | null, workspace: string | null, session: Sess
         const next = await fetchPage(previous.at(-1)?.cursor)
         if (!next.ok) return next
         receivedAt = clock()
+        if (next.data.verifiedPrefix) {
+          if (next.data.verifiedPrefix !== previous.at(-1)?.cursor ||
+              next.data.cursor === next.data.verifiedPrefix) return { version: 1, ok: false, code: 'EXPIRED' }
+          const checkedAt = next.data.checkedAt
+          return { version: 1, ok: true, data: [...previous.map(p => ({ ...p, checkedAt })), next.data] }
+        }
         const pages: Catalog[] = []
         let rotated = false
         for (const prior of previous) {
@@ -343,7 +349,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
       catalogTimer = setTimeout(expireCatalog, Math.max(0, catalogDeadline - clock()))
       const checkedAt = pages.reduce((a, p) => Date.parse(p.checkedAt) < Date.parse(a) ? p.checkedAt : a, last.checkedAt)
       update({ rows, partial, error: null, catalogCheckedAt: checkedAt, catalogStale: false,
-        catalogUnavailable: unavailable })
+        catalogUnavailable: unavailable, catalogMore: !!last.cursor })
+      if (last.progressive && last.cursor && current()) return catalog(true, initial)
       if (!workspace) return
       if (desired) {
         const selected = rows.find(row => desired && same(row.target, desired))

@@ -1926,3 +1926,9 @@ Rota completa, risco alto, entrega local sem publicação. A integração de `aj
 ### plan.documentation
 
 Impacto funcional do critério 1 no [guia](docs/monitor.md) e no [contrato](contracts/interface-contract.md). Conferir os exemplos com dados fictícios na revisão integrada. As entradas nos dois idiomas, Paseo, catálogo e métricas mantêm o percurso e a leitura por corte dos §§25.5–25.7. Preservar C23 com `initial` conferido. [Aceite local](docs/monitor-ensaio.md) em Windows e Android Emulator oficial, C22/C30 técnicos, sem inferir validação humana ou em iOS.
+
+## Monitor 0.14.1 · Catálogo e instalação em hosts compartilhados
+
+Reproduzir o prazo excedido com o SDK do host e comparar as mesmas execuções em processos frios. Separar o custo da descoberta, da validação dos históricos e da confirmação. Dividir o catálogo dentro de cada projeto e a validação entre ancestrais inéditos. Usar a memória de validação já existente, com nova conferência dos bytes na retomada. Conservar a expiração do cliente e a autorização antes e depois de cada lote.
+
+Verificar em paralelo o inventário com origens locais, Git e npm. Restringir instalação e reversão ao diretório comprovado do Monitor. Congelar a revisão conjunta para os controles de qualidade, ensaiar o pacote em destino separado e conferir o host após a atualização autorizada. Preservar a tag 0.14.0, os backups e os registros de terceiros.

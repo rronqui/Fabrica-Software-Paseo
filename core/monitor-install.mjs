@@ -275,25 +275,41 @@ function localIdentity(status, home) {
   return sha(JSON.stringify([status.serverId, status.home]));
 }
 
+function pluginOrigin({ id: key, source, name, path: location, installation }) {
+  if (installation === undefined) {
+    requireProof(source === 'directory');
+    return { source };
+  }
+  const origin = installation?.identity;
+  const text = value => typeof value === 'string' && value.trim() && !value.includes('\0');
+  requireProof(origin && (source === undefined || source === origin.kind)
+    && (name === undefined && key !== id || text(name)));
+  if (origin.kind === 'directory') {
+    requireProof(origin.path === location);
+    return { source: origin.kind };
+  }
+
+  // Git e npm identificam apenas terceiros. A origem participa da reconferência
+  // sem levar endereços ou nomes de pacotes ao aviso de consentimento.
+  const { kind, remote, packageName, pluginPath, registry } = origin;
+  requireProof(key !== id && origin.path === undefined
+    && ((kind === 'git' && text(remote) && packageName === undefined)
+      || (kind === 'npm' && text(packageName) && remote === undefined))
+    && (pluginPath === undefined || (typeof pluginPath === 'string' && !pluginPath.includes('\0')))
+    && (registry === undefined || (text(registry?.url) && text(registry?.id))));
+  return { source: kind, identity: sha(JSON.stringify([remote, packageName, pluginPath, registry?.url, registry?.id])) };
+}
+
 function inventory(rows) {
   requireProof(Array.isArray(rows));
   const seen = new Set();
   return rows.map(row => {
-    const { id: key, enabled, required, path: location, status, version, installation } = row;
-    let source = row.source;
-    if (installation !== undefined) {
-      const origin = installation?.identity;
-      requireProof(origin?.kind === 'directory' && origin.path === location
-        && (source === undefined || source === origin.kind)
-        && typeof row.name === 'string' && row.name.trim());
-      source = origin.kind;
-    }
+    const { id: key, enabled, required, path: location, status, version } = row;
     requireProof(publicId(key) && !seen.has(key) && typeof enabled === 'boolean'
-      && typeof required === 'boolean' && publicId(source) && publicId(status)
-      && (source !== 'directory' || (typeof location === 'string' && path.isAbsolute(location)
-        && !location.includes('\0'))));
+      && typeof required === 'boolean' && publicId(status)
+      && typeof location === 'string' && path.isAbsolute(location) && !location.includes('\0'));
     seen.add(key);
-    return { id: key, enabled, required, source, path: location, status, version };
+    return { id: key, enabled, required, ...pluginOrigin(row), path: location, status, version };
   }).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 

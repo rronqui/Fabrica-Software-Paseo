@@ -232,3 +232,9 @@ Antes de uma implantação incompatível, o responsável pelos dados deve regist
 Com autorização específica, siga o [guia do Ship](../ship/SKILL.md#como-ler-o-resultado). Confira o código de saída e o resumo final `DEPLOY `. Restrinja o acesso aos demais logs. Com saída 0, acompanhe a versão `CONFIRMED`. Em `UNVERIFIED`, a saúde permanece desconhecida e requer conferência manual se houver serviço.
 
 Com saída 1, interrompa a promoção. Corrija a pré-condição em `BLOCKED`. Em `FAILED`, verifique manualmente o estado se a parada ainda não tiver sido tentada. Mesmo uma parada parcial exige aguardar o único retorno. Se confirmado pela sondagem anterior, mantenha a versão anterior e investigue antes de repetir. Em `PENDING`, a versão ativa é incerta. Abra incidente e evite nova reversão automática.
+
+## Catálogo e origens do Monitor 0.14.1
+
+Se o catálogo expirar durante a leitura, confira a conexão e o host e escolha **Atualizar lista**. Uma mudança de acesso ou de publicação pode invalidar páginas anteriores. Se restarem leituras indisponíveis, consulte o projeto afetado separadamente. Preserve os checkpoints.
+
+Se houver conflito de origem, confira o registro do Monitor, o destino de instalação e o recibo antes de tentar novamente. Mantenha os demais plugins e a chave global como estão. A presença de terceiros Git e npm com identidade válida é compatível com a instalação e a reversão.
