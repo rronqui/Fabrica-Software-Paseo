@@ -306,7 +306,9 @@ test('AC16.1–4: o pacote distribui exemplos seguros e funciona localmente sem 
   refuse('Não foi possível gerar o balanço.', 'balance', bad);
   assert.deepEqual(run.read(), checkpoint);
   assert.deepEqual(readdirSync(target), ['.factory']);
-  assert.deepEqual(readdirSync(dirname(registryFile)), ['routing.json']);
+  // A abertura compartilha a trava do editor. A execução legada não deixa política nem trava.
+  assert.deepEqual(readdirSync(dirname(registryFile)).sort(), ['projects', 'routing.json']);
+  assert.deepEqual(readdirSync(join(dirname(registryFile), 'projects')), []);
   assert.deepEqual(readFileSync(registryFile), readFileSync(join(distribution, registry)));
   for (const directory of [profile, distribution]) assert.equal(existsSync(join(directory, '.factory')), false);
 

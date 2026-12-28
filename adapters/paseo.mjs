@@ -124,7 +124,7 @@ async function identity(executionId, routed = false, collection) {
 // Verificação de presença. Nunca criar um workspace nem alterar plugins.
 export async function visibleWorkspace(root) {
   const rows = await invoke(['workspace', 'ls'], { timeout: 5000 });
-  return resolveListedWorkspace(rows.filter(row => !row.background), root);
+  return resolveListedWorkspace(rows.filter(row => !row.background), root, process.env.PASEO_WORKSPACE_ID);
 }
 
 export async function monitorPresence(root) {

@@ -32,7 +32,7 @@ node bin/factory.mjs run ALVO PLANO.json
 node bin/factory.mjs track ALVO ID check
 ```
 
-Use em `ID` o `runId` do plano. **Antes de implementar**, exija que `check` confirme a cadeia atual pelo leitor do Monitor e o workspace do alvo visível no Paseo. Se faltar o workspace, cadastre o projeto pela interface autorizada do Paseo quando permitido e repita a conferência. Em caso de erro de leitura, preserve os checkpoints e investigue a origem.
+Use em `ID` o `runId` do plano. **Antes de implementar**, exija que `check` confirme a cadeia atual pelo leitor do Monitor e o workspace do alvo visível no Paseo. Se houver vários workspaces visíveis na mesma raiz, a Fábrica exige que o identificador da sessão do Paseo corresponda a exatamente um deles. Se faltar o workspace, cadastre o projeto pela interface autorizada do Paseo quando permitido e repita a conferência. Em caso de erro de leitura, preserve os checkpoints e investigue a origem.
 
 Na regra 2, `run`, `resume` e `wave next` verificam o registro antes de iniciar trabalho real. Se a abertura ficar bloqueada por falta de workspace após o primeiro checkpoint, corrija o acesso e retome o ID gravado. A coleta de trabalho pendente continua disponível.
 

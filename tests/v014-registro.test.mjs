@@ -102,3 +102,15 @@ test('versão · pasta externa exige vínculo com a mesma identidade física e a
   fs.appendFileSync(join(f.runDir, 'checkpoints/1/checkpoint.json'), '!');
   assert.throws(() => requireRegistration(f.root, f.runId), /REGISTRATION_REQUIRED/);
 });
+
+test('coordenação · dois workspaces na mesma raiz exigem contexto visível e inequívoco', t => {
+  const f = fixture(t);
+  f.begin();
+  put(f.mock.sessions, { created: true, workspaceId: 'ws-secundario', cwd: f.root });
+  f.env.PASEO_WORKSPACE_ID = 'ws-ausente';
+  assert.equal(f.run('track', 'check').body.error, 'WORKSPACE_UNAVAILABLE');
+  f.env.PASEO_WORKSPACE_ID = 'ws-secundario';
+  assert.equal(f.run('track', 'check').body.workspaceId, 'ws-secundario');
+  put(f.mock.sessions, { created: true, workspaceId: 'ws-secundario', cwd: f.root, background: true });
+  assert.equal(f.run('track', 'check').body.workspaceId, 'ws-original');
+});

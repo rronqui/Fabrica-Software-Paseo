@@ -1724,6 +1724,7 @@ function bindingInfo(root) {
   const { previous, digest: digest3, changed, doc, physical, pending } = locate(root, true);
   return {
     pending: pending?.receipt,
+    authorizationsDigest: doc?.authorizationsDigest,
     operationIds: doc?.receipts.map((r) => r.id) ?? [],
     previous: basename(previous),
     previousPatch: doc?.patch ?? {},
@@ -3699,8 +3700,8 @@ function compose(root, registry, patch, saved) {
     warnings: context3.warnings
   };
 }
-function resolveProjectConfig(root, registry, patch) {
-  const saved = patch === void 0 ? readProject(root) : null;
+function resolveProjectConfig(root, registry, patch, document) {
+  const saved = patch === void 0 ? document ?? readProject(root) : null;
   try {
     return compose(root, registry, patch ?? saved?.patch, saved);
   } catch (error) {
@@ -3797,9 +3798,9 @@ function simulation(root, registry, input, records) {
 function projectSourceDigest(root) {
   return resolveProjectConfig(root, loadConfig(root)).sourceDigest;
 }
-function buildProjectView(root, patch, input = {}) {
+function buildProjectView(root, patch, input = {}, document) {
   root = fs9.realpathSync.native(root);
-  const registry = resolveProjectConfig(root, loadConfig(root), patch);
+  const registry = resolveProjectConfig(root, loadConfig(root), patch, document);
   const { personal, legacyPrefer, project, requestedDefault, expansions, warnings, sourceDigest, authorizationsDigest } = registry;
   const { projects, ...effective } = registry.config;
   effective.projectPrefer = projects?.[fs9.realpathSync.native(root)]?.prefer ?? null;
@@ -6256,7 +6257,7 @@ function scope(root, actor) {
   return digest2([root, actor]);
 }
 function view2(root, doc, patch, simulation2) {
-  const { personal, effective, sourceDigest, ...rest } = buildProjectView(root, patch, simulation2);
+  const { personal, effective, sourceDigest, ...rest } = buildProjectView(root, patch, simulation2, doc);
   const revision = revisionFor(doc, sourceDigest);
   return { project: basename2(root), revision, base: personal, config: effective, patch: patch ?? doc.patch, ...rest };
 }
@@ -6302,7 +6303,8 @@ function lifecycle(action, root, input, actor) {
   if (info.pending) ensure(info.pending.writer === scope(root, actor), "CONFLICT");
   const moving = bind && !info.replaced;
   const nextPatch = moving ? info.previousPatch : {};
-  const check5 = () => view2(root, { binding: info.digest, revision: info.revision }, nextPatch);
+  const document = { binding: info.digest, revision: info.revision, patch: nextPatch, authorizationsDigest: info.authorizationsDigest };
+  const check5 = () => view2(root, document, moving ? void 0 : nextPatch);
   const key = (value) => digest2([action, scope(root, actor), openingStamp(root), info.digest, value.revision, value.impacts, value.warnings]);
   const result = check5();
   const previewId = key(result);
@@ -6321,7 +6323,8 @@ function lifecycle(action, root, input, actor) {
   if (!input.confirm) return preview2;
   validOperation(input.operationId);
   ensure(previewId === input.previewId && !info.operationIds.includes(input.operationId), "CONFLICT");
-  const receipt3 = { id: input.operationId, writer: scope(root, actor), proof: previewId, revision: moving ? info.revision + 1 : 0 };
+  if (info.pending) ensure(input.operationId === info.pending.id, "CONFLICT");
+  const receipt3 = info.pending ?? { id: input.operationId, writer: scope(root, actor), proof: previewId, revision: moving ? info.revision + 1 : 0 };
   const revalidate = () => {
     ensure(bindingInfo(root).digest === info.digest, "CONFLICT");
     const current = check5();

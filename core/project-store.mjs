@@ -136,7 +136,7 @@ function locate(path,recover=false) {
 
 export function bindingInfo(root) {
   const {previous,digest,changed,doc,physical,pending}=locate(root,true);
-  return {pending:pending?.receipt,operationIds:doc?.receipts.map(r=>r.id)??[],
+  return {pending:pending?.receipt,authorizationsDigest:doc?.authorizationsDigest,operationIds:doc?.receipts.map(r=>r.id)??[],
     previous:basename(previous),previousPatch:doc?.patch??{},revision:doc?.revision??0,digest,changed,replaced:!!doc && doc.physical!==physical};
 }
 export function readProject(path) {

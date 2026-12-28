@@ -188,8 +188,8 @@ function compose(root,registry,patch,saved) {
     sourceDigest,authorizationsDigest,patch,expansions:context.expansions,warnings:context.warnings};
 }
 
-export function resolveProjectConfig(root,registry,patch) {
-  const saved=patch===undefined ? readProject(root) : null;
+export function resolveProjectConfig(root,registry,patch,document) {
+  const saved=patch===undefined ? document??readProject(root) : null;
   try { return compose(root,registry,patch??saved?.patch,saved); }
   catch (error) {
     if (/^(CONFIG|PROJECT|ROUTING)_[A-Z_]+$/.test(error.message)) throw error;
@@ -291,9 +291,9 @@ export function projectSourceDigest(root) {
   return resolveProjectConfig(root,loadConfig(root)).sourceDigest;
 }
 
-export function buildProjectView(root,patch,input={}) {
+export function buildProjectView(root,patch,input={},document) {
   root=fs.realpathSync.native(root);
-  const registry=resolveProjectConfig(root,loadConfig(root),patch);
+  const registry=resolveProjectConfig(root,loadConfig(root),patch,document);
   const {personal,legacyPrefer,project,requestedDefault,expansions,warnings,sourceDigest,authorizationsDigest}=registry;
   const {projects,...effective}=registry.config;
   effective.projectPrefer=projects?.[fs.realpathSync.native(root)]?.prefer ?? null;

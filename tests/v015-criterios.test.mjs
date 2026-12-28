@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../core/factory-config.mjs';
@@ -196,4 +196,36 @@ test('C14 · teto inclusivo, preço zero e preço ausente concordam na tela e na
   f.save();
   assert.throws(() => f.current(), /CONFIG_INVALID/);
   f.validate('CONFIG_INVALID');
+});
+
+test('C09/C29/C37 · revinculação interrompida revalida permissões e teto sem perder o pedido salvo', t => {
+  const f = setup(t);
+  f.config.targets.push({ ...f.config.targets[1], id: 'extra', effort: 'xhigh' });
+  f.save();
+  f.apply({ parallelism: { default: 5 }, profiles: { low: { restrictions: { allowedTargets: ['alto', 'extra'] } } } });
+  const moved = join(f.dir, 'movido');
+  fs.renameSync(f.root, moved);
+  const bind = (body = {}) => projectCommand('rebind', moved, body);
+  const operationId = 'recuperar-vinculo';
+  const request = { confirm: true, operationId, previewId: bind().previewId };
+  const rename = fs.renameSync;
+  const fault = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to.endsWith('.json.bak')) throw Error('DISK_FULL');
+    rename(from, to);
+  });
+  assert.throws(() => bind(request), /DISK_FULL/);
+  fault.mock.restore();
+  f.config.restrictions.capacity = 3;
+  f.save();
+  const retry = bind();
+  assert.equal(retry.retryOperationId, operationId);
+  assert.equal(retry.after.requestedDefault, 5);
+  assert.equal(retry.after.config.parallelism.default, 3);
+  assert.ok(retry.after.warnings.includes('PROJECT_REVIEW_REQUIRED'));
+  assert.throws(() => bind(request), /CONFLICT/);
+  assert.throws(() => bind({ ...request, operationId: 'outra-operacao', previewId: retry.previewId }), /CONFLICT/);
+  const after = bind({ ...request, previewId: retry.previewId });
+  assert.deepEqual(after.config, retry.after.config);
+  assert.deepEqual(after.risks, retry.after.risks);
+  assert.deepEqual(projectCommand('status', moved, { operationId }), { applied: true, revision: 2 });
 });

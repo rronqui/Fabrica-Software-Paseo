@@ -13,7 +13,7 @@ const validOperation = id => ensure(typeof id==='string' && /^[A-Za-z0-9_-]{12,1
 const normalize = value => parseRoutingJson(Buffer.from(JSON.stringify(value)));
 function scope(root,actor) { return digest([root,actor]); }
 function view(root,doc,patch,simulation) {
-  const {personal,effective,sourceDigest,...rest}=buildProjectView(root,patch,simulation);
+  const {personal,effective,sourceDigest,...rest}=buildProjectView(root,patch,simulation,doc);
   const revision=revisionFor(doc,sourceDigest);
   return {project:basename(root),revision,base:personal,config:effective,patch:patch??doc.patch,...rest};
 }
@@ -64,7 +64,9 @@ function lifecycle(action,root,input,actor) {
   if(info.pending) ensure(info.pending.writer===scope(root,actor),'CONFLICT');
   const moving=bind&&!info.replaced;
   const nextPatch=moving?info.previousPatch:{};
-  const check=()=>view(root,{binding:info.digest,revision:info.revision},nextPatch);
+  // Mover preserva os pedidos e a autorização anterior, inclusive ampliações suspensas.
+  const document={binding:info.digest,revision:info.revision,patch:nextPatch,authorizationsDigest:info.authorizationsDigest};
+  const check=()=>view(root,document,moving?undefined:nextPatch);
   const key=value=>digest([action,scope(root,actor),openingStamp(root),info.digest,value.revision,value.impacts,value.warnings]);
   const result=check();
   const previewId=key(result);
@@ -74,7 +76,9 @@ function lifecycle(action,root,input,actor) {
   if(!input.confirm) return preview;
   validOperation(input.operationId);
   ensure(previewId===input.previewId && !info.operationIds.includes(input.operationId),'CONFLICT');
-  const receipt={id:input.operationId,writer:scope(root,actor),proof:previewId,revision:moving?info.revision+1:0};
+  // Reconfirmar a prévia atual não substitui o comprovante já gravado no destino.
+  if(info.pending) ensure(input.operationId===info.pending.id,'CONFLICT');
+  const receipt=info.pending??{id:input.operationId,writer:scope(root,actor),proof:previewId,revision:moving?info.revision+1:0};
   const revalidate=()=>{
     ensure(bindingInfo(root).digest===info.digest,'CONFLICT');
     const current=check();
