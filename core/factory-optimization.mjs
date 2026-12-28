@@ -98,7 +98,7 @@ export function history(root,mode) {
     for (const entry of fs.readdirSync(path.join(root,'.factory','runs'),{withFileTypes:true})) {
       if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
       const {value} = openRun(root,entry.name).read();
-      if (value?.routing?.version!==3 || value.routing.kind!=='real' ||
+      if (![3,4].includes(value?.routing?.version) || value.routing.kind!=='real' ||
           value.routing.dataClass==='synthetic') continue;
       if (!value.finished && !value.metrics && value.phase!=='closed' && !value.delivery) continue;
       const expected=metrics(value);

@@ -4,6 +4,7 @@ import { homedir, hostname } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { parseRoutingJson } from './routing-schema.mjs';
+import { listRunIds, openRun } from './store.mjs';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const check = (ok, code='CONFIG_UNSAFE') => { if (!ok) throw Error(code); };
@@ -12,18 +13,23 @@ const real = path => fs.realpathSync.native(path);
 const keyPattern = /^[a-f0-9]{64}$/;
 const id = s => { check(s?.isDirectory() && s.ino>0n,'PROJECT_IDENTITY_UNKNOWN'); return s.dev+'-'+s.ino; };
 
+function gitFor(root) {
+  const env={...process.env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'};
+  for(const name of ['GIT_DIR','GIT_INDEX_FILE','GIT_WORK_TREE','GIT_COMMON_DIR']) delete env[name];
+  return (...args) => execFileSync('git',['-C',root,...args],
+    {cwd:root,env,encoding:'utf8',windowsHide:true,timeout:3000,stdio:['ignore','pipe','ignore']});
+}
+const worktrees=git=>git('worktree','list','--porcelain','-z').split('\0').filter(v=>v.startsWith('worktree ')).map(v=>v.slice(9));
+
 export function projectRoot(path) {
   const root = real(path);
   id(stat(root));
   // Só uma worktree registrada pode compartilhar as escolhas da árvore principal.
   if (!stat(join(root,'.git'))?.isFile()) return root;
-  const env={...process.env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0'};
-  for(const name of ['GIT_DIR','GIT_INDEX_FILE','GIT_WORK_TREE','GIT_COMMON_DIR']) delete env[name];
-  const git = (...args) => execFileSync('git',['-C',root,...args],
-    {cwd:root,env,encoding:'utf8',windowsHide:true,timeout:3000,stdio:['ignore','pipe','ignore']});
+  const git=gitFor(root);
   try {
     const common = real(git('rev-parse','--path-format=absolute','--git-common-dir').trim());
-    const list = git('worktree','list','--porcelain','-z').split('\0').filter(v=>v.startsWith('worktree ')).map(v=>v.slice(9));
+    const list = worktrees(git);
     const primary = real(list[0]);
     if (primary === root) return root;
     check(list.some(p=>!relative(p,root)) && !relative(real(join(primary,'.git')),common));
@@ -59,11 +65,15 @@ function read(path) {
   if(!bytes) return;
   try {
     const doc=parseRoutingJson(bytes);
-    check(doc.version===1 && Number.isSafeInteger(doc.revision) && doc.revision>=0 &&
+    check((doc.version===1 || doc.version===2 && keyPattern.test(doc.grantRevision) &&
+      Object.keys(doc).every(key=>['version','root','physical','binding','revision','patch','history',
+        'receipts','authorizationsDigest','withdrawal','grantRevision'].includes(key))) &&
+      Number.isSafeInteger(doc.revision) && doc.revision>=0 &&
       typeof doc.root==='string' && isAbsolute(doc.root) && typeof doc.physical==='string' &&
       typeof doc.binding==='string' && doc.patch && typeof doc.patch==='object' &&
       !Array.isArray(doc.patch) && Array.isArray(doc.history) && Array.isArray(doc.receipts) &&
       doc.history.length<=20 && doc.receipts.length<=32 && basename(path,'.bak')===hash(doc.root)+'.json');
+    check(doc.version===2 || ![doc,...doc.history].some(row=>Object.hasOwn(row.patch,'localTargets')));
     return doc;
   } catch { throw Error('PROJECT_CONFIG_INVALID'); }
 }
@@ -77,9 +87,33 @@ function keys(dir) {
     return key;
   });
 }
-export function activeDocuments() {
+export function hasExtendedRuns(path) {
+  const root=projectRoot(path);
+  const folders=stat(join(root,'.git','worktrees')) ? worktrees(gitFor(root)).map(real) : [root];
+  check(folders.includes(root),'PROJECT_IDENTITY_UNKNOWN');
+  return folders.some(folder=>{
+    check(projectRoot(folder)===root,'PROJECT_IDENTITY_UNKNOWN');
+    return listRunIds(folder).some(runId=>openRun(folder,runId).read().value.routing?.version===4);
+  });
+}
+
+export function activeDocuments(reader) {
   const dir=directory();
-  return keys(dir).length;
+  if(!dir) return 0;
+  const files=fs.readdirSync(dir);
+  if(files.some(n=>n.endsWith('.move') || n.endsWith('.lock'))) return 1;
+  // O leitor anterior também consulta a cópia de retirada. Desvincular uma
+  // política não torna o acervo de demandas legível para o Monitor anterior.
+  const active=new Set(keys(dir));
+  const all=new Set([...active,...files.filter(n=>n.endsWith('.json.bak')).map(n=>n.slice(0,-9))]);
+  let blocked=0;
+  for(const key of all) {
+    check(keyPattern.test(key));
+    const doc=read(join(dir,key+(active.has(key)?'.json':'.json.bak')));
+    if(doc.version===2 || active.has(key) && reader!=='0.15.0' ||
+      stat(doc.root) && hasExtendedRuns(doc.root)) blocked++;
+  }
+  return blocked;
 }
 
 // Um índice opaco por identidade evita abrir a política de outros projetos.
@@ -229,13 +263,31 @@ function bytesFor(doc) {
   return bytes;
 }
 
+// Arquivos privados auxiliares usam a mesma raiz, limites e publicação da política.
+// A extensão distinta impede que o leitor de projetos os trate como documentos.
+export function readProjectRecord(doc,kind) {
+  check(['grants','archive'].includes(kind));
+  const dir=directory();
+  const bytes=dir && readPrivate(join(dir,hash(doc.root)+'.'+kind));
+  return bytes ? parseRoutingJson(bytes) : undefined;
+}
+
+export function writeProjectRecord(doc,kind,value) {
+  check(['grants','archive'].includes(kind));
+  const current=readProject(doc.root);
+  check(doc.binding===current.binding && doc.revision===current.revision,'CONFLICT');
+  publish(join(directory(true),hash(doc.root)+'.'+kind),bytesFor(value));
+}
+
 export function writeProject(path,doc) {
   const root=projectRoot(path);
   check(root===doc.root && id(stat(root))===doc.physical,'PROJECT_BINDING_CHANGED');
   const dir=directory(true), key=hash(root), file=join(dir,key+'.json');
   const previous=readProject(path);
   check(doc.revision===previous.revision+1 && doc.binding===previous.binding,'CONFLICT');
-  const bytes=bytesFor(previous.revision?doc:{...doc,binding:randomUUID()});
+  // Uma reserva pode preceder a primeira gravação e já estar vinculada à raiz.
+  const bytes=bytesFor(previous.revision || readProjectRecord(previous,'grants')?.binding===doc.binding
+    ? doc : {...doc,binding:randomUUID()});
   if(previous.revision) publish(file+'.bak',bytesFor(previous));
   else publish(reference(dir,doc.physical),Buffer.from(key));
   publish(file,bytes);

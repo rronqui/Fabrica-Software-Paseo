@@ -22,7 +22,7 @@ export const isPortableRunId = value => typeof value === 'string' && Boolean(por
 const basePath = runId => `.factory/runs/${runId}/base`;
 // Both versions of begin persist the ordered scope as the slice task's writes.
 function isSlice(state) {
-  if (state.routing?.version === 3) return true;
+  if ([3,4].includes(state.routing?.version)) return true;
   const { root, baseline, alignment, tests, sources, documents = [], tasks } = state;
   if (typeof root !== 'string' || !baseline?.files || !alignment ||
       !Array.isArray(tests) || !tests.length || !Array.isArray(sources) || !sources.length ||
@@ -230,7 +230,7 @@ export function verifySliceBase(state) {
   checkSlicePaths(root, files.map(({ file }) => file));
   // Pin the common prefix around the batch. Each read checks its real
   // root and pins every component below it, including the open file.
-  const prefix = state.routing?.version === 3 ? basePath(state.runId).split('/') : null;
+  const prefix = [3,4].includes(state.routing?.version) ? basePath(state.runId).split('/') : null;
   const base = prefix && operationalDirectory(root, prefix);
   const pendingFiles = prefix && state.pending.some(p => p.kind === 'file');
   for (const { file, copy, hash } of files) {
@@ -315,7 +315,7 @@ function decodeCheckpoint(bytes, runId, version, root, validated) {
       throw Error('checkpoint metadata or checksum mismatch');
     }
     if (routed) validateRoutingCheckpoint(value, root, runId);
-    if (value?.routing?.version===3) {
+    if ([3,4].includes(value?.routing?.version)) {
       const {integrity,...contents}=value;
       if (contents.generation!==version || integrity!==sha256(JSON.stringify(contents))) throw Error();
     }
@@ -390,7 +390,7 @@ export function journalPosition(state) {
 }
 
 function checkTransition(prior,current,parent) {
-  if (current.routing.version!==3 || current.previous!==(prior?.integrity??null))
+  if (![3,4].includes(current.routing.version) || current.previous!==(prior?.integrity??null))
     throw routingError('ROUTING_CHECKPOINT_INVALID');
   if (!prior) return journalEvidence(undefined,current);
   if (prior.routing.digest!==current.routing.digest || prior.baseline.digest!==current.baseline.digest ||
@@ -619,7 +619,7 @@ export function readMovedDelivery(root, runId) {
     throw Error('RECOVERY_REQUIRED');
   const snapshot = decodeCheckpoint(tip.bytes, runId, stamp.generation, recordedRoot);
   const state = snapshot.value;
-  if (state.routing?.version !== 3 || state.routing.rule !== 2 || !state.delivery || !state.finished ||
+  if (![3,4].includes(state.routing?.version) || state.routing.rule !== 2 || !state.delivery || !state.finished ||
       state.phase !== 'closed' || state.pending.length) throw Error('RECOVERY_REQUIRED');
   confirmProgressDirectory(root, state.rootId);
   const history = verifyChain(location, root, runId, snapshot, tip.bytes, tip.identity, undefined, recordedRoot);
@@ -654,10 +654,10 @@ function checkedRun(root, runId, rootStat, yieldAfter) {
         !tip.bytes.equals(latest.tip.bytes)) throw monitorError('UNSTABLE');
   }
 
-  const full = value.routing?.version === 3 && value.routing.rule === 2;
+  const full = [3,4].includes(value.routing?.version) && value.routing.rule === 2;
   const frames = [];
   let history;
-  if (value.routing?.version === 3) {
+  if ([3,4].includes(value.routing?.version)) {
     history = verifyChain(location, root, runId, snapshot, tip.bytes, tip.identity, { opening, frames: full ? frames : null, yieldAfter });
   } else if (version > 1) {
     // Uma ponta em formato antigo não pode reclassificar uma cadeia atual.
@@ -764,7 +764,7 @@ export function openRun(root, runId, options = undefined) {
         throw Object.assign(routingError('ROUTING_CHECKPOINT_INVALID'), { cause: error });
       }
       const snapshot=decodeCheckpoint(bytes,runId,version,projectRoot,published??verified);
-      if (snapshot.value?.routing?.version===3) {
+      if ([3,4].includes(snapshot.value?.routing?.version)) {
         try {
           history=verifyChain(location,projectRoot,runId,snapshot,bytes,openedIdentity);
         } catch { throw routingError('ROUTING_CHECKPOINT_INVALID'); }
@@ -804,7 +804,7 @@ export function openRun(root, runId, options = undefined) {
     if (expectedVersion === 0 && value && isSlice(value) &&
         (value.runId !== runId || path.resolve(value.root) !== projectRoot)) throw Error('slice checkpoint target mismatch');
     const version = expectedVersion + 1;
-    if (value?.routing?.version===3) {
+    if ([3,4].includes(value?.routing?.version)) {
       const {integrity,...contents}=value;
       contents.generation=version;
       contents.previous=current.value?.integrity??null;
@@ -822,7 +822,7 @@ export function openRun(root, runId, options = undefined) {
     }
     if (current.version && (isRouted(current.value) !== isRouted(value) ||
         current.value?.routing?.digest !== value?.routing?.digest)) throw routingError('ROUTING_CHECKPOINT_INVALID');
-    const factory = value?.routing?.version === 3;
+    const factory = [3,4].includes(value?.routing?.version);
     if (!factory && isRouted(value)) validateRoutingCheckpoint(value, projectRoot, runId);
     const record = encodeCheckpoint(runId, version, value);
     // Validate the actual serialized checkpoint before publication. Reread

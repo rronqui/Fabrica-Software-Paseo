@@ -137,7 +137,7 @@ function evidence(cut, generation, state, gaps) {
     const { version, value } = cut.frames[i];
     const row = cut.transitions[i];
     check(version === i + 1 && value.generation === version && row.generation === version &&
-      value.routing.version === 3 && value.routing.rule === 2 && value.routing.digest === state.routing.digest &&
+      [3,4].includes(value.routing.version) && value.routing.rule === 2 && value.routing.digest === state.routing.digest &&
       same(value.transition, row) && Array.isArray(row.facts) && value.slices.length === state.slices.length);
     const at = utc(row.at);
     if (!at || lastTime && at < lastTime) gaps.add('clock');
@@ -388,8 +388,8 @@ function summary(alias, state, view, slices, batch, nodes, marks, gaps) {
 function legacyFrame(snapshot, alias) {
   const state = snapshot.value;
   const version = state.routing?.version;
-  check(version === undefined || [1, 2, 3].includes(version));
-  const routed = version === 3;
+  check(version === undefined || [1, 2, 3, 4].includes(version));
+  const routed = [3,4].includes(version);
   if (routed) check(state.routing.rule === 1);
   const view = routed ? reportView(snapshot) : null;
   const verb = verbs.get(view?.nextAction) ?? 'unknown';

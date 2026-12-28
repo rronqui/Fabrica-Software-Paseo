@@ -24,6 +24,25 @@ O cliente escolhe um workspace visível. O servidor vincula a conta autorizada �
 
 A leitura retorna uma revisão. A prévia calcula impacto e o identificador a confirmar com a revisão, as exceções e a chave da operação. Uma tentativa concorrente com base obsoleta exige nova prévia. O comprovante de aplicação permite consultar o resultado após perda da resposta. A releitura usa a política efetiva. O congelamento da demanda, os vetos de segurança e os limites vigentes continuam a valer. Veja o [guia de configuração](../docs/configuracoes.md).
 
+#### Oferta e destinos locais
+
+O [contrato do plugin](../plugins/fabrica-config/shared/contract.ts) preserva as operações anteriores e acrescenta duas RPCs com `version: 1`, `workspaceId`, `revision` e `op`. A resposta traz `ok` e `data` ou `error`. O Paseo exige nomes de RPC em minúsculas. O servidor exige conta humana, `daemon.manage`, `workspace.read` e acesso ao workspace e à raiz vinculada. Ele obtém a autoridade de `hosts.list().self.serverId` no contexto do chamador. O cliente não escolhe a conta, a pasta nem o host de consulta.
+
+| RPC | Operação | Contrato |
+| --- | --- | --- |
+| `config.catalog` | `browse` | Busca de até 100 caracteres, filtros opcionais e cursor. Retorna geração, horários, estado dos provedores e página de modelos. |
+| `config.catalog` | `detail` | Geração, referência do modelo e contexto de simulação. Retorna esforços do modelo, modos do provedor e destinos correspondentes. |
+| `config.catalog` | `choices` | Rascunho, risco, rota e, quando indicados, classe, campo e atividades. Retorna IDs, atividades admitidas, disponibilidade e motivos por destino. |
+| `config.catalog` | `refresh` | Geração e referência do provedor. O servidor solicita atualização dirigida, relê a captura e compara a data de coleta. |
+| `config.local-targets` | `prepare` | Geração e 1 a 50 combinações explícitas com referência do modelo, esforço, modo e serviço opcional. Retorna as reservas correspondentes da conta, sem emitir token de gravação. |
+| `config.local-targets` | `review`, `commit` | A revisão recebe o `patch` completo com `localTargets` e simulação opcional. Para confirmar, envie somente `previewId` e `operationId` além dos campos comuns. A revisão e o recibo seguem o fluxo do projeto. |
+
+Páginas de até 30 itens e 64 KiB. O cursor vincula contexto, geração e filtros. A captura em memória tem limite global de oito contextos e 8 MiB por instância. A revisão do projeto é independente da geração da oferta. `CATALOG_CHANGED` exige reler as opções afetadas. `CATALOG_TOO_LARGE` indica excesso de tamanho. Com `DENIED`, o cliente deve descartar os dados protegidos.
+
+A revisão e a confirmação verificam os destinos novos ou reativados, inclusive os efeitos indiretos da política. Cada conjunto de alternativas de uma preferência parcial precisa de ao menos uma opção comprovada. Uma restrição pura pode prosseguir sem consulta de provedor. O token vale cinco minutos, com até 128 prévias por instância. O servidor vincula sessão, canal, revisão, proposta e destinos exigidos. A confirmação verifica primeiro se já existe recibo. O núcleo confere a prova da operação ao reaproveitá-lo. Em resposta incerta, consulte `config.status` antes de tentar novamente.
+
+A CLI reserva a identidade exata de adaptador, autoridade, provedor, modelo, esforço, modo e serviço. O cadastro exige o ID e a qualidade atestados, dados dentro do escopo e preço ausente ou idêntico ao atestado. O documento privado v2 conserva destinos locais e revisão das concessões. O roteamento congelado v4 aceita IDs externos de modelo de até 512 bytes em UTF-8, sem controles, Unicode malformado ou espaços nas extremidades. A comparação é literal. IDs internos e apelidos mantêm a gramática anterior. Esforço `null` requer comprovação independente de ausência de controle. O editor não o infere de lista vazia.
+
 ## 2. Tarefa, fase e execução
 
 Uma tarefa pode passar por várias fases e envolver vários agentes na mesma tentativa. A chave `runId`, `taskId` e `attempt` identifica o ciclo da tarefa. Dentro dele, distinguir a fase e o ID da atribuição, inclusive quando dois revisores atuam na mesma fase. Registrar essa associação antes do envio e vinculá-la à instância e à execução observadas quando chegarem.

@@ -85,8 +85,14 @@ test('C13/C15/C34 · simulação sem efeitos diferencia orçamento, cobertura e 
     'CONFIG_LIMIT_INSUFFICIENT');
   const real = f.review({}, { plan: f.plan }).simulation;
   const expected = f.preview();
-  for (const key of ['minimum', 'limit', 'firstWave', 'ceiling', 'eligibility', 'initialCapacity'])
+  for (const key of ['minimum', 'limit', 'firstWave', 'ceiling', 'initialCapacity'])
     assert.deepEqual(real[key], expected[key]);
+  assert.deepEqual(real.eligibility.map(({selected,preferred,alternatives,reason,...row})=>{
+    assert.ok(row.targets.includes(selected));
+    assert.ok(reason);
+    assert.deepEqual(alternatives,row.targets.filter(id=>id!==selected));
+    return row;
+  }),expected.eligibility);
   assert.equal(existsSync(join(f.root, '.factory')), false);
 });
 

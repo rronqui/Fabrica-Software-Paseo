@@ -6,6 +6,9 @@ const forbidden = new Set(['constructor', 'prototype', '__proto__']);
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string' && Boolean(value.trim());
 export const id = value => text(value) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/.test(value) && !forbidden.has(value);
+// External model IDs travel as a single CLI argument. Never normalize their spelling.
+export const externalModelId = value => typeof value === 'string' && value.length > 0 &&
+  value === value.trim() && value.isWellFormed() && !/\p{Cc}/u.test(value) && Buffer.byteLength(value) <= 512;
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const quality = value => [1, 2, 3].includes(value);
 const cost = value => Number.isFinite(value) && value >= 0;
@@ -152,8 +155,10 @@ export function readBeginPlan(file, runId, target) {
 }
 
 export const identityFields = { adapter, authority: id, provider: id, service: id, model: id, effort: id, mode: id };
+const extendedIdentity = { ...identityFields, model: externalModelId, effort: value => value === null || id(value) };
 const selectorRules = { target: id, ...identityFields, qualityClass: quality };
 export const selector = value => nonempty(value, selectorRules);
+export const extendedSelector = value => nonempty(value, { ...selectorRules, ...extendedIdentity });
 const ids = list(id);
 export const topFields = { capacity: positive, limit: positive };
 export const topOptional = { allowedProviders: ids, maxCost: cost };
@@ -163,12 +168,14 @@ export const restrictionRules = {
 };
 export const restrictions = value => nonempty(value, restrictionRules);
 const costBasis = { unit: id, currency: value => typeof value === 'string' && /^[A-Z]{3}$/.test(value) };
-export const target = value => fields(value, {
-  id, ...identityFields, qualityClass: quality, allowedData: ids,
+const targetWith = identity => value => fields(value, {
+  id, ...identity, qualityClass: quality, allowedData: ids,
 }, { cost: value => fields(value, { amount: cost, ...costBasis }) });
+export const target = targetWith(identityFields);
+export const extendedTarget = targetWith(extendedIdentity);
 
-export function validateTargets(targets) {
-  requireValid(list(target)(targets));
+export function validateTargets(targets, extended = false) {
+  requireValid(list(extended === true ? extendedTarget : target)(targets));
   const identities = targets.map(entry => JSON.stringify(Object.keys(identityFields).map(key => entry[key])));
   requireValid(new Set(identities).size === targets.length && new Set(targets.map(entry => entry.id)).size === targets.length);
 }
@@ -196,13 +203,14 @@ const assignmentKey = value => Object.hasOwn(assignments, value);
 export const assignmentMap = (value, entry = id) =>
   map(value, assignmentKey, entry) && Object.keys(value).length <= Object.keys(assignments).length;
 
-export function validateRegistry(value, canonicalRoot) {
+export function validateRegistry(value, canonicalRoot, extended = false) {
+  const prefer = extended === true ? extendedSelector : selector;
   fields(value, { version, targets: Array.isArray }, {
-    aliases: value => map(value, id, id), prefer: selector, restrictions,
+    aliases: value => map(value, id, id), prefer, restrictions,
     preferByAssignment: value => assignmentMap(value),
-    projects: value => map(value, canonicalRoot, item => fields(item, { prefer: selector })),
+    projects: value => map(value, canonicalRoot, item => fields(item, { prefer })),
   });
-  validateTargets(value.targets);
+  validateTargets(value.targets, extended);
 }
 
 export function validatePlan(value, runId) {

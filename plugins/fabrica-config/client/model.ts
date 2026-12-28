@@ -4,11 +4,14 @@ export type Aliases = Record<string, string>
 export type Tier = { upTo: number, limit: number }
 export type Target = {
   id: string, adapter: string, authority: string, provider: string, service: string, model: string,
-  effort: string, mode: string, qualityClass: number, allowedData: string[],
+  effort: string | null, mode: string, qualityClass: number, allowedData: string[],
   cost?: { amount: number, currency: string, unit: string },
 }
 export type Config = Patch & { targets: Target[], aliases?: Aliases, restrictions: { capacity: number } }
-type Eligibility = { assignment: string, sliceId?: string, targets: string[], preferred?: string }
+export const localTargets = (draft: Patch) => (draft.localTargets ?? []) as Target[]
+export const draftTargets = (saved: Snapshot, draft: Patch) => [...saved.base.targets, ...localTargets(draft)]
+type Eligibility = { assignment: string, sliceId?: string, targets: string[], preferred?: string,
+  selected?: string | null, reason?: string, alternatives?: string[] }
 type Projection = {
   ceiling: number, initialCapacity: number, eligibility: Eligibility[], error?: string, dataClass?: string,
   optimization?: { mode: string, sampleCount: number, recommended: number, reason?: string },
@@ -57,6 +60,7 @@ const labels: Record<string, string> = {
   decreaseFactor: 'Fator de redução', tiers: 'Faixas por tamanho', strategy: 'Estratégia',
   parallelism: 'Paralelismo', optimization: 'Otimização', profiles: 'Perfis', sizing: 'Faixas', restrictions: 'Restrições',
   aliases: 'Apelidos locais', prefer: 'Preferência do projeto', defaultTarget: 'Destino fixo padrão',
+  localTargets: 'Destinos locais', allowedData: 'Classes de dados', cost: 'Preço', unit: 'Unidade', currency: 'Moeda', amount: 'Valor',
   fixedByAssignment: 'Destinos fixos', preferByAssignment: 'Preferências por atividade',
 }
 const choices: Record<string, string> = {
@@ -77,7 +81,7 @@ export function riskOf(path: string): Risk | undefined {
 }
 export function section(path: string) {
   if (path.startsWith('profiles.')) return 2
-  if (path === 'aliases' || path === 'prefer' || path.startsWith('restrictions.allowed')) return 1
+  if (path === 'aliases' || path === 'prefer' || path === 'localTargets' || path.startsWith('restrictions.allowed')) return 1
   return path.startsWith('sizing.') || path.startsWith('restrictions.') && path !== 'restrictions.capacity' ? 4 : 3
 }
 

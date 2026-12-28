@@ -4,6 +4,12 @@
 
 Para escolher o fluxo, consulte o [roteiro vigente](../README.md#uso-vigente) e a [referência da CLI](cli.md#matriz-de-comandos).
 
+## Escolher um destino para uma atividade
+
+Na Central de Comandos, abra **Configurar Fábrica neste projeto**. Confira a pasta e o risco. Em **Atividades e risco**, abra o destino da atividade e pesquise pelo modelo ou apelido. Se houver mais de um serviço, compare o ID, o preço e as classes de dados antes de escolher. Confira os efeitos no rascunho e revise antes de aplicar.
+
+Se faltar uma combinação, use **Modelos e dados → Explorar Paseo**. Veja a idade da coleta e o motivo do bloqueio. Siga o [guia de configuração](configuracoes.md#consultar-a-oferta-e-fazer-uma-escolha) para atualizar o provedor ou preparar o cadastro. O operador reserva novos destinos no terminal local.
+
 ## Descobrir quem usa um campo
 
 > Adicione uma classificação ao cadastro de clientes. Preserve os clientes antigos e mostre o que pode quebrar antes de dividir o trabalho.

@@ -10,8 +10,11 @@ const refuted = new Set([
 ]);
 
 export function matchesExecutionSettings(observation, choice) {
-  return ['provider', 'mode', 'model', 'effort'].every(field =>
-    nativeId(observation[field]) && observation[field] === choice[field]);
+  if (!['provider', 'mode', 'model'].every(field =>
+    nativeId(observation[field]) && observation[field] === choice[field])) return false;
+  if (choice.effort === null) return observation.effortVerified === true &&
+    Object.hasOwn(observation, 'effort') && observation.effort === null;
+  return nativeId(observation.effort) && observation.effort === choice.effort;
 }
 
 function checkBinding(observation, executionId, cwd) {

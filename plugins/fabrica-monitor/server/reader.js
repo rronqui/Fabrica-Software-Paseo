@@ -108,7 +108,7 @@ function matches(target2, selector2) {
 }
 function chainFor(snapshot, assignment) {
   const selectors = snapshot.preferences.map((item) => item.selector);
-  if (snapshot.version !== 2 && snapshot.version !== 3) return { origins: generalOrigins, selectors };
+  if (![2, 3, 4].includes(snapshot.version)) return { origins: generalOrigins, selectors };
   const map2 = snapshot.assignmentPreferences;
   const value = Object.hasOwn(map2, assignment) ? map2[assignment] : void 0;
   const own = value === void 0 || value === null ? value : { target: value };
@@ -167,12 +167,12 @@ function map(value, keyRule, valueRule) {
 function nonempty(value, rules) {
   return fields(value, {}, rules) && Object.keys(value).length > 0;
 }
-function validateTargets(targets) {
-  requireValid(list(target)(targets));
+function validateTargets(targets, extended = false) {
+  requireValid(list(extended === true ? extendedTarget : target)(targets));
   const identities = targets.map((entry) => JSON.stringify(Object.keys(identityFields).map((key) => entry[key])));
   requireValid(new Set(identities).size === targets.length && new Set(targets.map((entry) => entry.id)).size === targets.length);
 }
-var forbidden, record, text2, id, positive, quality, cost, strategy, adapter, hash, decoder, identityFields, selectorRules, selector, ids, topFields, topOptional, restrictionRules, restrictions, costBasis, target, defaultsFields, assignmentKey, assignmentMap;
+var forbidden, record, text2, id, externalModelId, positive, quality, cost, strategy, adapter, hash, decoder, identityFields, extendedIdentity, selectorRules, selector, ids, topFields, topOptional, restrictionRules, restrictions, costBasis, targetWith, target, extendedTarget, defaultsFields, assignmentKey, assignmentMap;
 var init_routing_schema = __esm({
   "core/routing-schema.mjs"() {
     init_plan_capture();
@@ -181,6 +181,7 @@ var init_routing_schema = __esm({
     record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
     text2 = (value) => typeof value === "string" && Boolean(value.trim());
     id = (value) => text2(value) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/.test(value) && !forbidden.has(value);
+    externalModelId = (value) => typeof value === "string" && value.length > 0 && value === value.trim() && value.isWellFormed() && !new RegExp("\\p{Cc}", "u").test(value) && Buffer.byteLength(value) <= 512;
     positive = (value) => Number.isSafeInteger(value) && value > 0;
     quality = (value) => [1, 2, 3].includes(value);
     cost = (value) => Number.isFinite(value) && value >= 0;
@@ -189,6 +190,7 @@ var init_routing_schema = __esm({
     hash = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
     decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     identityFields = { adapter, authority: id, provider: id, service: id, model: id, effort: id, mode: id };
+    extendedIdentity = { ...identityFields, model: externalModelId, effort: (value) => value === null || id(value) };
     selectorRules = { target: id, ...identityFields, qualityClass: quality };
     selector = (value) => nonempty(value, selectorRules);
     ids = list(id);
@@ -204,12 +206,14 @@ var init_routing_schema = __esm({
     };
     restrictions = (value) => nonempty(value, restrictionRules);
     costBasis = { unit: id, currency: (value) => typeof value === "string" && /^[A-Z]{3}$/.test(value) };
-    target = (value) => fields(value, {
+    targetWith = (identity2) => (value) => fields(value, {
       id,
-      ...identityFields,
+      ...identity2,
       qualityClass: quality,
       allowedData: ids
     }, { cost: (value2) => fields(value2, { amount: cost, ...costBasis }) });
+    target = targetWith(identityFields);
+    extendedTarget = targetWith(extendedIdentity);
     defaultsFields = {
       strategy,
       qualityClasses: (value) => Array.isArray(value) && value.length === 3 && value.every((item, index) => item === index + 1),
@@ -275,6 +279,7 @@ function routingInput(state, key, dataClass) {
 }
 function routingCandidates({ snapshot, request, risk, scope, boundTarget }) {
   const { targets, effective, floors, exact } = snapshot.policy;
+  const factory = snapshot.version === 3 || snapshot.version === 4;
   const rule = assignments[request.assignment];
   const files = rule.write !== "none" && Array.isArray(scope[rule.write]) ? scope[rule.write] : [];
   const floor = Math.max(effective.minQualityClass, floors[rule.floor], risk === "high" ? floors.highRisk : 0);
@@ -282,8 +287,8 @@ function routingCandidates({ snapshot, request, risk, scope, boundTarget }) {
     if (!effective.allowedData.includes(request.dataClass) || !target2.allowedData.includes(request.dataClass)) return "DATA_DENIED";
     if (target2.qualityClass < floor || target2.qualityClass > effective.maxQualityClass) return "QUALITY_OUTSIDE";
     if (exact && !matches(target2, exact)) return "EXACT_MISMATCH";
-    if (snapshot.version === 3 && boundTarget && target2.id !== boundTarget) return "EXACT_MISMATCH";
-    if (snapshot.version === 3 && snapshot.fixed[request.assignment] && snapshot.fixed[request.assignment] !== target2.id) return "EXACT_MISMATCH";
+    if (factory && boundTarget && target2.id !== boundTarget) return "EXACT_MISMATCH";
+    if (factory && snapshot.fixed[request.assignment] && snapshot.fixed[request.assignment] !== target2.id) return "EXACT_MISMATCH";
     return null;
   };
   const considered = targets.map((target2) => ({ id: target2.id, reason: staticRejection(target2) }));
@@ -326,6 +331,7 @@ function consistentCatalog(candidates, considered) {
   const providers = /* @__PURE__ */ new Map();
   const models = /* @__PURE__ */ new Map();
   const efforts = /* @__PURE__ */ new Map();
+  const managed = /* @__PURE__ */ new Map();
   const modes = /* @__PURE__ */ new Map();
   for (const target2 of candidates) {
     const row = rows.get(target2.id);
@@ -338,6 +344,7 @@ function consistentCatalog(candidates, considered) {
     if (modelStatus !== "ok") continue;
     const announced = reason !== "EFFORT_UNANNOUNCED";
     if (!recordFact(efforts, JSON.stringify([target2.provider, target2.model, target2.effort]), announced)) return false;
+    if (announced && !recordFact(managed, JSON.stringify([target2.provider, target2.model]), target2.effort === null)) return false;
     if (announced && !recordMode(modes, target2, row)) return false;
   }
   return consistentModes(modes);
@@ -357,7 +364,7 @@ function archivedTarget(input, decision2) {
     const row = decision2.considered[index];
     const hasMode = row != null && Object.hasOwn(row, "modeVerification");
     if (!ownFields(row, hasMode ? ["id", "reason", "modeVerification"] : ["id", "reason"]) || row.id !== id2) return false;
-    if (hasMode && (row.modeVerification !== "unverified" || !(rankedReasons.has(row.reason) || row.reason === "COST_UNPROVEN" || row.reason === "COST_EXCEEDED"))) return false;
+    if (hasMode && (snapshot.version === 4 || row.modeVerification !== "unverified" || !(rankedReasons.has(row.reason) || row.reason === "COST_UNPROVEN" || row.reason === "COST_EXCEEDED"))) return false;
     if (reason) return row.reason === reason;
     if (id2 === target2.id) return row.reason === "SELECTED" && !costRejection(target2, snapshot.policy.effective);
     if (unavailable.has(row.reason)) return true;
@@ -391,7 +398,7 @@ function validArchivedReceipt(state, entry) {
   const key = entry.routingKey;
   if (typeof key !== "string" || !Object.hasOwn(assignments, key) || !["routingKey", "routingDecision", "modeReceipt"].every((field) => Object.hasOwn(entry, field)) || !id(entry.hostId) || !id(entry.workspaceId) || !id(entry.dataClass) || typeof entry.cwd !== "string" || !entry.cwd) return false;
   const input = routingInput(state, key, entry.dataClass);
-  if (state.routing.version === 3 && entry.previousAssignmentId) {
+  if ([3, 4].includes(state.routing.version) && entry.previousAssignmentId) {
     const prior = state.jobs.find((j) => j.assignmentId === entry.previousAssignmentId);
     if (!prior || prior.sliceId !== entry.sliceId || prior.routingKey !== key) return false;
     input.boundTarget = prior.routingDecision.selected;
@@ -462,7 +469,7 @@ function correlatedProof(state, job, identityJobs = state.jobs) {
 }
 function hasExecutionProof(state, job, identityJobs = state.jobs) {
   if (!routedJob(job)) return !Object.hasOwn(state, "routing");
-  if (state.routing?.version === 3 && (job.refuted || job.stale)) return false;
+  if ([3, 4].includes(state.routing?.version) && (job.refuted || job.stale)) return false;
   const matches2 = state.jobs.filter((current) => current.assignmentId === job.assignmentId);
   if (matches2.length !== 1 || !isDeepStrictEqual2(matches2[0], job)) return false;
   const [canonical2] = matches2;
@@ -553,6 +560,7 @@ var init_routing_reentry = __esm({
 var init_project_store = __esm({
   "core/project-store.mjs"() {
     init_routing_schema();
+    init_store();
   }
 });
 
@@ -1108,6 +1116,15 @@ var init_factory_worktree = __esm({
   }
 });
 
+// core/project-grants.mjs
+var init_project_grants = __esm({
+  "core/project-grants.mjs"() {
+    init_factory_config();
+    init_project_store();
+    init_routing_schema();
+  }
+});
+
 // core/review.mjs
 function identity(id2) {
   if (typeof id2 !== "string" || !id2 || id2.trim() !== id2) throw Error("Invalid review identity");
@@ -1455,6 +1472,7 @@ var init_project_config = __esm({
     init_factory_worktree();
     init_routing_config();
     init_routing_schema();
+    init_project_grants();
     init_routing_policy();
     init_store();
     init_factory_wave();
@@ -2388,7 +2406,7 @@ function verifyProjectInventory(routing, baseline) {
 }
 function validateRoutingHistory(state) {
   try {
-    if (state.routing?.version === 3) return validateState(state);
+    if ([3, 4].includes(state.routing?.version)) return validateState(state);
     requireValid(Array.isArray(state.jobs) && state.jobs.every((job) => job && typeof job === "object" && (!routeMarkers.some((field) => has(job, field)) || validArchivedReceipt(state, job))));
   } catch {
     throw routingError(checkpointInvalid);
@@ -2398,7 +2416,7 @@ function validateRoutingCheckpoint(state, root, runId) {
   try {
     requireValid(!has(state, "options") && state.root === root && state.runId === runId);
     requireValid(!has(state, "adapter") || state.adapter === "paseo");
-    if (state.routing.version === 3) return validateState(state);
+    if ([3, 4].includes(state.routing.version)) return validateState(state);
     const v2 = has(state.routing, "version") && state.routing.version === 2;
     fields(state.routing, {
       version: (value) => value === (v2 ? 2 : 1),
@@ -2479,7 +2497,7 @@ function progressEdition(run, snapshot) {
 function checkedEdition(run, snapshot) {
   const { value, version: version2 } = snapshot;
   const { root, rootId, runId, routing, baseline, integrity } = value;
-  if (routing.version !== 3 || routing.rule !== 2 || run.projectRoot !== root || run.runId !== runId || !id(runId) || !isPortableRunId(runId) || value.generation !== version2 || !hash(integrity) || !hash(routing.digest) || !hash(baseline.digest))
+  if (![3, 4].includes(routing.version) || routing.rule !== 2 || run.projectRoot !== root || run.runId !== runId || !id(runId) || !isPortableRunId(runId) || value.generation !== version2 || !hash(integrity) || !hash(routing.digest) || !hash(baseline.digest))
     throw Error(unavailable2);
   if (!Number.isSafeInteger(version2) || version2 < 1 || run.confirm(version2) !== void 0)
     throw Error(unavailable2);
@@ -2584,7 +2602,7 @@ function decodeCheckpoint(bytes, runId, version2, root, validated) {
       throw Error("checkpoint metadata or checksum mismatch");
     }
     if (routed) validateRoutingCheckpoint(value, root, runId);
-    if (value?.routing?.version === 3) {
+    if ([3, 4].includes(value?.routing?.version)) {
       const { integrity, ...contents } = value;
       if (contents.generation !== version2 || integrity !== sha2562(JSON.stringify(contents))) throw Error();
     }
@@ -2622,7 +2640,7 @@ function journalEvidence(parent, current) {
   }
 }
 function checkTransition(prior, current, parent) {
-  if (current.routing.version !== 3 || current.previous !== (prior?.integrity ?? null))
+  if (![3, 4].includes(current.routing.version) || current.previous !== (prior?.integrity ?? null))
     throw routingError("ROUTING_CHECKPOINT_INVALID");
   if (!prior) return journalEvidence(void 0, current);
   if (prior.routing.digest !== current.routing.digest || prior.baseline.digest !== current.baseline.digest || prior.jobs.length > current.jobs.length || prior.jobs.some((j, i) => {
@@ -2826,10 +2844,10 @@ function checkedRun(root, runId, rootStat, yieldAfter) {
     const latest = publication(root, runId, rootStat);
     if (generation !== version2 || !latest || !isDeepStrictEqual3(latest.stamp, stamp) || !tip.bytes.equals(latest.tip.bytes)) throw monitorError("UNSTABLE");
   }
-  const full = value.routing?.version === 3 && value.routing.rule === 2;
+  const full = [3, 4].includes(value.routing?.version) && value.routing.rule === 2;
   const frames = [];
   let history3;
-  if (value.routing?.version === 3) {
+  if ([3, 4].includes(value.routing?.version)) {
     history3 = verifyChain(location, root, runId, snapshot, tip.bytes, tip.identity, { opening, frames: full ? frames : null, yieldAfter });
   } else if (version2 > 1) {
     const first = decodeCheckpoint(opening.bytes, runId, 1, root).value;
@@ -3278,7 +3296,7 @@ function remainingSample(cycle, phase, integrated2) {
 }
 function estimateRemaining({ value: current }, cycles) {
   const r = current.routing;
-  if (current.finished || current.refutation || !current.root || !r.risk || !r.parallelism?.workspace || r.version !== 3 || r.rule !== 2 || r.kind !== "real" || !r.dataClass || r.dataClass === "synthetic") return;
+  if (current.finished || current.refutation || !current.root || !r.risk || !r.parallelism?.workspace || ![3, 4].includes(r.version) || r.rule !== 2 || r.kind !== "real" || !r.dataClass || r.dataClass === "synthetic") return;
   const integrated2 = current.slices.filter((row) => row.state === "integrated").length;
   const samples = /* @__PURE__ */ new Map();
   for (const cycle of cycles ?? []) {
@@ -3332,7 +3350,7 @@ function prefix(cut, g) {
   if (!state?.routing || !Array.isArray(state.routing.graph)) fail2();
   for (let i = 0; i < g; i++) {
     const frame = cut.frames[i], s = frame?.value, t = transitions[i];
-    if (frame?.version !== i + 1 || s?.generation !== i + 1 || t?.generation !== i + 1 || !Array.isArray(t.facts) || !same7(s.transition, t) || s.routing?.version !== 3 || s.routing.rule !== 2 || s.runId !== state.runId || s.routing.digest !== state.routing.digest || !same7(s.rootId, state.rootId) || s.root !== state.root) fail2();
+    if (frame?.version !== i + 1 || s?.generation !== i + 1 || t?.generation !== i + 1 || !Array.isArray(t.facts) || !same7(s.transition, t) || ![3, 4].includes(s.routing?.version) || s.routing.rule !== 2 || s.runId !== state.runId || s.routing.digest !== state.routing.digest || !same7(s.rootId, state.rootId) || s.root !== state.root) fail2();
   }
   try {
     const report = factoryReport(snapshot, transitions, reportView(snapshot));
@@ -4022,7 +4040,7 @@ function evidence2(cut, generation, state, gaps) {
   for (let i = 0; i < generation; i++) {
     const { version: version2, value } = cut.frames[i];
     const row = cut.transitions[i];
-    check(version2 === i + 1 && value.generation === version2 && row.generation === version2 && value.routing.version === 3 && value.routing.rule === 2 && value.routing.digest === state.routing.digest && same8(value.transition, row) && Array.isArray(row.facts) && value.slices.length === state.slices.length);
+    check(version2 === i + 1 && value.generation === version2 && row.generation === version2 && [3, 4].includes(value.routing.version) && value.routing.rule === 2 && value.routing.digest === state.routing.digest && same8(value.transition, row) && Array.isArray(row.facts) && value.slices.length === state.slices.length);
     const at = utc2(row.at);
     if (!at || lastTime && at < lastTime) gaps.add("clock");
     lastTime = at;
@@ -4289,8 +4307,8 @@ function summary(alias2, state, view2, slices, batch, nodes, marks, gaps) {
 function legacyFrame(snapshot, alias2) {
   const state = snapshot.value;
   const version2 = state.routing?.version;
-  check(version2 === void 0 || [1, 2, 3].includes(version2));
-  const routed = version2 === 3;
+  check(version2 === void 0 || [1, 2, 3, 4].includes(version2));
+  const routed = [3, 4].includes(version2);
   if (routed) check(state.routing.rule === 1);
   const view2 = routed ? reportView(snapshot) : null;
   const verb = verbs.get(view2?.nextAction) ?? "unknown";
@@ -4388,7 +4406,7 @@ function projectMonitor(cut, options) {
 }
 
 // reader.mjs
-var version = "0.14.2";
+var version = "0.15.0";
 function selfCheck() {
   const slices = [
     { key: "A", dependsOn: [], state: "integrated" },

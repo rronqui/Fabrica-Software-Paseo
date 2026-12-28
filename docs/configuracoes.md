@@ -2,7 +2,32 @@
 
 O editor requer Paseo 0.23.0 ou superior e um cadastro pessoal válido da Fábrica. O [instalador](installation.md#configurar-o-editor-no-paseo) prepara o plugin automaticamente. O host precisa identificar a conta e confirmar gestão do daemon e acesso ao workspace. Os valores pertencem ao perfil do sistema no host. Contas autorizadas no mesmo perfil compartilham o resultado.
 
-No projeto desejado, abra **Configurar projeto** pelo painel do workspace ou pelo comando da Fábrica. No Android confira a autorização local em Configurações → Plugins. O Monitor pode ficar desligado. Confira o projeto antes de editar. Comece com um perfil rápido ou com os campos individuais. Revise as diferenças e os efeitos sobre demandas abertas, depois confirme. Em conflito, releia as mudanças e confirme o novo rascunho.
+No projeto desejado, abra **Configurar Fábrica neste projeto** pelo painel do workspace ou pela Central de Comandos. No Android confira a autorização local em Configurações → Plugins. O Monitor pode ficar desligado. Confira o projeto antes de editar. Comece com um perfil rápido ou com os campos individuais. Revise as diferenças e os efeitos sobre demandas abertas, depois confirme. Em conflito, releia as mudanças e confirme o novo rascunho.
+
+## Consultar a oferta e fazer uma escolha
+
+1. Em **Modelos e dados**, abra **Disponíveis para este projeto**. Confira o risco, a classe de dados e a rota da simulação. No modo avançado, varie esses parâmetros e observe quais atividades admitem cada destino. Um bloqueio pode vir da oferta, da classe, do custo ou de uma restrição do perfil.
+2. Em **Atividades e risco**, abra o campo desejado. Use **Escolha rápida** para buscar pelo modelo, provedor, serviço, ID ou apelido. Em **Escolha guiada**, abra os detalhes de um modelo, escolha esforço e modo e confira o serviço. Duas combinações com o mesmo modelo podem corresponder a contratos diferentes.
+3. Confira o efeito no rascunho. Na estratégia equilibrada, o motor considera primeiro a preferência da demanda, depois as da atividade, do projeto e do cadastro pessoal, seguidas do padrão. Escolher um ID específico no lugar de critérios gerais restringe a preferência. Para um lote, confira quais atividades admitem a escolha antes de substituir os campos.
+4. Revise as alterações e confirme no projeto. A simulação mostra uma hipótese para o perfil e os dados indicados. As atividades elegíveis descrevem possibilidades estruturais. A demanda real pode impor outros limites e o despacho volta a consultar a oferta.
+
+**Explorar Paseo** inclui modelos sem cadastro. A lista de modos pertence ao provedor. O editor só libera o modo padrão cujo ID consegue confirmar para o despacho com a CLI 0.23.0. Um esforço ausente ou uma lista vazia fica sem comprovação. Consulte a oferta sem inferir um valor pelo nome. O ID externo mantém barras, dois-pontos, letras maiúsculas e variantes como `modelo[1m]`. Use o ID exato.
+
+| O que aparece | Como prosseguir |
+| --- | --- |
+| Consulta recente e coleta antiga | Confira os dois horários. Acima de 15 minutos ou sem horário válido, use **Atualizar** no provedor. Se o Paseo mantiver a mesma coleta antiga, aguarde dados atuais antes de fazer uma escolha nova. |
+| Oferta parcial ou provedor indisponível | Consulte os provedores íntegros. Tente atualizar o provedor afetado depois de 10 segundos. Uma captura antiga pode ficar visível por até cinco minutos com aviso após falha transitória. |
+| Somente cadastro | Confira a versão do editor, a conexão e as permissões. A lista pessoal sozinha não comprova disponibilidade. |
+| A oferta mudou | Confira modelo, esforço e modo antes de revisar novamente. Para retirar uma preferência ou restringir acesso, o motor só exige consulta se a mudança também habilitar opções. |
+| Conflito ou resposta perdida | Releia a política e verifique o resultado da operação antes de tentar de novo. Uma alteração concorrente exige nova revisão. |
+
+## Cadastrar uma combinação no projeto
+
+Em **Explorar Paseo**, abra **Ver detalhes**, escolha o esforço e o modo confirmados e, se necessário, sugira um serviço. Use **Adicionar combinação** para cada linha, até 50 por lote. **Preparar cadastro** consulta as reservas da sua conta. Sem reserva, solicite a [concessão local ao operador](cli.md#reservar-destinos-no-projeto). Uma sugestão de serviço não cria uma reserva.
+
+Confira o ID reservado, o serviço e a qualidade atestada. Selecione pelo menos uma classe de dados permitida. Se houver preço atestado, declare o valor com a unidade e a moeda originais ou deixe o preço ausente. Um teto de custo exige preço comparável. Use **Cadastrar no rascunho**. Escolha separadamente os usos em cada perfil, revise o conjunto e confirme. O lote confirmado entra inteiro ou fica sem efeito.
+
+O cadastro confirmado é compartilhado pelas contas com acesso ao projeto, inclusive nas árvores vinculadas. A concessão para cadastrar pertence à conta indicada pelo operador. O cadastro não autoriza execução nem amplia os limites pessoais. Revogação ou vencimento pode suspender o uso. Para restaurar uma revisão, confira o rascunho histórico, retire referências a concessões que perderam a validade e revise novamente. Antes de trocar para uma distribuição mais antiga, confira o [formato do projeto e das demandas](recovery.md#retornar-ao-formato-anterior-do-projeto).
 
 ## O que muda
 

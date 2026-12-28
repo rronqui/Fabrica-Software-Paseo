@@ -129,6 +129,8 @@ test('C08 · oito atividades, perfis fixo e equilibrado nos dois riscos e exclus
       const { simulation } = f.review({ profiles: { [risk]: profile } }, { route, risk, slices: 1 });
       const expected = (route === 'short' ? keys.slice(3) : keys).map(assignment => ({
         assignment, targets: strategy === 'fixed' ? [map[assignment]] : ['medio','alto'], preferred: map[assignment],
+        selected: map[assignment], reason: strategy==='fixed'?'FIXED':'PREFERENCE',
+        alternatives: strategy==='fixed'?[]:['medio','alto'].filter(id=>id!==map[assignment]),
       }));
       assert.deepEqual(simulation.eligibility, expected, [risk, strategy, route].join('/'));
     }

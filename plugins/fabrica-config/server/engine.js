@@ -14,7 +14,7 @@ function matches(target2, selector2) {
 }
 function chainFor(snapshot2, assignment) {
   const selectors = snapshot2.preferences.map((item) => item.selector);
-  if (snapshot2.version !== 2 && snapshot2.version !== 3) return { origins: generalOrigins, selectors };
+  if (![2, 3, 4].includes(snapshot2.version)) return { origins: generalOrigins, selectors };
   const map2 = snapshot2.assignmentPreferences;
   const value = Object.hasOwn(map2, assignment) ? map2[assignment] : void 0;
   const own = value === void 0 || value === null ? value : { target: value };
@@ -22,7 +22,7 @@ function chainFor(snapshot2, assignment) {
 }
 function preferenceChain(targets, selectors, origins = generalOrigins) {
   let candidates = targets;
-  const preferences = origins.map((origin2, index) => {
+  const preferences2 = origins.map((origin2, index) => {
     const selector2 = selectors[index];
     if (selector2 === null) return { origin: origin2, outcome: "incompatible" };
     if (!selector2) return { origin: origin2, outcome: "absent" };
@@ -31,7 +31,7 @@ function preferenceChain(targets, selectors, origins = generalOrigins) {
     candidates = preferred;
     return { origin: origin2, outcome: "applied", selector: selector2 };
   });
-  return { candidates, preferences };
+  return { candidates, preferences: preferences2 };
 }
 var assignments, routingActions, generalOrigins, assignmentOrigins;
 var init_routing_policy = __esm({
@@ -124,22 +124,23 @@ function parseRoutingJson(bytes) {
   requireValid(!inspectJson(source));
   return JSON.parse(source);
 }
-function validateTargets(targets) {
-  requireValid(list(target)(targets));
-  const identities = targets.map((entry) => JSON.stringify(Object.keys(identityFields).map((key) => entry[key])));
-  requireValid(new Set(identities).size === targets.length && new Set(targets.map((entry) => entry.id)).size === targets.length);
+function validateTargets(targets, extended = false) {
+  requireValid(list(extended === true ? extendedTarget : target)(targets));
+  const identities = targets.map((entry2) => JSON.stringify(Object.keys(identityFields).map((key) => entry2[key])));
+  requireValid(new Set(identities).size === targets.length && new Set(targets.map((entry2) => entry2.id)).size === targets.length);
 }
-function validateRegistry(value, canonicalRoot) {
+function validateRegistry(value, canonicalRoot, extended = false) {
+  const prefer = extended === true ? extendedSelector : selector;
   fields(value, { version, targets: Array.isArray }, {
     aliases: (value2) => map(value2, id, id),
-    prefer: selector,
+    prefer,
     restrictions,
     preferByAssignment: (value2) => assignmentMap(value2),
-    projects: (value2) => map(value2, canonicalRoot, (item) => fields(item, { prefer: selector }))
+    projects: (value2) => map(value2, canonicalRoot, (item) => fields(item, { prefer }))
   });
-  validateTargets(value.targets);
+  validateTargets(value.targets, extended);
 }
-var forbidden, record, text, id, positive, quality, cost, version, strategy, adapter, hash, decoder, identityFields, selectorRules, selector, ids, topFields, topOptional, restrictionRules, restrictions, costBasis, target, defaultsFields, assignmentMatrix, validateDefaults, validateProject, assignmentKey, assignmentMap;
+var forbidden, record, text, id, externalModelId, positive, quality, cost, version, strategy, adapter, hash, decoder, identityFields, extendedIdentity, selectorRules, selector, extendedSelector, ids, topFields, topOptional, restrictionRules, restrictions, costBasis, targetWith, target, extendedTarget, defaultsFields, assignmentMatrix, validateDefaults, validateProject, assignmentKey, assignmentMap;
 var init_routing_schema = __esm({
   "core/routing-schema.mjs"() {
     init_plan_capture();
@@ -148,6 +149,7 @@ var init_routing_schema = __esm({
     record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
     text = (value) => typeof value === "string" && Boolean(value.trim());
     id = (value) => text(value) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/.test(value) && !forbidden.has(value);
+    externalModelId = (value) => typeof value === "string" && value.length > 0 && value === value.trim() && value.isWellFormed() && !new RegExp("\\p{Cc}", "u").test(value) && Buffer.byteLength(value) <= 512;
     positive = (value) => Number.isSafeInteger(value) && value > 0;
     quality = (value) => [1, 2, 3].includes(value);
     cost = (value) => Number.isFinite(value) && value >= 0;
@@ -157,8 +159,10 @@ var init_routing_schema = __esm({
     hash = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
     decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     identityFields = { adapter, authority: id, provider: id, service: id, model: id, effort: id, mode: id };
+    extendedIdentity = { ...identityFields, model: externalModelId, effort: (value) => value === null || id(value) };
     selectorRules = { target: id, ...identityFields, qualityClass: quality };
     selector = (value) => nonempty(value, selectorRules);
+    extendedSelector = (value) => nonempty(value, { ...selectorRules, ...extendedIdentity });
     ids = list(id);
     topFields = { capacity: positive, limit: positive };
     topOptional = { allowedProviders: ids, maxCost: cost };
@@ -172,12 +176,14 @@ var init_routing_schema = __esm({
     };
     restrictions = (value) => nonempty(value, restrictionRules);
     costBasis = { unit: id, currency: (value) => typeof value === "string" && /^[A-Z]{3}$/.test(value) };
-    target = (value) => fields(value, {
+    targetWith = (identity5) => (value) => fields(value, {
       id,
-      ...identityFields,
+      ...identity5,
       qualityClass: quality,
       allowedData: ids
     }, { cost: (value2) => fields(value2, { amount: cost, ...costBasis }) });
+    target = targetWith(identityFields);
+    extendedTarget = targetWith(extendedIdentity);
     defaultsFields = {
       strategy,
       qualityClasses: (value) => Array.isArray(value) && value.length === 3 && value.every((item, index) => item === index + 1),
@@ -200,7 +206,7 @@ var init_routing_schema = __esm({
     });
     validateProject = (value) => fields(value, { version, restrictions });
     assignmentKey = (value) => Object.hasOwn(assignments, value);
-    assignmentMap = (value, entry = id) => map(value, assignmentKey, entry) && Object.keys(value).length <= Object.keys(assignments).length;
+    assignmentMap = (value, entry2 = id) => map(value, assignmentKey, entry2) && Object.keys(value).length <= Object.keys(assignments).length;
   }
 });
 
@@ -277,23 +283,23 @@ function baseAssignment(key) {
   if (key === "RED" || key === "GREEN") return "Slice" + key;
   if (Object.hasOwn(stages, key)) return stages[key][0];
 }
-function checkStage(state, key, entry, dispatch2 = false) {
+function checkStage(state, key, entry2, dispatch2 = false) {
   if (!Object.hasOwn(stages, key)) throw routingError("ROUTING_REQUEST_INVALID");
   const [taskId, phase, defaultRole, axis] = stages[key];
   const tasks = state.tasks.filter((task) => task.taskId === taskId);
   let role = key === "GREEN" ? state.implementer ?? defaultRole : defaultRole;
-  const { fallbackReason } = entry;
+  const { fallbackReason } = entry2;
   let validFallback = fallbackReason === void 0;
   if (axis !== void 0) {
     const prior = state.jobs.find((job) => job.phase === "REVIEW");
-    validFallback = (fallbackReason == null || typeof fallbackReason === "string" && fallbackReason.trim().length > 0) && (!prior || (prior.fallbackReason ?? null) === (fallbackReason ?? null) && prior.role === entry.role);
+    validFallback = (fallbackReason == null || typeof fallbackReason === "string" && fallbackReason.trim().length > 0) && (!prior || (prior.fallbackReason ?? null) === (fallbackReason ?? null) && prior.role === entry2.role);
     if (fallbackReason) role = "peer-reviewer";
   }
-  if (entry.taskId !== taskId || entry.phase !== phase || entry.axis !== axis || entry.role !== role || !validFallback || tasks.length !== 1 || tasks[0].cwd !== state.root)
+  if (entry2.taskId !== taskId || entry2.phase !== phase || entry2.axis !== axis || entry2.role !== role || !validFallback || tasks.length !== 1 || tasks[0].cwd !== state.root)
     throw routingError("ROUTING_REQUEST_INVALID");
   const rule = assignments[key];
   const writes = rule.write === "none" ? [] : state[rule.write];
-  if (!sameSet(entry.writes, writes) || rule.write !== "none" && !writes.length || !Array.isArray(tasks[0].writes) || !writes.every((file) => tasks[0].writes.includes(file)) || dispatch2 && !sameSet(entry.required === void 0 ? [] : entry.required, rule.test ? ["test"] : []))
+  if (!sameSet(entry2.writes, writes) || rule.write !== "none" && !writes.length || !Array.isArray(tasks[0].writes) || !writes.every((file) => tasks[0].writes.includes(file)) || dispatch2 && !sameSet(entry2.required === void 0 ? [] : entry2.required, rule.test ? ["test"] : []))
     throw routingError("ROUTING_SCOPE_UNRESOLVED");
 }
 var stages, sameSet;
@@ -325,17 +331,18 @@ function routingInput(state, key, dataClass) {
     scope: { documents: state.documents, tests: state.tests, sources: state.sources }
   };
 }
-function routingCandidates({ snapshot: snapshot2, request, risk, scope: scope2, boundTarget }) {
+function routingCandidates({ snapshot: snapshot2, request, risk, scope: scope3, boundTarget }) {
   const { targets, effective, floors, exact } = snapshot2.policy;
+  const factory = snapshot2.version === 3 || snapshot2.version === 4;
   const rule = assignments[request.assignment];
-  const files = rule.write !== "none" && Array.isArray(scope2[rule.write]) ? scope2[rule.write] : [];
+  const files = rule.write !== "none" && Array.isArray(scope3[rule.write]) ? scope3[rule.write] : [];
   const floor = Math.max(effective.minQualityClass, floors[rule.floor], risk === "high" ? floors.highRisk : 0);
   const staticRejection = (target2) => {
     if (!effective.allowedData.includes(request.dataClass) || !target2.allowedData.includes(request.dataClass)) return "DATA_DENIED";
     if (target2.qualityClass < floor || target2.qualityClass > effective.maxQualityClass) return "QUALITY_OUTSIDE";
     if (exact && !matches(target2, exact)) return "EXACT_MISMATCH";
-    if (snapshot2.version === 3 && boundTarget && target2.id !== boundTarget) return "EXACT_MISMATCH";
-    if (snapshot2.version === 3 && snapshot2.fixed[request.assignment] && snapshot2.fixed[request.assignment] !== target2.id) return "EXACT_MISMATCH";
+    if (factory && boundTarget && target2.id !== boundTarget) return "EXACT_MISMATCH";
+    if (factory && snapshot2.fixed[request.assignment] && snapshot2.fixed[request.assignment] !== target2.id) return "EXACT_MISMATCH";
     return null;
   };
   const considered = targets.map((target2) => ({ id: target2.id, reason: staticRejection(target2) }));
@@ -352,8 +359,8 @@ function costRejection(target2, { maxCost, costBasis: costBasis2 }) {
   if (!sameBasis(target2.cost, costBasis2) || !Number.isFinite(target2.cost.amount) || target2.cost.amount < 0) return "COST_UNPROVEN";
   return target2.cost.amount > maxCost ? "COST_EXCEEDED" : null;
 }
-function ownFields(value, keys3) {
-  return value && typeof value === "object" && !Array.isArray(value) && Reflect.ownKeys(value).length === keys3.length && keys3.every((key) => Object.hasOwn(value, key));
+function ownFields(value, keys4) {
+  return value && typeof value === "object" && !Array.isArray(value) && Reflect.ownKeys(value).length === keys4.length && keys4.every((key) => Object.hasOwn(value, key));
 }
 function recordFact(facts2, key, value) {
   if (facts2.has(key)) return facts2.get(key) === value;
@@ -378,6 +385,7 @@ function consistentCatalog(candidates, considered) {
   const providers = /* @__PURE__ */ new Map();
   const models = /* @__PURE__ */ new Map();
   const efforts = /* @__PURE__ */ new Map();
+  const managed = /* @__PURE__ */ new Map();
   const modes = /* @__PURE__ */ new Map();
   for (const target2 of candidates) {
     const row = rows.get(target2.id);
@@ -390,6 +398,7 @@ function consistentCatalog(candidates, considered) {
     if (modelStatus !== "ok") continue;
     const announced = reason !== "EFFORT_UNANNOUNCED";
     if (!recordFact(efforts, JSON.stringify([target2.provider, target2.model, target2.effort]), announced)) return false;
+    if (announced && !recordFact(managed, JSON.stringify([target2.provider, target2.model]), target2.effort === null)) return false;
     if (announced && !recordMode(modes, target2, row)) return false;
   }
   return consistentModes(modes);
@@ -409,7 +418,7 @@ function archivedTarget(input, decision2) {
     const row = decision2.considered[index];
     const hasMode = row != null && Object.hasOwn(row, "modeVerification");
     if (!ownFields(row, hasMode ? ["id", "reason", "modeVerification"] : ["id", "reason"]) || row.id !== id3) return false;
-    if (hasMode && (row.modeVerification !== "unverified" || !(rankedReasons.has(row.reason) || row.reason === "COST_UNPROVEN" || row.reason === "COST_EXCEEDED"))) return false;
+    if (hasMode && (snapshot2.version === 4 || row.modeVerification !== "unverified" || !(rankedReasons.has(row.reason) || row.reason === "COST_UNPROVEN" || row.reason === "COST_EXCEEDED"))) return false;
     if (reason) return row.reason === reason;
     if (id3 === target2.id) return row.reason === "SELECTED" && !costRejection(target2, snapshot2.policy.effective);
     if (unavailable.has(row.reason)) return true;
@@ -439,24 +448,24 @@ function modeReceipt(target2, hostId, workspace, test, writes) {
     writes: [...writes]
   };
 }
-function validArchivedReceipt(state, entry) {
-  const key = entry.routingKey;
-  if (typeof key !== "string" || !Object.hasOwn(assignments, key) || !["routingKey", "routingDecision", "modeReceipt"].every((field) => Object.hasOwn(entry, field)) || !id(entry.hostId) || !id(entry.workspaceId) || !id(entry.dataClass) || typeof entry.cwd !== "string" || !entry.cwd) return false;
-  const input = routingInput(state, key, entry.dataClass);
-  if (state.routing.version === 3 && entry.previousAssignmentId) {
-    const prior = state.jobs.find((j) => j.assignmentId === entry.previousAssignmentId);
-    if (!prior || prior.sliceId !== entry.sliceId || prior.routingKey !== key) return false;
+function validArchivedReceipt(state, entry2) {
+  const key = entry2.routingKey;
+  if (typeof key !== "string" || !Object.hasOwn(assignments, key) || !["routingKey", "routingDecision", "modeReceipt"].every((field) => Object.hasOwn(entry2, field)) || !id(entry2.hostId) || !id(entry2.workspaceId) || !id(entry2.dataClass) || typeof entry2.cwd !== "string" || !entry2.cwd) return false;
+  const input = routingInput(state, key, entry2.dataClass);
+  if ([3, 4].includes(state.routing.version) && entry2.previousAssignmentId) {
+    const prior = state.jobs.find((j) => j.assignmentId === entry2.previousAssignmentId);
+    if (!prior || prior.sliceId !== entry2.sliceId || prior.routingKey !== key) return false;
     input.boundTarget = prior.routingDecision.selected;
   }
-  const target2 = archivedTarget(input, entry.routingDecision);
+  const target2 = archivedTarget(input, entry2.routingDecision);
   if (!target2) return false;
   const { provider, model, effort, mode, adapter: adapter2, authority } = target2;
-  if (!isDeepStrictEqual(entry.choice, { provider, model, effort, mode }) || entry.adapter !== adapter2 || entry.authority !== authority) return false;
+  if (!isDeepStrictEqual(entry2.choice, { provider, model, effort, mode }) || entry2.adapter !== adapter2 || entry2.authority !== authority) return false;
   const { write, test } = assignments[key];
   const writes = write === "none" ? [] : input.scope[write];
-  if (!Array.isArray(writes) || new Set(writes).size !== writes.length || !Array.isArray(entry.writes) || !isDeepStrictEqual([...entry.writes].sort(), [...writes].sort())) return false;
-  const receipt3 = entry.modeReceipt;
-  const expected2 = modeReceipt(target2, entry.hostId, { id: entry.workspaceId, root: entry.cwd }, test, writes);
+  if (!Array.isArray(writes) || new Set(writes).size !== writes.length || !Array.isArray(entry2.writes) || !isDeepStrictEqual([...entry2.writes].sort(), [...writes].sort())) return false;
+  const receipt3 = entry2.modeReceipt;
+  const expected2 = modeReceipt(target2, entry2.hostId, { id: entry2.workspaceId, root: entry2.cwd }, test, writes);
   return ownFields(receipt3, Object.keys(expected2)) && ownFields(receipt3.workspace, Object.keys(expected2.workspace)) && ownFields(receipt3.target, Object.keys(expected2.target)) && Array.isArray(receipt3.writes) && isDeepStrictEqual(
     { ...receipt3, writes: [...receipt3.writes].sort() },
     { ...expected2, writes: expected2.writes.sort() }
@@ -514,7 +523,7 @@ function correlatedProof(state, job, identityJobs = state.jobs) {
 }
 function hasExecutionProof(state, job, identityJobs = state.jobs) {
   if (!routedJob(job)) return !Object.hasOwn(state, "routing");
-  if (state.routing?.version === 3 && (job.refuted || job.stale)) return false;
+  if ([3, 4].includes(state.routing?.version) && (job.refuted || job.stale)) return false;
   const matches2 = state.jobs.filter((current) => current.assignmentId === job.assignmentId);
   if (matches2.length !== 1 || !isDeepStrictEqual2(matches2[0], job)) return false;
   const [canonical3] = matches2;
@@ -607,13 +616,13 @@ function captureInventory(projectRoot2) {
   const entries = [];
   function walk(dir, prefix = "") {
     const names = /* @__PURE__ */ new Set();
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
-      if (OMIT.has(entry.name.toLowerCase())) continue;
-      if (names.has(entry.name.toLowerCase())) throw Error(`colliding inventory path: ${entry.name}`);
-      names.add(entry.name.toLowerCase());
-      const relative2 = prefix + entry.name;
+    for (const entry2 of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+      if (OMIT.has(entry2.name.toLowerCase())) continue;
+      if (names.has(entry2.name.toLowerCase())) throw Error(`colliding inventory path: ${entry2.name}`);
+      names.add(entry2.name.toLowerCase());
+      const relative2 = prefix + entry2.name;
       canonical(relative2);
-      const absolute = path.join(dir, entry.name);
+      const absolute = path.join(dir, entry2.name);
       const stat2 = fs.lstatSync(absolute, { bigint: true });
       if (stat2.isSymbolicLink()) throw Error(`link refused: ${relative2}`);
       if (factoryRunPath(relative2)) {
@@ -755,10 +764,10 @@ function history(root, mode) {
   try {
     const records = [];
     const cutoff = Date.now();
-    for (const entry of fs2.readdirSync(path2.join(root, ".factory", "runs"), { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      const { value } = openRun(root, entry.name).read();
-      if (value?.routing?.version !== 3 || value.routing.kind !== "real" || value.routing.dataClass === "synthetic") continue;
+    for (const entry2 of fs2.readdirSync(path2.join(root, ".factory", "runs"), { withFileTypes: true })) {
+      if (!entry2.isDirectory() || entry2.name.startsWith(".")) continue;
+      const { value } = openRun(root, entry2.name).read();
+      if (![3, 4].includes(value?.routing?.version) || value.routing.kind !== "real" || value.routing.dataClass === "synthetic") continue;
       if (!value.finished && !value.metrics && value.phase !== "closed" && !value.delivery) continue;
       const expected2 = metrics(value);
       if (!Number.isFinite(Date.parse(expected2.endedAt)) || Date.parse(expected2.endedAt) > cutoff) return [];
@@ -1113,13 +1122,13 @@ function checkGates(gates) {
   if (!closedObject(gates, gateNames)) throw Error("validation gate report must contain exactly the canonical gates");
   let approved = true;
   for (const name of gateNames) {
-    const entry = gates[name];
-    const status = entry && Object.getOwnPropertyDescriptor(entry, "status")?.value;
+    const entry2 = gates[name];
+    const status = entry2 && Object.getOwnPropertyDescriptor(entry2, "status")?.value;
     const fields3 = status === "FAIL" ? ["status", "evidence", "origin"] : ["status", "evidence"];
-    if (!validStatuses.has(status) || !closedObject(entry, fields3)) throw Error(`invalid validation gate entry: ${name}`);
-    if (typeof entry.evidence !== "string" || !entry.evidence.trim()) throw Error(`validation evidence required: ${name}`);
-    if (status === "NA" && bareNa.test(entry.evidence.trim())) throw Error(`reason required for validation gate marked NA: ${name}`);
-    if (status === "FAIL" && (!entry.origin || !GATE_ORIGINS.has(entry.origin))) throw Error(`invalid validation failure origin: ${name}`);
+    if (!validStatuses.has(status) || !closedObject(entry2, fields3)) throw Error(`invalid validation gate entry: ${name}`);
+    if (typeof entry2.evidence !== "string" || !entry2.evidence.trim()) throw Error(`validation evidence required: ${name}`);
+    if (status === "NA" && bareNa.test(entry2.evidence.trim())) throw Error(`reason required for validation gate marked NA: ${name}`);
+    if (status === "FAIL" && (!entry2.origin || !GATE_ORIGINS.has(entry2.origin))) throw Error(`invalid validation failure origin: ${name}`);
     if (status === "FAIL" || status === "NA" && requiredPass.has(name)) approved = false;
   }
   return approved;
@@ -1330,7 +1339,7 @@ function classifyFailure(job, evidence3 = {}) {
   }
   const blocking = (f) => f?.priority === 0 || f?.priority === 1;
   const recorded = result.findings ?? [];
-  const extra = (findings ?? []).filter((f) => !recorded.some((entry) => same2(entry, f)));
+  const extra = (findings ?? []).filter((f) => !recorded.some((entry2) => same2(entry2, f)));
   if (extra.some((f) => !boundTo(job, f))) return conflict3();
   const blockers = [...recorded, ...extra].filter(blocking);
   if (phase === "VALIDATE" && blockers.some((f) => !boundTo(job, { ...binding, ...f }))) return conflict3();
@@ -1558,9 +1567,9 @@ var init_factory_worktree = __esm({
 // core/routing-attempt.mjs
 function routingAttempts(state, job, prefix = false) {
   const jobs = prefix ? state.jobs.slice(0, state.jobs.indexOf(job) + 1) : state.jobs;
-  const history2 = jobs.filter((entry) => entry.routingKey === job.routingKey);
+  const history2 = jobs.filter((entry2) => entry2.routingKey === job.routingKey);
   const base = baseAssignment(job.routingKey);
-  if (!base || !history2.includes(job) || history2.length > 3 || history2.some((entry, index) => entry.executionAttempt !== index + 1 || entry.assignmentId !== base + (index ? index + 1 : "") || entry.previousAssignmentId !== history2[index - 1]?.assignmentId || state.jobs.filter((other) => other.assignmentId === entry.assignmentId).length !== 1))
+  if (!base || !history2.includes(job) || history2.length > 3 || history2.some((entry2, index) => entry2.executionAttempt !== index + 1 || entry2.assignmentId !== base + (index ? index + 1 : "") || entry2.previousAssignmentId !== history2[index - 1]?.assignmentId || state.jobs.filter((other) => other.assignmentId === entry2.assignmentId).length !== 1))
     throw routingError("ROUTING_EXECUTION_ATTEMPT_INVALID");
   return history2;
 }
@@ -1600,20 +1609,23 @@ import { basename, dirname, join, relative, isAbsolute } from "node:path";
 import { homedir, hostname as hostname2 } from "node:os";
 import { randomUUID, createHash as createHash2 } from "node:crypto";
 import { execFileSync } from "node:child_process";
-function projectRoot(path12) {
-  const root = real(path12);
-  id2(stat(root));
-  if (!stat(join(root, ".git"))?.isFile()) return root;
+function gitFor(root) {
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
   for (const name of ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_COMMON_DIR"]) delete env[name];
-  const git2 = (...args) => execFileSync(
+  return (...args) => execFileSync(
     "git",
     ["-C", root, ...args],
     { cwd: root, env, encoding: "utf8", windowsHide: true, timeout: 3e3, stdio: ["ignore", "pipe", "ignore"] }
   );
+}
+function projectRoot(path12) {
+  const root = real(path12);
+  id2(stat(root));
+  if (!stat(join(root, ".git"))?.isFile()) return root;
+  const git2 = gitFor(root);
   try {
     const common = real(git2("rev-parse", "--path-format=absolute", "--git-common-dir").trim());
-    const list3 = git2("worktree", "list", "--porcelain", "-z").split("\0").filter((v) => v.startsWith("worktree ")).map((v) => v.slice(9));
+    const list3 = worktrees(git2);
     const primary = real(list3[0]);
     if (primary === root) return root;
     check(list3.some((p) => !relative(p, root)) && !relative(real(join(primary, ".git")), common));
@@ -1652,7 +1664,20 @@ function read(path12) {
   if (!bytes) return;
   try {
     const doc = parseRoutingJson(bytes);
-    check(doc.version === 1 && Number.isSafeInteger(doc.revision) && doc.revision >= 0 && typeof doc.root === "string" && isAbsolute(doc.root) && typeof doc.physical === "string" && typeof doc.binding === "string" && doc.patch && typeof doc.patch === "object" && !Array.isArray(doc.patch) && Array.isArray(doc.history) && Array.isArray(doc.receipts) && doc.history.length <= 20 && doc.receipts.length <= 32 && basename(path12, ".bak") === hash3(doc.root) + ".json");
+    check((doc.version === 1 || doc.version === 2 && keyPattern.test(doc.grantRevision) && Object.keys(doc).every((key) => [
+      "version",
+      "root",
+      "physical",
+      "binding",
+      "revision",
+      "patch",
+      "history",
+      "receipts",
+      "authorizationsDigest",
+      "withdrawal",
+      "grantRevision"
+    ].includes(key))) && Number.isSafeInteger(doc.revision) && doc.revision >= 0 && typeof doc.root === "string" && isAbsolute(doc.root) && typeof doc.physical === "string" && typeof doc.binding === "string" && doc.patch && typeof doc.patch === "object" && !Array.isArray(doc.patch) && Array.isArray(doc.history) && Array.isArray(doc.receipts) && doc.history.length <= 20 && doc.receipts.length <= 32 && basename(path12, ".bak") === hash3(doc.root) + ".json");
+    check(doc.version === 2 || ![doc, ...doc.history].some((row) => Object.hasOwn(row.patch, "localTargets")));
     return doc;
   } catch {
     throw Error("PROJECT_CONFIG_INVALID");
@@ -1665,6 +1690,15 @@ function keys(dir) {
     const key = n.slice(0, -5);
     check(keyPattern.test(key));
     return key;
+  });
+}
+function hasExtendedRuns(path12) {
+  const root = projectRoot(path12);
+  const folders = stat(join(root, ".git", "worktrees")) ? worktrees(gitFor(root)).map(real) : [root];
+  check(folders.includes(root), "PROJECT_IDENTITY_UNKNOWN");
+  return folders.some((folder) => {
+    check(projectRoot(folder) === root, "PROJECT_IDENTITY_UNKNOWN");
+    return listRunIds(folder).some((runId) => openRun(folder, runId).read().value.routing?.version === 4);
   });
 }
 function pendingMove(dir, key) {
@@ -1836,13 +1870,25 @@ function bytesFor(doc) {
   parseRoutingJson(bytes);
   return bytes;
 }
+function readProjectRecord(doc, kind) {
+  check(["grants", "archive"].includes(kind));
+  const dir = directory();
+  const bytes = dir && readPrivate(join(dir, hash3(doc.root) + "." + kind));
+  return bytes ? parseRoutingJson(bytes) : void 0;
+}
+function writeProjectRecord(doc, kind, value) {
+  check(["grants", "archive"].includes(kind));
+  const current = readProject(doc.root);
+  check(doc.binding === current.binding && doc.revision === current.revision, "CONFLICT");
+  publish(join(directory(true), hash3(doc.root) + "." + kind), bytesFor(value));
+}
 function writeProject(path12, doc) {
   const root = projectRoot(path12);
   check(root === doc.root && id2(stat(root)) === doc.physical, "PROJECT_BINDING_CHANGED");
   const dir = directory(true), key = hash3(root), file = join(dir, key + ".json");
   const previous = readProject(path12);
   check(doc.revision === previous.revision + 1 && doc.binding === previous.binding, "CONFLICT");
-  const bytes = bytesFor(previous.revision ? doc : { ...doc, binding: randomUUID() });
+  const bytes = bytesFor(previous.revision || readProjectRecord(previous, "grants")?.binding === doc.binding ? doc : { ...doc, binding: randomUUID() });
   if (previous.revision) publish(file + ".bak", bytesFor(previous));
   else publish(reference(dir, doc.physical), Buffer.from(key));
   publish(file, bytes);
@@ -1928,10 +1974,11 @@ function openingStamp(path12) {
   const linked = root !== path12 || !!stat(join(root, ".git", "worktrees"));
   return { linked, stamp: dir ? readPrivate(join(dir, hash3(root) + ".generation"))?.toString() ?? null : null };
 }
-var hash3, check, stat, real, keyPattern, id2, reference;
+var hash3, check, stat, real, keyPattern, id2, worktrees, reference;
 var init_project_store = __esm({
   "core/project-store.mjs"() {
     init_routing_schema();
+    init_store();
     hash3 = (text6) => createHash2("sha256").update(text6).digest("hex");
     check = (ok, code = "CONFIG_UNSAFE") => {
       if (!ok) throw Error(code);
@@ -1943,6 +1990,7 @@ var init_project_store = __esm({
       check(s?.isDirectory() && s.ino > 0n, "PROJECT_IDENTITY_UNKNOWN");
       return s.dev + "-" + s.ino;
     };
+    worktrees = (git2) => git2("worktree", "list", "--porcelain", "-z").split("\0").filter((v) => v.startsWith("worktree ")).map((v) => v.slice(9));
     reference = (dir, physical) => join(dir, hash3(physical) + ".ref");
   }
 });
@@ -1974,9 +2022,9 @@ function rootPath2(root) {
   return absolute;
 }
 function directory2(name) {
-  const entry = fs6.lstatSync(name, stats);
-  requireValid2(entry.isDirectory() && !entry.isSymbolicLink(), denied);
-  return entry;
+  const entry2 = fs6.lstatSync(name, stats);
+  requireValid2(entry2.isDirectory() && !entry2.isSymbolicLink(), denied);
+  return entry2;
 }
 function physicalRoot(absolute) {
   const before = directory2(absolute);
@@ -2005,7 +2053,7 @@ function checkFile(expected2, current) {
 }
 function confirm(root, file, before) {
   const current = snapshot(root, file);
-  requireValid2(current.project === before.project && before.parents.every((entry, i) => same4(entry, current.parents[i])), stale);
+  requireValid2(current.project === before.project && before.parents.every((entry2, i) => same4(entry2, current.parents[i])), stale);
   checkFile(before.stat, current.stat);
 }
 function capture(root, file, before) {
@@ -2061,11 +2109,11 @@ function readSourceFile(root, file, allowedPaths, maxBytes4 = maxSource) {
   offsets.set(source, [0]);
   return source;
 }
-function shape(value, keys3, optional3) {
-  requireValid2(value && typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value)) && keys3.every((key) => Object.hasOwn(value, key)));
+function shape(value, keys4, optional3) {
+  requireValid2(value && typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value)) && keys4.every((key) => Object.hasOwn(value, key)));
   for (const key of Reflect.ownKeys(value)) {
     const field = Object.getOwnPropertyDescriptor(value, key);
-    requireValid2((keys3.includes(key) || key === optional3) && field.enumerable && Object.hasOwn(field, "value"));
+    requireValid2((keys4.includes(key) || key === optional3) && field.enumerable && Object.hasOwn(field, "value"));
   }
 }
 function short(value) {
@@ -2253,19 +2301,19 @@ function directoryKey(root, relative2) {
   }
   return ids2.join("/");
 }
-function selection(root, scope2, project) {
-  const names = new Set(scope2.files);
+function selection(root, scope3, project) {
+  const names = new Set(scope3.files);
   const absolute = path6.resolve(root);
-  for (const dir of scope2.directories) {
+  for (const dir of scope3.directories) {
     check2(projectId(root) === project, stale2);
     const key = directoryKey(absolute, dir);
     const handle = fs7.opendirSync(path6.join(absolute, dir));
     try {
       check2(directoryKey(absolute, dir) === key, stale2);
-      for (let entry; entry = handle.readSync(); ) {
-        if (!/\.m?js$/.test(entry.name) || entry.isDirectory()) continue;
-        check2(entry.isFile() && portable(entry.name), denied2);
-        names.add(dir === "." ? entry.name : dir + "/" + entry.name);
+      for (let entry2; entry2 = handle.readSync(); ) {
+        if (!/\.m?js$/.test(entry2.name) || entry2.isDirectory()) continue;
+        check2(entry2.isFile() && portable(entry2.name), denied2);
+        names.add(dir === "." ? entry2.name : dir + "/" + entry2.name);
         check2(names.size <= maxItems, limit2);
       }
     } finally {
@@ -2275,10 +2323,10 @@ function selection(root, scope2, project) {
   }
   return [...names].sort();
 }
-function capture2(root, scope2, project) {
+function capture2(root, scope3, project) {
   const sources = /* @__PURE__ */ new Map();
   let remaining = 16 * maxBytes2;
-  for (const file of selection(root, scope2, project)) {
+  for (const file of selection(root, scope3, project)) {
     const source = readSourceFile(root, file, [file], remaining);
     check2(source.project === project, stale2);
     sources.set(file, source);
@@ -2294,11 +2342,11 @@ function canonical2(value) {
 function ordered(values) {
   return values.map((value) => [JSON.stringify(canonical2(value)), value]).sort(([a], [b]) => compare(a, b)).map(([, value]) => value);
 }
-function parseDeclaration(raw, keys3) {
+function parseDeclaration(raw, keys4) {
   const separators = raw.replace(/"(?:[^"\\]|\\.)*"/g, "").match(/:/g);
-  check2(separators?.length === keys3.length);
+  check2(separators?.length === keys4.length);
   const parsed = JSON.parse(raw);
-  fields2(parsed, keys3);
+  fields2(parsed, keys4);
   return parsed;
 }
 function declaration(raw, expected2) {
@@ -2313,9 +2361,9 @@ function pendingDeclarations(edited, sources, gap) {
         const location = { startLine, endLine, kind: ref.kind, subject: ref.subject };
         const current = makeReference(source, location);
         const raw = verifyReference(source, current);
-        const entry = parseDeclaration(raw, manual ? ["consumer", "provider"] : ["id", "provider", "consumers"]);
-        check2((manual || identifier2(entry.id)) && sources.has(entry.provider));
-        const consumers = manual ? [entry.consumer] : entry.consumers;
+        const entry2 = parseDeclaration(raw, manual ? ["consumer", "provider"] : ["id", "provider", "consumers"]);
+        check2((manual || identifier2(entry2.id)) && sources.has(entry2.provider));
+        const consumers = manual ? [entry2.consumer] : entry2.consumers;
         list2(consumers, (c) => portable(c) && (sources.has(c) || identifier2(c)));
         return { consumers, current };
       } catch (error) {
@@ -2837,7 +2885,7 @@ function suggest(r, sources, affected, append) {
   for (const c of r.changes) {
     check2(affected.has(c.component) && sources.has(c.component));
     for (const file of c.sources) {
-      const anchored = !sources.has(file) && r.coverage.some((entry) => entry.component === file && entry.slice === c.id && entry.ref && entry.question);
+      const anchored = !sources.has(file) && r.coverage.some((entry2) => entry2.component === file && entry2.slice === c.id && entry2.ref && entry2.question);
       check2(anchored || affected.has(file) && sources.has(file));
     }
     for (const file of c.tests) check2(testPaths.get(c.component)?.has(file));
@@ -2898,7 +2946,7 @@ function mapWithPendingDeclarations(root, request, edited, inspectTest) {
   try {
     const r = validate(request);
     const sources = capture2(root, r.scope, project);
-    for (const { path: path12, sha256: sha2563, identity: identity4 } of sources.values()) append("files", { path: path12, sha256: sha2563, identity: identity4 });
+    for (const { path: path12, sha256: sha2563, identity: identity5 } of sources.values()) append("files", { path: path12, sha256: sha2563, identity: identity5 });
     const roots = analyze(r, sources, (e) => append("edges", e), gap);
     pendingDeclarations(edited, sources, gap);
     if (inspectTest) {
@@ -3046,17 +3094,17 @@ function destinations(plan, request, map2, pairs) {
   const answers = new Map(pairs);
   const coverage = byComponent(request.coverage ?? []);
   check3(coverage.size === (request.coverage?.length ?? 0));
-  for (const [component, entry] of coverage) {
+  for (const [component, entry2] of coverage) {
     const known = (request.tests ?? []).filter((t) => t.component === component);
-    if (entry.slice) {
-      const slice = owners.get(entry.slice);
-      check3(slice && (slice.sources.includes(component) || known.some((t) => slice.tests.includes(t.path) && (!entry.test || entry.test === t.path))));
+    if (entry2.slice) {
+      const slice = owners.get(entry2.slice);
+      check3(slice && (slice.sources.includes(component) || known.some((t) => slice.tests.includes(t.path) && (!entry2.test || entry2.test === t.path))));
     }
-    if (entry.test) {
-      check3(known.some((t) => t.path === entry.test && (t.ref || tests.has(t.path))));
+    if (entry2.test) {
+      check3(known.some((t) => t.path === entry2.test && (t.ref || tests.has(t.path))));
     }
-    if (entry.ref || entry.question) {
-      check3(answers.has(entry.question) && entry.ref);
+    if (entry2.ref || entry2.question) {
+      check3(answers.has(entry2.question) && entry2.ref);
     }
   }
   for (const { component } of map2.impacts) check3(coverage.has(component));
@@ -3079,22 +3127,22 @@ function followOrigins(roots, origins, visit) {
   const reverse = /* @__PURE__ */ new Map();
   const visited = new Set(roots);
   const declarations = [];
-  for (const entry of origins) {
-    if (!reverse.has(entry.via)) reverse.set(entry.via, /* @__PURE__ */ new Map());
-    const group = reverse.get(entry.via);
-    if (!group.has(entry.component)) group.set(entry.component, entry);
-    if ((entry.relation === "contract" || entry.relation === "manual") && visited.has(entry.path))
-      declarations.push(entry);
+  for (const entry2 of origins) {
+    if (!reverse.has(entry2.via)) reverse.set(entry2.via, /* @__PURE__ */ new Map());
+    const group = reverse.get(entry2.via);
+    if (!group.has(entry2.component)) group.set(entry2.component, entry2);
+    if ((entry2.relation === "contract" || entry2.relation === "manual") && visited.has(entry2.path))
+      declarations.push(entry2);
   }
-  for (const entry of declarations) {
-    reverse.get(entry.via).delete(entry.component);
-    visit(entry);
-    visited.add(entry.component);
+  for (const entry2 of declarations) {
+    reverse.get(entry2.via).delete(entry2.component);
+    visit(entry2);
+    visited.add(entry2.component);
   }
   for (const provider of visited) {
-    for (const entry of reverse.get(provider)?.values() ?? []) {
-      visit(entry);
-      visited.add(entry.component);
+    for (const entry2 of reverse.get(provider)?.values() ?? []) {
+      visit(entry2);
+      visited.add(entry2.component);
     }
   }
 }
@@ -3115,7 +3163,7 @@ function receipt(plan, request, map2) {
   const seeded = byComponent(origins);
   const additional = edges.filter((e) => !seeded.has(e.consumer)).map((e) => origin(e.consumer, e.provider, e.relation, e.ref));
   const deltaOrigins = [];
-  followOrigins([...writablePaths(plan)].sort(), additional, (entry) => deltaOrigins.push(entry));
+  followOrigins([...writablePaths(plan)].sort(), additional, (entry2) => deltaOrigins.push(entry2));
   return {
     version: 1,
     project,
@@ -3178,9 +3226,9 @@ function prepareImpact(root, input) {
   }
   return result;
 }
-function projection(scope2, inventory) {
-  const paths = new Set(scope2.files);
-  const directories = new Set(scope2.directories);
+function projection(scope3, inventory) {
+  const paths = new Set(scope3.files);
+  const directories = new Set(scope3.directories);
   for (const path12 of Object.keys(inventory.files)) {
     if (!/\.m?js$/.test(path12)) continue;
     const split = path12.lastIndexOf("/");
@@ -3227,7 +3275,7 @@ var init_impact_coverage = __esm({
     text5 = (value) => typeof value === "string" && !!value.trim();
     positive3 = (n) => Number.isSafeInteger(n) && n > 0;
     unique = (list3) => Array.isArray(list3) && new Set(list3).size === list3.length;
-    byComponent = (entries) => new Map(entries.map((entry) => [entry.component, entry]));
+    byComponent = (entries) => new Map(entries.map((entry2) => [entry2.component, entry2]));
     size = (value) => Buffer.byteLength(JSON.stringify(value));
   }
 });
@@ -3361,7 +3409,7 @@ function policyFor(root, plan, registry, project, graph, initial, records, rule 
     config.prefer,
     defaults.prefer
   ].map(normalize2.selector);
-  const { preferences } = preferenceChain(policy.targets, selectors);
+  const { preferences: preferences2 } = preferenceChain(policy.targets, selectors);
   const { parallelism } = config;
   const { workspace } = parallelism;
   const ceiling = policy.effective.capacity;
@@ -3375,8 +3423,9 @@ function policyFor(root, plan, registry, project, graph, initial, records, rule 
     base: parallelism.default,
     ceiling
   });
+  const version3 = registry.patch?.localTargets?.length ? 4 : 3;
   const body = {
-    version: 3,
+    version: version3,
     rule,
     ...rule === 2 && { autonomy: config.autonomy ?? "manual" },
     root,
@@ -3394,7 +3443,7 @@ function policyFor(root, plan, registry, project, graph, initial, records, rule 
     limit: limit4,
     ceiling,
     fixed,
-    preferences,
+    preferences: preferences2,
     assignmentPreferences: profile2.preferences,
     optimization,
     ...registry.projectRevision && { projectRevision: registry.projectRevision }
@@ -3432,9 +3481,24 @@ function resolvePlan(root, plan, provided) {
   ensure(stat2.dev === after.dev && stat2.ino === after.ino, "ROUTING_IDENTITY_UNVERIFIED");
   return { ...initial, tests, sources, routing, root, runId: plan.runId, rootId: [String(stat2.dev), String(stat2.ino)] };
 }
-function preview(root, plan, registry) {
+function preview(root, plan, registry, forecast = false) {
   const { routing: r } = resolvePlan(root, plan, registry);
-  return previewResult(r);
+  const result = previewResult(r);
+  if (forecast) result.eligibility = r.eligibility.map((row) => ({ ...row, ...hypothesis(r, row) }));
+  return result;
+}
+function hypothesis(r, { assignment, targets }) {
+  const { selectors, origins } = chainFor(r, assignment);
+  const options2 = r.policy.targets.filter((t) => targets.includes(t.id));
+  const { candidates, preferences: preferences2 } = preferenceChain(options2, selectors, origins);
+  const { selected, reason } = rankCandidates(candidates, r.risk === "high" ? "quality" : assignments[assignment].rank);
+  const preferred = r.fixed[assignment] ?? (preferences2.some((p) => p.outcome === "applied") ? candidates[0].id : null);
+  return {
+    preferred,
+    selected,
+    reason: r.fixed[assignment] ? "FIXED" : preferred ? "PREFERENCE" : reason,
+    alternatives: targets.filter((id3) => id3 !== selected)
+  };
 }
 function previewResult(r) {
   const { mode, sampleCount, recommended, reason, initialCapacity } = r.optimization;
@@ -3463,11 +3527,8 @@ function projectExample(root, registry, { risk, route, slices, dataClass }, reco
   const r = policyFor(root, { routing: { dataClass } }, registry, registry.project, graph, initial, records, 2, { slices, structural });
   const { runId, firstWave, policyDigest, ...result } = previewResult(r);
   const eligibility = r.eligibility.map(({ assignment, targets }) => {
-    const { selectors, origins } = chainFor(r, assignment);
-    const options = r.policy.targets.filter((t) => targets.includes(t.id));
-    const { candidates, preferences } = preferenceChain(options, selectors, origins);
-    const preferred = r.fixed[assignment] ?? (preferences.some((p) => p.outcome === "applied") ? candidates[0].id : null);
-    return { assignment, targets, preferred };
+    const choice = hypothesis(r, { assignment, targets });
+    return { assignment, targets, ...structural ? { preferred: choice.preferred } : choice };
   });
   if (structural) {
     const { ceiling, initialCapacity, optimization } = result;
@@ -3521,12 +3582,54 @@ var init_factory_plan = __esm({
   }
 });
 
+// core/project-grants.mjs
+import { isDeepStrictEqual as isDeepStrictEqual5 } from "node:util";
+function grantState(doc) {
+  if (!doc.root) return { rows: [], revision: null };
+  const file = readProjectRecord(doc, "grants");
+  if (!file || file.binding !== doc.binding || file.root !== doc.root || file.physical !== doc.physical)
+    return { rows: [], revision: null };
+  try {
+    fields(file, {
+      version: (n) => n === 1,
+      binding: Boolean,
+      root: Boolean,
+      physical: Boolean,
+      generation: id,
+      grants: list(entry, true, (g) => JSON.stringify([g.accountId, g.target.id]))
+    });
+    const now = Date.now();
+    const rows = file.grants.map((g) => ({ ...g, active: !g.revokedAt && Date.parse(g.expiresAt) > now }));
+    return { rows, revision: digest2([file.root, file.physical, file.binding, file.generation, rows]) };
+  } catch {
+    throw Error("PROJECT_GRANT_INVALID");
+  }
+}
+function authorized(grants, target2, actor) {
+  return grants.rows.some(({ active: active2, accountId, target: bound2 }) => active2 && (actor === void 0 || actor === archivedPolicy || actor === "paseo:" + accountId) && bound2.id === target2.id && identity4(bound2) === identity4(target2) && bound2.qualityClass === target2.qualityClass && target2.allowedData.every((item) => bound2.allowedData.includes(item)) && (!target2.cost || isDeepStrictEqual5(target2.cost, bound2.cost)));
+}
+var identity4, account, instant, entry, archivedPolicy;
+var init_project_grants = __esm({
+  "core/project-grants.mjs"() {
+    init_factory_config();
+    init_project_store();
+    init_routing_schema();
+    identity4 = (t) => JSON.stringify(Object.keys(identityFields).map((key) => t[key]));
+    account = (s) => typeof s === "string" && s.length > 0 && s.length <= 512 && !/[\u0000-\u001f\u007f]/u.test(s);
+    instant = (s) => typeof s === "string" && Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s;
+    entry = (v) => fields(v, { accountId: account, expiresAt: instant, target: extendedTarget }, { revokedAt: instant });
+    archivedPolicy = /* @__PURE__ */ Symbol("archivedPolicy");
+  }
+});
+
 // core/project-config.mjs
 import fs9 from "node:fs";
 import path7 from "node:path";
+import { isDeepStrictEqual as isDeepStrictEqual6 } from "node:util";
 function validatePatch(patch) {
   fields(patch, {}, {
-    prefer: optional(selector),
+    localTargets: list(extendedTarget, false, (t) => t.id),
+    prefer: optional(patch.localTargets ? extendedSelector : selector),
     restrictions,
     aliases: (map2) => object(map2) && Object.entries(map2).every(([name, target2]) => id(name) && id(target2)),
     profiles: (v) => fields(v, {}, keys2(risks, (p) => fields(p, {}, profileFields))),
@@ -3612,11 +3715,31 @@ function resolveProfile(risk, registry, patch, normalize2, context3) {
   return result;
 }
 function revisionFor(doc, sourceDigest) {
-  return digest2([doc.version ?? 1, doc.binding, doc.revision, doc.patch ?? null, doc.authorizationsDigest ?? null, sourceDigest]);
+  return digest2([
+    doc.version ?? 1,
+    doc.binding,
+    doc.revision,
+    doc.patch ?? null,
+    doc.authorizationsDigest ?? null,
+    sourceDigest,
+    ...doc.version === 2 ? [doc.grantRevision] : []
+  ]);
 }
-function compose(root, registry, patch, saved) {
+function compose(root, registry, patch, saved, doc, actor) {
   validatePatch(patch);
   const { config: base, defaults } = registry;
+  const grants = grantState(doc);
+  const { localTargets = [], prefer, aliases, restrictions: local, profiles: overrides, ...operational } = patch;
+  const added = localTargets.filter((t) => !doc.patch?.localTargets?.some((previous) => isDeepStrictEqual6(t, previous)));
+  ensure(added.length <= 50, "PROJECT_GRANT_LIMIT");
+  const suspended = /* @__PURE__ */ new Set();
+  for (const target2 of localTargets) {
+    const author = added.includes(target2) ? actor : void 0;
+    if (!authorized(grants, target2, author)) {
+      ensure(saved, "PROJECT_GRANT_REQUIRED");
+      suspended.add(target2.id);
+    }
+  }
   const project = loadProject(root);
   const { projects, ...personal } = base;
   const canonical3 = fs9.realpathSync.native(root);
@@ -3625,24 +3748,35 @@ function compose(root, registry, patch, saved) {
     targets: base.targets,
     aliases: base.aliases ?? {},
     restrictions: base.restrictions,
+    ...localTargets.length && { localTargets },
     profiles: risks.map((risk) => [registry.profiles[risk].restrictions, registry.profiles[risk].fixed]),
     floors: defaults.floors,
     root: project?.hash ?? null
   });
-  const sourceDigest = digest2({ personal, legacyPrefer, defaults, root: project?.hash ?? null });
+  const sourceDigest = digest2({
+    personal,
+    legacyPrefer,
+    defaults,
+    root: project?.hash ?? null,
+    ...grants.revision && { grants: grants.revision }
+  });
   const context3 = { warnings: [], expansions: [], strict: !saved, suspend: !!saved && saved.authorizationsDigest !== authorizationsDigest };
-  const { prefer, aliases, restrictions: local, profiles: overrides, ...operational } = patch;
   const config = overlay({ ...personal, parallelism: { ...base.parallelism } }, operational);
+  config.targets = [...base.targets, ...localTargets];
   for (const alias of Object.keys(aliases ?? {}))
-    ensure(!Object.hasOwn(base.aliases ?? {}, alias) && !base.targets.some((t) => t.id === alias), "ROUTING_REFERENCE_INVALID");
+    ensure(!Object.hasOwn(base.aliases ?? {}, alias) && !config.targets.some((t) => t.id === alias) && !grants.rows.some((g) => g.target.id === alias), "ROUTING_REFERENCE_INVALID");
   if (Object.keys(aliases ?? {}).length) config.aliases = { ...base.aliases, ...aliases };
   const normalize2 = normalizer(config);
   config.restrictions = intersect(normalize2.restrictions(base.restrictions), normalize2.restrictions(local), context3.strict);
   const rootRules = normalize2.restrictions(project?.restrictions);
   if (context3.strict && rootRules) intersect(rootRules, normalize2.restrictions(local), true);
   const limits = intersect(config.restrictions, rootRules);
-  if (context3.strict && (local?.allowedTargets || risks.some((r) => overrides?.[r]?.restrictions?.allowedTargets))) {
+  if (context3.strict && (added.length || local?.allowedTargets || risks.some((r) => overrides?.[r]?.restrictions?.allowedTargets))) {
     const granted = materialize(config.targets, { demand: {}, personalGlobal: { restrictions: limits } }).effective.allowedTargets;
+    ensure(
+      added.every((t) => granted.includes(t.id) && t.allowedData.every((d) => !limits.allowedData || limits.allowedData.includes(d))),
+      "PROJECT_RESTRICTION_DENIED"
+    );
     for (const rule of [local, ...risks.map((r) => overrides?.[r]?.restrictions)]) {
       if (!rule?.allowedTargets) continue;
       const ids2 = normalize2.restrictions({ allowedTargets: rule.allowedTargets }).allowedTargets;
@@ -3682,7 +3816,39 @@ function compose(root, registry, patch, saved) {
     }
     config.profiles[risk] = resolveProfile(risk, registry, change2, normalize2, context3);
   }
-  const profiles = validateConfig(config);
+  const profiles = validateConfig(config, localTargets.length > 0);
+  if (suspended.size) {
+    let restrict = function(rule) {
+      if (rule.allowedTargets) rule.allowedTargets = rule.allowedTargets.filter(usable);
+      if (rule.allowedData) rule.allowedData = rule.allowedData.filter((d) => config.targets.some((t) => t.allowedData.includes(d)));
+      if (rule.allowedProviders) rule.allowedProviders = rule.allowedProviders.filter((p) => config.targets.some((t) => t.provider === p));
+    };
+    context3.warnings.push("PROJECT_GRANT_REQUIRED");
+    config.targets = config.targets.filter((t) => !suspended.has(t.id));
+    const usable = (target2) => !suspended.has(normalize2.selector({ target: target2 }).target);
+    if (config.aliases) config.aliases = Object.fromEntries(Object.entries(config.aliases).filter(([target2]) => usable(target2)));
+    if (config.projects) {
+      try {
+        normalizer(config).selector(selected);
+      } catch {
+        delete config.projects;
+      }
+    }
+    restrict(config.restrictions);
+    for (const risk of risks) {
+      const profile2 = config.profiles[risk];
+      restrict(profiles[risk].restrictions);
+      profile2.restrictions = profiles[risk].restrictions;
+      if (profile2.preferByAssignment) {
+        profile2.preferByAssignment = Object.fromEntries(Object.entries(profile2.preferByAssignment).filter(([, name]) => usable(name)));
+        profiles[risk].preferences = Object.fromEntries(Object.entries(profiles[risk].preferences).filter(([, name]) => usable(name)));
+      }
+      if (profile2.strategy === "fixed") {
+        delete profile2.defaultTarget;
+        profile2.fixedByAssignment = Object.fromEntries(Object.entries(profiles[risk].fixed).filter(([, name]) => usable(name)));
+      }
+    }
+  }
   const projectRevision = saved?.revision ? revisionFor(saved, sourceDigest) : null;
   return {
     config,
@@ -3694,16 +3860,18 @@ function compose(root, registry, patch, saved) {
     requestedDefault,
     projectRevision,
     sourceDigest,
+    grantRevision: grants.revision,
     authorizationsDigest,
     patch,
     expansions: context3.expansions,
     warnings: context3.warnings
   };
 }
-function resolveProjectConfig(root, registry, patch, document) {
-  const saved = patch === void 0 ? document ?? readProject(root) : null;
+function resolveProjectConfig(root, registry, patch, document, actor = "cli") {
+  const doc = document ?? readProject(root);
+  const saved = patch === void 0 ? doc : null;
   try {
-    return compose(root, registry, patch ?? saved?.patch, saved);
+    return compose(root, registry, patch ?? saved?.patch, saved, doc, actor);
   } catch (error) {
     if (/^(CONFIG|PROJECT|ROUTING)_[A-Z_]+$/.test(error.message)) throw error;
     throw Error("CONFIG_INVALID");
@@ -3720,9 +3888,9 @@ function legacyField(patch) {
   }
 }
 function impactOf(state, version3, registry) {
-  const route = state.routing?.version === 3 ? "v3" : state.routing ? "v1/v2" : "options";
+  const route = state.routing?.version === 4 ? "v4" : state.routing?.version === 3 ? "v3" : state.routing ? "v1/v2" : "options";
   const result = { runId: state.runId, version: version3, route, veto: false };
-  if (route !== "v3") {
+  if (route !== "v3" && route !== "v4") {
     const field = legacyField(registry.patch);
     return field ? { ...result, veto: true, reason: field } : { ...result, ignored: Object.keys(registry.patch) };
   }
@@ -3753,7 +3921,7 @@ function activeImpacts(root, registry, plans) {
       }
       const { value: state, version: version3 } = snapshot2;
       ensure(state?.runId === runId && state.root === root, "RECOVERY_REQUIRED");
-      if (state.routing?.version === 3 && state.routing.plan) plans.set(runId, state.routing.plan);
+      if ([3, 4].includes(state.routing?.version) && state.routing.plan) plans.set(runId, state.routing.plan);
       if (state.kind === "legacy-handoff" || state.delivery || state.finished) return [];
       return [impactOf(state, version3, registry)];
     });
@@ -3778,7 +3946,7 @@ function simulation(root, registry, input, records) {
   try {
     if (Object.hasOwn(input, "plan")) {
       fields(input, { plan: object });
-      return preview(root, input.plan, registry);
+      return preview(root, input.plan, registry, true);
     }
     fields(input, {}, {
       slices: (n) => positive4(n) && n <= 512,
@@ -3798,9 +3966,9 @@ function simulation(root, registry, input, records) {
 function projectSourceDigest(root) {
   return resolveProjectConfig(root, loadConfig(root)).sourceDigest;
 }
-function buildProjectView(root, patch, input = {}, document) {
+function buildProjectView(root, patch, input = {}, document, actor) {
   root = fs9.realpathSync.native(root);
-  const registry = resolveProjectConfig(root, loadConfig(root), patch, document);
+  const registry = resolveProjectConfig(root, loadConfig(root), patch, document, actor);
   const { personal, legacyPrefer, project, requestedDefault, expansions, warnings, sourceDigest, authorizationsDigest } = registry;
   const { projects, ...effective } = registry.config;
   effective.projectPrefer = projects?.[fs9.realpathSync.native(root)]?.prefer ?? null;
@@ -3840,6 +4008,7 @@ function buildProjectView(root, patch, input = {}, document) {
     impacts,
     warnings: [...new Set(warnings)],
     sourceDigest,
+    ...registry.grantRevision && { grantRevision: registry.grantRevision },
     authorizationsDigest,
     expansions,
     worktree
@@ -3855,6 +4024,7 @@ var init_project_config = __esm({
     init_factory_worktree();
     init_routing_config();
     init_routing_schema();
+    init_project_grants();
     init_routing_policy();
     init_store();
     init_factory_wave();
@@ -3897,7 +4067,7 @@ function reviewRoundConfig(plan) {
   };
 }
 function context(state) {
-  const blocked2 = state.progress.find((entry) => entry.taskId === "slice" && entry.blocked);
+  const blocked2 = state.progress.find((entry2) => entry2.taskId === "slice" && entry2.blocked);
   if (blocked2) throw Error("BLOCKED: " + (blocked2.reason || "task retry limit"));
   const { goal, criteria, delivery, route, status, decisions: decisions2 } = state.alignment;
   if (status !== "READY") throw Error("Requires an aligned demand");
@@ -4199,11 +4369,11 @@ function projection2(snapshot2) {
   const stages2 = Object.fromEntries(routingStageKeys.map((key) => [key, projectedJobStatus(value, latestStageJob(value, key))]));
   return { version: 1, revision: version3, stages: stages2, promotion: value.delivery ? "recorded" : "pending" };
 }
-function confirmProgressDirectory(path12, identity4) {
-  if (typeof path12 !== "string" || !isAbsolute2(path12) || process.platform === "win32" && !/^[a-z]:\\/i.test(path12) || !Array.isArray(identity4) || identity4.length !== 2 || realpathSync(path12) !== path12)
+function confirmProgressDirectory(path12, identity5) {
+  if (typeof path12 !== "string" || !isAbsolute2(path12) || process.platform === "win32" && !/^[a-z]:\\/i.test(path12) || !Array.isArray(identity5) || identity5.length !== 2 || realpathSync(path12) !== path12)
     throw Error(unavailable2);
   const stat2 = lstatSync(path12, { bigint: true });
-  if (!stat2.isDirectory() || !stat2.ino || String(stat2.dev) !== identity4[0] || String(stat2.ino) !== identity4[1])
+  if (!stat2.isDirectory() || !stat2.ino || String(stat2.dev) !== identity5[0] || String(stat2.ino) !== identity5[1])
     throw Error(unavailable2);
 }
 function progressPublisher(progress) {
@@ -4261,13 +4431,13 @@ var init_progress_projection = __esm({
 import fs10 from "node:fs";
 import path8 from "node:path";
 import { hash as hash5 } from "node:crypto";
-import { isDeepStrictEqual as isDeepStrictEqual5 } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual7 } from "node:util";
 function isSlice(state) {
-  if (state.routing?.version === 3) return true;
+  if ([3, 4].includes(state.routing?.version)) return true;
   const { root, baseline, alignment, tests, sources, documents = [], tasks } = state;
   if (typeof root !== "string" || !baseline?.files || !alignment || !Array.isArray(tests) || !tests.length || !Array.isArray(sources) || !sources.length || !Array.isArray(documents) || !Array.isArray(tasks)) return false;
-  const scope2 = [...tests, ...sources, ...documents];
-  return tasks.some((task) => task?.taskId === "slice" && task.cwd === root && Array.isArray(task.writes) && task.writes.length === scope2.length && scope2.every((file, index) => task.writes[index] === file));
+  const scope3 = [...tests, ...sources, ...documents];
+  return tasks.some((task) => task?.taskId === "slice" && task.cwd === root && Array.isArray(task.writes) && task.writes.length === scope3.length && scope3.every((file, index) => task.writes[index] === file));
 }
 function inspectDirectory(directory3) {
   const stat2 = fs10.lstatSync(directory3, { bigint: true });
@@ -4278,7 +4448,7 @@ function inspectDirectory(directory3) {
 }
 function findEntry(parent, name, relative2) {
   const absolute = path8.join(parent, name);
-  const aliases = fs10.readdirSync(parent).filter((entry) => entry.toLowerCase() === name.toLowerCase());
+  const aliases = fs10.readdirSync(parent).filter((entry2) => entry2.toLowerCase() === name.toLowerCase());
   if (!aliases.length && !fs10.lstatSync(absolute, { throwIfNoEntry: false })) return;
   if (aliases.length !== 1 || aliases[0] !== name) throw Error(`noncanonical path: ${relative2}`);
   return absolute;
@@ -4309,23 +4479,23 @@ function findParent(root, parts, create) {
 }
 function operationalDirectory(root, parts, expectedRoot) {
   let directory3 = root;
-  let identity4;
+  let identity5;
   const stat2 = fs10.lstatSync(root, { bigint: true });
   if (!stat2.isDirectory() || expectedRoot && !sameDirectory(stat2, expectedRoot)) throw Error("invalid operational root");
   const entries = [[root, stat2]];
   for (const part of parts) {
-    const entry = findEntry(directory3, part, part);
-    if (!entry) {
+    const entry2 = findEntry(directory3, part, part);
+    if (!entry2) {
       inspectDirectory(directory3);
       return;
     }
-    identity4 = fs10.lstatSync(entry, { bigint: true });
-    if (!identity4.isDirectory() || identity4.isSymbolicLink()) throw Error("invalid operational directory");
-    entries.push([entry, identity4]);
-    directory3 = entry;
+    identity5 = fs10.lstatSync(entry2, { bigint: true });
+    if (!identity5.isDirectory() || identity5.isSymbolicLink()) throw Error("invalid operational directory");
+    entries.push([entry2, identity5]);
+    directory3 = entry2;
   }
   if (path8.relative(directory3, fs10.realpathSync(directory3))) throw Error("noncanonical operational directory");
-  return { directory: directory3, identity: identity4, entries };
+  return { directory: directory3, identity: identity5, entries };
 }
 function samePath(before, after) {
   return after && before.entries.length === after.entries.length && before.entries.every(([name, stat2], i) => name === after.entries[i][0] && sameDirectory(stat2, after.entries[i][1]));
@@ -4384,11 +4554,11 @@ function encodeCheckpoint(runId, version3, value) {
 }
 function latestVersion(directory3) {
   const versions = [];
-  for (const entry of fs10.readdirSync(directory3, { withFileTypes: true })) {
-    if (entry.isDirectory() && /^\.pending-[a-zA-Z0-9]{6}$/.test(entry.name)) continue;
-    const version3 = Number(entry.name);
-    if (!entry.isDirectory() || !Number.isSafeInteger(version3) || version3 < 1 || String(version3) !== entry.name) {
-      throw Error(`invalid checkpoint entry: ${entry.name}`);
+  for (const entry2 of fs10.readdirSync(directory3, { withFileTypes: true })) {
+    if (entry2.isDirectory() && /^\.pending-[a-zA-Z0-9]{6}$/.test(entry2.name)) continue;
+    const version3 = Number(entry2.name);
+    if (!entry2.isDirectory() || !Number.isSafeInteger(version3) || version3 < 1 || String(version3) !== entry2.name) {
+      throw Error(`invalid checkpoint entry: ${entry2.name}`);
     }
     versions.push(version3);
   }
@@ -4414,7 +4584,7 @@ function decodeCheckpoint(bytes, runId, version3, root, validated) {
       throw Error("checkpoint metadata or checksum mismatch");
     }
     if (routed) validateRoutingCheckpoint(value, root, runId);
-    if (value?.routing?.version === 3) {
+    if ([3, 4].includes(value?.routing?.version)) {
       const { integrity, ...contents } = value;
       if (contents.generation !== version3 || integrity !== sha256(JSON.stringify(contents))) throw Error();
     }
@@ -4449,20 +4619,20 @@ function journalEvidence(parent, current) {
     for (const j of added) next.set(j.assignmentId, current.journal.length);
     return { valid: true, confirmed: current, positions: next };
   } catch {
-    const changed = before && !isDeepStrictEqual5(before.jobs, current.jobs) && (current.routing.parallelism.workspace === "shared" || current.jobs.some((j, i) => j.state !== before.jobs[i]?.state || !isDeepStrictEqual5(j.startSettled, before.jobs[i]?.startSettled) || !isDeepStrictEqual5(j.absenceProof, before.jobs[i]?.absenceProof) || !isDeepStrictEqual5(j.diagnostic, before.jobs[i]?.diagnostic)));
+    const changed = before && !isDeepStrictEqual7(before.jobs, current.jobs) && (current.routing.parallelism.workspace === "shared" || current.jobs.some((j, i) => j.state !== before.jobs[i]?.state || !isDeepStrictEqual7(j.startSettled, before.jobs[i]?.startSettled) || !isDeepStrictEqual7(j.absenceProof, before.jobs[i]?.absenceProof) || !isDeepStrictEqual7(j.diagnostic, before.jobs[i]?.diagnostic)));
     return { valid: false, confirmed: changed ? void 0 : before, positions };
   }
   function ensureReinstated() {
-    if (!before || !isDeepStrictEqual5(facts(before), facts(current))) throw Error();
+    if (!before || !isDeepStrictEqual7(facts(before), facts(current))) throw Error();
   }
 }
 function checkTransition(prior, current, parent) {
-  if (current.routing.version !== 3 || current.previous !== (prior?.integrity ?? null))
+  if (![3, 4].includes(current.routing.version) || current.previous !== (prior?.integrity ?? null))
     throw routingError("ROUTING_CHECKPOINT_INVALID");
   if (!prior) return journalEvidence(void 0, current);
   if (prior.routing.digest !== current.routing.digest || prior.baseline.digest !== current.baseline.digest || prior.jobs.length > current.jobs.length || prior.jobs.some((j, i) => {
     const next = current.jobs[i];
-    return j.assignmentId !== next.assignmentId || j.correlation !== next.correlation || j.revision !== next.revision || j.executionId && next.executionId !== j.executionId || j.responseDigest && (next.responseDigest !== j.responseDigest || next.observedState !== j.observedState || j.output && next.output !== j.output || !isDeepStrictEqual5(j.delta, next.delta)) || j.conflictDigest && next.conflictDigest !== j.conflictDigest || j.resultDigest && next.resultDigest !== j.resultDigest || j.proofDigest && next.proofDigest !== j.proofDigest || j.acceptanceDigest && next.acceptanceDigest !== j.acceptanceDigest || j.refuted && !isDeepStrictEqual5(j.refuted, next.refuted);
+    return j.assignmentId !== next.assignmentId || j.correlation !== next.correlation || j.revision !== next.revision || j.executionId && next.executionId !== j.executionId || j.responseDigest && (next.responseDigest !== j.responseDigest || next.observedState !== j.observedState || j.output && next.output !== j.output || !isDeepStrictEqual7(j.delta, next.delta)) || j.conflictDigest && next.conflictDigest !== j.conflictDigest || j.resultDigest && next.resultDigest !== j.resultDigest || j.proofDigest && next.proofDigest !== j.proofDigest || j.acceptanceDigest && next.acceptanceDigest !== j.acceptanceDigest || j.refuted && !isDeepStrictEqual7(j.refuted, next.refuted);
   })) throw routingError("ROUTING_CHECKPOINT_INVALID");
   return journalEvidence(parent, current);
 }
@@ -4526,14 +4696,14 @@ function verifyChain(location, root, runId, snapshot2, bytes, openedIdentity, mo
   const chain = history2.signatures;
   const scratch = monitor ? void 0 : {};
   if (chain.length > version3) throw Error();
-  function matches2(n, identity5, bytes2) {
+  function matches2(n, identity6, bytes2) {
     const cached = chain[n - 1];
     if (!cached) return false;
-    if (cached.identity !== identity5 || !(cached.bytes ? cached.bytes.equals(bytes2) : cached.hash === sha256(bytes2)))
+    if (cached.identity !== identity6 || !(cached.bytes ? cached.bytes.equals(bytes2) : cached.hash === sha256(bytes2)))
       throw Error();
     return true;
   }
-  function append(current, identity5, bytes2) {
+  function append(current, identity6, bytes2) {
     const proof = checkTransition(history2.tip, current, history2.proof);
     if (current.routing.rule === 2) {
       const added = verifyFactStep(history2.tip, current, history2.seen);
@@ -4543,31 +4713,31 @@ function verifyChain(location, root, runId, snapshot2, bytes, openedIdentity, mo
     history2.proof = proof;
     history2.tip = current;
     if (bytes2.length <= history2.remaining) {
-      chain.push({ identity: identity5, bytes: Buffer.from(bytes2) });
+      chain.push({ identity: identity6, bytes: Buffer.from(bytes2) });
       history2.remaining -= bytes2.length;
-    } else chain.push({ identity: identity5, hash: sha256(bytes2) });
+    } else chain.push({ identity: identity6, hash: sha256(bytes2) });
   }
   for (let n = 1; n < version3; n++) {
-    const entry = monitor && n === 1 ? monitor.opening : generationFile(location.directory, n, scratch);
-    if (!matches2(n, entry.identity, entry.bytes)) {
-      const current = decodeCheckpoint(entry.bytes, runId, n, recordedRoot).value;
-      append(current, entry.identity, entry.bytes);
+    const entry2 = monitor && n === 1 ? monitor.opening : generationFile(location.directory, n, scratch);
+    if (!matches2(n, entry2.identity, entry2.bytes)) {
+      const current = decodeCheckpoint(entry2.bytes, runId, n, recordedRoot).value;
+      append(current, entry2.identity, entry2.bytes);
       if (monitor?.yieldAfter?.()) throw monitorError("YIELD");
     }
     if (monitor?.frames) {
       const signature = chain[n - 1];
       let frame = signature.frame?.deref();
       if (!frame) {
-        frame = freezeFrame({ version: n, value: JSON.parse(decoder3.decode(entry.bytes)).value });
+        frame = freezeFrame({ version: n, value: JSON.parse(decoder3.decode(entry2.bytes)).value });
         signature.frame = new WeakRef(frame);
       }
       monitor.frames.push(frame);
     }
   }
   const folder = path8.join(location.directory, String(version3));
-  const identity4 = fileId(fs10.lstatSync(folder, { bigint: true })) + "/" + fileId(fs10.lstatSync(path8.join(folder, checkpointName), { bigint: true }));
-  if (openedIdentity && identity4 !== openedIdentity) throw Error();
-  if (!matches2(version3, identity4, bytes)) append(JSON.parse(decoder3.decode(bytes)).value, identity4, bytes);
+  const identity5 = fileId(fs10.lstatSync(folder, { bigint: true })) + "/" + fileId(fs10.lstatSync(path8.join(folder, checkpointName), { bigint: true }));
+  if (openedIdentity && identity5 !== openedIdentity) throw Error();
+  if (!matches2(version3, identity5, bytes)) append(JSON.parse(decoder3.decode(bytes)).value, identity5, bytes);
   const after = operationalDirectory(root, [".factory", "runs", runId, "checkpoints"]);
   if (!samePath(location, after)) throw Error();
   evidence2.set(value, history2.proof);
@@ -4593,10 +4763,10 @@ function monitorRoot(root) {
 }
 function listRunIds(root) {
   try {
-    const identity4 = monitorRoot(root);
-    if (!identity4) return [];
+    const identity5 = monitorRoot(root);
+    if (!identity5) return [];
     const parts = [".factory", "runs"];
-    const parent = operationalDirectory(root, parts, identity4);
+    const parent = operationalDirectory(root, parts, identity5);
     if (!parent) return [];
     const ids2 = [];
     for (const name of fs10.readdirSync(parent.directory)) {
@@ -4604,13 +4774,13 @@ function listRunIds(root) {
       try {
         const child = operationalDirectory(parent.directory, [name, "checkpoints"], parent.identity);
         if (!child) continue;
-        const published = fs10.readdirSync(child.directory).some((entry) => /^[1-9]\d*$/.test(entry));
+        const published = fs10.readdirSync(child.directory).some((entry2) => /^[1-9]\d*$/.test(entry2));
         if (published && samePath(child, operationalDirectory(parent.directory, [name, "checkpoints"], parent.identity)))
           ids2.push(name);
       } catch {
       }
     }
-    if (!samePath(parent, operationalDirectory(root, parts, identity4))) throw monitorError("UNSTABLE");
+    if (!samePath(parent, operationalDirectory(root, parts, identity5))) throw monitorError("UNSTABLE");
     return ids2.sort();
   } catch (error) {
     throw readError(error);
@@ -4618,18 +4788,18 @@ function listRunIds(root) {
 }
 function publication(root, runId, expectedRoot) {
   if (!isPortableRunId(runId)) throw monitorError("INVALID");
-  const identity4 = monitorRoot(root);
-  if (expectedRoot && (!identity4 || !sameDirectory(expectedRoot, identity4))) throw monitorError("INVALID");
-  if (!identity4) return null;
+  const identity5 = monitorRoot(root);
+  if (expectedRoot && (!identity5 || !sameDirectory(expectedRoot, identity5))) throw monitorError("INVALID");
+  if (!identity5) return null;
   const parts = [".factory", "runs", runId, "checkpoints"];
-  const location = operationalDirectory(root, parts, identity4);
+  const location = operationalDirectory(root, parts, identity5);
   if (!location) return null;
   const { directory: directory3, entries } = location;
   const generation = latestVersion(directory3);
   if (!generation) return null;
   const opening = generationFile(directory3, 1);
   const tip = generation === 1 ? opening : generationFile(directory3, generation);
-  const after = operationalDirectory(root, parts, identity4);
+  const after = operationalDirectory(root, parts, identity5);
   if (!samePath(location, after) || latestVersion(directory3) !== generation) throw monitorError("UNSTABLE");
   const physical = entries.map(([, stat2]) => fileId(stat2));
   const edition = sha256(JSON.stringify([physical, opening.identity, sha256(opening.bytes)]));
@@ -4648,22 +4818,22 @@ function readMovedDelivery(root, runId) {
     throw Error("RECOVERY_REQUIRED");
   const snapshot2 = decodeCheckpoint(tip.bytes, runId, stamp.generation, recordedRoot);
   const state = snapshot2.value;
-  if (state.routing?.version !== 3 || state.routing.rule !== 2 || !state.delivery || !state.finished || state.phase !== "closed" || state.pending.length) throw Error("RECOVERY_REQUIRED");
+  if (![3, 4].includes(state.routing?.version) || state.routing.rule !== 2 || !state.delivery || !state.finished || state.phase !== "closed" || state.pending.length) throw Error("RECOVERY_REQUIRED");
   confirmProgressDirectory(root, state.rootId);
   const history2 = verifyChain(location, root, runId, snapshot2, tip.bytes, tip.identity, void 0, recordedRoot);
-  if (!history2.proof.valid || !isDeepStrictEqual5(history2.tip, state) || !isDeepStrictEqual5(publication(root, runId)?.stamp, stamp)) throw Error("RECOVERY_REQUIRED");
+  if (!history2.proof.valid || !isDeepStrictEqual7(history2.tip, state) || !isDeepStrictEqual7(publication(root, runId)?.stamp, stamp)) throw Error("RECOVERY_REQUIRED");
   return snapshot2;
 }
-function openRun(root, runId, options = void 0) {
+function openRun(root, runId, options2 = void 0) {
   if (!isPortableRunId(runId)) {
     throw Error("invalid run ID");
   }
   if (typeof root !== "string" || !root.trim()) throw Error("project root required");
   const projectRoot2 = path8.resolve(root);
   const rootIdentity = inspectDirectory(projectRoot2);
-  let publish2;
+  let publish3;
   try {
-    publish2 = progressPublisher(options?.progress);
+    publish3 = progressPublisher(options2?.progress);
   } catch {
   }
   function checkpointDirectory(create = false) {
@@ -4704,7 +4874,7 @@ function openRun(root, runId, options = void 0) {
         throw Object.assign(routingError("ROUTING_CHECKPOINT_INVALID"), { cause: error });
       }
       const snapshot2 = decodeCheckpoint(bytes, runId, version3, projectRoot2, published ?? verified);
-      if (snapshot2.value?.routing?.version === 3) {
+      if ([3, 4].includes(snapshot2.value?.routing?.version)) {
         try {
           history2 = verifyChain(location, projectRoot2, runId, snapshot2, bytes, openedIdentity);
         } catch {
@@ -4718,7 +4888,7 @@ function openRun(root, runId, options = void 0) {
   }
   function transitions(snapshot2) {
     const tip = read2();
-    if (tip.value?.routing?.rule !== 2 || !history2?.proof.valid || !isDeepStrictEqual5(tip, snapshot2) || history2.rows.length !== tip.version || latestVersion(checkpointDirectory().directory) !== tip.version)
+    if (tip.value?.routing?.rule !== 2 || !history2?.proof.valid || !isDeepStrictEqual7(tip, snapshot2) || history2.rows.length !== tip.version || latestVersion(checkpointDirectory().directory) !== tip.version)
       throw routingError("ROUTING_CHECKPOINT_INVALID");
     return structuredClone(history2.rows);
   }
@@ -4727,7 +4897,7 @@ function openRun(root, runId, options = void 0) {
     if (!folder && !staging) return;
     const location = checkpointDirectory();
     const entries = location ? fs10.readdirSync(location.directory) : [];
-    if (!fs10.readdirSync(folder.directory).every((name) => name === "checkpoints") || !isDeepStrictEqual5(entries, staging ? [path8.basename(staging)] : [])) throw Error("RECOVERY_REQUIRED");
+    if (!fs10.readdirSync(folder.directory).every((name) => name === "checkpoints") || !isDeepStrictEqual7(entries, staging ? [path8.basename(staging)] : [])) throw Error("RECOVERY_REQUIRED");
   }
   function save(value, expectedVersion, { facts: facts2 = [], beforePublish } = {}) {
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || expectedVersion === Number.MAX_SAFE_INTEGER) {
@@ -4737,14 +4907,14 @@ function openRun(root, runId, options = void 0) {
     if (current.version !== expectedVersion) throw staleVersion(expectedVersion, current.version);
     if (expectedVersion === 0 && value && isSlice(value) && (value.runId !== runId || path8.resolve(value.root) !== projectRoot2)) throw Error("slice checkpoint target mismatch");
     const version3 = expectedVersion + 1;
-    if (value?.routing?.version === 3) {
+    if ([3, 4].includes(value?.routing?.version)) {
       const { integrity, ...contents } = value;
       contents.generation = version3;
       contents.previous = current.value?.integrity ?? null;
       if (contents.routing.rule === 2) {
         try {
           if (current.version) {
-            if (!contents.transition || !isDeepStrictEqual5(contents.transition, history2.rows[value.generation - 1]))
+            if (!contents.transition || !isDeepStrictEqual7(contents.transition, history2.rows[value.generation - 1]))
               throw Error();
           } else if (Object.hasOwn(contents, "transition")) throw Error();
           contents.transition = checkpointTransition(
@@ -4761,7 +4931,7 @@ function openRun(root, runId, options = void 0) {
       value = { ...contents, integrity: sha256(JSON.stringify(contents)) };
     }
     if (current.version && (isRouted(current.value) !== isRouted(value) || current.value?.routing?.digest !== value?.routing?.digest)) throw routingError("ROUTING_CHECKPOINT_INVALID");
-    const factory = value?.routing?.version === 3;
+    const factory = [3, 4].includes(value?.routing?.version);
     if (!factory && isRouted(value)) validateRoutingCheckpoint(value, projectRoot2, runId);
     const record2 = encodeCheckpoint(runId, version3, value);
     const serialized = JSON.stringify(record2, null, factory ? 0 : 2) + "\n";
@@ -4777,7 +4947,7 @@ function openRun(root, runId, options = void 0) {
         }
       }
     }
-    const { directory: directory3, identity: identity4 } = checkpointDirectory(true);
+    const { directory: directory3, identity: identity5 } = checkpointDirectory(true);
     const staging = fs10.mkdtempSync(path8.join(directory3, ".pending-"));
     const stagingIdentity = inspectDirectory(staging);
     const stagedFile = path8.join(staging, checkpointName);
@@ -4794,7 +4964,7 @@ function openRun(root, runId, options = void 0) {
       }
       syncDirectory(staging);
       const checked = checkpointDirectory();
-      if (!checked || !sameDirectory(identity4, checked.identity) || !sameDirectory(stagingIdentity, inspectDirectory(staging))) {
+      if (!checked || !sameDirectory(identity5, checked.identity) || !sameDirectory(stagingIdentity, inspectDirectory(staging))) {
         throw Error("checkpoint directory identity changed");
       }
       beforePublish?.(staging);
@@ -4828,7 +4998,7 @@ function openRun(root, runId, options = void 0) {
       }
       lastSaved = record2.value.integrity;
     }
-    if (isRouted(saved.value)) publish2?.({ confirm: confirm2 }, current, saved);
+    if (isRouted(saved.value)) publish3?.({ confirm: confirm2 }, current, saved);
     return saved;
   }
   function confirm2(version3) {
@@ -4856,7 +5026,7 @@ function openRun(root, runId, options = void 0) {
     for (const [directory3] of before.slice(1)) syncDirectory(directory3);
     const current = read2();
     const after = directories();
-    if (!isDeepStrictEqual5(record2, current) || after.some(([directory3, identity4], index) => directory3 !== before[index][0] || !sameDirectory(identity4, before[index][1])))
+    if (!isDeepStrictEqual7(record2, current) || after.some(([directory3, identity5], index) => directory3 !== before[index][0] || !sameDirectory(identity5, before[index][1])))
       throw Error("checkpoint changed during confirmation");
   }
   checkpointDirectory();
@@ -5009,13 +5179,13 @@ function stageRevision(state, key, live = false, identityJobs) {
   verifyProof(state, "GREEN", identityJobs);
   if (state.integration.revision === state.green.revision) return state.integration.revision;
 }
-function matchesStageOrigin(state, entry) {
+function matchesStageOrigin(state, entry2) {
   try {
-    const key = entry.routingKey;
-    checkStage(state, key, entry);
-    if (!validArchivedReceipt(state, entry) || entry.adapter !== (state.adapter ?? "paseo") || entry.runId !== state.runId || entry.cwd !== state.root) return false;
+    const key = entry2.routingKey;
+    checkStage(state, key, entry2);
+    if (!validArchivedReceipt(state, entry2) || entry2.adapter !== (state.adapter ?? "paseo") || entry2.runId !== state.runId || entry2.cwd !== state.root) return false;
     const first = state.jobs.find((job) => job.routingKey !== void 0);
-    return Boolean(first && ["adapter", "authority", "cwd", "workspaceId", "hostId", "dataClass"].every((field) => entry[field] === first[field]));
+    return Boolean(first && ["adapter", "authority", "cwd", "workspaceId", "hostId", "dataClass"].every((field) => entry2[field] === first[field]));
   } catch {
     return false;
   }
@@ -5045,14 +5215,14 @@ function validCharges(state, jobs, progress, complete, identityJobs) {
   if (!Array.isArray(reentryIds)) return false;
   let count = 0;
   const prior = /* @__PURE__ */ new Map();
-  for (const entry of jobs) {
-    const previous = prior.get(entry.routingKey);
+  for (const entry2 of jobs) {
+    const previous = prior.get(entry2.routingKey);
     if (previous && ["completed", "failed"].includes(previous.state)) {
-      if (entry.reentryId !== previous.assignmentId || reentryIds[count] !== previous.assignmentId || !correctableTerminal(state, previous, identityJobs) || !matchesStageOrigin(state, previous)) return false;
+      if (entry2.reentryId !== previous.assignmentId || reentryIds[count] !== previous.assignmentId || !correctableTerminal(state, previous, identityJobs) || !matchesStageOrigin(state, previous)) return false;
       count++;
     }
-    if (entry.attempt !== count) return false;
-    prior.set(entry.routingKey, entry);
+    if (entry2.attempt !== count) return false;
+    prior.set(entry2.routingKey, entry2);
   }
   if (!complete) {
     const consumed = advanceTaskAttempt({ attempt: count, reentryIds: reentryIds.slice(0, count) }, { type: "collect" });
@@ -5067,12 +5237,12 @@ function checkRoutingChain(state, history2, job, code, { current = false, reserv
     throw routingError(code);
   };
   const first = history2[0];
-  const original = history2.find((entry) => entry.assignmentId === job.assignmentId);
+  const original = history2.find((entry2) => entry2.assignmentId === job.assignmentId);
   const end = state.jobs.indexOf(original);
-  const scope2 = current ? state.jobs : state.jobs.slice(0, end + 1);
-  const scopedState = { ...state, jobs: scope2 };
-  const jobs = scope2.filter((entry) => entry.taskId === job.taskId);
-  const rows = state.progress.filter((entry) => entry.taskId === job.taskId);
+  const scope3 = current ? state.jobs : state.jobs.slice(0, end + 1);
+  const scopedState = { ...state, jobs: scope3 };
+  const jobs = scope3.filter((entry2) => entry2.taskId === job.taskId);
+  const rows = state.progress.filter((entry2) => entry2.taskId === job.taskId);
   const complete = current || end === state.jobs.length - 1;
   try {
     if (end < 0 || rows.length !== 1 || !validCharges(scopedState, jobs, rows[0], complete, state.jobs)) refuse();
@@ -5090,18 +5260,18 @@ function checkRoutingChain(state, history2, job, code, { current = false, reserv
   }
   if (!revision) badRevision();
   let terminal2, previous;
-  for (const entry of [...history2.slice(0, job.executionAttempt - 1), job]) {
-    if (!matchesStageOrigin(scopedState, entry) || !id(entry.correlation) || state.jobs.filter((other) => other.correlation === entry.correlation).length !== 1 || entry.routingDecision.selected !== first.routingDecision?.selected || entry.workspaceId !== first.workspaceId || entry.hostId !== first.hostId || entry.dataClass !== first.dataClass) refuse();
-    if (entry.revision !== revision) badRevision();
+  for (const entry2 of [...history2.slice(0, job.executionAttempt - 1), job]) {
+    if (!matchesStageOrigin(scopedState, entry2) || !id(entry2.correlation) || state.jobs.filter((other) => other.correlation === entry2.correlation).length !== 1 || entry2.routingDecision.selected !== first.routingDecision?.selected || entry2.workspaceId !== first.workspaceId || entry2.hostId !== first.hostId || entry2.dataClass !== first.dataClass) refuse();
+    if (entry2.revision !== revision) badRevision();
     if (terminal2) {
-      if (entry.reentryId !== terminal2.assignmentId || typeof entry.retryReason !== "string" || !entry.retryReason.trim() || entry.attempt !== terminal2.attempt + 1 || rows[0].reentryIds[entry.attempt - 1] !== terminal2.assignmentId || previous !== terminal2 && entry.retryReason !== previous.retryReason) refuse();
-    } else if (Object.hasOwn(entry, "reentryId") || Object.hasOwn(entry, "retryReason")) refuse();
-    if (!validAbsence(entry)) {
-      if (terminal2 && entry.phase === "REVIEW" || !correctableTerminal(scopedState, entry, state.jobs)) refuse();
-      terminal2 = entry;
-      revision = entry.output;
+      if (entry2.reentryId !== terminal2.assignmentId || typeof entry2.retryReason !== "string" || !entry2.retryReason.trim() || entry2.attempt !== terminal2.attempt + 1 || rows[0].reentryIds[entry2.attempt - 1] !== terminal2.assignmentId || previous !== terminal2 && entry2.retryReason !== previous.retryReason) refuse();
+    } else if (Object.hasOwn(entry2, "reentryId") || Object.hasOwn(entry2, "retryReason")) refuse();
+    if (!validAbsence(entry2)) {
+      if (terminal2 && entry2.phase === "REVIEW" || !correctableTerminal(scopedState, entry2, state.jobs)) refuse();
+      terminal2 = entry2;
+      revision = entry2.output;
     }
-    previous = entry;
+    previous = entry2;
   }
   if (job.state !== "absent" && rows[0].reentryIds.includes(job.assignmentId)) refuse();
   return revision;
@@ -5148,10 +5318,10 @@ function validAbsence(job) {
   if (job.state !== "absent" || !eligible(job)) return false;
   return Object.hasOwn(job, "startSettled") ? settledStartMatches(job) && Boolean(definitiveAbsence(job, job.absenceProof)) : exactData(job.absenceProof, { kind: "not-invoked", correlation: job.correlation });
 }
-function checkAbsence(value, job, code, options) {
-  const history2 = routingAttempts(value, job, !options?.current);
+function checkAbsence(value, job, code, options2) {
+  const history2 = routingAttempts(value, job, !options2?.current);
   if (job.state !== "absent" || !eligible(job)) throw routingError(code);
-  checkRoutingChain(value, history2, job, code, options);
+  checkRoutingChain(value, history2, job, code, options2);
 }
 var bindingFields, absenceBinding, eligible, hasSettledStart;
 var init_routing_absence = __esm({
@@ -5190,9 +5360,9 @@ function taskAttempt(progress, prior, taskId) {
   const reentryId = prior?.state === "absent" ? prior.reentryId : prior?.assignmentId;
   const next = advanceTaskAttempt(before, reentryId ? { type: "reenter", reentryId } : { type: "transition" });
   ensure(!reentryId || next.reentryIds.includes(reentryId), "ROUTING_DISPATCH_LIMIT");
-  const entry = { taskId, ...next };
-  if (index < 0) progress.push(entry);
-  else progress[index] = entry;
+  const entry2 = { taskId, ...next };
+  if (index < 0) progress.push(entry2);
+  else progress[index] = entry2;
   return { attempt: next.attempt, ...reentryId && { reentryId } };
 }
 function assignmentId(key, sliceId, attempt) {
@@ -5251,9 +5421,9 @@ function verifyStorage(state) {
     const job = state.jobs.find((j) => j.assignmentId === r.assignmentId);
     const shared = state.routing.parallelism.workspace === "shared";
     const slice = state.routing.graph.find((s) => s.id === job?.sliceId);
-    const scope2 = shared ? job?.writes : tree?.id === "global" && job?.phase === "GREEN" ? [...slice.tests, ...slice.sources] : tree && tree.token === r.assignmentId || !tree && job?.phase === "VALIDATE" ? [...state.tests, ...state.sources, ...state.documents] : [];
+    const scope3 = shared ? job?.writes : tree?.id === "global" && job?.phase === "GREEN" ? [...slice.tests, ...slice.sources] : tree && tree.token === r.assignmentId || !tree && job?.phase === "VALIDATE" ? [...state.tests, ...state.sources, ...state.documents] : [];
     const seen = batches.get(r.batch) ?? /* @__PURE__ */ new Set();
-    ensure((tree || r.root === state.root) && scope2?.includes(r.file) && !seen.has(r.file) && /^[a-f0-9-]{36}$/.test(r.batch) && hash(r.baseDigest) && r.name === ".factory/runs/" + state.runId + "/journal/" + r.batch + "/" + seen.size && (r.before === null ? !r.original : hash(r.before) && r.original.hash === r.before) && (hash(r.after) || r.after === null && r.original && tree?.token === r.assignmentId && !r.output) && r.before !== r.after && ["STAGED", "BACKED_UP", "COMMITTED", "RESTORED"].includes(r.status));
+    ensure((tree || r.root === state.root) && scope3?.includes(r.file) && !seen.has(r.file) && /^[a-f0-9-]{36}$/.test(r.batch) && hash(r.baseDigest) && r.name === ".factory/runs/" + state.runId + "/journal/" + r.batch + "/" + seen.size && (r.before === null ? !r.original : hash(r.before) && r.original.hash === r.before) && (hash(r.after) || r.after === null && r.original && tree?.token === r.assignmentId && !r.output) && r.before !== r.after && ["STAGED", "BACKED_UP", "COMMITTED", "RESTORED"].includes(r.status));
     if (r.status === "COMMITTED" && r.after !== null) ensure(r.output?.hash === r.after);
     if (r.intent || ["STAGED", "BACKED_UP"].includes(r.status))
       ensure(state.pending.some((p) => p.kind === "file" && p.id === r.batch));
@@ -5796,13 +5966,13 @@ function validateState(state) {
     const { routingKey: key, sliceId, executionAttempt: n } = j;
     const prior = attempts.get(instance(key, sliceId));
     ensure(r.eligibility.some((e) => e.assignment === key && e.sliceId === sliceId && e.targets.includes(j.routingDecision.selected)));
-    const scope2 = scopeFor(state, key, sliceId);
+    const scope3 = scopeFor(state, key, sliceId);
     ensure(j.runId === state.runId && j.dataClass === r.dataClass && j.hostId === jobs[0].hostId && j.authority === jobs[0].authority && id(j.correlation) && !correlations.has(j.correlation) && hash(j.revision) && n === (prior?.executionAttempt ?? 0) + 1 && n <= 3 && j.assignmentId === assignmentId(key, sliceId, n) && j.previousAssignmentId === prior?.assignmentId && (!prior || !active(prior) && prior.routingDecision.selected === j.routingDecision.selected));
     correlations.add(j.correlation);
     if (j.executionId !== void 0) {
-      const identity4 = executionKey(j);
-      ensure(identity4 && !executions.has(identity4));
-      executions.add(identity4);
+      const identity5 = executionKey(j);
+      ensure(identity5 && !executions.has(identity5));
+      executions.add(identity5);
     }
     ensure(active(j) || ["absent", "failed", "completed"].includes(j.state));
     if (j.state === "absent") ensure(validAbsence(j) && !j.result && !j.proof && !j.diagnostic && !j.output && !j.manifest && !j.delta && !j.responseDigest);
@@ -5830,7 +6000,7 @@ function validateState(state) {
     workspaces.set(j.cwd, j.workspaceId);
     const { sliceId: decisionId, ...decision2 } = j.routingDecision;
     const slice = r.graph.find((s) => s.id === sliceId);
-    ensure(decisionId === sliceId && Object.entries(scope2).every(([k, v]) => same5(j[k], v)) && validArchivedReceipt(slice ? { ...state, tests: slice.tests, sources: slice.sources } : state, { ...j, routingDecision: decision2 }));
+    ensure(decisionId === sliceId && Object.entries(scope3).every(([k, v]) => same5(j[k], v)) && validArchivedReceipt(slice ? { ...state, tests: slice.tests, sources: slice.sources } : state, { ...j, routingDecision: decision2 }));
     ensure(j.proposalDir === (r.parallelism.workspace === "shared" && j.writes.length ? proposalPath(j) : void 0));
     if (j.result) ensure(j.result.assignment === j.assignmentId && j.result.revision === j.revision && j.resultDigest === digest2([proof, j.responseDigest, j.result]));
     if (j.diagnostic) {
@@ -5999,10 +6169,10 @@ function normalizer({ targets, aliases = {} }) {
   return {
     selector(value) {
       if (!value) return;
-      return Object.fromEntries(Object.entries(value).map(([key, entry]) => {
-        if (key === "qualityClass") return [key, entry];
-        if (key === "target") return [key, resolve(entry)];
-        return [key, checkList([entry], references.get(key))[0]];
+      return Object.fromEntries(Object.entries(value).map(([key, entry2]) => {
+        if (key === "qualityClass") return [key, entry2];
+        if (key === "target") return [key, resolve(entry2)];
+        return [key, checkList([entry2], references.get(key))[0]];
       }));
     },
     restrictions(value) {
@@ -6067,7 +6237,7 @@ function verifyProjectInventory(routing, baseline) {
 }
 function validateRoutingHistory(state) {
   try {
-    if (state.routing?.version === 3) return validateState(state);
+    if ([3, 4].includes(state.routing?.version)) return validateState(state);
     requireValid(Array.isArray(state.jobs) && state.jobs.every((job) => job && typeof job === "object" && (!routeMarkers.some((field) => has(job, field)) || validArchivedReceipt(state, job))));
   } catch {
     throw routingError(checkpointInvalid);
@@ -6077,7 +6247,7 @@ function validateRoutingCheckpoint(state, root, runId) {
   try {
     requireValid(!has(state, "options") && state.root === root && state.runId === runId);
     requireValid(!has(state, "adapter") || state.adapter === "paseo");
-    if (state.routing.version === 3) return validateState(state);
+    if ([3, 4].includes(state.routing.version)) return validateState(state);
     const v2 = has(state.routing, "version") && state.routing.version === 2;
     fields(state.routing, {
       version: (value) => value === (v2 ? 2 : 1),
@@ -6088,7 +6258,7 @@ function validateRoutingCheckpoint(state, root, runId) {
       ...v2 && { assignmentPreferences: Boolean }
     });
     const { digest: digest3, ...body } = state.routing;
-    const { policy, origins, preferences } = body;
+    const { policy, origins, preferences: preferences2 } = body;
     const originFields = { version: versionOne, hasPreference: (value) => typeof value === "boolean" };
     fields(origins, {
       demand: (value) => fields(value, { ...originFields, top: (value2) => fields(value2, topFields, topOptional) }, { restrictions }),
@@ -6105,12 +6275,12 @@ function validateRoutingCheckpoint(state, root, runId) {
     const known = new Set(targets.map((target2) => target2.id));
     requireValid(!v2 || assignmentMap(body.assignmentPreferences, (value) => value === null || known.has(value)));
     requireValid(state.capacity === effective.capacity && state.limit === effective.limit && state.maxCost === (effective.maxCost ?? null) && same6(state.allowedProviders, effective.allowedProviders));
-    requireValid(preferences.length === generalOrigins.length);
+    requireValid(preferences2.length === generalOrigins.length);
     for (const [i, origin2] of generalOrigins.entries()) {
-      fields(preferences[i], { origin: (value) => value === origin2, outcome: id }, { selector });
-      requireValid(has(preferences[i], "selector") === origins[origin2].hasPreference);
+      fields(preferences2[i], { origin: (value) => value === origin2, outcome: id }, { selector });
+      requireValid(has(preferences2[i], "selector") === origins[origin2].hasPreference);
     }
-    requireValid(same6(preferences, preferenceChain(targets, preferences.map((entry) => entry.selector)).preferences));
+    requireValid(same6(preferences2, preferenceChain(targets, preferences2.map((entry2) => entry2.selector)).preferences));
     requireValid(digest3 === sha2562(canonicalJson(body)));
   } catch {
     throw routingError(checkpointInvalid);
@@ -6159,10 +6329,10 @@ function profile(p) {
   };
   return fields(p, common, p?.strategy === "balanced" ? { preferByAssignment: (v) => assignmentMap(v) } : { defaultTarget: id, fixedByAssignment: (v) => assignmentMap(v) });
 }
-function validateConfig(config) {
+function validateConfig(config, extended = false) {
   const { profiles, sizing, parallelism, optimization, autonomy, ...registry } = config;
   ensure(!Object.hasOwn(config, "autonomy") || autonomyModes.includes(autonomy), "CONFIG_INVALID");
-  validateRegistry(registry, (key) => path11.isAbsolute(key) && path11.resolve(key) === key);
+  validateRegistry(registry, (key) => path11.isAbsolute(key) && path11.resolve(key) === key, extended);
   ensure(!registry.preferByAssignment && registry.restrictions?.capacity);
   fields(profiles, { low: profile, high: profile });
   fields(sizing, { tiers: list((t) => fields(t, { upTo: positive4, limit: positive4 })) });
@@ -6180,13 +6350,13 @@ function validateConfig(config) {
   const normalize2 = normalizer(config);
   normalize2.restrictions(config.restrictions);
   normalize2.selector(config.prefer);
-  for (const entry of Object.values(config.projects ?? {})) normalize2.selector(entry.prefer);
+  for (const entry2 of Object.values(config.projects ?? {})) normalize2.selector(entry2.prefer);
   const resolve = (target2) => normalize2.selector({ target: target2 }).target;
   const resolved = {};
   for (const [risk, p] of Object.entries(profiles)) {
     const limits = normalize2.restrictions(p.restrictions);
-    const fixed = {}, preferences = {};
-    for (const [key, value] of Object.entries(p.preferByAssignment ?? {})) preferences[key] = resolve(value);
+    const fixed = {}, preferences2 = {};
+    for (const [key, value] of Object.entries(p.preferByAssignment ?? {})) preferences2[key] = resolve(value);
     if (p.strategy === "fixed") {
       if (p.defaultTarget) ensure(limits.allowedTargets.includes(resolve(p.defaultTarget)), "ROUTING_REFERENCE_INVALID");
       for (const key of Object.keys(assignments)) {
@@ -6195,7 +6365,7 @@ function validateConfig(config) {
         fixed[key] = resolve(target2);
       }
     }
-    resolved[risk] = { restrictions: limits, fixed, preferences };
+    resolved[risk] = { restrictions: limits, fixed, preferences: preferences2 };
   }
   return resolved;
 }
@@ -6243,12 +6413,14 @@ var init_factory_config = __esm({
 
 // core/project-service.mjs
 init_factory_config();
+init_project_grants();
+init_routing_config();
 init_project_config();
 init_project_store();
 init_routing_schema();
 import { basename as basename2 } from "node:path";
 import { realpathSync as realpathSync2 } from "node:fs";
-import { isDeepStrictEqual as isDeepStrictEqual6 } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual8 } from "node:util";
 var optional2 = (value) => value ?? null;
 var summary = ({ revision, at, fields: fields3 }) => ({ revision, at, fields: fields3 });
 var validOperation = (id3) => ensure(typeof id3 === "string" && /^[A-Za-z0-9_-]{12,100}$/.test(id3), "INVALID_OPERATION");
@@ -6256,19 +6428,49 @@ var normalize = (value) => parseRoutingJson(Buffer.from(JSON.stringify(value)));
 function scope(root, actor) {
   return digest2([root, actor]);
 }
-function view2(root, doc, patch, simulation2) {
-  const { personal, effective, sourceDigest, ...rest } = buildProjectView(root, patch, simulation2, doc);
+function view2(root, doc, patch, simulation2, actor) {
+  const { personal, effective, sourceDigest, ...rest } = buildProjectView(root, patch, simulation2, doc, actor);
   const revision = revisionFor(doc, sourceDigest);
   return { project: basename2(root), revision, base: personal, config: effective, patch: patch ?? doc.patch, ...rest };
 }
 function review(root, doc, request, actor) {
   const { revision, restore, simulation: simulation2 } = request;
-  const patch = restore === void 0 ? request.patch : doc.history.find((r) => r.revision === restore)?.patch;
+  let patch = restore === void 0 ? request.patch : doc.history.find((r) => r.revision === restore)?.patch;
   ensure(patch && typeof patch === "object" && !Array.isArray(patch), "INVALID_PATCH");
-  const result = view2(root, doc, patch, simulation2);
+  if (Array.isArray(patch.localTargets)) {
+    const { localTargets, ...rest } = patch;
+    const unique2 = [...new Map(localTargets.map((t) => [digest2(t), t])).values()];
+    patch = unique2.length ? { ...rest, localTargets: unique2 } : rest;
+  }
+  const result = view2(root, doc, patch, simulation2, actor);
   ensure(result.revision === revision, "CONFLICT");
   const previewId = digest2([scope(root, actor), openingStamp(root), revision, patch, result.impacts, result.authorizationsDigest]);
   return { ...result, previewId };
+}
+function prepare(root, doc, request, actor) {
+  ensure(id(request.authority) && actor.startsWith("paseo:"), "DENIED");
+  const grants = grantState(doc);
+  const { revision, grantRevision, config, rootRestrictions } = view2(root, doc);
+  ensure(request.revision === revision && grants.revision === (grantRevision ?? null), "CONFLICT");
+  const normalize2 = normalizer(config);
+  const origins = {
+    demand: {},
+    personalGlobal: { restrictions: normalize2.restrictions(config.restrictions) },
+    projectRestrictions: { restrictions: normalize2.restrictions(rootRestrictions) }
+  };
+  const reservations = [];
+  for (const row of grants.rows) {
+    if (!row.active || actor !== "paseo:" + row.accountId || row.target.authority !== request.authority) continue;
+    try {
+      const others = config.targets.filter((t) => t.id !== row.target.id);
+      const { targets } = materialize([...others, row.target], origins);
+      const option = targets.find((t) => t.id === row.target.id);
+      if (option) reservations.push(option);
+    } catch (error) {
+      if (!["ROUTING_POLICY_EMPTY", "ROUTING_COST_BASIS"].includes(error.message)) throw error;
+    }
+  }
+  return { revision, reservations };
 }
 function commit(root, doc, request, actor) {
   const { operationId, previewId, patch, revision } = request;
@@ -6282,12 +6484,29 @@ function commit(root, doc, request, actor) {
   }
   const result = review(root, doc, request, actor);
   ensure(previewId === result.previewId, "CONFLICT");
-  if (isDeepStrictEqual6(result.patch, doc.patch) && (!result.expansions.length || result.authorizationsDigest === doc.authorizationsDigest)) return view2(root, doc);
-  const fields3 = [.../* @__PURE__ */ new Set([...Object.keys(doc.patch), ...Object.keys(result.patch)])].filter((k) => !isDeepStrictEqual6(doc.patch[k], result.patch[k]));
+  if (isDeepStrictEqual8(result.patch, doc.patch) && (!result.expansions.length || result.authorizationsDigest === doc.authorizationsDigest)) return view2(root, doc);
+  return publish2(root, doc, result, { id: operationId, proof, writer });
+}
+function publish2(root, doc, result, receipt3, conversion) {
+  const fields3 = [.../* @__PURE__ */ new Set([...Object.keys(doc.patch), ...Object.keys(result.patch)])].filter((k) => !isDeepStrictEqual8(doc.patch[k], result.patch[k]));
   const next = { ...doc, patch: result.patch, revision: doc.revision + 1, authorizationsDigest: result.authorizationsDigest };
+  if (next.patch.localTargets || doc.version === 2) {
+    next.version = 2;
+    next.grantRevision = result.grantRevision ?? digest2([]);
+  }
   const at = (/* @__PURE__ */ new Date()).toISOString();
-  next.history = [{ revision: doc.revision, at, fields: fields3, actor: writer, patch: doc.patch }, ...doc.history].slice(0, 20);
-  next.receipts = [{ id: operationId, proof, writer, revision: next.revision }, ...doc.receipts].slice(0, 32);
+  next.history = [{ revision: doc.revision, at, fields: fields3, actor: receipt3.writer, patch: doc.patch }, ...doc.history].slice(0, 20);
+  next.receipts = [{ ...receipt3, revision: next.revision }, ...doc.receipts].slice(0, 32);
+  if (conversion === "downgrade") {
+    writeProjectRecord(doc, "archive", doc);
+    next.version = 1;
+    delete next.grantRevision;
+    next.history = doc.history.filter((row) => !row.patch.localTargets && !row.fields.includes("localTargets"));
+  } else if (conversion) {
+    next.version = 2;
+    next.grantRevision = result.grantRevision ?? digest2([]);
+    next.history = [next.history[0], ...conversion.history].slice(0, 20);
+  }
   while (Buffer.byteLength(JSON.stringify(next)) > maxBytes) {
     if (next.history.length) next.history.pop();
     else if (next.receipts.length > 1) next.receipts.pop();
@@ -6295,6 +6514,26 @@ function commit(root, doc, request, actor) {
   }
   writeProject(root, next);
   return view2(root, readProject(root));
+}
+function convert(action, root, input) {
+  const doc = readProject(root);
+  const recover = action === "recover";
+  const archive = recover && readProjectRecord(doc, "archive");
+  if (recover) {
+    ensure(archive?.version === 2 && archive.root === doc.root && archive.binding === doc.binding && archive.physical === doc.physical && doc.version === 1 && doc.revision === archive.revision + 1, "CONFLICT");
+  } else {
+    ensure(!hasExtendedRuns(root), "PROJECT_DOWNGRADE_BLOCKED");
+    ensure(doc.version === 2, "PROJECT_UNCHANGED");
+  }
+  const patch = recover ? archive.patch : [doc, ...doc.history].find((row) => !row.patch.localTargets)?.patch ?? {};
+  const result = view2(root, doc, patch, void 0, recover ? archivedPolicy : "cli");
+  const writer = scope(root, "cli");
+  const previewId = digest2([writer, action, openingStamp(root), result.revision, patch, result.impacts, archive]);
+  if (!input.confirm) return { ...result, previousPatch: doc.patch, previewId };
+  validOperation(input.operationId);
+  ensure(previewId === input.previewId && !doc.receipts.some((r) => r.id === input.operationId), "CONFLICT");
+  ensure(!result.impacts.some((i) => i.veto), "ACTIVE_CONFLICT");
+  return publish2(root, doc, result, { id: input.operationId, proof: previewId, writer }, archive || "downgrade");
 }
 function lifecycle(action, root, input, actor) {
   const bind = action === "rebind";
@@ -6360,13 +6599,23 @@ function projectCommand(action, path12, body = {}, actor = "cli") {
     return { detached: true };
   }
   if (action === "rebind" || action === "detach") return lifecycle(action, root, request, actor);
+  if (action === "downgrade" || action === "recover") {
+    ensure(actor === "cli", "DENIED");
+    return request.confirm ? withProjectLock(root, () => convert(action, root, request)) : convert(action, root, request);
+  }
   if (action === "apply") return withProjectLock(root, () => commit(root, readProject(root), request, actor));
   if (action === "status" && bindingInfo(root).changed) {
     validOperation(request.operationId);
     return { applied: false, revision: null };
   }
   const doc = readProject(root);
+  if (action === "prepare") return prepare(root, doc, request, actor);
   if (action === "preview") return review(root, doc, request, actor);
+  if (action === "history" && request.restore !== void 0) {
+    const patch = doc.history.find((r) => r.revision === request.restore)?.patch;
+    ensure(patch && request.revision === revisionFor(doc, projectSourceDigest(root)), "CONFLICT");
+    return { patch };
+  }
   if (action === "history") return { history: doc.history.map(summary) };
   if (action === "status") {
     validOperation(request.operationId);
@@ -6383,6 +6632,139 @@ function projectCommand(action, path12, body = {}, actor = "cli") {
   return current;
 }
 
+// editor.mjs
+init_project_store();
+
+// core/project-catalog.mjs
+init_factory_config();
+init_project_config();
+init_routing_schema();
+init_project_store();
+init_routing_config();
+init_routing_policy();
+init_routing_decision();
+import { isDeepStrictEqual as same7 } from "node:util";
+var keys3 = Object.keys(assignments);
+var scope2 = { documents: ["document"], tests: ["test"], sources: ["source"] };
+var classes = (config) => new Set(config.targets.flatMap((t) => t.allowedData));
+function options(config, rootRestrictions, floors, risk, dataClass, fields3, replace = false) {
+  const normalize2 = normalizer(config);
+  const profile2 = config.profiles[risk];
+  const origins = {
+    demand: {},
+    personalGlobal: { restrictions: normalize2.restrictions(config.restrictions) },
+    projectRestrictions: { restrictions: normalize2.restrictions(rootRestrictions) },
+    profile: { restrictions: normalize2.restrictions(profile2.restrictions) }
+  };
+  const universe = config.targets.filter((t) => t.allowedData.includes(dataClass));
+  const result = /* @__PURE__ */ new Map();
+  const rejected = /* @__PURE__ */ new Map();
+  let policy;
+  try {
+    policy = { ...materialize(universe, origins), floors };
+  } catch (error) {
+    if (!["ROUTING_COST_BASIS", "ROUTING_POLICY_EMPTY"].includes(error.message)) throw error;
+    return { result, rejected, error: error.message };
+  }
+  const fixed = {};
+  for (const assignment of fields3) {
+    if (!replace && profile2.strategy === "fixed") {
+      const target2 = profile2.fixedByAssignment?.[assignment] ?? profile2.defaultTarget;
+      if (!target2) continue;
+      fixed[assignment] = normalize2.selector({ target: target2 }).target;
+    }
+    const { candidates, considered } = routingCandidates({
+      snapshot: { version: 4, policy, fixed },
+      risk,
+      scope: scope2,
+      request: { assignment, dataClass }
+    });
+    for (const { id: id3, reason } of considered) if (reason) rejected.set(id3, reason);
+    for (const target2 of candidates) {
+      if (!result.has(target2.id)) result.set(target2.id, /* @__PURE__ */ new Set());
+      result.get(target2.id).add(assignment);
+    }
+  }
+  return { result, rejected, origins };
+}
+function catalogChoices(root, input, actor) {
+  const { risk, route, field } = input;
+  const patch = parseRoutingJson(Buffer.from(JSON.stringify(input.patch)));
+  if (["fixed", "default", "restriction"].includes(field) && patch.profiles?.[risk]) {
+    const profile2 = patch.profiles[risk];
+    profile2.strategy = "balanced";
+    delete profile2.fixedByAssignment;
+    delete profile2.defaultTarget;
+  }
+  const { config, project, defaults } = resolveProjectConfig(root, loadConfig(root), patch, readProject(root), actor);
+  const dataClass = input.dataClass ?? classes(config).values().next().value;
+  const fields3 = (input.assignments?.length ? input.assignments : keys3).filter((key) => Object.hasOwn(assignments, key) && !(route === "short" && ["draft", "requirements", "architecture"].includes(key)));
+  const { result, error, rejected, origins } = options(
+    config,
+    project?.restrictions,
+    defaults.floors,
+    risk,
+    dataClass,
+    fields3,
+    ["fixed", "default", "restriction"].includes(field)
+  );
+  const maxCost = Math.min(...Object.values(origins ?? {}).map((o) => o.restrictions?.maxCost ?? Infinity));
+  return config.targets.map((target2) => {
+    const assignments2 = [...result.get(target2.id) ?? []];
+    const reason = !target2.allowedData.includes(dataClass) ? "DATA_DENIED" : Number.isFinite(maxCost) && (!target2.cost || target2.cost.amount > maxCost) ? "ROUTING_COST_BASIS" : error ?? rejected.get(target2.id) ?? "PROJECT_RESTRICTION_DENIED";
+    return { target: target2, id: target2.id, assignments: assignments2, reasons: assignments2.length ? [] : [reason] };
+  });
+}
+function preferences(config, risk, key) {
+  const normalize2 = normalizer(config);
+  const profile2 = config.profiles[risk];
+  if (profile2.strategy === "fixed") {
+    const target3 = profile2.fixedByAssignment?.[key] ?? profile2.defaultTarget;
+    return [target3 ? normalize2.selector({ target: target3 }) : null];
+  }
+  const target2 = profile2.preferByAssignment?.[key];
+  return [target2 ? normalize2.selector({ target: target2 }) : null, normalize2.selector(config.projectPrefer)];
+}
+function catalogProof(saved, proposal) {
+  const before = saved.config, after = proposal.config;
+  const old = new Map(before.targets.map((t) => [t.id, t]));
+  const required = /* @__PURE__ */ new Set();
+  const alternatives = /* @__PURE__ */ new Map();
+  for (const target2 of after.targets) {
+    const original = old.get(target2.id);
+    if (!original || target2.allowedData.some((data) => !original.allowedData.includes(data)) || !same7({ ...original, allowedData: target2.allowedData }, target2)) required.add(target2.id);
+  }
+  const { floors } = loadDefaults();
+  for (const risk of ["low", "high"]) {
+    const changed = [];
+    for (const key of keys3) {
+      const was = preferences(before, risk, key);
+      preferences(after, risk, key).forEach((selector2, index) => {
+        if (selector2 && !same7(was[index], selector2)) changed.push({ key, selector: selector2 });
+      });
+    }
+    for (const dataClass of classes(after)) {
+      const previous = options(before, saved.rootRestrictions, floors, risk, dataClass, keys3).result;
+      const current = options(after, proposal.rootRestrictions, floors, risk, dataClass, keys3).result;
+      for (const [id3, eligible2] of current) {
+        for (const key of eligible2) if (!previous.get(id3)?.has(key)) required.add(id3);
+      }
+      for (const { key, selector: selector2 } of changed) {
+        const rows = after.targets.filter((t) => current.get(t.id)?.has(key) && matches(t, selector2));
+        if (!rows.length) continue;
+        if (rows.length === 1) required.add(rows[0].id);
+        else alternatives.set(JSON.stringify(rows.map((t) => t.id)), rows);
+      }
+    }
+  }
+  const result = after.targets.filter((t) => required.has(t.id));
+  for (const rows of alternatives.values()) if (!rows.some((t) => required.has(t.id))) result.push(rows);
+  return result;
+}
+
+// editor.mjs
+init_routing_schema();
+
 // core/project-access.mjs
 init_project_store();
 import { realpathSync as realpathSync3 } from "node:fs";
@@ -6391,8 +6773,8 @@ function check4(ok) {
   if (!ok) throw Error("DENIED");
 }
 async function authorize(context3, workspaceId) {
-  const { account, paseo } = context3;
-  check4(account?.service === false && typeof account.id === "string" && account.id.length > 0 && Array.isArray(account.permissions) && account.permissions.includes("daemon.manage") && account.permissions.includes("workspace.read") && typeof paseo?.workspaces?.ref === "function");
+  const { account: account2, paseo } = context3;
+  check4(account2?.service === false && typeof account2.id === "string" && account2.id.length > 0 && Array.isArray(account2.permissions) && account2.permissions.includes("daemon.manage") && account2.permissions.includes("workspace.read") && typeof paseo?.workspaces?.ref === "function");
   const api = paseo.workspaces;
   const current = await api.ref(workspaceId).refresh();
   check4(current?.id === workspaceId && isAbsolute3(current.workspaceDirectory));
@@ -6404,10 +6786,10 @@ async function authorize(context3, workspaceId) {
     const seen = /* @__PURE__ */ new Set();
     do {
       const page = await api.list(cursor ? { page: { cursor, limit: 20 } } : {});
-      for (const entry of page.entries) {
-        if (entry.workspaceDirectory !== primary) continue;
-        const ws = await api.ref(entry.id).refresh();
-        if (ws?.id === entry.id && ws.workspaceDirectory === primary) allowed = true;
+      for (const entry2 of page.entries) {
+        if (entry2.workspaceDirectory !== primary) continue;
+        const ws = await api.ref(entry2.id).refresh();
+        if (ws?.id === entry2.id && ws.workspaceDirectory === primary) allowed = true;
       }
       if (!page.pageInfo.hasMore) break;
       cursor = page.pageInfo.nextCursor;
@@ -6416,13 +6798,18 @@ async function authorize(context3, workspaceId) {
     } while (!allowed);
     check4(allowed);
   }
-  return { root, actor: "paseo:" + account.id };
+  return { root, actor: "paseo:" + account2.id };
 }
 
 // editor.mjs
-var version2 = "0.14.2";
+var version2 = "0.15.0";
 export {
   authorize,
+  catalogChoices,
+  catalogProof,
+  externalModelId,
+  id,
   projectCommand,
+  projectRoot,
   version2 as version
 };

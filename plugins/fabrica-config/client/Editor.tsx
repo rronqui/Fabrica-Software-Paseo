@@ -6,7 +6,8 @@ import { AndroidPanel, Box, Button, Copy, Input, Sheet, Theme, between, row } fr
 import { Capacity, Confirmation, Differences, Pending, Warnings } from './Compare'
 import { fields, search, Setting } from './fields'
 import { changes, format, issue, paths, reset, riskOf, risks, section, sectionIcons, sections, title, type Risk } from './model'
-import { Assignments, Catalog, History, Overview, Simulator } from './sections'
+import { Assignments, History, Overview, Simulator } from './sections'
+import { Catalog } from './Catalog'
 import { diagnostic, useProject } from './useProject'
 
 type Props = PluginWorkspacePanelProps & {
@@ -66,7 +67,7 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
     <Confirmation project={project} />
   </ScrollView>
 
-  const form = { saved, draft, edit, advanced, focus }
+  const form = { saved, draft, edit, advanced, focus, workspaceId, deny: project.deny }
   const problem = issue(saved, draft)
   function go(next: number, path?: string) {
     setPage(next)
@@ -77,7 +78,6 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
       expand(true)
       if (riskOf(path)) selectRisk(riskOf(path)!)
     }
-    if (next === 1) void project.loadOptions()
     if (next === 5 && count && !problem && !project.comparison) void project.compare()
     if (next === 6) void project.loadHistory()
   }
@@ -158,7 +158,7 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
           </Box>}
           {focus && editorFields.includes(focus) && <Setting key={focus} form={form} path={focus} />}
           {page === 0 && <Overview form={form} customize={() => { expand(true); go(3) }} />}
-          {page === 1 && <Catalog form={form} project={project} />}
+          {page === 1 && <Catalog key={saved.sessionId} form={form} />}
           {page === 2 && <>
             <View style={row}>{(['low', 'high'] as const).map(key =>
               <Button key={key} text={risks[key]} selected={key === risk}
@@ -181,7 +181,7 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
           </Box>}
           {page === 4 && <Box>
             <Copy kind="heading">Preços declarados</Copy>
-            {saved.base.targets.map(t => <Copy key={t.id}>{t.id} · {t.cost ?
+            {saved.config.targets.map(t => <Copy key={t.id}>{t.id} · {t.cost ?
               format(t.cost.amount) + ' ' + t.cost.currency + ' / ' + t.cost.unit : 'Não informado'}</Copy>)}
           </Box>}
           {page === 5 && <>

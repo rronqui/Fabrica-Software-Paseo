@@ -2,10 +2,11 @@ import { useContext, useState } from 'react'
 import { View } from 'react-native'
 import { Box, Button, Copy, Input, NumberField, Select, Sheet, Theme, between, row } from './ui'
 import {
-  activities, changes, field, format, issue, norm, origin, paths, presets, put, risks, title, value,
+  activities, changes, draftTargets, field, format, issue, origin, paths, presets, put, risks, title, value,
   type Hypothesis, type Patch, type Risk, type Simulation, type Tier,
 } from './model'
 import { type Form } from './fields'
+import { TargetPicker } from './Catalog'
 import { Differences, Warnings } from './Compare'
 import { diagnostic, type Project } from './useProject'
 
@@ -66,57 +67,33 @@ export function Overview({ form, customize }: { form: Form, customize: () => voi
   </>
 }
 
-export function Catalog({ form, project }: { form: Form, project: Project }) {
-  const [search, filter] = useState('')
-  const { saved } = form
-  const targets = (project.catalog ?? saved.base.targets).filter(target =>
-    norm(Object.values(target).join(' ')).includes(norm(search)))
-  const [limit, more] = useState(10)
-  return <>
-    <Copy kind="heading">Destinos do cadastro</Copy>
-    <Copy kind="muted">O operador mantém identidade, preço, qualidade e dados autorizados. O cadastro não confirma a oferta ao vivo.</Copy>
-    <Input name="Buscar destinos" text={search} change={text => { filter(text); more(10) }} />
-    {!targets.length && <Copy>Nenhum destino encontrado.</Copy>}
-    {targets.slice(0, limit).map(t => <Box key={t.id}>
-      <Copy kind="bold">{t.model} · {t.effort}</Copy>
-      <Copy>{t.provider} · {t.service} · {t.mode}</Copy>
-      <Copy>Qualidade {t.qualityClass} · {format(t.allowedData)}</Copy>
-      <Copy kind="muted">{(['low', 'high'] as const).filter(key =>
-        saved.risks[key].eligibility.some(item => item.targets.includes(t.id))).map(key => risks[key]).join(' · ') ||
-        'Fora da seleção automática na leitura'}</Copy>
-      {form.advanced && <>
-        <Copy kind="muted">{t.id} · {t.adapter} · {t.authority}</Copy>
-        <Copy>Preço · {t.cost ? format(t.cost.amount) + ' ' + t.cost.currency + ' / ' + t.cost.unit : 'Não informado'}</Copy>
-      </>}
-    </Box>)}
-    {limit < targets.length && <Button text="Ver mais destinos" onPress={() => more(limit + 10)} />}
-    <Copy kind="heading">Escolhas do projeto</Copy>
-  </>
-}
-
 export function Assignments({ form, risk }: { form: Form, risk: Risk }) {
-  const [target, setTarget] = useState('')
+  const [batch, set] = useState<{id:string, keys:string[], draft:Patch}>()
   const { saved, draft } = form
-  const projection = saved.risks[risk]
   const prefix = 'profiles.' + risk + '.'
   const fixed = value(saved, draft, prefix + 'strategy') === 'fixed'
-  const keys = projection.eligibility.filter(item => item.targets.includes(target)).map(item => item.assignment)
+  const current = batch?.draft === draft ? batch : undefined
+  const keys = current?.keys ?? []
+  const field = prefix + (fixed ? 'fixed' : 'prefer') + 'ByAssignment.'
   return <Box>
     <Copy kind="heading">Alterar em lote</Copy>
-    <Copy kind="muted">Escolha um destino para as atividades compatíveis na última leitura. O motor revalida o conjunto na revisão.</Copy>
-    <Select name="Destino em lote" value={target || undefined} choose={id => setTarget(String(id))}
-      options={[...new Set(projection.eligibility.flatMap(item => item.targets))]} />
-    {!!target && <Copy>{keys.map(k => activities[k]).join(' · ')}</Copy>}
+    <Copy kind="muted">O motor confere cada atividade com os ajustes do rascunho.</Copy>
+    <TargetPicker name="Destino em lote" form={form} field={fixed ? 'fixed' : 'prefer'} risk={risk} current={current?.id}
+      choose={(id,keys) => set({id,keys,draft})} />
+    {current && <>
+      <Copy kind="bold">{keys.length} atividades incluídas</Copy>
+      {Object.entries(activities).map(([key,name]) => <Copy key={key}>
+        {name} · {keys.includes(key) ? format(value(saved,draft,field + key)) + ' → ' + current.id : 'Excluída'}
+      </Copy>)}
+    </>}
     <Button text="Usar nas atividades compatíveis" disabled={!keys.length}
-      onPress={() => form.edit(keys.reduce((next, key) =>
-        put(next, prefix + (fixed ? 'fixed' : 'prefer') + 'ByAssignment.' + key, target), draft))} />
+      onPress={() => current && form.edit(keys.reduce((next, key) => put(next,field+key,current.id),draft))} />
   </Box>
 }
-
 export function Simulator({ form, project }: { form: Form, project: Project }) {
   const { colors } = useContext(Theme)
   const { saved, draft } = form
-  const classes = [...new Set(saved.base.targets.flatMap(t => t.allowedData))]
+  const classes = [...new Set(draftTargets(saved,draft).flatMap(t => t.allowedData))]
   const [input, set] = useState<Hypothesis>({ slices: 10, route: 'full', risk: 'low',
     dataClass: saved.risks.low.dataClass ?? classes[0] })
   const [selected, select] = useState('')
@@ -167,6 +144,8 @@ export function Simulator({ form, project }: { form: Form, project: Project }) {
     {result?.error && <Copy live>Aviso da simulação · {result.error}</Copy>}
     {result && !result.error && <>
       <Copy kind="bold" live>{result.initialCapacity} vagas iniciais de {result.ceiling}</Copy>
+      <Copy kind="muted">Previsão estrutural · O despacho confere a oferta atual e os limites antes de executar.</Copy>
+      <Copy kind="muted">Prioridade na estratégia equilibrada · demanda, atividade, projeto, preferência pessoal e padrão.</Copy>
       {!!runId && <>
         <Copy>{result.sliceCount} fatias · {result.route === 'short' ? 'Rota curta' : 'Rota completa'} · {risks[result.risk]}</Copy>
         <Copy>Autonomia · {format(result.autonomy)}</Copy>
@@ -174,7 +153,11 @@ export function Simulator({ form, project }: { form: Form, project: Project }) {
       </>}
       {result.eligibility?.map(item => <View key={item.assignment + '/' + (item.sliceId ?? '')} style={{ gap: 4 }}>
         <Copy>{activities[item.assignment]}{item.sliceId ? ' · ' + item.sliceId : ''}</Copy>
-        <Copy kind="muted">{format(item.targets)}{item.preferred ? ' · Prefere ' + item.preferred : ''}</Copy>
+        <Copy kind="muted">Elegíveis · {format(item.targets)}{item.preferred ? ' · Prefere ' + item.preferred : ''}</Copy>
+        {item.selected !== undefined && <>
+          <Copy>Previsão · {item.selected ?? 'Sem escolha comprovada'}{item.reason ? ' · ' + item.reason : ''}</Copy>
+          <Copy kind="muted">Alternativas · {format(item.alternatives ?? [])}</Copy>
+        </>}
       </View>)}
     </>}
     <Copy kind="heading">Diagnóstico</Copy>

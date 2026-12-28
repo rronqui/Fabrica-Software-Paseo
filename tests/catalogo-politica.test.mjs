@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fixture, put } from './v011-config.test.mjs';
+import { projectCommand } from '../core/project-service.mjs';
+
+function setup(t) {
+  const f=fixture(t);
+  for(const key of ['HOME','USERPROFILE','GIT_CEILING_DIRECTORIES','GIT_CONFIG_NOSYSTEM','GIT_CONFIG_GLOBAL']) {
+    const before=process.env[key];
+    process.env[key]=f.env[key];
+    t.after(()=>{ if(before===undefined) delete process.env[key]; else process.env[key]=before; });
+  }
+  return f;
+}
+
+test('C07/12 · substituir um alvo fixo considera dados, piso e custo, sem impor a escolha anterior',async t=>{
+  const f=setup(t);
+  const {catalogChoices}=await import('../core/project-catalog.mjs');
+  f.config.profiles.high.restrictions.allowedTargets=['medio','alto'];
+  for (const [i,target] of f.config.targets.entries()) target.cost={amount:i,currency:'USD',unit:'request'};
+  put(f.configFile,f.config);
+  const choices=(patch={},dataClass='synthetic')=>catalogChoices(f.root,{patch,risk:'high',route:'full',
+    dataClass,assignments:['GREEN'],field:'fixed'},'cli').filter(row=>!row.reasons.length).map(row=>row.id);
+  assert.deepEqual(choices(),['medio','alto']);
+  assert.deepEqual(choices({profiles:{high:{strategy:'fixed',defaultTarget:null}}}),['medio','alto']);
+  assert.deepEqual(choices({},'outra'),[]);
+  assert.deepEqual(choices({restrictions:{maxCost:0}}),['medio']);
+});
+
+test('C11/14/16 · exigir nova prova por seleção e por classe adicional, sem consultar numa redução',async t=>{
+  const f=setup(t);
+  const {catalogProof}=await import('../core/project-catalog.mjs');
+  for(const target of f.config.targets) target.allowedData.push('internal');
+  put(f.configFile,f.config);
+  const saved=projectCommand('read',f.root);
+  const preview=patch=>projectCommand('preview',f.root,{revision:saved.revision,patch});
+  const proof=(a,b)=>catalogProof(a,b).map(row=>row.id).sort();
+  const limited=preview({restrictions:{allowedData:['synthetic']}});
+  assert.deepEqual(proof(saved,limited),[]);
+  assert.deepEqual(proof(limited,saved),['alto','medio']);
+  assert.deepEqual(proof(saved,preview({parallelism:{default:2}})),[]);
+  assert.deepEqual(proof(saved,preview({profiles:{low:{preferByAssignment:{GREEN:'medio'}}}})),['medio']);
+});

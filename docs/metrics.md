@@ -4,6 +4,10 @@
 
 O comando `balance` lê um JSON local sem consultar os checkpoints. Anonimize o alvo, a fonte, o observador e o ID da demanda. Os quatro identificadores aparecem na saída. Mantenha os registros originais em local privado.
 
+## Interpretar a idade do catálogo
+
+No [editor do projeto](configuracoes.md), **Paseo consultado** indica a leitura da captura pelo servidor. **Coleta** vem de cada provedor. Uma consulta de agora pode trazer coleta de 39 minutos atrás. A atualização dirigida só indica renovação quando o host reconhece o pedido e a data avança. Sem data confiável ou acima de 15 minutos, a oferta fica sem prova para escolhas novas. Para medir a espera pelo resultado, use o [ensaio do editor](configuracoes-ensaio.md#catálogo-do-paseo).
+
 ## Interpretar o tempo no Monitor
 
 Em **Tempo** no [Monitor](monitor.md), selecione o evento e compare a geração com o relatório do mesmo corte. O replay não antecipa fatos da ponta atual. Se a cobertura for parcial, confira os marcos disponíveis antes de comparar durações.

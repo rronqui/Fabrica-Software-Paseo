@@ -1,0 +1,235 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { authorize } from '../core/project-access.mjs';
+import { projectRoot } from '../core/project-store.mjs';
+import * as schema from '../core/routing-schema.mjs';
+
+const req=createRequire(new URL('../plugins/fabrica-config/package.json',import.meta.url));
+const {outputFiles}=req('esbuild').buildSync({entryPoints:['plugins/fabrica-config/index.server.ts'],
+  bundle:true,platform:'node',write:false,format:'cjs',packages:'external',
+  external:['./server/binding','./server/engine.js','./server/version']});
+const hash=v=>createHash('sha256').update(v).digest('hex');
+const root=realpathSync.native(resolve('tests'));
+const version=JSON.parse(readFileSync('package.json')).version;
+const binding={version,cli:resolve('bin/factory.mjs'),profile:hash(root),service:hash(readFileSync('core/project-service.mjs'))};
+const target={id:'D1',adapter:'paseo',authority:'lab',provider:'P',model:'a/b:c[1]',service:'local',
+  mode:'normal',effort:'medium',qualityClass:2,allowedData:['synthetic']};
+const entry=(provider='P',count=1)=>({provider,status:'ready',enabled:true,label:'Provedor '+provider,
+  models:Array.from({length:count},(_,i)=>({provider,id:i?target.model+i:target.model,label:'Árvore',
+    thinkingOptions:['low','medium','high'].map(id=>({id,label:id})),metadata:{private:'PRIVADO'}})),
+  modes:['normal','review','plan','auto'].map(id=>({id,label:id})),defaultModeId:'normal',
+  fetchedAt:new Date().toISOString(),signInCommand:'PRIVADO',instanceSettings:{managedDirPath:root}});
+const context={patch:{},risk:'low',route:'full',assignments:['GREEN']};
+const base={workspaceId:'w',revision:'r1'};
+const change={...base,patch:{preferred:'D1'}};
+
+// RPC, SDK de contratos e controle de acesso reais. Motor e transporte usam somente dados do laboratório.
+function laboratory(t) {
+  const s={entries:[entry()],host:'lab',snapshots:0,writes:0,details:[],refreshes:[],reservations:[],targets:[target]};
+  const engine={version,authorize,projectRoot,id:schema.id,externalModelId:schema.externalModelId,
+    catalogProof:(_,next)=>s.proof??(next.patch.preferred?s.targets:next.patch.localTargets??[]),
+    catalogChoices:()=>s.targets.map(target=>({target,id:target.id,assignments:['GREEN'],reasons:[]})),
+    projectCommand(action,_,input) {
+      if(action==='apply') s.writes++;
+      if(action==='status') return {applied:s.writes>0};
+      if(action==='prepare') return {revision:'r1',reservations:s.reservations};
+      return {revision:'r1',patch:input.patch??{},previewId:'proof',config:{targets:s.targets},base:{aliases:s.aliases}};
+    }};
+  const handlers=new Map(),mod={exports:{}};
+  Function('module','require',outputFiles[0].text)(mod,id=>id==='./server/binding'?binding:
+    id==='./server/engine.js'?engine:id==='./server/version'?{version}:
+    id==='node:os'?{homedir:()=>root,hostname:()=>s.host}:req(id));
+  t.after(mod.exports.default({handle:(rpc,fn)=>handlers.set(rpc.name,{rpc,fn})}));
+  const ctx={account:{id:'A',service:false,permissions:['workspace.read','daemon.manage']},paseo:{
+    hosts:{list:async()=>({self:{serverId:s.host}})},
+    workspaces:{ref:id=>({refresh:async()=>s.denied?null:{id,workspaceDirectory:root}})},
+    providers:{snapshot:async({cwd})=>{
+      assert.equal(cwd,root);
+      s.snapshots++;
+      if(s.fail) throw Error('PRIVADO');
+      if(s.onRead) await s.onRead();
+      return {cwd,entries:structuredClone(s.entries)};
+    },refresh:async opts=>{s.refreshes.push(opts);return {acknowledged:true}},
+    listModels:async id=>{s.details.push(id);return entry(id)},
+    listModes:async id=>{s.details.push(id);return entry(id)}}}};
+  s.call=async (name,input)=>{
+    const handler=handlers.get('config.'+name);
+    assert.ok(handler,'RPC ausente: '+name);
+    const {rpc,fn}=handler;
+    return rpc.output.parse(await fn(rpc.input.parse(input),ctx));
+  };
+  s.catalog=(op='browse',params={})=>s.call('catalog',{...base,version:1,op,...params});
+  s.local=(op,params)=>s.call('local-targets',{...base,version:1,op,...params});
+  s.browse=async params=>{
+    const response=await s.catalog('browse',params);
+    assert.ok(response.ok,response.error);
+    assert.ok(Buffer.byteLength(JSON.stringify(response))<=65536);
+    return response.data;
+  };
+  return s;
+}
+
+test('C15/16/18 · prévia e confirmação exigem oferta atual somente para escolhas afetadas',async t=>{
+  const s=laboratory(t);
+  s.entries[0].models[0].thinkingOptions=[];
+  assert.equal((await s.call('preview',change)).error,'CATALOG_CHANGED');
+  s.entries=[entry()];
+  const {data}=await s.call('preview',change);
+  const apply=()=>s.call('apply',{...base,previewId:data.previewId,operationId:'gravar-escolha'});
+  s.entries[0].models[0].thinkingOptions.pop();
+  s.entries[0].models[0].thinkingOptions.pop();
+  assert.equal((await apply()).error,'CATALOG_CHANGED');
+  assert.equal(s.writes,0);
+  s.entries=[entry('P',3)];
+  s.entries[0].models.reverse();
+  assert.ok((await apply()).ok);
+  s.fail=true;
+  const calls=s.snapshots;
+  assert.ok((await s.call('status',{workspaceId:'w',operationId:'gravar-escolha'})).data.applied);
+  assert.ok((await s.call('preview',{...base,patch:{parallelism:{default:2}}})).ok);
+  assert.equal(s.snapshots,calls);
+});
+
+test('C02/03/04/08/26 · acesso em cada página, estados, escopo e minimização do SDK',async t=>{
+  const s=laboratory(t);
+  s.entries=[entry('P',40),{...entry('Q'),enabled:false},{...entry('R'),status:'unavailable'},
+    {...entry('S'),status:'loading'}];
+  const first=await s.browse({search:'arvore'});
+  assert.deepEqual(new Map(first.providers.map(p=>[p.id,p.status])),
+    new Map([['P','ready'],['Q','disabled'],['R','unavailable'],['S','discovering']]));
+  assert.equal(first.models.length,30);
+  assert.ok(!JSON.stringify(first).includes('PRIVADO'));
+  assert.ok(!JSON.stringify(first).includes(JSON.stringify(root).slice(1,-1)));
+  const detail=await s.catalog('detail',{...context,generation:first.generation,model:first.models[0].ref});
+  assert.equal(detail.data.model.id,target.model);
+  assert.deepEqual(detail.data.model.efforts,['low','medium','high']);
+  assert.equal(detail.data.model.defaultMode,'normal');
+  assert.deepEqual(s.details,[]);
+  const cursor=first.nextCursor;
+  assert.equal((await s.catalog('browse',{cursor,search:'outra'})).error,'CATALOG_CHANGED');
+  s.denied=true;
+  assert.equal((await s.catalog('browse',{cursor,search:'arvore'})).error,'DENIED');
+  assert.equal(s.snapshots,1);
+  s.denied=false;
+  s.onRead=()=>{s.denied=true};
+  assert.equal((await s.catalog()).error,'DENIED');
+});
+
+test('C05/06/08 · apenas modelo, esforço, modo e autoridade comprovados habilitam a escolha',async t=>{
+  const s=laboratory(t);
+  s.targets=[target,{...target,id:'D2',service:'outro'},...[
+    {model:'A/b:c[1]'},{effort:null},{mode:'review'},{authority:'outro'},
+  ].map((fields,i)=>({...target,...fields,id:'X'+i}))];
+  const reply=await s.catalog('choices',context);
+  assert.deepEqual(reply.data.choices.filter(c=>c.available).map(c=>c.id).sort(),['D1','D2']);
+  assert.ok(reply.data.choices.every(c=>c.available||c.reasons.length));
+  s.aliases={cost:'D2'};
+  const search=await s.catalog('choices',{...context,search:'rapido',patch:{aliases:{rapido:'cost'}}});
+  assert.deepEqual(search.data.choices.map(c=>c.id),['D2']);
+  s.targets=[target];
+  s.entries[0].models[0].isSelectable=false;
+  assert.equal((await s.call('preview',change)).error,'CATALOG_CHANGED');
+});
+
+test('C11/14 · preferência parcial exige pelo menos uma opção disponível por contexto',async t=>{
+  const s=laboratory(t);
+  const absent={...target,id:'D2',provider:'Q'};
+  s.proof=[[absent,target]];
+  assert.ok((await s.call('preview',change)).ok);
+  s.proof=[[target],[absent]];
+  assert.equal((await s.call('preview',change)).error,'CATALOG_CHANGED');
+});
+
+test('C09 · preparar deduplica, limita o lote e devolve só reservas exatas sem gravar',async t=>{
+  const s=laboratory(t);
+  const {generation,models}=await s.browse();
+  const row={model:models[0].ref,effort:'medium',mode:'normal'};
+  const prepare=rows=>s.local('prepare',{generation,rows});
+  assert.deepEqual((await prepare([row])).data.rows[0].reservations,[]);
+  s.reservations=[target,{...target,id:'D2',service:'outro'},{...target,id:'D3',provider:'Q'}];
+  const rows=(await prepare([row,row])).data.rows;
+  assert.equal(rows.length,1);
+  assert.deepEqual(rows[0].reservations.map(r=>r.id).sort(),['D1','D2']);
+  await assert.rejects(prepare(Array(51).fill(row)));
+  await assert.rejects(prepare([{...row,authority:'lab'}]));
+  assert.equal(s.writes,0);
+});
+
+test('C23 · distinguir coleta antiga de releitura e limitar atualização dirigida',async t=>{
+  const s=laboratory(t);
+  const old=s.entries[0].fetchedAt=new Date(Date.now()-39*60000).toISOString();
+  const page=await s.browse();
+  assert.equal(page.providers[0].fetchedAt,old);
+  assert.notEqual(page.consultedAt,old);
+  const refresh=p=>s.catalog('refresh',{provider:p.providers[0].ref,generation:p.generation});
+  const next=await refresh(page);
+  assert.equal(next.data.refreshed,false);
+  assert.equal((await refresh(next.data)).ok,false);
+  assert.deepEqual(s.refreshes,[{cwd:root,providers:['P']}]);
+  assert.equal((await s.call('preview',change)).error,'CATALOG_CHANGED');
+});
+
+test('C17/31/32 · revisão local e confirmação ficam vinculadas ao host e ao canal autorizado',async t=>{
+  const s=laboratory(t);
+  const patch={localTargets:[target]};
+  assert.equal((await s.call('preview',{...base,patch})).ok,false);
+  const {data}=await s.local('review',{patch});
+  const edit={previewId:data.previewId,operationId:'confirmar-local'};
+  assert.equal((await s.call('apply',{...base,...edit})).error,'CONFLICT');
+  s.host='outro';
+  assert.equal((await s.local('commit',edit)).error,'CONFLICT');
+  s.host='lab';
+  assert.equal(s.writes,0);
+  assert.ok((await s.local('commit',edit)).ok);
+  assert.equal(s.writes,1);
+});
+
+test('C08/25 · resposta contraditória não inutiliza provedores íntegros nem vira oferta vazia',async t=>{
+  const s=laboratory(t);
+  const q=entry('Q');
+  q.defaultModeId='inexistente';
+  const r=entry('R');
+  delete r.models;
+  s.entries.push(q,r);
+  const page=await s.browse();
+  assert.equal(page.state,'partial');
+  assert.equal(page.providers.find(p=>p.id==='Q').status,'invalid');
+  assert.equal(page.models.find(m=>m.provider==='P').issue,null);
+  assert.deepEqual(s.details,['R']);
+  assert.equal(page.models.find(m=>m.provider==='R').id,target.model);
+});
+
+test('C23/26 · após expiração, última leitura tem aviso e não permanece indefinidamente',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const s=laboratory(t);
+  const first=await s.browse();
+  s.fail=true;
+  t.mock.timers.tick(65000);
+  const next=await s.browse();
+  assert.equal(next.state,'stale');
+  assert.equal(next.consultedAt,first.consultedAt);
+  t.mock.timers.tick(240000);
+  assert.equal((await s.catalog()).error,'CATALOG_UNAVAILABLE');
+});
+
+test('C26/27 · 2.000 modelos, uma consulta, páginas sem repetição e sem mistura de contexto',async t=>{
+  const s=laboratory(t);
+  s.entries=Array.from({length:10},(_,i)=>entry('p'+i,200));
+  const seen=new Set();
+  let cursor;
+  do {
+    const page=await s.browse({cursor});
+    assert.ok(page.models.length<=30);
+    for(const model of page.models) seen.add(model.provider+' '+model.id);
+    cursor=page.nextCursor;
+  } while(cursor);
+  assert.equal(seen.size,2000);
+  assert.equal(s.snapshots,1);
+  const first=await s.browse();
+  s.host='outro';
+  assert.equal((await s.catalog('browse',{cursor:first.nextCursor})).error,'CATALOG_CHANGED');
+});

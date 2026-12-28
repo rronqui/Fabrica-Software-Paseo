@@ -288,7 +288,7 @@ export function promote(run) {
 export function status(run) {
   const {value:state}=run.read();
   if (isRouted(state)) validateRoutingHistory(state);
-  if (state.routing?.version===3) {
+  if ([3,4].includes(state.routing?.version)) {
     if (!state.delivery) return {status:state.finished?'BLOCKED':'PENDING'};
     if (inventory(state.root).digest!==state.delivery.revision) return {status:'STALE'};
     return approval(state);

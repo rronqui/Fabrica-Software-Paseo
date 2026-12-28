@@ -5,6 +5,7 @@ import {
   compareObservedRoot, paseoHome, projectAuthority, projectWorkspace, resolveListedWorkspace, routingError,
 } from '../core/routing-authority.mjs';
 import { nativeId } from '../core/execution-identity.mjs';
+import { verifiedOmission } from '../core/routing-catalog.mjs';
 
 const execute = promisify(execFile);
 const cancelledStatuses = new Set(['cancelled', 'canceled', 'stopped']);
@@ -73,7 +74,7 @@ async function cli(...args) {
   return invoke(args);
 }
 
-async function invoke(args, { timeout = 30_000, diagnostic = false, signal, remaining } = {}) {
+async function invoke(args, { timeout = 30_000, diagnostic = false, signal, remaining, cwd } = {}) {
   const { file, prefix, env } = command();
   try {
     signal?.throwIfAborted();
@@ -84,7 +85,7 @@ async function invoke(args, { timeout = 30_000, diagnostic = false, signal, rema
     }
     const { stdout } = await execute(file, [...prefix, '--json', ...args], {
       ...(signal && { signal }),
-      env, shell: false, windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024,
+      env, cwd, shell: false, windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024,
       ...(diagnostic && { killSignal: 'SIGKILL' }),
     });
     return JSON.parse(stdout.trim());
@@ -146,12 +147,26 @@ export class Paseo {
     this.#expectedCwd = expectedCwd;
   }
 
-  listProviders(timeout) {
-    return invoke(['provider', 'ls'], { timeout, diagnostic: true });
+  listProviders(timeout, cwd) {
+    return invoke(['provider', 'ls'], { timeout, cwd, diagnostic: true });
   }
 
-  listModels(provider, timeout) {
-    return invoke(['provider', 'models', '--', provider], { timeout, diagnostic: true });
+  listModels(provider, timeout, cwd) {
+    return invoke(['provider', 'models', '--', provider], { timeout, cwd, diagnostic: true });
+  }
+
+  async grantIdentity(cwd) {
+    const read = (...args) => invoke(args, { cwd, diagnostic: true });
+    const before = await read('status');
+    const access = await read('access', 'status');
+    const listing = await read('access', 'ls');
+    const after = await read('status');
+    if (![before, after].every(s => s?.localDaemon === 'running' && s.connectedDaemon === 'reachable') ||
+        before.serverId !== after.serverId || before.home !== after.home || access.offline !== false ||
+        listing.offline === true || !Array.isArray(listing.accounts)) throw Error('PROJECT_HOST_UNVERIFIED');
+    // The local assistant only needs account identities, never device or invitation data.
+    const project = ({ id, service, label, role }) => ({ id, service, label, role });
+    return { authority: after.serverId, account: project(access.account), accounts: listing.accounts.map(project) };
   }
 
   async catalog(provider) {
@@ -221,13 +236,25 @@ export class Paseo {
     }
   }
 
-  async start({ workspaceId, provider, model, effort, mode, prompt, assignmentId, runId, correlation }) {
+  runArguments({ workspaceId, provider, model, effort, mode, prompt, assignmentId, runId, correlation }) {
     const correlationLabel = correlation === undefined ? [] : ['--label', `correlation=${required(correlation, 'correlation')}`];
-    const row = await cli('run', '--no-wait', '--workspace', required(workspaceId, 'workspaceId'),
+    const thinking = effort === null && correlation !== undefined && verifiedOmission(this, provider, model)
+      ? [] : ['--thinking', required(effort, 'effort')];
+    return ['run', '--no-wait', '--workspace', required(workspaceId, 'workspaceId'),
       '--provider', required(provider, 'provider'), '--model', required(model, 'model'),
-      '--thinking', required(effort, 'effort'), '--mode', required(mode, 'mode'),
-      '--title', assignmentId, ...labels({ assignmentId, runId }), ...correlationLabel, '--', required(prompt, 'prompt'));
-    return handle(row.agentId, row.cwd, correlation !== undefined);
+      ...thinking, '--mode', required(mode, 'mode'),
+      '--title', assignmentId, ...labels({ assignmentId, runId }), ...correlationLabel, '--', required(prompt, 'prompt')];
+  }
+
+  async start(request) {
+    const row = await cli(...this.runArguments(request));
+    return handle(row.agentId, row.cwd, request.correlation !== undefined);
+  }
+
+  executionSettings(info) {
+    const { Provider: provider, Model: model, Thinking: effort, Mode: mode } = info;
+    const verified = Object.hasOwn(info, 'Thinking') && effort === null && verifiedOmission(this, provider, model);
+    return { provider, model, effort: effort ?? null, mode: mode ?? null, ...(verified && { effortVerified: true }) };
   }
 
   async find({ assignmentId, runId, workspaceId, correlation, cwd, executionId }) {
@@ -324,8 +351,7 @@ export class Paseo {
       state = 'completed';
     }
     return {
-      ...execution, provider: info.Provider, model: info.Model,
-      effort: info.Thinking ?? null, mode: info.Mode ?? null, state, text,
+      ...execution, ...this.executionSettings(info), state, text,
       // Only an explicit capacity signal from the bound inspect response counts.
       ...(routed && (info.Saturation === true || info.saturation === true) &&
         info.Saturation !== false && info.saturation !== false ? { saturation: true } : {}),

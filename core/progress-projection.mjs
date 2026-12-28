@@ -44,7 +44,7 @@ function projection(snapshot) {
 }
 
 export function confirmedSummary(run, snapshot) {
-  if (snapshot.value.routing?.version===3) {
+  if ([3,4].includes(snapshot.value.routing?.version)) {
     const {value,version}=snapshot;
     const stages=Object.fromEntries(routingStageKeys.map(key=>
       [key,['RED','GREEN'].includes(key)?Object.create(null):'pending']));
@@ -91,7 +91,7 @@ export function progressEdition(run, snapshot) {
 function checkedEdition(run, snapshot) {
   const { value, version } = snapshot;
   const { root, rootId, runId, routing, baseline, integrity } = value;
-  if (routing.version !== 3 || routing.rule !== 2 || run.projectRoot !== root || run.runId !== runId ||
+  if (![3,4].includes(routing.version) || routing.rule !== 2 || run.projectRoot !== root || run.runId !== runId ||
       !id(runId) || !isPortableRunId(runId) || value.generation !== version ||
       !hash(integrity) || !hash(routing.digest) || !hash(baseline.digest))
     throw Error(unavailable);

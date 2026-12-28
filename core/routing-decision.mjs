@@ -12,6 +12,7 @@ export function routingInput(state, key, dataClass) {
 // A coleta e a decisão usam o mesmo conjunto estático.
 export function routingCandidates({ snapshot, request, risk, scope, boundTarget }) {
   const { targets, effective, floors, exact } = snapshot.policy;
+  const factory = snapshot.version === 3 || snapshot.version === 4;
   const rule = assignments[request.assignment];
   const files = rule.write !== 'none' && Array.isArray(scope[rule.write]) ? scope[rule.write] : [];
   const floor = Math.max(effective.minQualityClass, floors[rule.floor], risk === 'high' ? floors.highRisk : 0);
@@ -19,8 +20,8 @@ export function routingCandidates({ snapshot, request, risk, scope, boundTarget 
     if (!effective.allowedData.includes(request.dataClass) || !target.allowedData.includes(request.dataClass)) return 'DATA_DENIED';
     if (target.qualityClass < floor || target.qualityClass > effective.maxQualityClass) return 'QUALITY_OUTSIDE';
     if (exact && !matches(target, exact)) return 'EXACT_MISMATCH';
-    if (snapshot.version===3 && boundTarget && target.id!==boundTarget) return 'EXACT_MISMATCH';
-    if (snapshot.version === 3 && snapshot.fixed[request.assignment] &&
+    if (factory && boundTarget && target.id !== boundTarget) return 'EXACT_MISMATCH';
+    if (factory && snapshot.fixed[request.assignment] &&
         snapshot.fixed[request.assignment] !== target.id) return 'EXACT_MISMATCH';
     return null;
   };
@@ -32,7 +33,7 @@ export function routingCandidates({ snapshot, request, risk, scope, boundTarget 
   };
 }
 
-function catalogRejection(target, provider) {
+function catalogRejection(target, provider, extended) {
   switch (provider?.status) {
     case 'absent': return 'PROVIDER_ABSENT';
     case 'unavailable': return 'PROVIDER_UNAVAILABLE';
@@ -42,20 +43,24 @@ function catalogRejection(target, provider) {
   }
   if (!provider.models) return 'CATALOG_ERROR';
   const model = Object.hasOwn(provider.models, target.model) ? provider.models[target.model] : null;
-  if (!model) return 'MODEL_ABSENT';
+  if (!model || model.status === 'unavailable') return 'MODEL_ABSENT';
   if (model.status === 'ambiguous') return 'CATALOG_AMBIGUOUS';
+  if (target.effort === null)
+    return extended && model.effortVerified === true && !model.efforts.length ? null : 'EFFORT_UNANNOUNCED';
   if (!model.efforts.includes(target.effort)) return 'EFFORT_UNANNOUNCED';
   return null;
 }
 
-function verifyMode(mode, { defaultMode, modeIds }) {
+export function verifyMode(mode, { defaultMode, modeIds }, extended) {
   const hasDefault = id(defaultMode);
-  if (hasDefault && defaultMode === mode) return 'confirmed';
+  if (extended && defaultMode != null && !hasDefault) return 'incompatible';
+  if (hasDefault && defaultMode === mode && (!extended || modeIds === undefined)) return 'confirmed';
   // Only modeIds advertises a complete list. Paseo's modes field contains titles.
-  if (!Array.isArray(modeIds)) return 'unverified';
+  const missing = extended ? 'incompatible' : 'unverified';
+  if (!Array.isArray(modeIds)) return missing;
   const modes = new Set(modeIds);
   if (modes.size !== modeIds.length || ![...modes].every(id) ||
-      (hasDefault && !modes.has(defaultMode))) return 'unverified';
+      (hasDefault && !modes.has(defaultMode))) return missing;
   return modes.has(mode) ? 'confirmed' : 'incompatible';
 }
 
@@ -107,6 +112,7 @@ function consistentCatalog(candidates, considered) {
   const providers = new Map();
   const models = new Map();
   const efforts = new Map();
+  const managed = new Map();
   const modes = new Map();
   for (const target of candidates) {
     const row = rows.get(target.id);
@@ -121,6 +127,7 @@ function consistentCatalog(candidates, considered) {
     if (modelStatus !== 'ok') continue;
     const announced = reason !== 'EFFORT_UNANNOUNCED';
     if (!recordFact(efforts, JSON.stringify([target.provider, target.model, target.effort]), announced)) return false;
+    if (announced && !recordFact(managed, JSON.stringify([target.provider, target.model]), target.effort === null)) return false;
     if (announced && !recordMode(modes, target, row)) return false;
   }
   return consistentModes(modes);
@@ -142,7 +149,7 @@ export function archivedTarget(input, decision) {
     const row = decision.considered[index];
     const hasMode = row != null && Object.hasOwn(row, 'modeVerification');
     if (!ownFields(row, hasMode ? ['id', 'reason', 'modeVerification'] : ['id', 'reason']) || row.id !== id) return false;
-    if (hasMode && (row.modeVerification !== 'unverified' ||
+    if (hasMode && (snapshot.version === 4 || row.modeVerification !== 'unverified' ||
         !(rankedReasons.has(row.reason) || row.reason === 'COST_UNPROVEN' || row.reason === 'COST_EXCEEDED'))) return false;
     if (reason) return row.reason === reason;
     if (id === target.id) return row.reason === 'SELECTED' && !costRejection(target, snapshot.policy.effective);
@@ -178,7 +185,7 @@ export function validArchivedReceipt(state, entry) {
       !id(entry.hostId) || !id(entry.workspaceId) || !id(entry.dataClass) ||
       typeof entry.cwd !== 'string' || !entry.cwd) return false;
   const input = routingInput(state, key, entry.dataClass);
-  if (state.routing.version===3 && entry.previousAssignmentId) {
+  if ([3, 4].includes(state.routing.version) && entry.previousAssignmentId) {
     const prior=state.jobs.find(j=>j.assignmentId===entry.previousAssignmentId);
     if (!prior || prior.sliceId!==entry.sliceId || prior.routingKey!==key) return false;
     input.boundTarget=prior.routingDecision.selected;
@@ -201,7 +208,7 @@ export function validArchivedReceipt(state, entry) {
   );
 }
 
-function rankCandidates(candidates, rank) {
+export function rankCandidates(candidates, rank) {
   let group = candidates;
   let reason = 'APPROVED_ORDER';
   if (rank !== 'economy') {
@@ -222,6 +229,7 @@ function rankCandidates(candidates, rank) {
 
 export function decideRouting(input) {
   const { snapshot, request, risk, catalog } = input;
+  const extended = snapshot.version === 4;
   const { effective, exact } = snapshot.policy;
   const result = {
     request: {
@@ -238,9 +246,9 @@ export function decideRouting(input) {
   for (const target of candidates) {
     const provider = Object.hasOwn(catalog.providers, target.provider) ? catalog.providers[target.provider] : null;
     const row = reasons.get(target.id);
-    row.reason = catalogRejection(target, provider);
+    row.reason = catalogRejection(target, provider, extended);
     if (row.reason) continue;
-    const mode = verifyMode(target.mode, provider);
+    const mode = verifyMode(target.mode, provider, extended);
     if (mode === 'unverified') row.modeVerification = mode;
     row.reason = mode === 'incompatible' ? 'MODE_INCOMPATIBLE' : costRejection(target, effective);
     if (!row.reason) eligible.push(target);

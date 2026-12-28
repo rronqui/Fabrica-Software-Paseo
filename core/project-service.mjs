@@ -2,30 +2,61 @@ import { basename } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { digest, ensure } from './factory-config.mjs';
+import { archivedPolicy, grantState } from './project-grants.mjs';
+import { materialize, normalizer } from './routing-config.mjs';
 import { buildProjectView, projectSourceDigest, revisionFor } from './project-config.mjs';
 import { openingStamp, readProject, withProjectLock, writeProject, detachProject, rebindProject,
-  bindingInfo, diagnoseProjects, orphanPreview, orphanReceipt, retireOrphan } from './project-store.mjs';
-import { parseRoutingJson, maxBytes } from './routing-schema.mjs';
+  bindingInfo, diagnoseProjects, orphanPreview, orphanReceipt, retireOrphan,
+  hasExtendedRuns, readProjectRecord, writeProjectRecord } from './project-store.mjs';
+import { id, parseRoutingJson, maxBytes } from './routing-schema.mjs';
 
 const optional = value => value ?? null;
 const summary = ({revision,at,fields}) => ({revision,at,fields});
 const validOperation = id => ensure(typeof id==='string' && /^[A-Za-z0-9_-]{12,100}$/.test(id),'INVALID_OPERATION');
 const normalize = value => parseRoutingJson(Buffer.from(JSON.stringify(value)));
 function scope(root,actor) { return digest([root,actor]); }
-function view(root,doc,patch,simulation) {
-  const {personal,effective,sourceDigest,...rest}=buildProjectView(root,patch,simulation,doc);
+function view(root,doc,patch,simulation,actor) {
+  const {personal,effective,sourceDigest,...rest}=buildProjectView(root,patch,simulation,doc,actor);
   const revision=revisionFor(doc,sourceDigest);
   return {project:basename(root),revision,base:personal,config:effective,patch:patch??doc.patch,...rest};
 }
 
 function review(root,doc,request,actor) {
   const {revision,restore,simulation}=request;
-  const patch=restore===undefined ? request.patch : doc.history.find(r=>r.revision===restore)?.patch;
+  let patch=restore===undefined ? request.patch : doc.history.find(r=>r.revision===restore)?.patch;
   ensure(patch && typeof patch==='object' && !Array.isArray(patch),'INVALID_PATCH');
-  const result=view(root,doc,patch,simulation);
+  if(Array.isArray(patch.localTargets)) {
+    const {localTargets,...rest}=patch;
+    const unique=[...new Map(localTargets.map(t=>[digest(t),t])).values()];
+    patch=unique.length ? {...rest,localTargets:unique} : rest;
+  }
+  const result=view(root,doc,patch,simulation,actor);
   ensure(result.revision===revision,'CONFLICT');
   const previewId=digest([scope(root,actor),openingStamp(root),revision,patch,result.impacts,result.authorizationsDigest]);
   return {...result,previewId};
+}
+
+function prepare(root,doc,request,actor) {
+  ensure(id(request.authority) && actor.startsWith('paseo:'),'DENIED');
+  const grants=grantState(doc);
+  const {revision,grantRevision,config,rootRestrictions}=view(root,doc);
+  ensure(request.revision===revision && grants.revision===(grantRevision??null),'CONFLICT');
+  const normalize=normalizer(config);
+  const origins={demand:{},personalGlobal:{restrictions:normalize.restrictions(config.restrictions)},
+    projectRestrictions:{restrictions:normalize.restrictions(rootRestrictions)}};
+  const reservations=[];
+  for(const row of grants.rows) {
+    if(!row.active || actor!=='paseo:'+row.accountId || row.target.authority!==request.authority) continue;
+    try {
+      const others=config.targets.filter(t=>t.id!==row.target.id);
+      const {targets}=materialize([...others,row.target],origins);
+      const option=targets.find(t=>t.id===row.target.id);
+      if(option) reservations.push(option);
+    } catch(error) {
+      if(!['ROUTING_POLICY_EMPTY','ROUTING_COST_BASIS'].includes(error.message)) throw error;
+    }
+  }
+  return {revision,reservations};
 }
 
 function commit(root,doc,request,actor) {
@@ -42,12 +73,30 @@ function commit(root,doc,request,actor) {
   ensure(previewId===result.previewId,'CONFLICT');
   if(isDeepStrictEqual(result.patch,doc.patch) && (!result.expansions.length ||
      result.authorizationsDigest===doc.authorizationsDigest)) return view(root,doc);
+  return publish(root,doc,result,{id:operationId,proof,writer});
+}
+
+function publish(root,doc,result,receipt,conversion) {
   const fields=[...new Set([...Object.keys(doc.patch),...Object.keys(result.patch)])]
     .filter(k=>!isDeepStrictEqual(doc.patch[k],result.patch[k]));
   const next={...doc,patch:result.patch,revision:doc.revision+1,authorizationsDigest:result.authorizationsDigest};
+  if(next.patch.localTargets || doc.version===2) {
+    next.version=2;
+    next.grantRevision=result.grantRevision??digest([]);
+  }
   const at=new Date().toISOString();
-  next.history=[{revision:doc.revision,at,fields,actor:writer,patch:doc.patch},...doc.history].slice(0,20);
-  next.receipts=[{id:operationId,proof,writer,revision:next.revision},...doc.receipts].slice(0,32);
+  next.history=[{revision:doc.revision,at,fields,actor:receipt.writer,patch:doc.patch},...doc.history].slice(0,20);
+  next.receipts=[{...receipt,revision:next.revision},...doc.receipts].slice(0,32);
+  if(conversion==='downgrade') {
+    writeProjectRecord(doc,'archive',doc);
+    next.version=1;
+    delete next.grantRevision;
+    next.history=doc.history.filter(row=>!row.patch.localTargets && !row.fields.includes('localTargets'));
+  } else if(conversion) {
+    next.version=2;
+    next.grantRevision=result.grantRevision??digest([]);
+    next.history=[next.history[0],...conversion.history].slice(0,20);
+  }
   while(Buffer.byteLength(JSON.stringify(next))>maxBytes) {
     if(next.history.length) next.history.pop();
     else if(next.receipts.length>1) next.receipts.pop();
@@ -55,6 +104,29 @@ function commit(root,doc,request,actor) {
   }
   writeProject(root,next);
   return view(root,readProject(root));
+}
+
+function convert(action,root,input) {
+  const doc=readProject(root);
+  const recover=action==='recover';
+  const archive=recover && readProjectRecord(doc,'archive');
+  if(recover) {
+    ensure(archive?.version===2 && archive.root===doc.root && archive.binding===doc.binding &&
+      archive.physical===doc.physical && doc.version===1 && doc.revision===archive.revision+1,'CONFLICT');
+  } else {
+    // A versão anterior do Monitor também precisa conseguir ler as demandas encerradas.
+    ensure(!hasExtendedRuns(root),'PROJECT_DOWNGRADE_BLOCKED');
+    ensure(doc.version===2,'PROJECT_UNCHANGED');
+  }
+  const patch=recover ? archive.patch : [doc,...doc.history].find(row=>!row.patch.localTargets)?.patch??{};
+  const result=view(root,doc,patch,undefined,recover ? archivedPolicy : 'cli');
+  const writer=scope(root,'cli');
+  const previewId=digest([writer,action,openingStamp(root),result.revision,patch,result.impacts,archive]);
+  if(!input.confirm) return {...result,previousPatch:doc.patch,previewId};
+  validOperation(input.operationId);
+  ensure(previewId===input.previewId && !doc.receipts.some(r=>r.id===input.operationId),'CONFLICT');
+  ensure(!result.impacts.some(i=>i.veto),'ACTIVE_CONFLICT');
+  return publish(root,doc,result,{id:input.operationId,proof:previewId,writer},archive||'downgrade');
 }
 
 function lifecycle(action,root,input,actor) {
@@ -115,13 +187,25 @@ export function projectCommand(action,path,body={},actor='cli') {
     return {detached:true};
   }
   if(action==='rebind'||action==='detach') return lifecycle(action,root,request,actor);
+  if(action==='downgrade'||action==='recover') {
+    ensure(actor==='cli','DENIED');
+    return request.confirm ? withProjectLock(root,()=>convert(action,root,request)) : convert(action,root,request);
+  }
   if(action==='apply') return withProjectLock(root,()=>commit(root,readProject(root),request,actor));
   if(action==='status' && bindingInfo(root).changed) {
     validOperation(request.operationId);
     return {applied:false,revision:null};
   }
   const doc=readProject(root);
+  if(action==='prepare') return prepare(root,doc,request,actor);
   if(action==='preview') return review(root,doc,request,actor);
+  if(action==='history' && request.restore!==undefined) {
+    // Recupera apenas o pedido, sem autorização nem token. O editor pode retirar
+    // destinos vencidos antes de submeter uma nova revisão ao fluxo normal.
+    const patch=doc.history.find(r=>r.revision===request.restore)?.patch;
+    ensure(patch && request.revision===revisionFor(doc,projectSourceDigest(root)),'CONFLICT');
+    return {patch};
+  }
   if(action==='history') return {history:doc.history.map(summary)};
   if(action==='status') {
     validOperation(request.operationId);

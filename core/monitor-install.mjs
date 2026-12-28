@@ -485,7 +485,10 @@ async function integrate(input, io, host, result) {
     return copy?.revision ?? null;
   }
   if (automatic) {
-    if (rollback && !original && !interrupted) return 'reverted';
+    if (rollback && !original && !interrupted) {
+      if (input.active?.()) throw Error('ACTIVE_DOCUMENTS');
+      return 'reverted';
+    }
     if (rollback && !current) throw Error('ORIGIN_CONFLICT');
     if (state.plugin?.enabled === false && (!rollback || current.previous)) throw Error('EDITOR_DISABLED');
     result.reason = 'INTEGRATION_FAILED';
@@ -645,6 +648,7 @@ async function integrate(input, io, host, result) {
       requireProof(typeof enabled === 'boolean' && (!enabled || state.global));
       receipt.verifyCopy(old);
     }
+    if (automatic && input.active?.(recovery?.reader)) throw Error('ACTIVE_DOCUMENTS');
     if (state.plugin) await remove(rev, old);
     if (recovery) {
       const { restored, removed } = recovery.publish();
@@ -657,7 +661,6 @@ async function integrate(input, io, host, result) {
   }
 
   if (rollback) {
-    if (automatic && input.active && input.active() !== 0) throw Error('ACTIVE_DOCUMENTS');
     await restore(current.revision, current.previous, current.wasEnabled);
     if (automatic) return 'reverted';
     io.tell(current.previous ? 'Registro anterior restaurado.' : 'Registro do Monitor removido. Cópias preservadas.');
@@ -745,7 +748,7 @@ const pending = {
   PROFILE_INVALID: 'Confira o perfil pessoal com config validate. Nenhum padrão foi criado.',
   ROLLBACK_CONSENT: 'A reversão do editor exige confirmação em terminal.',
   INCOMPATIBLE_ROLLBACK: 'O vínculo anterior exige outra CLI. Reinstale a distribuição compatível.',
-  ACTIVE_DOCUMENTS: 'Retorno bloqueado. Confira as personalizações ativas antes de retirar o motor.',
+  ACTIVE_DOCUMENTS: 'Retorno bloqueado. Confira as políticas e o histórico de demandas antes de retirar o motor.',
   PREVIOUS_RESTORED: 'A troca falhou. O registro anterior foi restaurado.',
   HOST_UNAVAILABLE: 'Confira a CLI e a identidade do host local do Paseo.',
   INTEGRATION_FAILED: 'Confira o pacote, o perfil, a versão do motor e o registro no Paseo antes de repetir.',
@@ -758,10 +761,18 @@ export async function manageEditor(input, io) {
   try {
     input.checkFiles();
     let active;
-    if (input.mode === 'rollback' && !input.compatible) {
+    if (!input.compatible) {
       const { activeDocuments } = await import('./project-store.mjs');
       active = activeDocuments;
-      if (active() !== 0) throw Error('ACTIVE_DOCUMENTS');
+      if (input.mode === 'rollback' && active()) {
+        // A exceção só vale ao restaurar o pacote anterior conferido e seu
+        // editor. A remoção simples continua exigindo ausência de documentos.
+        let reader;
+        if (!input.unregistered) {
+          try { reader = input.prepareReturn().reader; } catch { /* Sem prova de compatibilidade. */ }
+        }
+        if (!reader || active(reader)) throw Error('ACTIVE_DOCUMENTS');
+      }
     }
     const request = { ...input, plugin: editor, active };
     const host = hostClient(io, request, result);

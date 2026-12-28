@@ -10,7 +10,7 @@ import { inventory, checkNewSliceBase, checkSlicePaths, preserveSliceBase, isPor
 import { fields, id, list, restrictions, selector, topFields, topOptional, parseRoutingJson } from './routing-schema.mjs';
 import { normalizer, materialize, verifyProjectInventory } from './routing-config.mjs';
 import { assignments, chainFor, preferenceChain } from './routing-policy.mjs';
-import { routingCandidates } from './routing-decision.mjs';
+import { routingCandidates, rankCandidates } from './routing-decision.mjs';
 import { initialRows, selectWave } from './factory-scheduler.mjs';
 import { recommendCapacity, history } from './factory-optimization.mjs';
 import { autonomyModes, decisions, digest, ensure, loadConfig, positive, text } from './factory-config.mjs';
@@ -117,7 +117,8 @@ function policyFor(root,plan,registry,project,graph,initial,records,rule=2,examp
   const ceiling = policy.effective.capacity;
   const optimization = recommendCapacity({records,root,risk,workspace,rule,mode:config.optimization.mode,
     base:parallelism.default,ceiling});
-  const body = {version:3,rule,...(rule===2 && {autonomy:config.autonomy??'manual'}),root,plan,route,risk,dataClass,...(kind&&{kind}),graph,parallelism,
+  const version = registry.patch?.localTargets?.length ? 4 : 3;
+  const body = {version,rule,...(rule===2 && {autonomy:config.autonomy??'manual'}),root,plan,route,risk,dataClass,...(kind&&{kind}),graph,parallelism,
     policy,origins,tier,minimum,limit,ceiling,fixed,preferences,assignmentPreferences:profile.preferences,optimization,
     ...(registry.projectRevision && {projectRevision:registry.projectRevision})};
   const eligibility = [];
@@ -151,9 +152,21 @@ function resolvePlan(root,plan,provided) {
   return {...initial,tests,sources,routing,root,runId:plan.runId,rootId:[String(stat.dev),String(stat.ino)]};
 }
 
-export function preview(root,plan,registry) {
+export function preview(root,plan,registry,forecast=false) {
   const {routing:r} = resolvePlan(root,plan,registry);
-  return previewResult(r);
+  const result=previewResult(r);
+  if(forecast) result.eligibility=r.eligibility.map(row=>({...row,...hypothesis(r,row)}));
+  return result;
+}
+
+function hypothesis(r,{assignment,targets}) {
+  const {selectors,origins}=chainFor(r,assignment);
+  const options=r.policy.targets.filter(t=>targets.includes(t.id));
+  const {candidates,preferences}=preferenceChain(options,selectors,origins);
+  const {selected,reason}=rankCandidates(candidates,r.risk==='high'?'quality':assignments[assignment].rank);
+  const preferred=r.fixed[assignment]??(preferences.some(p=>p.outcome==='applied')?candidates[0].id:null);
+  return {preferred,selected,reason:r.fixed[assignment]?'FIXED':preferred?'PREFERENCE':reason,
+    alternatives:targets.filter(id=>id!==selected)};
 }
 
 function previewResult(r) {
@@ -172,11 +185,8 @@ export function projectExample(root,registry,{risk,route,slices,dataClass},recor
   const r = policyFor(root,{routing:{dataClass}},registry,registry.project,graph,initial,records,2,{slices,structural});
   const {runId,firstWave,policyDigest,...result} = previewResult(r);
   const eligibility = r.eligibility.map(({assignment,targets})=>{
-    const {selectors,origins} = chainFor(r,assignment);
-    const options = r.policy.targets.filter(t=>targets.includes(t.id));
-    const {candidates,preferences} = preferenceChain(options,selectors,origins);
-    const preferred = r.fixed[assignment] ?? (preferences.some(p=>p.outcome==='applied') ? candidates[0].id : null);
-    return {assignment,targets,preferred};
+    const choice=hypothesis(r,{assignment,targets});
+    return {assignment,targets,...(structural?{preferred:choice.preferred}:choice)};
   });
   if (structural) {
     const {ceiling,initialCapacity,optimization}=result;

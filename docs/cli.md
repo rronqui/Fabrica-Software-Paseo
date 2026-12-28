@@ -18,6 +18,24 @@ Para ler, simular, revisar e aplicar os ajustes do projeto, veja [configuraçõe
 
 Sem terminal interativo, a integração é omitida. Mesmo com o processo ativo no host, o cliente continua `unverified` para o instalador. A [primeira leitura v1](monitor-ensaio.md) do painel confirma a comunicação de cada cliente, inclusive sem demandas.
 
+## Reservar destinos no projeto
+
+Na cópia instalada e no mesmo perfil do editor, use um terminal local interativo. Os assistentes exigem entrada, saída e diagnósticos ligados ao terminal. Eles recusam os marcadores conhecidos de CI e de agentes com `PROJECT_TERMINAL_REQUIRED`. Cada pergunta expira em 60 segundos. Enter na confirmação cancela a operação. Esses controles evitam acionamentos acidentais. O perfil do sistema continua sendo a fronteira de confiança.
+
+| Comando | Quando usar |
+| --- | --- |
+| `node bin/factory.mjs config grant ALVO` | Reservar até 50 combinações por vez para uma conta humana proprietária do host. |
+| `node bin/factory.mjs config grants ALVO` | Conferir IDs, conta, escopo, estado e validade das reservas. |
+| `node bin/factory.mjs config revoke ALVO` | Escolher pelos números exibidos e digitar `REVOGAR` para retirar os IDs **de todas as contas do projeto**. |
+| `node bin/factory.mjs config downgrade ALVO` | Examinar a conversão para o formato anterior e, se compatível, confirmar com `CONVERTER`. |
+| `node bin/factory.mjs config recover ALVO` | Na distribuição compatível, examinar a cópia arquivada e confirmar com `RECUPERAR`. Confira as [condições de recuperação](recovery.md#retornar-ao-formato-anterior-do-projeto). |
+
+Para conceder, o operador precisa estar conectado ao daemon local como conta humana com papel `owner`. Escolha outra conta humana proprietária ou a própria na lista verificada pelo Paseo. Se a identificação falhar com `PROJECT_HOST_UNVERIFIED`, confira o host, a conexão e o papel das contas. Uma permissão de gestão isolada não basta para criar reservas.
+
+Escolha provedor, modelo, esforço e modo pelos números exibidos. Informe o serviço, a qualidade atestada de 1 a 3 e as classes de dados separadas por vírgula. Para um preço comprovado, use ponto decimal, moeda de três letras maiúsculas e unidade de cobrança. Deixe o preço vazio se desconhecido. Defina a validade em dias inteiros positivos, confira host, projeto, conta e todas as combinações e digite `CONCEDER`. O assistente reconfere a oferta e devolve os IDs reservados e o vencimento. Em `PROJECT_OFFER_UNVERIFIED`, confira os IDs anunciados na pasta do projeto.
+
+Conclua o [cadastro no editor](configuracoes.md#cadastrar-uma-combinação-no-projeto). A concessão preserva o cadastro pessoal e não altera as preferências. A CLI de revisão comum continua disponível para ajustes locais sem consultar provedores. `config options` mostra o cadastro efetivo. Para consultar o catálogo da pasta, use o editor.
+
 <a id="registro-da-demanda"></a>
 
 ## Registrar e acompanhar uma demanda no Paseo
@@ -302,6 +320,8 @@ Em `ROUTING_QUERY_INVALID`, confira o verbo, os argumentos e o JSON. Em `ROUTING
 <a id="catalogo-e-modos"></a>
 
 #### Catálogo e modos
+
+Em demandas com roteamento congelado v4, modelos externos têm limite de 512 bytes UTF-8 e comparação literal. O modo precisa de confirmação pelo ID. A lista de esforços vazia por si só não comprova ausência de controle. Demandas anteriores mantêm a gramática e as regras de modo originais.
 
 O catálogo compara IDs de modelo literalmente. Se `modelo-demo` e `modelo-demo[1m]` forem oferecidos, a configuração do primeiro continua escolhendo o ID simples. Se a oferta tiver apenas a variante, a configuração do modelo simples recebe `MODEL_ABSENT`. Em `CATALOG_ERROR`, confira na origem a estrutura da resposta e os IDs de modelo e de esforço antes de repetir a consulta. Para interpretar a verificação do modo, confira `decision.considered` conforme a seção acima. [Contrato do catálogo](../contracts/interface-contract.md#v090-ac07-g-contrato)
 

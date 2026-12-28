@@ -35,6 +35,8 @@ Na revisão, registre em `evidence` as lacunas de cobertura e a revisão. Para q
 
 A demanda #91 introduz o editor, a resolução da política por projeto e a instalação pelo fluxo da Fábrica. A [validação](configuracoes-ensaio.md) inclui leitura pela CLI após confirmação no Paseo. Os testes `tests/v015-*.test.mjs` verificam motor, persistência, autorização, cliente, pacote e instalador.
 
+Para o catálogo da pasta aberta, `tests/catalogo-oferta.test.mjs` exercita o servidor com transporte sintético. O [ensaio em clientes reais](configuracoes-ensaio.md#catálogo-do-paseo) requer evidências próprias de autorização, legibilidade, atualização e recuperação. Registre a revisão do pacote junto com cada resultado.
+
 ## Histórico de execução
 
 **Registro histórico de F0–F3 (v0.1.0, consolidado em 13/12/2026)** — G2 aprovado nos ambientes declarados e G3 aprovado para demandas locais acompanhadas. O [piloto de integridade](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/piloto.md) encerrou o plano de adoção inicial. Para as fases seguintes (F4–F9, versões `v0.2.0` a `v0.7.0`), consulte o [plano de evolução](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/docs/evolucao.md) e o [CHANGELOG](https://github.com/rronqui/Fabrica-Software-Paseo/blob/main/CHANGELOG.md). As ressalvas abaixo registram o que se sabia em cada fase inicial. A decisão não inclui operação em produção ou homologação de todos os harnesses.

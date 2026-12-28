@@ -7,6 +7,9 @@ export async function editorFiles(root,version) {
   const {build}=createRequire(join(root,'plugins/fabrica-monitor/package.json'))('esbuild');
   const contents=[
     'export {projectCommand} from "./core/project-service.mjs";',
+    'export {projectRoot} from "./core/project-store.mjs";',
+    'export {catalogChoices,catalogProof} from "./core/project-catalog.mjs";',
+    'export {id,externalModelId} from "./core/routing-schema.mjs";',
     'export {authorize} from "./core/project-access.mjs";',
     'export const version='+JSON.stringify(version)+';'
   ].join('\n');
