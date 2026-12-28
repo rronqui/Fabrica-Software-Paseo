@@ -704,7 +704,12 @@ function controller(host: string | null, workspace: string | null, session: Sess
       case 'choose': {
         const row = snapshot.rows.find(r => same(r.target, action.target))
         if (!row || row.summary.coverage === 'legacy') return
-        return workspace ? select(row.target) : navigate(row)
+        // A escolha tem precedência sobre o lote em trânsito. Mesmo antes
+        // do fim da consulta inicial, a origem explícita é a lista visível.
+        cancel('catalog')
+        if (!workspace) return navigate(row)
+        if (!state.target) state = { ...state, location: { ...state.location, view: 'catalog' } }
+        return select(row.target)
       }
       case 'openAgent': return navigate()
       case 'refresh':
