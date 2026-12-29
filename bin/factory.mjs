@@ -200,7 +200,7 @@ try {
     if (['run','resume'].includes(command) && result.result?.runId)
       await observed(result,directory,result.result.runId,{block:progressBlock(result.result)});
     if (command==='wave' && ['next','resume'].includes(directory) && result.result)
-      await observed(result,runId,arg);
+      await observed(result,runId,arg,{block:progressBlock(result.result)});
     console.log(JSON.stringify(result));
     process.exitCode=['run','resume'].includes(command) && result.result?.status==='interrupted' ? 130 : result.error ? 1 : 0;
   } else if (command==='retro-issues') {

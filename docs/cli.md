@@ -87,6 +87,8 @@ Sem workspace confirmado, `WORKSPACE_UNAVAILABLE` bloqueia `check`, `link` e o i
 
 ### Substituir o grafo de uma demanda
 
+Antes de encerrar a coordenação, confira se há tarefas manuais bloqueadas, reservadas ou em execução. Resolva essas pendências e registre o resultado. Se uma etapa externa foi reprovada, registre a aprovação da própria etapa após corrigir e verificar o problema. Encerrar com pendências impede a substituição do grafo e a edição encerrada não aceita novos eventos.
+
 Preserve o plano anterior. Com a edição encerrada e sem trabalhos ativos ou pendências, execute `fabrica track ALVO ID history` em privado. Copie `reference` e `generation` do resultado. Obtenha a autorização do responsável para o novo grafo e guarde a decisão com as provas da demanda.
 
 No novo plano, escolha outro `runId` e inclua o objeto `replaces` na raiz. Preencha `runId` dentro desse objeto com o ID anterior, `reference` e `generation` com os valores copiados, `reason` com o motivo e `authorization` com o SHA-256 da decisão em hexadecimal minúsculo. Mantenha o projeto, o tipo e a classe dos dados. Confira a prévia e use a abertura normal. Se o vínculo já foi usado, a geração divergiu ou a edição mudou, confira o histórico da edição vigente antes de tentar outra abertura.
@@ -137,6 +139,7 @@ node bin/factory.mjs track ALVO ID sync
 `sync` repete o acompanhamento sem executar tarefas, criar geração ou despachar agentes. Pode ser usado após o encerramento. Se o workspace estiver indisponível, a CLI ainda tenta recuperar o canal acessível. Compare `tracking.generation` com as gerações em `tracking.monitor` e `tracking.progress`. **`tracking.complete: true`** exige ambos em `confirmed` na mesma geração e uma nova conferência do registro. Isso comprova a publicação e a leitura no host. A tela de cada cliente exige verificação própria.
 
 - Com `pending` ou `unavailable`, confira `reason` e a geração, que pode ser `null`. No Progress, uma geração anterior indica até onde houve confirmação. `checkedAt` e `recovery` acompanham a tentativa incompleta quando disponíveis. Em `REGISTRATION_CHANGED`, releia o registro.
+- Se `resume`, `wave next` ou `wave resume` detectar uma divergência de inventário, reconcilie a árvore antes de retomar. O Progress conserva o impedimento da edição mesmo após indisponibilidade do painel. Repetir `sync` na mesma geração conserva o bloqueio até que a retomada confirme a resolução. Ao mudar de geração, vale a situação do novo registro.
 - `track … sync` devolve `status: "pending"` e código 2 se faltar confirmação. Uma operação bloqueada devolve 1. Em `production`, `status: "pending"` com `result.generation` e código 0 significa que o evento foi registrado. Nas demais operações, procure também `TRACKING_PENDING` em `warnings`. Recupere o acompanhamento antes de repetir qualquer efeito.
 
 **Artefatos.** Antes de encerrar a demanda, apresente os arquivos autorizados para revisão com `node bin/factory.mjs track ALVO ID sync artefatos.json`. O argumento é o caminho de um arquivo JSON com uma lista como a seguinte.

@@ -377,7 +377,7 @@ async function publish(call, book, cut, block) {
  * @param {string} root
  * @param {string} runId
  * @param {{binding?: object, activityAt?: string, artifacts?: Artifact[],
- *   signal?: AbortSignal, timeout?: number, block?: { version:number, integrity:string, reason:'conflict'|'resume' },
+ *   signal?: AbortSignal, timeout?: number, block?: { version:number, integrity:string, reason:'conflict'|'resume'|'clear' },
  *   context?: () => Promise<Context>, transport?: Function}} opts
  * @returns {Promise<ProgressResult>}
  */
@@ -401,13 +401,25 @@ export async function syncProgress(root, runId, opts = {}) {
     const key = JSON.stringify(['run', identity(root), runId]);
     return await withProgressLock(key, controller, async () => {
       const { cut, stamp } = readStampedRun(root, runId);
-      // O checkpoint pode mudar entre a decisão, a leitura do Monitor e esta trava.
-      const block = opts.block?.version === cut.snapshot.version &&
-        opts.block.integrity === cut.snapshot.value.integrity ? opts.block.reason : undefined;
       const guard = () => requireProof(same(monitorStamp(root, runId), stamp), stale);
       const book = journal(root, runId, stamp, cut, guard);
       const { data, save } = book;
       generation = data.generation;
+      // A decisão pertence à edição física do diário e ao corte que a produziu.
+      // Um sync sem nova decisão não equivale a uma reconciliação da árvore.
+      const { version, value: { integrity } } = cut.snapshot;
+      const decision = opts.block;
+      if (decision?.version === version && decision.integrity === integrity) {
+        requireProof(['conflict', 'resume', 'clear'].includes(decision.reason), invalid);
+        if (decision.reason === 'clear') delete data.block;
+        else data.block = { version, integrity, reason: decision.reason };
+        // Mesmo se não houver vínculo ou transporte disponível na primeira tentativa.
+        save();
+      } else if (data.block && (data.block.version !== version || data.block.integrity !== integrity)) {
+        delete data.block;
+      }
+      const block = data.block?.reason;
+      requireProof(!data.block || block === 'conflict' || block === 'resume', invalid);
       /** @type {ProgressResult} */
       let result;
       try {

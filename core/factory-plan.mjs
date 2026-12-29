@@ -8,6 +8,7 @@ import { documentation } from './planning.mjs';
 import { reviewRoundConfig } from './slice.mjs';
 import { inventory, checkNewSliceBase, checkSlicePaths, preserveSliceBase, isPortableRunId, listRunIds, monitorStamp, openRun } from './store.mjs';
 import { monitorReference, readMonitorRun } from './monitor-reader.mjs';
+import { outstandingStages, productionView } from './production.mjs';
 import { validateReplacement } from './factory-state.mjs';
 import { fields, id, list, restrictions, selector, topFields, topOptional, parseRoutingJson } from './routing-schema.mjs';
 import { normalizer, materialize, verifyProjectInventory } from './routing-config.mjs';
@@ -155,8 +156,14 @@ function replacementTip(root,plan,graph) {
       !s.jobs.length && !s.waves.length;
     ensure(cut.coverage==='full' && version===generation && (s.finished || closed) &&
       !s.pending.length && !s.jobs.some(active) && s.routing.kind===plan.routing.kind &&
-      s.routing.dataClass===plan.routing.dataClass && !isDeepStrictEqual(s.routing.graph,graph) &&
-      monitorReference(root,runId,cut)===reference && monitorStamp(root,runId)?.tip===stamp.tip);
+      s.routing.dataClass===plan.routing.dataClass && !isDeepStrictEqual(s.routing.graph,graph));
+    // O encerramento administrativo não resolve falhas ou trabalho manual pendente.
+    ensure(!outstandingStages(cut.frames,version).length);
+    if (s.production) {
+      const {tasks}=productionView(s.production,version);
+      for (const task of tasks.values()) ensure(!['blocked','reserved','running'].includes(task.state));
+    }
+    ensure(monitorReference(root,runId,cut)===reference && monitorStamp(root,runId)?.tip===stamp.tip);
     return stamp.tip;
   } catch { throw Error('ROUTING_PLAN_INVALID'); }
 }

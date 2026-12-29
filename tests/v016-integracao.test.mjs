@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {join} from 'node:path';
+import {unlinkSync} from 'node:fs';
 import {fixture,put} from './v011-config.test.mjs';
 import * as registration from '../core/registration.mjs';
 import {projectMonitor} from '../core/monitor.mjs';
@@ -166,11 +167,15 @@ function offlineProgress(f, concurrent) {
     import {syncProgress as sync} from ${url('progress-sync')};
     import {exclusive} from ${url('factory-journal')};
     import {openRun} from ${url('store')};
-    const {trace,binding:{title,marker,root}}=JSON.parse(fs.readFileSync('offline.json'));
-    const tickets=new Map([['T01',{title:'Fábrica ['+marker+']',status:'Working'}]]);
+    const {trace,binding:{title,marker,root},panelOffline}=JSON.parse(fs.readFileSync('offline.json'));
+    const state='panel.json';
+    const tickets=new Map(fs.existsSync(state)?JSON.parse(fs.readFileSync(state)):
+      [['T01',{title:'Fábrica ['+marker+']',status:'Working'}]]);
+    const save=()=>fs.writeFileSync(state,JSON.stringify([...tickets]));
     const context=async()=>({hostId:'host',sessionId:'sessao',cwd:root,workspaceId:'ws',
       workspaces:[{workspaceId:'ws',cwd:root}]});
     async function transport(file,args) {
+      if (panelOffline) throw Error('offline');
       const [command,verb,id]=args;
       if (command==='show') {
         const lines=['Worktree: '+root,title];
@@ -184,16 +189,19 @@ function offlineProgress(f, concurrent) {
       const status={working:'Working',blocked:'Blocked',not_started:'Not started'}[flag('--status')];
       if (command==='ticket' && verb==='add') {
         tickets.set('T02',{title:id,status});
+        save();
         return {stdout:'T02'};
       }
       const row=tickets.get(id);
       if (status) row.status=status;
       if (flag('--detail')) row.detail=flag('--detail');
+      save();
       if (id==='T01') fs.appendFileSync(trace,JSON.stringify({op:'progress',...row})+'\\n');
       return {stdout:''};
     }
     let calls=0;
     export async function syncProgress(root,runId,options) {
+      fs.appendFileSync(trace,JSON.stringify({op:'sync',block:options.block?.reason})+'\\n');
       if (${concurrent} && ++calls===2) await exclusive(openRun(root,runId),ctx=>ctx.save());
       return sync(root,runId,{...options,context,transport});
     }
@@ -229,4 +237,68 @@ for (const concurrent of [false,true]) test('C26 · conflito manual na retomada 
     assert.equal(writes.at(-1).status,'Blocked');
     assert.match(writes.at(-1).detail,/conflito.*reconcilia.*resume/i);
   }
+});
+
+for (const offline of [false,true]) test('C26 · sync conserva o conflito do mesmo corte '+
+  (offline?'após indisponibilidade':'já publicado'), t => {
+  const f=realFixture(t);
+  offlineProgress(f,false);
+  const file=put(join(f.root,'divergencia.mjs'),'export const novo=true;');
+  f.mock.panelOffline=offline;
+  const before=f.run('resume').body;
+  assert.equal(before.error,'INTEGRATION_CONFLICT');
+  assert.equal(before.tracking.progress.status==='confirmed',!offline);
+  f.mock.panelOffline=false;
+  const out=f.run('track','sync').body;
+  assert.equal(out.tracking.progress.status,'confirmed');
+  assert.equal(f.state().generation,1);
+  assert.deepEqual(f.starts(),[]);
+  const main=()=>f.calls().findLast(c=>c.op==='progress');
+  assert.equal(main().status,'Blocked');
+  assert.match(main().detail,/conflito.*reconcilia/i);
+  unlinkSync(file);
+  const recovered=f.run('resume').body;
+  assert.equal(recovered.result.reason,'MANUAL');
+  assert.equal(f.state().generation,1);
+  assert.equal(main().status,'Working');
+  assert.doesNotMatch(main().detail,/conflito/i);
+});
+
+for (const verb of ['next','resume']) for (const explicit of [true,false])
+  test('C26 · onda mantém conflito em wave '+verb+(explicit?' com reserva':' sem reserva explícita'),t=>{
+    const f=realFixture(t);
+    offlineProgress(f,false);
+    if (!explicit) {
+      assert.equal(f.run('track','sync').body.tracking.progress.status,'confirmed');
+      delete f.env.FABRICA_PROGRESS;
+    }
+    const file=put(join(f.root,'divergencia.mjs'),'export const novo=true;');
+    const out=f.cli('wave',verb,f.root,f.runId).body;
+    assert.equal(out.error,'INTEGRATION_CONFLICT');
+    assert.equal(out.tracking.progress.status,'confirmed');
+    assert.equal(f.state().generation,1);
+    assert.deepEqual(f.starts(),[]);
+    const main=f.calls().findLast(c=>c.op==='progress');
+    assert.equal(main.status,'Blocked');
+    assert.match(main.detail,/conflito.*reconcilia/i);
+    assert.equal(f.calls().findLast(c=>c.op==='sync').block,'conflict');
+    if (verb==='resume') {
+      unlinkSync(file);
+      const recovered=f.cli('wave','resume',f.root,f.runId).body;
+      assert.equal(recovered.error,null);
+      assert.equal(f.state().generation,1);
+      assert.equal(f.calls().findLast(c=>c.op==='progress').status,'Working');
+    }
+  });
+
+test('C26 · onda não transfere o impedimento a uma geração concorrente',t=>{
+  const f=realFixture(t);
+  offlineProgress(f,true);
+  put(join(f.root,'divergencia.mjs'),'export const novo=true;');
+  const out=f.cli('wave','next',f.root,f.runId).body;
+  assert.equal(out.error,'INTEGRATION_CONFLICT');
+  assert.equal(f.state().generation,2);
+  const rows=f.calls().filter(c=>c.op==='progress');
+  assert.ok(rows.length);
+  assert.ok(rows.every(c=>c.status!=='Blocked'));
 });

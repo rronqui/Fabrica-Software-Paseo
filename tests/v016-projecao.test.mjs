@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { digest } from '../core/factory-config.mjs';
+import { appendProduction } from '../core/production.mjs';
 import { track } from '../core/registration.mjs';
 import * as monitor from '../core/monitor.mjs';
 import * as reader from '../core/monitor-reader.mjs';
@@ -346,6 +347,46 @@ test('C20 · outra edição nativa conserva o corte anterior e só substitui a o
   const changed = await call('portfolio', all, caller([workspace(f)]));
   assert.equal(changed.ok, true);
   assert.equal(changed.data.rows.find(r => r.generation === 1)?.replaces, undefined);
+});
+
+for (const { scenario, actions = [], validation = [], allowed = false } of [
+  { scenario: 'tarefa bloqueada', actions: ['block'] },
+  { scenario: 'tarefa reservada', actions: ['reserve'] },
+  { scenario: 'tarefa em execução', actions: ['start'] },
+  { scenario: 'validação reprovada', validation: ['failed'] },
+  { scenario: 'tarefa aceita e validação reaprovada antes do encerramento',
+    actions: ['block', 'start', 'accept'], validation: ['failed', 'passed'], allowed: true },
+]) test('C20 · substituição após encerramento administrativo com ' + scenario, async t => {
+  const f = serial(t);
+  if (actions.length) {
+    const append = event => appendProduction(f.root, f.runId, { revision: 1, ...event });
+    await append({ type: 'plan', previous: null, status: 'confirmed',
+      authorization: digest('plano aprovado'), reason: 'Publicar tarefa',
+      tasks: [{ id: 'A', title: 'Frente A', phase: 'implementation', role: 'developer',
+        dependsOn: [], criteria: [] }] });
+    for (const type of actions) await append({ type, task: 'A',
+      ...(type === 'block' && { reason: 'proof' }), ...(type === 'accept' && { proof: digest('aceite') }) });
+  }
+  const record = async (stage, status) => {
+    const result = await track(f.root, f.runId, [stage + '-' + status, stage, 'coordinator', status],
+      async () => ({ workspaceId: 'ws-original', monitor: true }));
+    assert.equal(result.status, 'ok');
+  };
+  for (const status of validation) await record('validation', status);
+  await record('closure', 'passed');
+  const closed = read(f);
+  const plan = structuredClone(f.plan);
+  plan.runId = 'sucessora';
+  plan.slices[1].dependsOn = [];
+  plan.replaces = { runId: f.runId, reference: reference(f, closed), generation: closed.snapshot.version,
+    authorization: digest('mudança aprovada'), reason: 'Separar frentes' };
+  const result = f.cli('begin', f.root, plan.runId, put(f.planFile, plan));
+  assert.deepEqual([result.code, listRunIds(f.root).includes(plan.runId)], [allowed ? 0 : 1, allowed]);
+  assert.deepEqual(read(f), closed);
+  if (allowed) {
+    const next = reader.readMonitorRun(f.root, plan.runId);
+    assert.deepEqual([done(project(closed)), done(project(next))], [1, 0]);
+  }
 });
 
 test('C07 · uma segunda origem da pasta não autoriza o agente do workspace ausente', async t => {

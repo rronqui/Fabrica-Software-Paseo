@@ -331,10 +331,10 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
       items: string[], name = (value: string) => value) => items.length > 0 && <View style={{ gap: 4 }}>
     {meta(text)}
     <View style={row}>
-      {action('Todos · ' + text, () => field === 'project' ? go({ ...d, project: undefined, demand: undefined, expanded: undefined, options: false }, 'project.all') : update({ [field]: undefined }),
+      {action('Todos · ' + text, () => field === 'project' ? go({ section }, 'project.all') : update({ [field]: undefined }),
         { id: field + '.all', selected: !d[field], caption: 'Todos' })}
       {items.map(id => action(name(id), () => field === 'project'
-        ? go({ ...d, project: id, demand: undefined, expanded: undefined, options: false }, 'project.' + id)
+        ? go({ section, project: id }, 'project.' + id)
         : update({ [field]: id }), { id: field + '.' + id, selected: d[field] === id }))}
     </View>
   </View>

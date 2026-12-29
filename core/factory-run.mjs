@@ -30,9 +30,8 @@ const conflict='ROUTING_RESERVATION_CONFLICT';
 // A identidade usada na conferência não faz parte do JSON público.
 const blocks=new WeakMap();
 export const progressBlock=result=>blocks.get(result);
-function rememberBlock(result,snapshot) {
-  const block={version:snapshot.version,integrity:snapshot.value.integrity,
-    reason:result.reason==='INTEGRATION_CONFLICT'?'conflict':'resume'};
+export function rememberBlock(result,snapshot,reason=result.reason==='INTEGRATION_CONFLICT'?'conflict':'resume') {
+  const block={version:snapshot.version,integrity:snapshot.value.integrity,reason};
   blocks.set(result,block);
   return block;
 }
@@ -349,8 +348,21 @@ async function interrupt(run,snapshot,policy) {
 function idleConflict(s) {
   verifyPrefix(s);
   const draft=last(s,'draft');
-  if (draft?.state==='completed' && !draft.processed) return false;
+  if (draft?.state==='completed' && !draft.processed) return;
   return inventory(candidate(s)).digest!==s.current.digest;
+}
+
+// Só após conferir o inventário no corte da resposta. A onda pode ter
+// retornado sem essa conferência por haver coleta ou rascunho pendente.
+export function rememberStable(result,snapshot) {
+  const s=snapshot.value;
+  const draft=last(s,'draft');
+  if (s.routing.kind==='real' && s.routing.rule===2 && !result.pending.length &&
+      !s.delivery && !s.finished && !s.refutation && !s.waves.some(w=>w.conflict) &&
+      !(draft?.state==='completed' && !draft.processed) &&
+      !['blocked','request'].includes(result.nextAction) && !waveDiverged(s))
+    rememberBlock(result,snapshot,'clear');
+  return result;
 }
 
 // Usar as verificações do despacho em cópias, sem avançar a base nem as árvores.
@@ -415,8 +427,9 @@ export async function conduct(run,snapshot,signal,observer,binding=observer?.bin
       }
     }
     let mode=s.routing.autonomy==='manual'?'manual':await currentMode();
-    if (!s.delivery && !s.pending.length && !polling && (mode==='manual' || Object.hasOwn(decisions,action)) &&
-        idleConflict(s)) {
+    const divergent=!s.delivery && !s.pending.length && !polling && (mode==='manual' || Object.hasOwn(decisions,action))
+      ?idleConflict(s):undefined;
+    if (divergent) {
       // Ensaios continuam pelo observador legado no tratamento do erro.
       if (s.routing.kind!=='real') throw Error('INTEGRATION_CONFLICT');
       // Mesmo sem reserva explícita, fixar a geração que verificou o inventário.
@@ -435,7 +448,11 @@ export async function conduct(run,snapshot,signal,observer,binding=observer?.bin
     if (s.delivery) return outcome(snapshot,current,'delivered',null,null);
     if (s.phase==='promotion' && s.pending.length)
       return outcome(snapshot,current,'waiting_decision','TRANSFER_PENDING','operator','wave resume');
-    if (Object.hasOwn(decisions,action)) return outcome(snapshot,current,'waiting_decision',...decisions[action]);
+    const waiting=(...args)=>{
+      const result=outcome(snapshot,current,...args);
+      return divergent===false?rememberStable(result,snapshot):result;
+    };
+    if (Object.hasOwn(decisions,action)) return waiting('waiting_decision',...decisions[action]);
     if (s.finished || s.refutation && !polling) {
       const conflict=s.refutation || s.waves.some(w=>w.conflict);
       return pause(run,snapshot,current,conflict?'INTEGRATION_CONFLICT':'ROUTING_DISPATCH_LIMIT');
@@ -443,7 +460,7 @@ export async function conduct(run,snapshot,signal,observer,binding=observer?.bin
     const recovery=correcting(s) || !['wave next','wave resume'].includes(action);
     if (mode==='manual') {
       if (action==='blocked' || action==='request') return pause(run,snapshot,current);
-      return outcome(snapshot,current,polling?'waiting_execution':'waiting_decision','MANUAL');
+      return waiting(polling?'waiting_execution':'waiting_decision','MANUAL');
     }
     if (!polling && recovery && mode!=='recover') {
       const result=pause(run,snapshot,current);

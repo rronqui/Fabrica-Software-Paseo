@@ -190,9 +190,8 @@ async function mount(t, os, { workspace = false, portfolio } = {}) {
     focused = undefined;
     get(pattern).props.onPress({ nativeEvent: {}, preventDefault() {}, stopPropagation() {} });
   });
-  const search = value => act(async () => {
-    get(/busca|procur/i, nodes().filter(n => n.type === 'TextInput')).props.onChangeText(value);
-  });
+  const input = () => get(/busca|procur/i, nodes().filter(n => n.type === 'TextInput'));
+  const search = value => act(async () => { input().props.onChangeText(value); });
   const back = () => android ? act(async () => {
     expect([...backHandlers].reverse().some(fn => fn()), 'Voltar do Android').toBe(true);
   }) : tap(/^Voltar\b/i);
@@ -203,7 +202,7 @@ async function mount(t, os, { workspace = false, portfolio } = {}) {
     control.props.onPress();
   });
   const content = n => typeof n === 'string' ? n : n.children.map(content).join('');
-  return { calls, tap, get, search, back, present, focused: () => focused,
+  return { calls, tap, get, search, searchValue: () => input().props.value, back, present, focused: () => focused,
     text: () => nodes().filter(n => n.type === 'Text').map(content).join(' '),
     labels: () => buttons().map(label),
     announcements: () => nodes().filter(n => n.props.accessibilityLiveRegion || n.props['aria-live'])
@@ -264,6 +263,78 @@ describe.each(['web', 'android'])('Monitor React Native · %s', os => {
     await ui.back();
     expect(ui.focused()).toMatch(/Validar conciliação/i);
     expect(ui.announcements()).toMatch(/\b1 tarefa\b/i);
+  });
+
+  test('C29 · seletor de projeto em Tarefas limpa o recorte de Orla e Voltar restaura agente e onda', async t => {
+    // J1 e W1 se repetem em Atlas. As chaves do filtro identificam a execução em Orla.
+    const jobs = [{ ...payments.jobs[0], wave: 'W1' }];
+    const other = demand(atlas, '6', 'Cadastro de empresas', [
+      { ...task('C', 'Conferir cadastro', 'running'), agent: 'J1' },
+    ], {}, jobs);
+    const data = { ...page, rows: [{ ...payments, jobs }, ...rows.slice(1), other] };
+    const ui = await mount(t, os, { portfolio: () => ok(data) });
+    await ui.tap(tasks);
+    await ui.tap(/^Filtros$/);
+    const selected = [/^Em execução$/, /^Orla · D1 · Conciliação de pagamentos$/, /^Implementação$/,
+      /^Implementador$/, /^Orla · D1 .* · J1 · Desenvolvedor$/, /^Orla · D1 .* · Onda 1$/, /^Execução real$/];
+    for (const option of selected) await ui.tap(option);
+    await ui.search('Atualizar extrato');
+    expect(ui.announcements()).toMatch(/\b1 tarefa\b/);
+    for (const [destination, total] of [[/^Atlas$/, /^2 tarefas\b/], [/^Todos · Projeto$/, /^14 tarefas\b/]]) {
+      await ui.tap(destination);
+      expect.soft(ui.searchValue()).toBe('');
+      expect.soft(ui.labels()).not.toContain('Limpar filtros');
+      expect.soft(ui.announcements()).toMatch(total);
+      expect.soft(ui.text()).toContain('Conferir cadastro');
+      expect.soft(ui.text()).toContain('Preparar dados de teste');
+      await ui.back();
+      expect(ui.focused()).toMatch(destination);
+      expect(ui.searchValue()).toBe('Atualizar extrato');
+      expect(ui.announcements()).toMatch(/\b1 tarefa\b/);
+      for (const option of [/^Orla$/, ...selected]) expect(ui.get(option).props.accessibilityState.selected).toBe(true);
+    }
+  });
+
+  test('C29 · seletor de projeto em Etapas mantém a aba e reinicia backlog e ordenação', async t => {
+    const ui = await mount(t, os);
+    await ui.tap(demands);
+    await ui.tap(/^Backlog$/);
+    await ui.search('Agenda');
+    await ui.tap(/^Etapas$/);
+    await ui.tap(/^Filtros$/);
+    await ui.tap(/^Nome A–Z$/);
+    await ui.tap(/^Atlas$/);
+    expect.soft(ui.text()).toContain('Etapas · Atlas');
+    expect.soft(ui.text()).toContain('Importação de clientes');
+    expect.soft(ui.searchValue()).toBe('');
+    await ui.tap(/^Filtros$/);
+    expect.soft(ui.get(/^Prioridade$/).props.accessibilityState.selected).toBe(true);
+    await ui.back();
+    expect(ui.focused()).toBe('Atlas');
+    expect(ui.searchValue()).toBe('Agenda');
+    expect(ui.get(/^Nome A–Z$/).props.accessibilityState.selected).toBe(true);
+    await ui.tap(/^Filtros$/); // Recolha a fase homônima para conferir o filtro da fila.
+    expect(ui.get(/^Backlog$/).props.accessibilityState.selected).toBe(true);
+    expect(ui.text()).toContain(agenda.title);
+  });
+
+  test('C29 · seletor de projeto em Indicadores reinicia período, classe e rota sem perder a origem', async t => {
+    const data = { ...page, rows: rows.map(r => ({ ...r, initialRoute: r === payments ? 'full' : 'short' })) };
+    const ui = await mount(t, os, { portfolio: () => ok(data) });
+    await ui.tap(/^Indicadores$/);
+    await ui.tap(/^Filtros$/);
+    const selected = [/^7 dias$/, /^Execução real$/, /^Completa$/];
+    for (const option of selected) await ui.tap(option);
+    await ui.search('Orla');
+    await ui.tap(/^Atlas$/);
+    expect.soft(ui.searchValue()).toBe('');
+    expect.soft(ui.labels()).not.toContain('Limpar filtros');
+    expect.soft(ui.get(/^Todo o período$/).props.accessibilityState.selected).toBe(true);
+    expect.soft(ui.announcements()).toBe('1 projeto · 1 demanda');
+    await ui.back();
+    expect(ui.focused()).toBe('Atlas');
+    expect(ui.searchValue()).toBe('Orla');
+    for (const option of selected) expect(ui.get(option).props.accessibilityState.selected).toBe(true);
   });
 
   test('C05 · Etapas conserva a busca da fila e não duplica a demanda com trabalho paralelo', async t => {

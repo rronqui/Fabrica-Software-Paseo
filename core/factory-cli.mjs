@@ -5,7 +5,7 @@ import { parseRoutingJson, readRunPlan } from './routing-schema.mjs';
 import { compareImpact, prepareImpact, verifyImpactDecisions } from './impact-coverage.mjs';
 import { queryMemory, rebuildMemory, removeMemory } from './memory.mjs';
 import { projectId } from './references.mjs';
-import { conduct, outcome, progressObserver } from './factory-run.mjs';
+import { conduct, outcome, progressObserver, rememberBlock, rememberStable } from './factory-run.mjs';
 import { publishRun } from './monitor-sync.mjs';
 import { factoryReport, exportF9 } from './factory-report.mjs';
 import { separate, verifyTree } from './factory-worktree.mjs';
@@ -232,7 +232,8 @@ export async function factoryCommand(args,binding) {
   if (controlled.includes(args[0])) return control(args,binding);
   const [command,verb,dir,arg]=args;
   const action=command+' '+verb;
-  let run,observer,initial;
+  let run,observer,initial,decision;
+  const sameDecision=snapshot=>snapshot.version===decision?.version && snapshot.value.integrity===decision.integrity;
   const warnings=[];
   const response=(error,result=null)=>({version:1,action,status:error?'blocked':'ok',
     warnings:result?.optimization?.reason==='OPTIMIZATION_BASELINE'?[...warnings,'OPTIMIZATION_BASELINE']:warnings,error,result});
@@ -273,25 +274,20 @@ export async function factoryCommand(args,binding) {
       const blocked = await registrationGate(run,before,warnings);
       if (blocked) return response(blocked);
     }
-    observer=progressObserver(run,binding);
-    if (before.value.routing.kind==='real' && before.value.routing.rule===2) {
-      await publishRun(run,binding);
-    }
+    const durable=before.value.routing.kind==='real' && before.value.routing.rule===2;
+    if (durable) await publishRun(run,binding);
+    else observer=progressObserver(run,binding);
     const decided=await exclusive(run,async ctx=>{
       ctx.onReservation=()=>publishRun(run,binding);
       if (ctx.state.coordination || (verb === 'next' && ctx.state.routing.kind === 'real' &&
           ctx.state.integrity !== before.value?.integrity)) throw Error('ROUTING_RESERVATION_CONFLICT');
       initial=ctx.version;
-      if (observer?.automatic) {
+      if (durable || observer?.automatic) {
         // Vincular a leitura sob exclusão e cada save próprio, nunca um refresh concorrente.
-        const track=()=>observer.track({version:ctx.version,value:ctx.state});
-        track();
-        const save=ctx.save;
-        ctx.save=(...args)=>{
-          const result=save.apply(ctx,args);
-          track();
-          return result;
-        };
+        ctx.onCheckpoint=durable?({version,value})=>{
+          decision={version,integrity:value.integrity};
+        }:observer.track;
+        ctx.onCheckpoint({version:ctx.version,value:ctx.state});
       }
       const adapter=await loadAdapter(ctx.state);
       if (verb==='next') await next(ctx,adapter);
@@ -304,6 +300,7 @@ export async function factoryCommand(args,binding) {
       ensure(snapshot.version===decided,'ROUTING_RESERVATION_CONFLICT');
       confirmRouting(run,decided);
     }
+    if (snapshot.version===initial && sameDecision(snapshot)) rememberStable(result,snapshot);
     await observer?.publish(snapshot,result);
     return response(null,result);
   } catch (e) {
@@ -312,6 +309,8 @@ export async function factoryCommand(args,binding) {
       const snapshot=run?.read();
       if ([3,4].includes(snapshot?.value?.routing?.version)) {
         result=view(snapshot);
+        if (treeVeto(e.message) && sameDecision(snapshot))
+          rememberBlock(result,snapshot,e.message==='INTEGRATION_CONFLICT'?'conflict':'resume');
         if (observer?.automatic) {
           const unchanged=snapshot.version===initial;
           const veto=unchanged ? treeVeto(e.message) : e.message==='WORKTREE_BASE_MISMATCH';
