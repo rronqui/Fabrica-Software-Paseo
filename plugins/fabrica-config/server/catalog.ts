@@ -66,6 +66,22 @@ function blocked(target:CatalogTarget,authority:string,providers:Provider[],expi
 export function createCatalog(engine:Engine) {
   const cache=new Map<string,Snapshot>()
   const busy=new Set<string>()
+  // Um timeout encerra a espera, mas o SDK não permite cancelar o transporte.
+  // Cada vaga continua ocupada até a resposta efetiva, mesmo em outra leitura.
+  const details=new Map<string,number>()
+  function detail<T>(scope:Scope,call:()=>Promise<T>) {
+    const key=scope.sessionId
+    if((details.get(key)??0)>=2) throw Error('CATALOG_TIMEOUT')
+    return request(scope,async()=>{
+      details.set(key,(details.get(key)??0)+1)
+      try {return await call()}
+      finally {
+        const remaining=(details.get(key)??1)-1
+        if(remaining) details.set(key,remaining)
+        else details.delete(key)
+      }
+    })
+  }
   const refreshTimes=new Map<string,number>()
   const key=randomUUID()
   function discard(owner?:string,except?:string) {
@@ -109,14 +125,14 @@ export function createCatalog(engine:Engine) {
     const timestamps=[provider.fetchedAt]
     try {
       if(models===undefined) {
-        const more=await request(scope,()=>scope.providers.listModels(id,{cwd:scope.root}))
+        const more=await detail(scope,()=>scope.providers.listModels(id,{cwd:scope.root}))
         await scope.check()
         if(more.provider!==id||more.error) return invalid()
         models=more.models
         timestamps.push(date(more.fetchedAt))
       }
       if(modes===undefined&&typeof scope.providers.listModes==='function') {
-        const more=await request(scope,()=>scope.providers.listModes(id,{cwd:scope.root}))
+        const more=await detail(scope,()=>scope.providers.listModes(id,{cwd:scope.root}))
         await scope.check()
         if(more.provider!==id||more.error) return invalid()
         modes=more.modes
@@ -174,13 +190,25 @@ export function createCatalog(engine:Engine) {
       }
       const providers:Provider[]=prior?prior.providers.filter(p=>!required?.has(p.id)).map(p=>structuredClone(p)):[]
       let bytes=providers.reduce((total,p)=>total+size(p),0)
-      // Somente uma consulta complementar por vez. O SDK já inclui as listas na captura normal.
-      for(const entry of seen.values()) {
-        const provider=await normalize(scope,entry,duplicate.has(entry.provider))
-        bytes+=size(provider)+1+64*(1+provider.models.length)
-        if(bytes>limit) return tooLarge()
-        providers.push(provider)
+      // Duas filas compartilham o mesmo iterador e o prazo da operação.
+      const entries=seen.values()
+      let stopped=false
+      async function consume() {
+        try {
+          while(!stopped) {
+            const item=entries.next()
+            if(item.done) return
+            const entry=item.value
+            const provider=await normalize(scope,entry,duplicate.has(entry.provider))
+            bytes+=size(provider)+1+64*(1+provider.models.length)
+            if(bytes>limit) return tooLarge()
+            providers.push(provider)
+          }
+        } catch(error) {stopped=true;throw error}
       }
+      const workers=(details.get(sessionId)??0)===0&&seen.size>1?2:1
+      const completed=await Promise.allSettled(Array.from({length:workers},consume))
+      for(const result of completed) if(result.status==='rejected') throw result.reason
       providers.sort((a,b)=>compare(fold(a.label),fold(b.label))||compare(a.id,b.id))
       // Não renovar as referências em cada releitura idêntica. O relógio é exibido separadamente.
       const generation=createHmac('sha256',key).update(JSON.stringify(
@@ -245,7 +273,10 @@ export function createCatalog(engine:Engine) {
         if(!(error instanceof Error)||error.message!=='CATALOG_UNAVAILABLE') throw error
       }
       await scope.check()
-      const next=await collect(scope,new Set([provider.id]),snap)
+      // Outra tela pode ter atualizado um provedor diferente enquanto o SDK respondia.
+      const latest=cache.get(sessionId)
+      if(!latest||!latest.providers.some(p=>p.id===provider.id)) return changed()
+      const next=await collect(scope,new Set([provider.id]),latest)
       remember(scope,next)
       // No SDK 0.23, acknowledged confirma o pedido. Só a coleta do provedor
       // informa sua idade. Não há prova de reafirmação com fetchedAt repetido.
@@ -297,6 +328,7 @@ export function createCatalog(engine:Engine) {
         matches.add(name)
       }
     }
+    const currentId=input.op==='choices'?input.current:undefined
     const rows=choices.flatMap(({id,target,reasons,assignments,exclusions})=>{
       if(model&&(target.model!==model.id||target.provider!==model.provider)) return []
       if(search&&!matches.has(id)&&![id,target.model,target.provider,target.service].some(v=>fold(v).includes(search))) return []
@@ -304,7 +336,7 @@ export function createCatalog(engine:Engine) {
       const choice:Choice={id,available:!issue&&assignments.length>0,reasons:issue?[issue,...reasons]:reasons,
         assignments:issue?[]:assignments,...(!issue&&exclusions?{exclusions}:{})}
       return [choice]
-    }).sort((a,b)=>compare(a.id,b.id))
+    }).sort((a,b)=>Number(b.id===currentId)-Number(a.id===currentId)||compare(a.id,b.id))
     return paginate(rows,choices=>model?{...info,op:'detail',model:visible(model),choices}:{...info,op:'choices',choices})
   }
 

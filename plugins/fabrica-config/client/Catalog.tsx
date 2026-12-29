@@ -113,15 +113,17 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
     const timer = setTimeout(() => { page([]); filter(text) },250)
     return () => clearTimeout(timer)
   },[text,search])
+  const aliases = {...saved.base.aliases,...draft.aliases as Aliases}
+  let current = typeof picker?.current === 'string' ? picker.current : undefined
+  for (let i=0; current && i<32 && Object.hasOwn(aliases,current); i++) current=aliases[current]
   const query: CatalogRequest = detail ? { ...input,op:'detail',...context,...detail,cursor } :
     explore ? { ...input,op:'browse',search,cursor,provider:provider || undefined,...conditions } :
-      { ...input,op:'choices',...context,search,cursor }
+      { ...input,op:'choices',...context,search,cursor,current }
   const { data, busy, error, notice, refresh } = useCatalog(form,query,reset,!!cart)
   const listKey = JSON.stringify([data?.generation,query])
   const limit = revealed === listKey ? 30 : 5
   const entries = cart?.entries ?? []
   const stale = !!data && !!cart && data.generation !== cart.generation
-  const aliases = {...saved.base.aliases,...draft.aliases as Aliases}
   function select(choice: Choice) {
     if (!choice.available || !picker || busy || text !== search) return
     picker.choose(choice.id,choice.assignments,choice.exclusions)
@@ -158,11 +160,12 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
       <Button plain icon="RefreshCw" text="Atualizar" disabled={busy} onPress={() => refresh()} />
     </View>
     {notice && <Copy live>{notice}</Copy>}
-    {error === 'UNSUPPORTED' ? <Box tone="statusWarning">
+    {error && ['UNSUPPORTED','CATALOG_TIMEOUT','CATALOG_UNAVAILABLE'].includes(error) ? <Box tone="statusWarning">
       <Copy>Somente cadastro · O host não confirmou a oferta. Confira a conexão e a versão da Fábrica.</Copy>
+      {error !== 'UNSUPPORTED' && <Copy live>{diagnostic(error)}</Copy>}
       {targets.filter(t => norm([t.id,t.model,t.provider,t.service].join(' ')).includes(norm(search)))
         .map(t => <Copy key={t.id}>{t.id} · {t.model} · {t.service} · {effortName(t)}</Copy>)}
-      {picker?.field === 'general' && Object.entries(aliases).map(([name,id]) => <Button key={name}
+      {error === 'UNSUPPORTED' && picker?.field === 'general' && Object.entries(aliases).map(([name,id]) => <Button key={name}
         text={name} help={'Apelido do cadastro · ' + id} onPress={() => { picker.choose(name,[]); close?.() }} />)}
     </Box> : error && <Copy live>{diagnostic(error)}</Copy>}
     {data && data.state !== 'ready' && <Copy>{data.state === 'stale' ? 'Captura antiga. Atualize antes de escolher.' :
@@ -219,10 +222,10 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
       <Enrollment key={JSON.stringify([saved.revision,cart])} form={form} generation={cart.generation} entries={entries}
         change={rows => { update(rows.length ? {...cart,entries:rows} : undefined); if (!rows.length) open(undefined) }} />)}
     {data?.op === 'detail' && !results.length && <Copy>{data.total ? 'Nenhum cadastro compatível nesta página. Confira os filtros ou as demais páginas.' : 'Sem cadastro para esta oferta. Prepare uma combinação para consultar a concessão.'}</Copy>}
-    {[...results].sort((a,b) => Number(b.id === picker?.current) - Number(a.id === picker?.current)).map(choice => {
+    {results.map(choice => {
       const t = catalog.get(choice.id)
       if (!t) return null
-      const selected = picker?.current === t.id
+      const selected = current === t.id
       const names = Object.keys(aliases).filter(key => aliases[key] === t.id)
       return <Box key={t.id} tone={selected ? 'accent' : undefined}>
         <Copy kind="bold">{t.model} · {effortName(t)}</Copy>

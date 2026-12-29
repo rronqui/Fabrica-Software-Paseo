@@ -42,7 +42,7 @@ const catalogInput=z.discriminatedUnion('op',[
   z.strictObject({...scope,op:z.literal('browse'),...page,provider:token.optional(),
     view:z.enum(['ready','all']).optional(),effort:token.optional(),mode:token.optional(),status:status.optional()}),
   z.strictObject({...scope,op:z.literal('detail'),cursor:token.optional(),generation:token,model:token,...context}),
-  z.strictObject({...scope,op:z.literal('choices'),...context,...page}),
+  z.strictObject({...scope,op:z.literal('choices'),...context,...page,current:token.optional()}),
   z.strictObject({...scope,op:z.literal('refresh'),generation:token,provider:token}),
 ])
 const provider=z.strictObject({id:token,ref:token,label:z.string(),status,

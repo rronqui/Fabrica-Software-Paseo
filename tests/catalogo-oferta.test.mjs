@@ -57,6 +57,7 @@ function laboratory(t) {
     },refresh:async opts=>{s.refreshes.push(opts);return {acknowledged:true}},
     listModels:async id=>{s.details.push(id);return entry(id)},
     listModes:async id=>{s.details.push(id);return entry(id)}}}};
+  s.providers=ctx.paseo.providers;
   s.call=async (name,input)=>{
     const handler=handlers.get('config.'+name);
     assert.ok(handler,'RPC ausente: '+name);
@@ -312,4 +313,68 @@ test('C02 · detalhe permite percorrer serviços além da primeira página',asyn
   const second=await s.catalog('detail',{...input,cursor:first.data.nextCursor});
   assert.equal(new Set([...first.data.choices,...second.data.choices].map(c=>c.id)).size,31);
   assert.equal(second.data.nextCursor,null);
+});
+
+test('C25 · um detalhe lento não oculta o outro nem permite uma terceira chamada após expirar',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.now()});
+  for(const order of [['Q','P','R'],['P','Q','R']]) {
+    const s=laboratory(t);
+    s.entries=order.map(id=>({...entry(id),models:id==='R'?null:undefined}));
+    const slow=Promise.withResolvers();
+    let active=0,peak=0,blocked=true;
+    s.providers.listModels=async id=>{
+      peak=Math.max(peak,++active);
+      try {return id==='Q'&&blocked?await slow.promise:entry(id)}
+      finally {active--}
+    };
+    const request=s.browse();
+    await new Promise(setImmediate);
+    t.mock.timers.tick(6501);
+    const page=await request;
+    assert.equal(page.providers.find(p=>p.id==='P').status,'ready');
+    const q=page.providers.find(p=>p.id==='Q');
+    assert.equal(q.issue,'CATALOG_TIMEOUT');
+    assert.equal(page.providers.find(p=>p.id==='R').issue,'CATALOG_INVALID');
+    blocked=false;
+    t.mock.timers.tick(31000);
+    const fresh=await s.browse();
+    assert.equal(fresh.providers.find(p=>p.id==='Q').status,'ready');
+    assert.equal(peak,2);
+    slow.resolve(entry('Q',3));
+    await new Promise(setImmediate);
+    assert.deepEqual(await s.browse(),fresh);
+  }
+});
+
+test('C25 · duas atualizações dirigidas não desfazem uma à outra',async t=>{
+  const s=laboratory(t);
+  s.entries=[entry('P'),entry('Q')];
+  const {generation,providers}=await s.browse();
+  const resume=Promise.withResolvers();
+  const wait=Promise.withResolvers();
+  s.providers.refresh=async ({providers:[id]})=>{
+    if(id==='P') {wait.resolve();await resume.promise}
+    return {acknowledged:true};
+  };
+  const refresh=i=>s.catalog('refresh',{generation,provider:providers[i].ref});
+  s.entries=[entry('P',2),entry('Q',3)];
+  const first=refresh(0);
+  await wait.promise;
+  assert.ok((await refresh(1)).ok);
+  resume.resolve();
+  assert.ok((await first).ok);
+  assert.deepEqual((await s.browse()).providers.map(p=>p.count),[2,3]);
+});
+
+test('C26 · preservar escolha atual antes de paginar sem repetir na segunda página',async t=>{
+  const s=laboratory(t);
+  s.targets=Array.from({length:35},(_,i)=>({...target,id:'item'+(100+i),service:'s'+i}));
+  const query={...context,current:'item134'};
+  const first=await s.catalog('choices',query);
+  assert.equal(first.data.choices[0].id,query.current);
+  const cursor=first.data.nextCursor;
+  const last=await s.catalog('choices',{...query,cursor});
+  assert.equal(last.data.choices.length,5);
+  assert.ok(!last.data.choices.some(t=>t.id===query.current));
+  assert.equal((await s.catalog('choices',{...query,current:'item133',cursor})).error,'CATALOG_CHANGED');
 });

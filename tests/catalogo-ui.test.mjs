@@ -177,3 +177,12 @@ test('C04 · mudar de modelo mantém filhos válidos e explica os que perderam v
   assert.match(p.text(),/esforço anterior/i);
   assert.ok(p.button('Modo anunciado · test'));
 });
+
+test('C23 · falha prolongada mostra cadastro e não libera escolha sem oferta',async t=>{
+  const p=await panel(t,{configCatalog:()=>({ok:false,error:'CATALOG_UNAVAILABLE'})});
+  await p.tap('Atividades e risco');
+  await p.tap('Baixo risco · Implementação GREEN · Não informado');
+  assert.match(p.text(),/Somente cadastro/);
+  assert.match(p.text(),/M\/v:1/);
+  assert.ok(!p.button('Escolher d2'));
+});
