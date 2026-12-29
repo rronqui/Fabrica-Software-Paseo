@@ -143,12 +143,17 @@ function Notice({ ui }: Props) {
   </>
 }
 
-function List({ ui, entries, header, empty, more }: {
+function List({ ui, entries, header, empty, more, position }: {
+  position?: React.MutableRefObject<number>
   ui: UI, entries: Entry[], header: React.ReactElement, empty?: string, more?: boolean
 }) {
   const list = useRef<NativeList<Entry>>(null)
   const loc = ui.state.location
-  const offset = useRef(loc.scroll)
+  const local = useRef(loc.scroll)
+  const offset = position ?? local
+  // Na volta a Qualidade, a primeira montagem pode ter só o cabeçalho.
+  // Guardar a posição de saída separadamente dos eventos da montagem.
+  const restore = useRef(position && loc.focus?.startsWith('quality.') ? loc.scroll : 0)
   const old = useRef(loc.view)
   useLayoutEffect(() => {
     if (old.current !== loc.view || offset.current !== loc.scroll || loc.scroll > 0) {
@@ -160,7 +165,16 @@ function List({ ui, entries, header, empty, more }: {
   return <FlatList ref={list} style={{ flex: 1 }} data={entries} keyExtractor={entry => entry.id}
     contentContainerStyle={{ padding: ui.layout === 'compact' ? 8 : 16, gap: 12, paddingBottom: 32 }}
     keyboardShouldPersistTaps="handled" initialNumToRender={10} windowSize={7}
-    onScroll={e => { offset.current = Math.max(0, Math.round(e.nativeEvent.contentOffset.y)) }}
+    onScroll={e => {
+      offset.current = Math.max(0, Math.round(e.nativeEvent.contentOffset.y))
+      // A montagem sem as provas pode limitar o pedido até a próxima medição.
+      if (offset.current >= restore.current) restore.current = 0
+    }}
+    onScrollBeginDrag={() => { restore.current = 0 }}
+    onContentSizeChange={(_, height) => {
+      if (!restore.current || height < restore.current || !entries.length) return
+      list.current?.scrollToOffset({ offset: restore.current, animated: false })
+    }}
     onScrollEndDrag={() => ui.move({ scroll: offset.current })}
     onMomentumScrollEnd={() => ui.move({ scroll: offset.current })}
     ListHeaderComponent={<View style={{ gap: 12 }}>{header}</View>}
@@ -824,6 +838,7 @@ function SliceProofs({ ui, title, trace }: { ui: Current, title: string, trace: 
 
 function Quality({ ui, overview }: { ui: Current, overview: React.ReactElement }) {
   const { frame } = ui
+  const position = useRef(ui.state.location.scroll)
   const current = ui.state.mode === 'live' ? ui.cut : undefined
   const production = ui.detail?.production
   const tasks = production?.tasks ?? current?.tasks ?? []
@@ -837,7 +852,7 @@ function Quality({ ui, overview }: { ui: Current, overview: React.ReactElement }
   const entries = frame.jobs.map(job => ({ id: job.key, render: () => {
     const chain = [job]
     let prev = job.previous && jobs.get(job.previous)
-    while (prev && job.reason && prev.reason === job.reason && prev.state === 'failed' &&
+    while (prev && job.reason && job.reason !== 'unknown' && prev.reason === job.reason && prev.state === 'failed' &&
         prev.proof !== 'passed' && prev.ended) {
       chain.push(prev)
       prev = prev.previous && jobs.get(prev.previous)
@@ -867,14 +882,14 @@ function Quality({ ui, overview }: { ui: Current, overview: React.ReactElement }
       {unit && <Line ui={ui}>Aceite da tarefa · {unit.proof ? 'Prova vigente' : 'Pendente'}</Line>}
       {unit?.trace && <SliceProofs ui={ui} title={t.title} trace={unit.trace} />}
       {current && <Button ui={ui} id={'quality.' + t.id} label={'Examinar tarefa · ' + t.title} press={() => {
-        ui.move({ focus: 'quality.' + t.id })
+        ui.move({ focus: 'quality.' + t.id, scroll: position.current })
         ui.move({ view: 'catalog', scroll: 0, focus: null, search: '', desk: {
           section: 'task', project: current.target.project, demand: identity(current.target), task: t.id,
         } }, true)
       }} />}
     </Card>
   } }))
-  return <List ui={ui} entries={[...criteria, ...entries]} empty="Sem provas de tentativas neste corte." header={<>
+  return <List ui={ui} position={position} entries={[...criteria, ...entries]} empty="Sem provas de tentativas neste corte." header={<>
     {overview}
     <Card ui={ui}>
       <Line ui={ui} heading>Provas e controles</Line>

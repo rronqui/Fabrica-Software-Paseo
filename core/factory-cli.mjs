@@ -407,7 +407,9 @@ const observedOperations=new Set(['collect','answer','accept','request','review'
 export async function factoryOperation(run,command,args,snapshot=run.read(),binding) {
   if (snapshot.value?.coordination && observedOperations.has(command))
     throw routingError('ROUTING_RUN_INELIGIBLE');
-  const observer=observedOperations.has(command) && progressObserver(run,binding);
+  const routing=snapshot.value?.routing;
+  const durable=routing?.kind==='real' && routing.rule===2;
+  const observer=observedOperations.has(command) && progressObserver(run,binding,{routing});
   let failure;
   const [arg,second,third]=args;
   const result={version:1,operation:command,status:'ok'};
@@ -428,6 +430,11 @@ export async function factoryOperation(run,command,args,snapshot=run.read(),bind
     return await exclusive(run,async ctx=>{
       const {state}=ctx;
       ctx.onReservation=()=>publishRun(run,binding);
+      // O observador só aceita o corte sob exclusão ou um checkpoint próprio.
+      if (observer?.automatic && (durable || command==='promote')) {
+        observer.track({version:ctx.version,value:state});
+        if (durable) ctx.onCheckpoint=observer.track;
+      }
       if (command==='answer'&&args.length===1) {
         ensure(!state.jobs.length);
         let answers;
@@ -458,7 +465,6 @@ export async function factoryOperation(run,command,args,snapshot=run.read(),bind
         const adapter=await loadAdapter(state);
         let job;
         if (command==='promote'&&!args.length) {
-          if (observer?.automatic) observer.track({version:ctx.version,value:state});
           await promote(ctx,adapter);
         } else if (command==='request'&&args.length===3) job=await request(ctx,adapter,arg,second,third);
         else if (command==='review'&&args.length===3&&second==='--retry'&&['technical','requirements'].includes(arg))
@@ -491,12 +497,11 @@ export async function factoryOperation(run,command,args,snapshot=run.read(),bind
     if (observer) {
       try {
         const saved=run.read();
-        if (!failure || saved.version>snapshot.version) await observer.publish(saved);
-        else if (command==='promote' && saved.version===snapshot.version && treeVeto(failure)) {
+        if (treeVeto(failure) && (durable || command==='promote' && saved.version===snapshot.version)) {
           const current=view(saved);
           const blocked=outcome(saved,current,'blocked',failure,'coordinator','resume');
           await observer.publish(saved,current,{blocked});
-        }
+        } else if (!failure || saved.version>snapshot.version) await observer.publish(saved);
       } catch { /* Preservar o recibo ou erro da operação. */ }
     }
   }

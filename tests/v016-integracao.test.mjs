@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {unlinkSync} from 'node:fs';
 import {fixture,put} from './v011-config.test.mjs';
+import {accept,assertion,green,propose,reviewAndValidate} from './v011-integration.test.mjs';
 import * as registration from '../core/registration.mjs';
 import {projectMonitor} from '../core/monitor.mjs';
 import {readMonitorRun} from '../core/monitor-reader.mjs';
@@ -165,6 +166,7 @@ function offlineProgress(f, concurrent, beforeCatch=false) {
   const url=name=>JSON.stringify(new URL('../core/'+name+'.mjs',import.meta.url).href);
   put(join(f.dir,'offline-progress.mjs'),`
     import fs from 'node:fs';
+    import {join} from 'node:path';
     import {syncProgress as sync} from ${url('progress-sync')};
     import {exclusive} from ${url('factory-journal')};
     import {openRun} from ${url('store')};
@@ -181,13 +183,23 @@ function offlineProgress(f, concurrent, beforeCatch=false) {
       if (command==='show') {
         const lines=['Worktree: '+root,title];
         for (const [key,row] of tickets) {
+          if (key.startsWith('A')) {
+            lines.push(key+'  '+row.title);
+            continue;
+          }
           lines.push('  '+key+'  '+row.status+'  1m  '+row.title);
           if (row.detail) lines.push('      Progress: '+row.detail+', reported just now');
         }
         return {stdout:lines.join('\\n')};
       }
       const flag=k=>args.includes(k)?args[args.indexOf(k)+1]:undefined;
-      const status={working:'Working',blocked:'Blocked',not_started:'Not started'}[flag('--status')];
+      const status={working:'Working',blocked:'Blocked',not_started:'Not started',done:'Done'}[flag('--status')];
+      if (command==='activity' && verb==='add') {
+        const key='A'+tickets.size;
+        tickets.set(key,{title:args.slice(2).join(' ')});
+        save();
+        return {stdout:key};
+      }
       if (command==='ticket' && verb==='add') {
         tickets.set('T02',{title:id,status});
         save();
@@ -202,13 +214,14 @@ function offlineProgress(f, concurrent, beforeCatch=false) {
     }
     let calls=0;
     export async function syncProgress(root,runId,options) {
-      fs.appendFileSync(trace,JSON.stringify({op:'sync',block:options.block?.reason})+'\\n');
+      const locked=fs.existsSync(join(root,'.factory/runs/.integrator'));
+      fs.appendFileSync(trace,JSON.stringify({op:'sync',block:options.block?.reason,locked})+'\\n');
       if (${concurrent} && ++calls===2) await exclusive(openRun(root,runId),ctx=>ctx.save());
       return sync(root,runId,{...options,context,transport});
     }
   `);
   // O concorrente vence depois da liberação da trava e antes de a CLI
-  // reler o vencedor para devolver o erro da retomada.
+  // reler o vencedor para devolver o erro da operação.
   if (beforeCatch) put(join(f.dir,'concurrent-journal.mjs'),`
     export * from ${url('factory-journal')};
     import {exclusive as lock} from ${url('factory-journal')};
@@ -221,7 +234,7 @@ function offlineProgress(f, concurrent, beforeCatch=false) {
     }
   `);
   const hook=`export function resolve(name,ctx,next){
-    if (${beforeCatch} && ctx.parentURL===${url('factory-run')} && name==='./factory-journal.mjs')
+    if (${beforeCatch} && [${url('factory-run')},${url('factory-cli')}].includes(ctx.parentURL) && name==='./factory-journal.mjs')
       return {shortCircuit:true,url:new URL('./concurrent-journal.mjs',import.meta.url).href};
     if (ctx.parentURL===${url('monitor-sync')} && name==='./progress-sync.mjs')
       return {shortCircuit:true,url:new URL('./offline-progress.mjs',import.meta.url).href};
@@ -342,4 +355,61 @@ test('C26 · onda não transfere o impedimento a uma geração concorrente',t=>{
   const rows=f.calls().filter(c=>c.op==='progress');
   assert.ok(rows.length);
   assert.ok(rows.every(c=>c.status!=='Blocked'));
+});
+
+function individualDecision(f,command) {
+  f.wave('next');
+  const red=f.state().jobs.at(-1);
+  propose(f,red,command==='request'?"import './ausente.mjs';":assertion(f,red.sliceId));
+  const [row]=f.wave('resume').slices;
+  if (command==='request') return ['request','RED',row.id,'Corrigir falha da prova.'];
+  if (command==='accept') return ['accept','RED',row.id,put(join(f.dir,'decision.json'),{
+    assignmentId:row.assignmentId,proofDigest:row.proofDigest,reviewer:'reviewer-offline',
+    reason:'Falha de asserção conferida.'
+  })];
+  accept(f,[row]);
+  f.wave('next');
+  propose(f,f.state().jobs.at(-1),green);
+  assert.equal(f.wave('resume').phase,'review');
+  reviewAndValidate(f,2);
+  f.wave('resume');
+  return ['promote'];
+}
+
+for (const [command,explicit,concurrent] of [
+  ['accept',false],['accept',true],['promote',false],['promote',true],['request',false],['accept',false,true]
+]) test('C26 · conflito individual em '+command+(explicit?' com':' sem')+' reserva'+
+  (concurrent?' e geração concorrente':''), t=>{
+  const f=realFixture(t);
+  const args=individualDecision(f,command);
+  assert.equal(f.wave().nextAction,command);
+  const before=f.state().generation;
+  const starts=f.starts();
+  offlineProgress(f,false,concurrent);
+  const sync=()=>assert.equal(f.run('track','sync').body.tracking.progress.status,'confirmed');
+  const main=()=>f.calls().findLast(c=>c.op==='progress');
+  sync();
+  if (!explicit) delete f.env.FABRICA_PROGRESS;
+  const prior=main();
+  if (command!=='request') assert.match(prior.detail,new RegExp(command));
+  put(join(f.root,'divergencia.mjs'),'export const novo=true;');
+  const {code,stderr}=f.run(...args);
+  assert.deepEqual([code,stderr],[1,'INTEGRATION_CONFLICT']);
+  const refused=main();
+  sync();
+  assert.equal(f.state().generation,before+(concurrent?1:0));
+  assert.deepEqual(f.starts(),starts);
+  const vetoes=f.calls().filter(c=>c.op==='sync' && c.block==='conflict');
+  if (concurrent) assert.equal(vetoes.length,0);
+  for (const row of [refused,main()]) {
+    if (concurrent) {
+      assert.doesNotMatch(row.detail,/conflito/i);
+      assert.match(row.detail,/accept/);
+    } else {
+      assert.match(row.detail,/conflito.*reconcilia.*resume/i);
+      assert.equal(row.status,'Blocked');
+      assert.doesNotMatch(row.detail,/accept|promote/i);
+    }
+  }
+  if (!concurrent) assert.deepEqual(vetoes.map(c=>c.locked),[false]);
 });

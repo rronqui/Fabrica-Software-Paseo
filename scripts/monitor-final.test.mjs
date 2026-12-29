@@ -46,11 +46,13 @@ function frame(r) {
     waves: [], jobs: [], slices: [], capacity: r.capacity, occupied: 0, active: 0, remaining: r.remaining,
     integrated: 0, total: 0, gaps: [], ...r.frame };
 }
-function FlatList({ data, renderItem, ListHeaderComponent, ListEmptyComponent, ListFooterComponent }) {
-  return h('View', null, ListHeaderComponent, data.length ? data.map((item, index) =>
+function FlatList({ data, renderItem, ListHeaderComponent, ListEmptyComponent, ListFooterComponent, onScroll, onContentSizeChange, ref }) {
+  return h('List', { ref, onScroll, onContentSizeChange }, ListHeaderComponent, data.length ? data.map((item, index) =>
     h(React.Fragment, { key: item.id ?? index }, renderItem({ item, index }))) : ListEmptyComponent, ListFooterComponent);
 }
 async function mount(t, rows, { past, os = 'web', facts = [], legacyAbsence = false } = {}) {
+  const offsets = [];
+  let focused;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('IS_REACT_NATIVE_TEST_ENVIRONMENT', true);
   const projects = [...new Map(rows.map(r => [r.target.project,
@@ -107,8 +109,8 @@ async function mount(t, rows, { past, os = 'web', facts = [], legacyAbsence = fa
   });
   await act(async () => {
     tree = create(h(mod.exports.Monitor, { host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
-      theme: { colors: {} } }), { createNodeMock: () => ({
-      focus() {}, scrollToOffset() {},
+      theme: { colors: {} } }), { createNodeMock: ({ props }) => ({
+      focus() { focused = props.accessibilityLabel; }, scrollToOffset({ offset }) { offsets.push(offset); },
     }) });
   });
   function visible(n) {
@@ -125,7 +127,10 @@ async function mount(t, rows, { past, os = 'web', facts = [], legacyAbsence = fa
     expect(hits.map(n => n.props.accessibilityLabel), 'Ação única ' + pattern + ' em ' + names().join(' | ')).toHaveLength(1);
     hits[0].props.onPress();
   });
-  return { tap, text, names, calls };
+  const list = () => tree.root.findAllByType('List').find(visible).props;
+  const scroll = y => act(async () => list().onScroll({ nativeEvent: { contentOffset: { y } } }));
+  const measure = (height = 1900) => act(async () => list().onContentSizeChange?.(650, height));
+  return { tap, text, names, calls, scroll, measure, offsets, focused: () => focused };
 }
 
 function competing(n, reverse) {
@@ -304,3 +309,64 @@ test('C09 · pareceres aceitos não transformam segurança recusada em entrega',
   expect(ui.text()).toMatch(/sem recibo confirmado|recibo.{0,40}ausente/i);
   expect(ui.text()).not.toMatch(/entrega local registrada/i);
 });
+
+for (const reason of ['unknown', 'proof']) {
+  test('C12 · Qualidade distingue repetição de tentativas da repetição de causa · ' + reason, async t => {
+    const jobs = [1, 2, 3].map(attempt => ({
+      key: 'J' + attempt, stage: 'RED', state: 'failed', slice: 'A', role: 'author', provider: null,
+      attempt, wave: null, previous: attempt > 1 ? 'J' + (attempt - 1) : null, reason,
+      reserved: opened, started: opened, ended: at, proof: 'failed', point: point(2, attempt),
+    }));
+    const ui = await mount(t, [row(1, 'Conferência', [task('A', 'blocked')], {
+      frame: { jobs, slices: [{ key: 'A', dependsOn: [], state: 'blocked', reason,
+        impact: 0, stages: ['RED', 'GREEN'], jobs: jobs.map(j => j.key), point: null }], total: 1 },
+    })]);
+    await openDemand(ui);
+    await ui.tap(/^Qualidade$/);
+    expect(ui.names().filter(label => /^Evidência de J[123] · /.test(label))).toHaveLength(3);
+    expect(ui.text().match(/3 falhas com o mesmo motivo registrado/g) ?? []).toHaveLength(reason === 'proof' ? 1 : 0);
+  });
+}
+
+for (const os of ['web', 'android']) {
+  test('C23 · Voltar restaura o deslocamento da última tarefa de Qualidade após medir a lista · ' + os, async t => {
+    const tasks = ['A', 'B', 'C', 'D'].map(id => task(id, 'ready'));
+    const ui = await mount(t, [row(1, 'Conferência', tasks)], { os });
+    await openDemand(ui);
+    await ui.tap(/^Qualidade$/);
+    const label = 'Examinar tarefa · Atividade D';
+    await ui.scroll(868);
+    await ui.tap(/^Examinar tarefa · Atividade D$/);
+    expect(ui.names()).toContain('Voltar');
+    ui.offsets.length = 0;
+    await ui.tap(/^Voltar$/);
+    expect(ui.names()).toContain(label);
+    expect(ui.focused()).toBe(label);
+    // A montagem anterior à medição pode limitar o deslocamento ao conteúdo parcial.
+    ui.offsets.length = 0;
+    await ui.measure();
+    expect(ui.offsets.at(-1)).toBe(868);
+    await ui.scroll(868);
+    await ui.scroll(132);
+    ui.offsets.length = 0;
+    await ui.measure();
+    expect(ui.offsets).toEqual([]);
+  });
+}
+
+for (const os of ['web', 'android']) {
+  test('C23 · Uma medição parcial ainda comporta as quatro tarefas mas limita o retorno antes das provas · ' + os, async t => {
+    const ui = await mount(t, [row(1, 'Conferência', ['A', 'B', 'C', 'D'].map(id => task(id, 'ready')))], { os });
+    await openDemand(ui);
+    await ui.tap(/^Qualidade$/);
+    await ui.scroll(868);
+    await ui.tap(/^Examinar tarefa · Atividade D$/);
+    await ui.tap(/^Voltar$/);
+    await ui.measure(1574);
+    await ui.scroll(752);
+    ui.offsets.length = 0;
+    await ui.measure(1900);
+    expect(ui.focused()).toBe('Examinar tarefa · Atividade D');
+    expect(ui.offsets.at(-1)).toBe(868);
+  });
+}

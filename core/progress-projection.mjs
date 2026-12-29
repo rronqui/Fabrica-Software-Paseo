@@ -491,11 +491,13 @@ function productionPlan(s, end, clock) {
     const title = name + ' · ' + spec.title.replace(/\s+/g, ' ');
     const waiting = spec.dependsOn.filter(key => tasks.get(key).state !== 'done');
     // O encerramento administrativo não cancela uma reserva nem uma execução.
-    const pending = end && (state === 'reserved' || state === 'running');
+    const active = state === 'reserved' || state === 'running';
+    const pending = end && active;
     const status = state === 'done' ? 'done' : state === 'blocked' ? 'blocked' :
       end && !pending ? 'skipped' : state === 'running' ? 'working' : 'not_started';
     const detail = [manualStages[spec.phase] ?? phases[spec.phase], manualRoles[spec.role],
-      waiting.length ? 'aguarda ' + waiting.map(key => names.get(key)).join('/') : productionStates[state],
+      (!waiting.length || active || state === 'blocked') && productionStates[state],
+      waiting.length && 'aguarda ' + waiting.map(key => names.get(key)).join('/'),
       impediments[reason], spec.criteria.length ? accepted.size + '/' + spec.criteria.length + ' critérios' : '']
       .filter(Boolean).join(' · ');
     return { name: digest([spec.id, title]), status, title, detail,

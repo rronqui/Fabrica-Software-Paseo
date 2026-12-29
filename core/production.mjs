@@ -66,8 +66,12 @@ function declare(plan, previous, started) {
 }
 
 const free = (tasks, task) => task.spec.dependsOn.every(key => tasks.get(key).state === 'done');
+const pending = task => ['blocked', 'reserved', 'running'].includes(task.state);
 
-function carry(tasks, prior, refs) {
+function carry(tasks, prior, refs, publishing) {
+  // A revisão pode mudar a definição. Retirar o ID exige resolver o trabalho
+  // antes da nova publicação, sem invalidar revisões já registradas.
+  if (publishing) for (const [id, old] of prior) check(!pending(old) || tasks.has(id));
   for (const { task: key, criterion, proof } of refs) {
     const task = tasks.get(key), old = prior.get(key);
     check(task && old);
@@ -83,12 +87,14 @@ function carry(tasks, prior, refs) {
   for (const task of tasks.values()) {
     if (task.proof) check(task.accepted.size === task.spec.criteria.length);
     if (task.proof || task.accepted.size) check(free(tasks, task));
-    // Ampliar o plano não encerra tentativas nem desbloqueia tarefas.
-    // Só transportar aceites quando constam da revalidação acima.
     const old = prior.get(task.spec.id);
-    if (old && !old.proof && same(old.spec, task.spec) && free(tasks, task)) {
+    if (!old || old.proof) continue;
+    const unchanged = same(old.spec, task.spec) && free(tasks, task);
+    // Pendências pertencem à tarefa. A prontidão depende também da base.
+    if (pending(old) || unchanged) {
       task.state = old.state;
       task.reason = old.reason;
+      if (old.state === 'running' && (!unchanged || old.legacyRestart)) task.legacyRestart = true;
     }
   }
 }
@@ -104,14 +110,17 @@ function invalidate(tasks, task, proof) {
   const affected = new Set([task]);
   for (const current of affected) {
     if (current !== task) current.accepted.clear();
-    current.state = current.proof ? 'reopened' : 'planned';
-    current.reason = current.proof ? 'revalidation' : null;
-    current.proof = null;
+    if (current.state === 'running') current.legacyRestart = true;
+    if (!pending(current)) {
+      current.state = current.proof ? 'reopened' : 'planned';
+      current.reason = current.proof ? 'revalidation' : null;
+      current.proof = null;
+    }
     for (const child of current.children) affected.add(tasks.get(child));
   }
 }
 
-function apply(tasks, event) {
+function apply(tasks, event, publishing) {
   const { type, proof, criterion } = event;
   const extra = type === 'block' ? { reason: v => reasons.includes(v) } :
     type === 'accept' || type === 'invalidate' ? { proof: hash } : {};
@@ -136,13 +145,16 @@ function apply(tasks, event) {
     task.state = 'blocked';
     task.reason = event.reason;
   } else {
-    check(task.state !== 'running' && ['start', 'ready', 'reserve'].includes(type));
+    // O leitor anterior perdia o início com a base e permitia um novo
+    // evento após a recomposição. Aceitar esse histórico apenas na leitura.
+    check((task.state !== 'running' || !publishing && task.legacyRestart) && ['start', 'ready', 'reserve'].includes(type));
     task.state = type === 'start' ? 'running' : type === 'reserve' ? 'reserved' : 'ready';
   }
+  delete task.legacyRestart;
 }
 
 // A relação é privada. Só a projeção converte chaves e motivos em valores públicos.
-export function productionView(production, generation) {
+export function productionView(production, generation, publishing = false) {
   fields(production, { version: v => v === 1, mode: v => v === 'manual', events: Array.isArray });
   const keys = new Set();
   let plan, tasks = new Map(), started = false, last = 1;
@@ -153,14 +165,15 @@ export function productionView(production, generation) {
       check(!keys.has(event.key));
       keys.add(event.key);
     }
+    const incoming = publishing && event.generation === generation;
     if (event.type === 'plan') {
       const next = declare(event, plan, started);
-      carry(next, tasks, event.revalidated ?? []);
+      carry(next, tasks, event.revalidated ?? [], incoming);
       plan = event;
       tasks = next;
     } else {
       check(plan?.status === 'confirmed' && event.revision === plan.revision);
-      apply(tasks, event);
+      apply(tasks, event, incoming);
       if (event.type === 'start') started = true;
     }
   }
@@ -208,7 +221,7 @@ export async function appendProduction(root, runId, event) {
     if (closed(state)) throw Error('RUN_CLOSED');
     const generation = cut.snapshot.version + 1;
     const production = { version: 1, mode: 'manual', events: [...events, { ...event, generation }] };
-    productionView(production, generation);
+    productionView(production, generation, true);
     const integrity = await exclusive(openRun(root, runId), ctx => {
       if (!confirmMonitorRun(root, runId, cut)) throw Error('REGISTRATION_CHANGED');
       ctx.state.production = production;

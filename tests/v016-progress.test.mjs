@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { progressDestination } from '../adapters/progress.mjs';
 import { progressObserver } from '../core/factory-run.mjs';
 import { view } from '../core/factory-wave.mjs';
+import { monitorReference, readMonitorRun } from '../core/monitor-reader.mjs';
+import { projectProduction } from '../core/monitor.mjs';
 import { confirmedSummary, factoryProjection, progressEdition } from '../core/progress-projection.mjs';
 import { track } from '../core/registration.mjs';
 import { openRun } from '../core/store.mjs';
@@ -60,7 +62,7 @@ function project(t, autonomy = 'manual') {
   const publish = (p, options = {}) => sync(f.root, f.runId, {
     context: async () => structuredClone(origin), transport: p.send, ...options,
   });
-  return { run, origin, binding, record, publish, env: f.env };
+  return { run, origin, binding, record, publish, env: f.env, source: f };
 }
 
 // A leitura é independente da resposta ao comando. Uma escrita pode ser
@@ -711,6 +713,102 @@ for (const [event, status, reason] of [
     assert.deepEqual([task('A').status, main.status, endings.length], ['Done', 'Done', 1]);
     confirmed(result, 5);
   }
+});
+
+for (const change of ['invalidação', 'ampliação']) test('C20 P06 · pendências próprias após ' + change, async t => {
+  const { appendProduction, productionView } = await import('../core/production.mjs');
+  const f = project(t);
+  const { root, runId, plan, planFile, cli } = f.source;
+  const p = dashboard(f.origin.cwd, false);
+  let revision = 1;
+  const append = event => appendProduction(root, runId, { revision, ...event });
+  const task = (id, dependsOn = ['A']) => ({ id, title: 'Etapa ' + id, dependsOn,
+    phase: 'implementation', role: 'developer', criteria: id === 'D' ? ['saldo'] : [] });
+  const tasks = [task('A', []), task('B'), task('C', ['F']), task('D'), task('E'), task('F')];
+  const declaration = { type: 'plan', status: 'confirmed', tasks, previous: null,
+    authorization: 'a'.repeat(64), reason: privateText };
+  await append(declaration);
+  for (const id of ['A', 'F']) {
+    await append({ type: 'start', task: id });
+    await append({ type: 'accept', task: id, proof: id.toLowerCase().repeat(64) });
+  }
+  await append({ type: 'block', task: 'B', reason: 'proof' });
+  await append({ type: 'reserve', task: 'C' });
+  await append({ type: 'start', task: 'D' });
+  await append({ type: 'accept', task: 'D', criterion: 'saldo', proof: 'd'.repeat(64) });
+  await append({ type: 'ready', task: 'E' });
+  const row = () => projectProduction(readMonitorRun(root, runId), { alias: 'D1' }).tasks;
+  assert.equal(row()[3].accepted, 1);
+  if (change === 'invalidação') await append({ type: 'invalidate', task: 'A', proof: 'a'.repeat(64) });
+  else {
+    revision++;
+    await append({ ...declaration, previous: 1, tasks: [...tasks, task('G')] });
+  }
+  const lost = row();
+  assert.equal(lost.some(t => t.state === 'done' || t.state === 'ready' || t.accepted), false);
+  assert.equal(lost[4].state, 'waiting');
+  await assert.rejects(append({ type: 'accept', task: 'D', criterion: 'saldo', proof: 'e'.repeat(64) }),
+    { message: 'PRODUCTION_INVALID' });
+  const generation = f.run.read().version;
+  confirmed(await f.publish(p), generation);
+  const ticket = id => [...p.tickets.values()].find(t => t.title.endsWith('Etapa ' + id));
+  const held = ticket('D').detail;
+  if (change === 'invalidação') {
+    await append({ type: 'start', task: 'A', key: 'retomar' });
+    await append({ type: 'accept', task: 'A', proof: 'b'.repeat(64) });
+    // Uma versão anterior podia registrar novo início após a recomposição de A.
+    const { value: { production }, version } = f.run.read();
+    production.events.push({ type: 'start', task: 'D', key: 'reinicio', revision, generation: version + 1 });
+    assert.equal(productionView(production, version + 1).tasks.get('D').state, 'running');
+  }
+  await f.record('closure', 'coordinator', 'passed');
+  const closed = readMonitorRun(root, runId);
+  const result = await f.publish(p);
+  const next = structuredClone(plan);
+  next.runId = 'sucessora';
+  next.slices[1].dependsOn = [next.slices[0].id];
+  next.replaces = { runId, generation: closed.snapshot.version, reference: monitorReference(root, runId, closed),
+    authorization: 'b'.repeat(64), reason: 'Reordenar frentes' };
+  const opened = cli('begin', root, next.runId, put(planFile, next));
+  const states = tasks => tasks.slice(1, 4).map(t => t.state);
+  const pendingStates = ['blocked', 'reserved', 'running'];
+  assert.deepEqual({
+    lost: states(lost), closed: states(row()), tickets: ['B', 'C', 'D'].map(id => ticket(id).status),
+    main: p.tickets.get('T01').status, finished: !!p.outcome, replacement: opened.code,
+  }, {
+    lost: pendingStates, closed: pendingStates, tickets: ['Blocked', 'Not started', 'Working'],
+    main: 'Blocked', finished: false, replacement: 1,
+  });
+  assert.deepEqual(result, { status: 'pending', generation, reason: 'PROGRESS_BLOCKED' });
+  assert.match(ticket('B').detail, /prova recusada/i);
+  assert.match(ticket('C').detail, /reservada/i);
+  assert.match(held, /em execução/i);
+  assert.match(held, /aguarda A/i);
+});
+
+test('C20 · revisão de escopo preserva o trabalho pelo ID até a resolução', async t => {
+  const { appendProduction, productionView } = await import('../core/production.mjs');
+  const f = fixture(t);
+  f.begin();
+  const append = event => appendProduction(f.root, f.runId, event);
+  const plan = (revision, tasks) => ({ type: 'plan', status: 'confirmed', revision,
+    previous: revision === 1 ? null : revision - 1, tasks, authorization: 'b'.repeat(64), reason: privateText });
+  const a = { id: 'A', title: 'Etapa A', phase: 'implementation', role: 'developer', dependsOn: [], criteria: [] };
+  const b = { ...a, id: 'B', title: 'Etapa B' };
+  await append(plan(1, [a, b]));
+  await append({ revision: 1, type: 'start', task: 'B' });
+  await append(plan(2, [a, { ...b, title: 'Conferir extrato' }]));
+  const { production, generation } = f.state();
+  const held = productionView(production, generation).tasks.get('B');
+  const remove = plan(3, [a]);
+  // A regra de publicação nova não pode tornar um histórico antigo ilegível.
+  const history = [...production.events, { ...remove, generation: generation + 1 }];
+  assert.equal(productionView({ ...production, events: history }, generation + 1).plan.revision, 3);
+  const result = await append(remove).catch(error => error.message);
+  assert.deepEqual([held.state, held.spec.title, result, f.state().generation],
+    ['running', 'Conferir extrato', 'PRODUCTION_INVALID', generation]);
+  await append({ revision: 2, type: 'accept', task: 'B', proof: 'c'.repeat(64) });
+  assert.deepEqual(await append(remove), { generation: generation + 2 });
 });
 
 test('P06 · encerramento administrativo sem resolução de falha preserva o impedimento', async t => {
