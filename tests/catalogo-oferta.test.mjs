@@ -337,12 +337,15 @@ test('C25 · um detalhe lento não oculta o outro nem permite uma terceira chama
     assert.equal(page.providers.find(p=>p.id==='R').issue,'CATALOG_INVALID');
     blocked=false;
     t.mock.timers.tick(31000);
-    const fresh=await s.browse();
-    assert.equal(fresh.providers.find(p=>p.id==='Q').status,'ready');
+    const again=await s.browse();
+    assert.equal(again.providers.find(p=>p.id==='Q').issue,'CATALOG_TIMEOUT');
+    assert.equal(again.providers.find(p=>p.id==='P').status,'ready');
     assert.equal(peak,2);
     slow.resolve(entry('Q',3));
     await new Promise(setImmediate);
-    assert.deepEqual(await s.browse(),fresh);
+    assert.deepEqual(await s.browse(),again);
+    t.mock.timers.tick(31000);
+    assert.equal((await s.browse()).providers.find(p=>p.id==='Q').count,1);
   }
 });
 
@@ -377,4 +380,32 @@ test('C26 · preservar escolha atual antes de paginar sem repetir na segunda pá
   assert.equal(last.data.choices.length,5);
   assert.ok(!last.data.choices.some(t=>t.id===query.current));
   assert.equal((await s.catalog('choices',{...query,current:'item133',cursor})).error,'CATALOG_CHANGED');
+});
+
+test('C23/C25 · atualizar Q não renova a idade ou a retenção de P',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const s=laboratory(t);
+  s.entries.push(entry('Q'));
+  let page=await s.browse();
+  s.entries.shift();
+  for(const age of [61000,190000,190000]){
+    t.mock.timers.tick(age);
+    const q=page.providers.find(p=>p.id==='Q');
+    const refreshed=await s.catalog('refresh',{provider:q.ref,generation:page.generation});
+    assert.ok(refreshed.ok);
+    page=(await s.catalog('choices',context)).data;
+    assert.equal(page.choices[0].available,false);
+    assert.equal(page.choices[0].reasons[0],page.providers.length===1?'CATALOG_UNAVAILABLE':'CATALOG_STALE');
+  }
+  assert.deepEqual(page.providers.map(p=>p.id),['Q']);
+});
+
+test('C25 · detalhe de modelos ou modos nulo é isolado do provedor válido',async t=>{
+  const s=laboratory(t);
+  s.entries.push({...entry('Q'),models:undefined},{...entry('R'),modes:undefined});
+  s.providers.listModels=async()=>null;
+  s.providers.listModes=async()=>undefined;
+  const page=await s.browse();
+  assert.equal(page.models[0].provider,'P');
+  assert.deepEqual(page.providers.map(p=>p.issue),[null,'CATALOG_INVALID','CATALOG_INVALID']);
 });

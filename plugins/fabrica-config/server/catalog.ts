@@ -10,7 +10,7 @@ type Scope={
   check:()=>Promise<void>,deadline:number,
 }
 type Model=CatalogModel & {aliases:string[]}
-type Provider=CatalogProvider & {models:Model[]}
+type Provider=CatalogProvider & {models:Model[],captured:number}
 type Snapshot={owner:string,generation:string,at:number,providers:Provider[],bytes:number}
 type Prepare=Extract<LocalRequest,{op:'prepare'}>
 type Choice={id:string,available:boolean,reasons:string[],assignments:string[],exclusions?:Record<string,string>}
@@ -24,6 +24,8 @@ const clean=(text:unknown,fallback:string)=>typeof text==='string' && text.trim(
 const date=(v:unknown)=>typeof v==='string' && /^\d{4}-\d\d-\d\dT/.test(v) &&
   Date.parse(v)<=Date.now()+60000 ? new Date(v).toISOString() : null
 const stale=(value:string|null)=>!value||Date.now()-Date.parse(value)>900000
+const old=(p:Provider)=>Date.now()-p.captured>=30000 || stale(p.fetchedAt)
+const retained=(p:Provider)=>Date.now()-p.captured<300000
 const changed=():never=>{throw Error('CATALOG_CHANGED')}
 const unavailable=():never=>{throw Error('CATALOG_UNAVAILABLE')}
 const tooLarge=():never=>{throw Error('CATALOG_TOO_LARGE')}
@@ -53,7 +55,7 @@ function blocked(target:CatalogTarget,authority:string,providers:Provider[],expi
   if(target.adapter!=='paseo'||target.authority!==authority) return 'CATALOG_AUTHORITY'
   const p=providers.find(item=>item.id===target.provider)
   if(!p||p.status!=='ready') return p?.issue??'CATALOG_UNAVAILABLE'
-  if(expired||stale(p.fetchedAt)) return 'CATALOG_STALE'
+  if(expired||old(p)) return 'CATALOG_STALE'
   const model=p.models.find(item=>item.id===target.model)
   if(!model) return 'CATALOG_MODEL'
   if(model.issue) return model.issue
@@ -68,17 +70,18 @@ export function createCatalog(engine:Engine) {
   const busy=new Set<string>()
   // Um timeout encerra a espera, mas o SDK não permite cancelar o transporte.
   // Cada vaga continua ocupada até a resposta efetiva, mesmo em outra leitura.
-  const details=new Map<string,number>()
-  function detail<T>(scope:Scope,call:()=>Promise<T>) {
+  const details=new Map<string,Set<string>>()
+  function detail<T>(scope:Scope,id:string,call:()=>Promise<T>) {
     const key=scope.sessionId
-    if((details.get(key)??0)>=2) throw Error('CATALOG_TIMEOUT')
+    const pending=details.get(key)??new Set<string>()
+    if(pending.has(id)||pending.size>=2) throw Error('CATALOG_TIMEOUT')
     return request(scope,async()=>{
-      details.set(key,(details.get(key)??0)+1)
+      pending.add(id)
+      details.set(key,pending)
       try {return await call()}
       finally {
-        const remaining=(details.get(key)??1)-1
-        if(remaining) details.set(key,remaining)
-        else details.delete(key)
+        pending.delete(id)
+        if(!pending.size) details.delete(key)
       }
     })
   }
@@ -106,7 +109,7 @@ export function createCatalog(engine:Engine) {
 
   async function normalize(scope:Scope,row:Entry,duplicate:boolean):Promise<Provider> {
     const id=row.provider
-    const provider:Provider={id,ref:'',label:clean(row.label,id),models:[],count:0,
+    const provider:Provider={id,captured:Date.now(),ref:'',label:clean(row.label,id),models:[],count:0,
       fetchedAt:date(row.fetchedAt),issue:null,status:'ready'}
     function invalid(code='CATALOG_INVALID') {
       provider.status='invalid'
@@ -125,16 +128,16 @@ export function createCatalog(engine:Engine) {
     const timestamps=[provider.fetchedAt]
     try {
       if(models===undefined) {
-        const more=await detail(scope,()=>scope.providers.listModels(id,{cwd:scope.root}))
+        const more=await detail(scope,id,()=>scope.providers.listModels(id,{cwd:scope.root}))
         await scope.check()
-        if(more.provider!==id||more.error) return invalid()
+        if(!more||more.provider!==id||more.error) return invalid()
         models=more.models
         timestamps.push(date(more.fetchedAt))
       }
       if(modes===undefined&&typeof scope.providers.listModes==='function') {
-        const more=await detail(scope,()=>scope.providers.listModes(id,{cwd:scope.root}))
+        const more=await detail(scope,id,()=>scope.providers.listModes(id,{cwd:scope.root}))
         await scope.check()
-        if(more.provider!==id||more.error) return invalid()
+        if(!more||more.provider!==id||more.error) return invalid()
         modes=more.modes
         timestamps.push(date(more.fetchedAt))
       }
@@ -188,7 +191,7 @@ export function createCatalog(engine:Engine) {
         if(seen.has(entry.provider)) duplicate.add(entry.provider)
         else seen.set(entry.provider,entry)
       }
-      const providers:Provider[]=prior?prior.providers.filter(p=>!required?.has(p.id)).map(p=>structuredClone(p)):[]
+      const providers:Provider[]=prior?prior.providers.filter(p=>retained(p)&&!required?.has(p.id)).map(p=>structuredClone(p)):[]
       let bytes=providers.reduce((total,p)=>total+size(p),0)
       // Duas filas compartilham o mesmo iterador e o prazo da operação.
       const entries=seen.values()
@@ -206,13 +209,13 @@ export function createCatalog(engine:Engine) {
           }
         } catch(error) {stopped=true;throw error}
       }
-      const workers=(details.get(sessionId)??0)===0&&seen.size>1?2:1
+      const workers=!details.has(sessionId)&&seen.size>1?2:1
       const completed=await Promise.allSettled(Array.from({length:workers},consume))
       for(const result of completed) if(result.status==='rejected') throw result.reason
       providers.sort((a,b)=>compare(fold(a.label),fold(b.label))||compare(a.id,b.id))
       // Não renovar as referências em cada releitura idêntica. O relógio é exibido separadamente.
       const generation=createHmac('sha256',key).update(JSON.stringify(
-        [sessionId,providers.map(({fetchedAt,ref,models,...p})=>
+        [sessionId,providers.map(({fetchedAt,captured,ref,models,...p})=>
           ({...p,models:models.map(({ref,...model})=>model)}))])).digest('hex')
       for(const p of providers) {
         p.ref=digest([generation,p.id])
@@ -222,7 +225,9 @@ export function createCatalog(engine:Engine) {
     } finally {busy.delete(sessionId)}
   }
   async function current(scope:Scope,pinned:boolean,byGeneration=false) {
-    const previous=cache.get(scope.sessionId)
+    // Uma atualização dirigida não prolonga a validade dos demais provedores.
+    const saved=cache.get(scope.sessionId)
+    const previous=saved&&(byGeneration||saved.providers.every(retained))?saved:undefined
     if(previous&&Date.now()-previous.at<(byGeneration?300000:30000)) {
       remember(scope,previous)
       return {snap:previous,expired:Date.now()-previous.at>=30000}
@@ -252,8 +257,8 @@ export function createCatalog(engine:Engine) {
     const {snap,expired}=await current(scope,input.op==='refresh'||('cursor' in input && !!input.cursor),input.op==='refresh')
     if('generation' in input&&input.generation!==snap.generation) return changed()
     function summary(snapshot:Snapshot) {
-      const providers=snapshot.providers.map(({models,...p})=>({...p,
-        issue:p.issue??(p.status==='ready'&&stale(p.fetchedAt)?'CATALOG_STALE':null)}))
+      const providers=snapshot.providers.map(({models,captured,...p})=>({...p,
+        issue:p.issue??(p.status==='ready'&&(Date.now()-captured>=30000||stale(p.fetchedAt))?'CATALOG_STALE':null)}))
       const state:CatalogData['state']=snapshot===snap&&expired?'stale':providers.some(p=>
         p.status==='invalid'||p.status==='discovering')?'partial':'ready'
       return {sessionId,generation:snapshot.generation,state,providers,
@@ -344,7 +349,7 @@ export function createCatalog(engine:Engine) {
     const {root,actor,authority,sessionId}=scope
     const {revision}=input
     const {snap}=await current(scope,true,true)
-    if(input.generation!==snap.generation) return changed()
+    if(input.generation!==snap.generation||!snap.providers.every(retained)) return changed()
     const reservations:CatalogTarget[]=engine.projectCommand('prepare',root,{revision,authority},actor).reservations
     const seen=new Set<string>()
     const rows=input.rows.flatMap(row=>{
@@ -371,7 +376,7 @@ export function createCatalog(engine:Engine) {
       let partial=expired
       const providers=Object.create(null)
       for(const p of snap.providers) {
-        if(p.status!=='ready'||expired||stale(p.fetchedAt)||incompatible(snap,p.id,local)) {
+        if(p.status!=='ready'||expired||old(p)||incompatible(snap,p.id,local)) {
           if(p.status!=='disabled') partial=true
           providers[p.id]={status:'unavailable'}
           continue
