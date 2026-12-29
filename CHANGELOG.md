@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.15.0...v0.16.0) (2026-12-29)
+
+
+### Features
+
+* integrar catálogo dinâmico do Paseo às configurações por projeto ([#95](https://github.com/rronqui/Fabrica-Software-Paseo/issues/95)) ([97e041b](https://github.com/rronqui/Fabrica-Software-Paseo/commit/97e041b8847cb881825dd1a41bb78188489da688))
+
 ## [0.15.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.14.2...v0.15.0) (2026-12-28)
 
 
