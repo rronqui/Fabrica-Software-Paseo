@@ -3612,6 +3612,12 @@ O resumo público v1 admite `coordination?: { stage, role, status, generation }`
 
 ### 25.15. Carteira, produção e conferência
 
+**Substituição de uma edição nativa (C20).** No histórico local de uma edição com cobertura completa, `track ALVO ID history` informa `reference` (identidade opaca de 43 caracteres) e `generation`. Para substituir o grafo, o novo plano de abertura da Fábrica pode conter `replaces` com os cinco campos obrigatórios `runId`, `reference`, `generation`, `reason` e `authorization`. A autorização é o SHA-256 hexadecimal da decisão registrada pelo responsável. A declaração não concede permissões adicionais. Exigir outro ID, grafo diferente, mesma origem, mesmo tipo e classe de dados, edição anterior encerrada sem pendências nem trabalho ativo e corte confirmado. Recusar vínculos ambíguos, antigos ou já substituídos. Abertura sob exclusão com selo da publicação anterior. Cada edição mantém o próprio histórico e a nova começa sem crédito herdado.
+
+Na carteira V2, a linha sucessora pode informar `replaces: { target, generation }` com alvo opaco da sessão e geração anterior, sem identificadores de disco nem justificativa interna. Conservar a linha anterior para consulta. Na agregação da interface considerar apenas a edição vigente quando o vínculo coincidir com a linha completa, inclusive origem, edição e geração. Sem prova de substituição, títulos iguais e rodadas de revisão seguem independentes.
+
+Nos fatos de produção V2, `production.status` em `type: 'plan'` reproduz o estado da revisão publicada (`pending`, `partial` ou `confirmed`). A leitura de um fato anterior sem esse campo indica plano registrado, sem inferir aprovação. Os contratos de leitura v1 permanecem inalterados.
+
 A carteira só apresenta `veto` quando o motor registrou `liveVeto` na geração consultada. Os motivos possíveis são `limit`, `capacity`, `workspace`, `targets` e `policy`. A prova `not-invoked` confirma apenas a ausência de invocação. A aprovação de uma nova configuração não altera a rota nem o orçamento iniciais. Um workspace indisponível torna o catálogo parcial mesmo quando a consulta não devolve nenhuma demanda.
 
 Em `monitor.detail` com `production: true`, cada critério nativo tem número a partir de 1. A evidência da fatia reúne as etapas em `trace`, com resultados, referências opacas e contagens de alterações dentro e fora do escopo. A consulta histórica usa apenas as provas visíveis naquele corte.

@@ -78,12 +78,41 @@ function Action({ ui, label, press, options: o, hold }: {
   </Pressable>
 }
 
+// Concilie as páginas antes dos filtros. Só a referência física e a geração
+// confirmadas pela sucessora retiram a edição anterior das contagens.
+function currentEditions(portfolio: Portfolio, showHistory: boolean) {
+  const history = new Map<string, Row[]>()
+  if (!portfolio.rows.some(r => r.replaces)) return { ...portfolio, history }
+  const index = new Map(portfolio.rows.map(r => [identity(r.target), r]))
+  const previous = new Map<Row, Row>()
+  for (const r of portfolio.rows) {
+    if (!r.replaces) continue
+    const old = index.get(identity(r.replaces.target))
+    if (old && old.generation === r.replaces.generation && old.summary.coverage !== 'legacy') previous.set(r, old)
+  }
+  const replaced = new Set(previous.values())
+  const rows = portfolio.rows.filter(r => !replaced.has(r))
+  if (showHistory) for (const current of rows) {
+    const chain = new Set<Row>()
+    for (let old = previous.get(current); old && !chain.has(old); old = previous.get(old)) chain.add(old)
+    if (chain.size) history.set(identity(current.target), [...chain])
+  }
+  return { ...portfolio, rows, history }
+}
+type Editions = ReturnType<typeof currentEditions>
+const sameCut = (old: Row, now?: Row) => now && identity(old.target) === identity(now.target) &&
+  old.generation === now.generation && old.summary.alias === now.summary.alias
+
 // Agrupe as publicações durante o toque. Avançar uma geração não substitui
 // a edição. A saída do filtro também não significa perda de autorização.
-function duringPress(held: Portfolio, incoming: Portfolio): Portfolio | null {
+function duringPress(held: Editions, incoming: Editions): Editions | null {
   if (held === incoming) return held
   const names = new Map(incoming.projects.map(p => [p.project, p.projectName]))
   if (held.projects.some(p => names.get(p.project) !== p.projectName)) return null
+  for (const [id, chain] of held.history) {
+    const allowed = incoming.history.get(id)
+    if (chain.some((old, i) => !sameCut(old, allowed?.[i]))) return null
+  }
   const current = new Map(incoming.rows.map(r => [identity(r.target), r]))
   let rows: Row[] | undefined
   for (const [index, old] of held.rows.entries()) {
@@ -109,7 +138,7 @@ function duringPress(held: Portfolio, incoming: Portfolio): Portfolio | null {
 }
 
 // O recorte e os atalhos acessíveis partem dos mesmos objetos.
-export function Production({ ui, data: incoming, notice }: { ui: UI, data: Portfolio, notice?: string }) {
+export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Portfolio, notice?: string }) {
   const { state: s, colors: c, layout } = ui
   const { fontScale } = useWindowDimensions()
   const loc = s.location
@@ -117,11 +146,13 @@ export function Production({ ui, data: incoming, notice }: { ui: UI, data: Portf
   const { section } = d
   const sortable = section === 'projects' || section === 'demands'
   // O último lote também troca o cabeçalho. Não mova o controle sob o dedo.
-  const [held, hold] = useState<{ data: Portfolio, section: Section, token: symbol } | null>(null)
+  const confirmed = !notice && !s.suspended && !ui.catalogStale
+  const incoming = useMemo(() => currentEditions(portfolio, confirmed), [portfolio, confirmed])
+  const [held, hold] = useState<{ data: Editions, section: Section, token: symbol } | null>(null)
   const streaming = useRef(ui.streaming)
   // onPress pode chegar depois de onPressOut, inclusive para um controle
   // que saiu do filtro. Confira o destino na carteira atual sem filtros.
-  const latest = useRef<Portfolio | null>(incoming)
+  const latest = useRef<Editions | null>(incoming)
   useLayoutEffect(() => {
     latest.current = incoming
     return () => { latest.current = null }
@@ -131,7 +162,7 @@ export function Production({ ui, data: incoming, notice }: { ui: UI, data: Portf
     return current && (!project || current.projects.some(p => p.project === project)) &&
       (!demand || current.rows.some(r => identity(r.target) === demand))
   }
-  const available = sortable && !notice && !s.suspended && !ui.catalogStale && !incoming.unavailable &&
+  const available = sortable && confirmed && !incoming.unavailable &&
     !(streaming.current && !ui.streaming)
   const retained = useMemo(() => available && held?.section === section ? duringPress(held.data, incoming) : null,
     [available, held, section, incoming])
@@ -178,8 +209,10 @@ export function Production({ ui, data: incoming, notice }: { ui: UI, data: Portf
     ui.focus(section === 'projects' ? 'filter.all' : 'filters')
     ui.move({ desk: { section, project: d.project }, search: '', scroll: 0, focus: null })
   }
-  function open(r: Row, id: string) {
-    if (!canOpen(r.target.project, identity(r.target))) return
+  function open(r: Row, id: string, from?: Row) {
+    const key = identity((from ?? r).target)
+    if (!canOpen(r.target.project, key)) return
+    if (from && !latest.current?.history.get(key)?.some(old => sameCut(r, old))) return
     origin(id)
     ui.dispatch({ type: 'choose', target: r.target })
   }
@@ -276,6 +309,10 @@ export function Production({ ui, data: incoming, notice }: { ui: UI, data: Portf
         {link('Tarefas · ' + r.tasks.length + ' · ' + r.summary.alias, { section: 'tasks', demand: identity(r.target),
           project: r.target.project }, 'tasks.' + identity(r.target), { caption: 'Tarefas · ' + r.tasks.length })}
         {meta('Abertura ' + stamp(r.summary.opened))}
+        {data.history.get(identity(r.target))?.map(old => {
+          const id = 'previous.' + identity(r.target) + '.' + identity(old.target)
+          return action('Edição anterior · ' + old.summary.alias, () => open(old, id, r), { id, icon: 'ArrowUpRight' })
+        })}
       </View>
     </>, tone(r))
   }

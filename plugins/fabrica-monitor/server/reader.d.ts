@@ -38,6 +38,13 @@ interface Snapshot {
     root: string
     runId: string
     integrity?: string
+    routing?: {
+      plan: { replaces?: { runId: string, reference: string, generation: number } }
+      replacedTip?: string
+      graph: readonly unknown[]
+      dataClass: string
+      kind?: string
+    }
     jobs?: Attempt[]
     slices?: readonly unknown[]
     waves?: readonly unknown[]
@@ -72,7 +79,7 @@ export function confirmMonitorRun(root: string, runId: string, cut: Cut, expecte
 export function monitorReference(root: string, runId: string, cut: Cut): string
 export function projectProduction(cut: Cut, options: {
   alias: Key, generation?: number, evidence?: boolean
-}): Omit<ProductionRow, 'target' | 'projectName'> & { evidence?: ProductionDetail['evidence'] }
+}): Omit<ProductionRow, 'target' | 'projectName' | 'replaces'> & { evidence?: ProductionDetail['evidence'] }
 export function projectMonitor(cut: Cut, options: { alias: Key, generation?: number }): Frame
 export function monitorImpact(frame: Frame, slice: Key): Impact
 export function monitorHistory(cut: Cut, options: {

@@ -85,6 +85,14 @@ Sem workspace confirmado, `WORKSPACE_UNAVAILABLE` bloqueia `check`, `link` e o i
 
 **Conclusão.** Registre o resultado real de cada etapa externa autorizada. Só depois da última, use `fabrica track ALVO ID fim closure coordinator passed` para encerrar a coordenação. Esse marco é administrativo. Não cria sessões, aprovações nem recibo de entrega. Confira o histórico e a confirmação dos dois canais. Informe a entrega e qualquer pendência de acompanhamento separadamente.
 
+### Substituir o grafo de uma demanda
+
+Preserve o plano anterior. Com a edição encerrada e sem trabalhos ativos ou pendências, execute `fabrica track ALVO ID history` em privado. Copie `reference` e `generation` do resultado. Obtenha a autorização do responsável para o novo grafo e guarde a decisão com as provas da demanda.
+
+No novo plano, escolha outro `runId` e inclua o objeto `replaces` na raiz. Preencha `runId` dentro desse objeto com o ID anterior, `reference` e `generation` com os valores copiados, `reason` com o motivo e `authorization` com o SHA-256 da decisão em hexadecimal minúsculo. Mantenha o projeto, o tipo e a classe dos dados. Confira a prévia e use a abertura normal. Se o vínculo já foi usado, a geração divergiu ou a edição mudou, confira o histórico da edição vigente antes de tentar outra abertura.
+
+A nova edição começa sem aceites herdados. O Monitor mantém os históricos e conta uma demanda quando a relação está confirmada. Para mudar apenas um plano manual, use a revisão de produção descrita a seguir.
+
 ### Registrar tarefas de produção
 
 Na coordenação manual da regra 2, use `track` para registrar a etapa e `production` para detalhar o plano de tarefas e seus aceites. Use o alvo original, com workspace visível e antes de iniciar execução nativa. Cada arquivo contém **um evento JSON** sem `generation`. A Fábrica atribui a geração. `revision` identifica a versão do plano de produção.

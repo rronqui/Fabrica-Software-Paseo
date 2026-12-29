@@ -8,7 +8,8 @@ import { verifyProjectInventory } from './routing-config.mjs';
 import path from 'node:path';
 import { hasSettledStart, validAbsence } from './routing-absence.mjs';
 import { correlatedProof, executionKey } from './execution-identity.mjs';
-import { autonomyModes, decisionHistory, digest, ensure, sha, text } from './factory-config.mjs';
+import { autonomyModes, decisionHistory, digest, ensure, positive, sha, text } from './factory-config.mjs';
+import { isPortableRunId } from './store.mjs';
 import { instance, active, last } from './factory-scheduler.mjs';
 import { advanceTaskAttempt } from './scheduler.mjs';
 import { controlFact, failureClass, matchesControl, matchesProof, testIncident } from './factory-recovery.mjs';
@@ -697,6 +698,14 @@ export function liveVetoReason(state) {
     vetoReason(veto.reason) ? veto.reason : null;
 }
 
+export function validateReplacement(link, runId) {
+  return fields(link, {
+    runId: v => id(v) && isPortableRunId(v) && v !== runId,
+    reference: v => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v),
+    generation: positive, authorization: hash, reason: text
+  });
+}
+
 export function validateState(state) {
   if (Object.hasOwn(state,'liveVeto')) {
     ensure(state.routing.rule===2);
@@ -712,6 +721,8 @@ export function validateState(state) {
     ensure(Array.isArray(links) && links.every(hash) && new Set(links).size === links.length);
   }
   const {routing:r,jobs} = state;
+  if (Object.hasOwn(r.plan,'replaces') || Object.hasOwn(r,'replacedTip'))
+    ensure(r.rule===2 && hash(r.replacedTip) && validateReplacement(r.plan.replaces,state.runId));
   const {digest:expected,...body} = r;
   ensure(decisionHistory(state.alignment.decisions) &&
     same(state.alignment,align({...r.plan.demand,decisions:state.alignment.decisions},align(r.plan.demand))) &&

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {readFileSync,realpathSync} from 'node:fs';
 import {factoryCommand, factoryOperation, collectDiagnostic, retroOperation} from '../core/factory-cli.mjs';
-import {progressObserver, takeProgress} from '../core/factory-run.mjs';
+import {progressBlock, progressObserver, takeProgress} from '../core/factory-run.mjs';
 import {loadAdapter} from '../adapters/registry.mjs';
 import {readBeginPlan} from '../core/routing-schema.mjs';
 import {isRouted} from '../core/routing-config.mjs';
@@ -157,7 +157,9 @@ async function observed(result, dir, id, options) {
 }
 
 try {
-  if (command==='production' || (command==='track' && arg==='sync')) {
+  // Com etapa, papel e situação, o primeiro argumento é sempre a chave do evento.
+  const trackEvent=command==='track' && extra.length===3;
+  if (command==='production' || (command==='track' && arg==='sync' && !trackEvent)) {
     const {track}=await import('../core/registration.mjs');
     const check=await track(directory,runId,['check']);
     const produce=command==='production';
@@ -190,13 +192,13 @@ try {
   } else if (command==='track') {
     const { track } = await import('../core/registration.mjs');
     const result = await track(directory,runId,process.argv.slice(5));
-    if (!result.error && !['check','history'].includes(arg)) await observed(result,directory,runId);
+    if (!result.error && (trackEvent || arg==='link')) await observed(result,directory,runId);
     console.log(JSON.stringify(result));
     process.exitCode = result.error ? 1 : 0;
   } else if (['impact','memory','config','wave','run','resume','report'].includes(command)) {
     const result=await factoryCommand(process.argv.slice(2),progress);
     if (['run','resume'].includes(command) && result.result?.runId)
-      await observed(result,directory,result.result.runId);
+      await observed(result,directory,result.result.runId,{block:progressBlock(result.result)});
     if (command==='wave' && ['next','resume'].includes(directory) && result.result)
       await observed(result,runId,arg);
     console.log(JSON.stringify(result));

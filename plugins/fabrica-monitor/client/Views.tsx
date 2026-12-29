@@ -512,7 +512,10 @@ function factLabel(f: Fact) {
   if (!p) return facts[f.type]
   if (p.type === 'accept') return p.criterion ? 'Aceite do critério' : 'Aceite da tarefa'
   if (p.type === 'invalidate') return p.criterion ? 'Invalidação do critério' : 'Invalidação da tarefa'
-  return { plan: 'Plano confirmado', ready: 'Tarefa pronta', reserve: 'Reserva da tarefa',
+  if (p.type === 'plan') return p.status
+    ? { pending: 'Plano pendente', partial: 'Plano parcial', confirmed: 'Plano confirmado' }[p.status]
+    : 'Plano registrado'
+  return { ready: 'Tarefa pronta', reserve: 'Reserva da tarefa',
     start: 'Início da tarefa', block: 'Bloqueio da tarefa' }[p.type]
 }
 

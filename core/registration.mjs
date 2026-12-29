@@ -4,7 +4,7 @@ import { isDeepStrictEqual as same } from 'node:util';
 import { exclusive } from './factory-journal.mjs';
 import { digest } from './factory-config.mjs';
 import { validateCoordination } from './factory-state.mjs';
-import { confirmMonitorRun, readMonitorRun } from './monitor-reader.mjs';
+import { confirmMonitorRun, monitorReference, readMonitorRun } from './monitor-reader.mjs';
 import { isPortableRunId, openRun } from './store.mjs';
 
 function identity(root) {
@@ -107,7 +107,8 @@ export async function track(target, runId, args, probe) {
     return { version: 1, action: 'track', status: 'ok', error: null, warnings,
       runId, generation: cut.snapshot.version, reader: 'verified',
       workspaceId: presence?.workspaceId ?? null, plugin: presence?.monitor ? 'running' : 'unconfirmed',
-      ...(history ? { history: timeline(cut), native: cut.frames.map(({ version, value }) => ({
+      ...(history ? { reference: monitorReference(root, runId, cut),
+        history: timeline(cut), native: cut.frames.map(({ version, value }) => ({
         generation: version, phase: value.phase, at: value.transition.at,
         events: value.transition.facts.map(f => f.type), assignments: value.jobs.length
       })) } : {}) };

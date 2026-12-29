@@ -182,6 +182,8 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
     await tap(demand);
   };
   return { tap, select, text, names, calls, active, subscriptions, push, page, tick, offsets, server, focus: () => focused,
+    search: () => tree.root.findAllByType('TextInput').find(visible)?.props.value,
+    setSearch: value => act(async () => tree.root.findByType('TextInput').props.onChangeText(value)),
     status: value => act(async () => active.get(watch).setStatus(value)),
     release: generation => act(async () => releaseRead(live(generation, false))),
     stall() { stalled = true; },
@@ -614,6 +616,23 @@ test('C11 · em G3 o serviço recorta o intervalo civil sem antecipar a seleçã
 });
 
 
+test('C20 · a carteira contabiliza apenas a edição vigente e mantém o homônimo independente', async t => {
+  const old = row(2);
+  const edition = (alias, i) => ({ ...row(2), summary: { ...summary, alias },
+    target: { ...target, run: ref(i), edition: ref('E' + i) } });
+  const updated = { ...edition('D2', 2), replaces: { target: old.target, generation: 2 } };
+  const other = edition('D3', 3);
+  const second = ordem9Page([updated, other]);
+  second.data.projects = second.data.projects.slice(0, 1);
+  const ui = await ordem9List(t, 'Projetos', ordem9Page([old], ref('page2')), second);
+  expect(ui.names()).toContain('Demandas 2 · Orla');
+  expect(ui.names()).toContain('Tarefas 2 · Orla');
+  await ui.tap(/^Demandas 2 · Orla$/);
+  expect(ui.names().filter(label => /^Orla · D\d · Conciliação$/.test(label)).sort())
+    .toEqual(['Orla · D2 · Conciliação', 'Orla · D3 · Conciliação']);
+  expect(ui.names()).toContain('Edição anterior · D1');
+});
+
 function ordem9Zenite(generation) {
   const r = row(generation);
   return { ...r, target: { project: ref('Zenite'), run: ref(2), edition: ref('E2') },
@@ -624,6 +643,55 @@ function ordem9Page(rows, cursor = null) {
   return reply({ rows, projects: rows.map(r => ({ project: r.target.project, projectName: r.projectName })),
     checkedAt, unavailable: 0, partial: cursor !== null, cursor });
 }
+
+async function filaComCursor(t) {
+  const ui = await mount(t);
+  const watch = ui.active.get(panorama);
+  const publish = page => act(async () => watch.send(page));
+  const fail = code => publish({ version: 1, ok: false, code });
+  await publish(ordem9Page([{ ...row(2), title: 'Foco inicial' }]));
+  await ui.tap(/^Operação$/);
+  await ui.tap(/^Backlog$/);
+  await ui.setSearch('Foco');
+  expect(ui.names()).toContain('Orla · D1 · Foco inicial');
+  await publish(ordem9Page([{ ...ordem9Zenite(2), title: 'Foco descartado' }], ref('pendente')));
+  return { ui, publish, fail };
+}
+
+test('C30 · cursor expirado durante a varredura da watch preserva a fila e a busca após reconfirmação', async t => {
+  const { ui, publish, fail } = await filaComCursor(t);
+  await fail('EXPIRED');
+  await publish(ordem9Page([{ ...row(3), title: 'Foco atualizado' }], ref('novo')));
+  await publish(ordem9Page([{ ...ordem9Zenite(4), title: 'Foco em execução' }]));
+  expect(ui.search()).toBe('Foco');
+  expect(ui.names()).toContain('Orla · D1 · Foco atualizado');
+  expect(ui.text()).not.toMatch(/Foco inicial|Foco descartado|Foco em execução/);
+  await ui.tap(/^Limpar filtros$/);
+  expect(ui.text()).toContain('Foco em execução');
+  await ui.tap(/^Voltar$/);
+  expect(ui.names()).toContain('Demandas 1 · Orla');
+});
+
+test('C30 · DENIED após expiração de cursor apaga a busca e rejeita a publicação tardia', async t => {
+  const { ui, publish, fail } = await filaComCursor(t);
+  await fail('EXPIRED');
+  await fail('DENIED');
+  await publish(ordem9Page([row(3)]));
+  await ui.tick(5000);
+  expect(ui.text()).toMatch(/Sem autorização de leitura/);
+  expect(ui.text()).not.toMatch(/Orla|Foco|Conciliação/);
+  expect(ui.search()).toBeUndefined();
+  expect(ui.active.has(panorama)).toBe(false);
+});
+
+test('C30 · troca de edição na reconfirmação do cursor não herda a busca privada da fila', async t => {
+  const { ui, publish, fail } = await filaComCursor(t);
+  await fail('EXPIRED');
+  await publish(ordem9Page([{ ...row(2), target: { ...target, edition: ref('nova') } }]));
+  expect(ui.search()).not.toBe('Foco');
+  expect(ui.text()).not.toMatch(/Foco inicial|Foco descartado/);
+  expect(ui.names()).not.toContain('Limpar filtros');
+});
 
 async function ordem9List(t, section, first, second) {
   const ui = await mount(t, { service: () => ({

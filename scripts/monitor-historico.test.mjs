@@ -206,6 +206,27 @@ const wait = { point: point(2, 1), at: cutAt(2, 'limit').at, type: 'wait', reaso
 const resume = { point: point(3, 0), at, type: 'resume', reason: null, slice: null, job: null, related: null };
 const limit = /(?:veto|impedimento|despacho impedido).{0,55}limite de execução/i;
 const capacity = /(?:veto|impedimento|despacho impedido).{0,55}capacidade de execução/i;
+test('C20 · o histórico não presume confirmação de um plano sem situação', async t => {
+  const fact = { point: point(2, 1), at, type: 'phase', reason: null, slice: null, job: null, related: null,
+    production: { type: 'plan', revision: 1, total: 1, task: null, criterion: null, proof: null } };
+  const ui = await mount(t, cutAt(3, null), { facts: [fact] });
+  await open(ui);
+  await ui.tap(/^Histórico$/);
+  expect(ui.text()).toContain('Plano registrado');
+  expect(ui.text()).not.toContain('Plano confirmado');
+});
+
+test('C20 · distingue revisão pendente, parcial e confirmada no mesmo histórico', async t => {
+  const facts = ['pending', 'partial', 'confirmed'].map((status, i) => ({
+    point: point(i + 2, 1), at, type: 'phase', reason: null, slice: null, job: null, related: null,
+    production: { type: 'plan', status, revision: i + 1, total: i, task: null, criterion: null, proof: null },
+  }));
+  const ui = await mount(t, { ...cutAt(3, null), generation: 4 }, { facts });
+  await open(ui);
+  await ui.tap(/^Histórico$/);
+  for (const label of ['Plano pendente', 'Plano parcial', 'Plano confirmado']) expect(ui.text()).toContain(label);
+});
+
 async function open(ui) {
   await ui.tap(/^Demandas 1 · Orla$/);
   await ui.tap(/^Orla · D1 · Conciliação$/);

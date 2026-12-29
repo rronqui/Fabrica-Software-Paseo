@@ -46,6 +46,7 @@ type Project = { project: string, root: string, id: string, name: string }
 type Access = { projects: Project[], sign: Sign, unavailable: Set<string> }
 type Source = { project: Project, id: string, ids?: string[], stamp: Stamp }
 type Selection = Source & { access: Access, target: Target, cut: Cut, alias: string }
+type Predecessor = { id: string, stamp: Stamp, target: Target }
 type RowGrant = Map<string, string | undefined>
 type Cache = { stamp: Stamp, live: Live, samples: string | null, grant?: RowGrant, directId?: string }
 type Observation = {
@@ -130,7 +131,7 @@ export function createMonitorService(deps: Deps): Service {
   const { reader } = deps
   let key = deps.token()
   const active = new Set<Close>()
-  const summaries = new Map<string, { stamp: Stamp, row: ProductionRow }>()
+  const summaries = new Map<string, { stamp: Stamp, row: ProductionRow, prior?: Predecessor }>()
   const waiting: Close[] = []
   let slots = 4
   const checkedAt = () => new Date(deps.now()).toISOString()
@@ -370,13 +371,35 @@ export function createMonitorService(deps: Deps): Service {
     return allowed
   }
 
+  function predecessor(p: Project, sign: Sign, cut: Cut, until: number): Predecessor | undefined {
+    const routing = cut.snapshot.value.routing
+    const link = routing?.plan?.replaces
+    if (cut.coverage !== 'full' || !link || !routing?.replacedTip) return
+    const { runId: id, generation, reference } = link
+    try {
+      const stamp = reader.monitorStamp(p.root, id)
+      if (!stamp || stamp.tip !== routing.replacedTip || stamp.generation !== generation) return
+      const prior = reader.readMonitorRun(p.root, id, () => deps.now() >= until)
+      const old = prior.snapshot.value.routing
+      if (prior.coverage !== 'full' || !old || old.kind !== routing.kind || old.dataClass !== routing.dataClass ||
+          isDeepStrictEqual(old.graph, routing.graph) || reader.monitorReference(p.root, id, prior) !== reference) return
+      const target = binding(sign, p.project, id, prior, stamp)
+      if (reader.projectMonitor(prior, { alias: aliasOf(target) }).summary.group === 'closed')
+        return { id, stamp, target }
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error &&
+          (error.code === 'YIELD' || error.code === 'DENIED')) throw error
+      // Uma publicação ausente ou divergente não comprova a substituição.
+    }
+  }
+
   const portfolio: Service['portfolio'] = (input, context) => portfolioPage(input, context)
   const portfolioPage = (input: PortfolioInput, context: Context, observe?: (access: Access) => void) => run(PortfolioSchema, async () => {
     const start = deps.now()
     const query = checked(PortfolioInputSchema, input, 'INCOMPATIBLE')
     const initial = await authorize(context, query.workspaceId)
     observe?.(initial)
-    const pending = new Map<string, { stamp: Stamp | null, failed: boolean, row?: ProductionRow }>()
+    const pending = new Map<string, { stamp: Stamp | null, failed: boolean, row?: ProductionRow, prior?: Predecessor }>()
     const seen = new Set<string>()
     let until = 0
     for (const { p, key, id, stamp, failed } of entries(initial, query, 'portfolio')) {
@@ -390,11 +413,12 @@ export function createMonitorService(deps: Deps): Service {
       // Só com até duas gerações isso cobre a cadeia inteira. A chave é
       // da sessão e a segunda passagem ainda reconfirma acesso e marca.
       const cached = summaries.get(key)
-      if (stamp.generation <= 2 && cached && !cached.row.jobs.length &&
+      if (stamp.generation <= 2 && cached && (!cached.prior || cached.prior.stamp.generation <= 2) &&
+          !cached.row.jobs.length &&
           !cached.row.tasks.some(t => t.agent) && sameStamp(cached.stamp, stamp)) {
         summaries.delete(key)
         summaries.set(key, cached)
-        pending.set(key, { stamp, failed: false, row: cached.row })
+        pending.set(key, { ...cached, failed: false })
         continue
       }
       try {
@@ -404,13 +428,14 @@ export function createMonitorService(deps: Deps): Service {
           ...reader.projectProduction(cut, { alias: aliasOf(target) }), target, projectName: p.name,
         })
         if (!reader.confirmMonitorRun(p.root, id, cut, stamp)) continue
+        const prior = predecessor(p, initial.sign, cut, until)
         summaries.delete(key)
-        summaries.set(key, { stamp, row })
+        if (!cut.snapshot.value.routing?.plan?.replaces || prior) summaries.set(key, { stamp, row, prior })
         if (summaries.size > 256) summaries.delete(summaries.keys().next().value!)
         const permitted = visibleJobs(cut, row, initial)
         const jobs = row.jobs.filter(job => permitted.has(job.key))
         const tasks = row.tasks.map(t => t.agent && !permitted.has(t.agent) ? { ...t, agent: null } : t)
-        pending.set(key, { stamp, failed: false, row: { ...row, jobs, tasks } })
+        pending.set(key, { stamp, failed: false, prior, row: { ...row, jobs, tasks } })
       } catch (error) {
         if (error && typeof error === 'object' && 'code' in error && error.code === 'DENIED') fail('DENIED')
         if (error && typeof error === 'object' && 'code' in error && error.code === 'YIELD') {
@@ -446,7 +471,20 @@ export function createMonitorService(deps: Deps): Service {
       pending.delete(key)
       projects.set(p.project, p.name)
       if (result.failed || (result.stamp && !sameStamp(result.stamp, stamp))) unavailable++
-      else if (result.row) rows.push({ ...result.row, projectName: p.name })
+      else if (result.row) {
+        const row = { ...result.row, projectName: p.name }
+        const prior = result.prior
+        if (prior) {
+          // A ponta da sucessora não muda quando a origem é substituída.
+          // Reconfirmar a publicação após o segundo acesso, inclusive no cache.
+          try {
+            if (sameStamp(prior.stamp, reader.monitorStamp(p.root, prior.id)))
+              row.replaces = { target: prior.target, generation: prior.stamp.generation }
+          } catch { /* A sucessora continua consultável sem o vínculo. */ }
+          if (!row.replaces) summaries.delete(key)
+        }
+        rows.push(row)
+      }
     }
     if (pending.size) fail('UNSTABLE')
     if (deps.now() - start >= 15000) fail('EXPIRED')

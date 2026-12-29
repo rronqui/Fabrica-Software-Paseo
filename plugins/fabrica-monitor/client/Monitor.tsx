@@ -18,6 +18,9 @@ import { hasProductionFields, identity, linkedJob, measure, type Measure } from 
 type Surface = PluginWorkspacePanelProps | PluginScreenProps
 type Snapshot = Omit<ViewProps, 'theme' | 'compact' | 'dispatch'> & {
   hint?: string, catalogCheckedAt?: string, catalogStale?: boolean, catalogUnavailable?: number, catalogMore?: boolean,
+  rescan?: Pick<State, 'location' | 'stack'> & {
+    projects: string[], rows: Map<string, Pick<Row, 'target' | 'generation'>>
+  }
 }
 type Session = ReturnType<typeof createSession>
 type Position = { target: Target, generation: number, through: number, prefix?: string }
@@ -231,17 +234,17 @@ function controller(host: string | null, workspace: string | null, session: Sess
   }
 
   const emptyCatalog = {
-    rows: [], portfolio: undefined, portfolioError: undefined, measures: undefined, streaming: false,
+    rows: [], portfolio: undefined, portfolioError: undefined, measures: undefined, streaming: false, rescan: undefined,
     catalogCheckedAt: undefined, catalogStale: false, catalogUnavailable: 0, catalogMore: false,
   }
 
-  function revoke(code: Code) {
+  function revoke(code: Code | null, rescan?: Snapshot['rescan']) {
     releasePortfolio()
     reset()
     positions = []
     desired = undefined
     state = reduceMonitor(state, { type: 'revoke' })
-    update({ ...emptyCatalog, events: [], detail: null, partial: false, error: code, hint: undefined })
+    update({ ...emptyCatalog, rescan, events: [], detail: null, partial: false, error: code, hint: undefined })
   }
 
   function checkWorkspace(lost: boolean) {
@@ -336,8 +339,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
     const ids = new Set<string>()
     const projects = new Map<string, Portfolio['projects'][number]>()
     const rows = new Map<string, ProductionRow>()
-    const previous = snapshot.portfolio
-    const pendingRows = new Map(previous?.rows.map(r => [r.target.run + '.' + r.target.project, r]))
+    const { portfolio: previous, rescan } = snapshot
+    const pendingRows = rescan?.rows ?? new Map(previous?.rows.map(r => [r.target.run + '.' + r.target.project, r]))
     let checkedAt = ''
     let unavailable = 0
     return (page: Portfolio) => {
@@ -353,6 +356,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
         const former = rows.get(key)
         if (former && (!same(former.target, r.target) || former.generation !== r.generation)) return failed('EXPIRED')
         const old = pendingRows.get(key)
+        if (rescan && old && !same(old.target, r.target)) return failed('EXPIRED')
         if (old && same(old.target, r.target) && old.generation > r.generation) return failed('UNSTABLE')
         rows.set(key, r)
       }
@@ -362,12 +366,22 @@ function controller(host: string | null, workspace: string | null, session: Sess
       const partial = !!cursor || page.partial || unavailable > 0
       const portfolio: Portfolio = { rows: [...rows.values()], projects: [...projects.values()], partial, cursor, checkedAt, unavailable }
       if (cursor) {
-        if (!previous) update({ portfolio, rows: portfolio.rows, catalogCheckedAt: checkedAt })
+        if (!previous && !rescan) update({ portfolio, rows: portfolio.rows, catalogCheckedAt: checkedAt })
         return
       }
       const retained = (target: Target) => {
         const found = rows.get(target.run + '.' + target.project)
         return found ? same(found.target, target) : partial
+      }
+      if (rescan) {
+        // As referências de projeto incluem o chamador e a raiz física. A
+        // busca só volta após conferir o lote inteiro e o destino da pilha.
+        const ids = new Set(portfolio.rows.map(r => identity(r.target)))
+        if (partial || rescan.projects.some(id => !projects.has(id)) ||
+            [...rescan.stack, rescan.location].some(loc =>
+              (loc.returnTarget && !retained(loc.returnTarget)) ||
+              (loc.desk?.demand && !ids.has(loc.desk.demand)))) return failed('EXPIRED')
+        state = { ...state, location: rescan.location, stack: rescan.stack }
       }
       positions = positions.filter(p => retained(p.target))
       const target = desired ?? state.target
@@ -379,14 +393,14 @@ function controller(host: string | null, workspace: string | null, session: Sess
       catalogTimer = setTimeout(expireCatalog, Math.max(0, catalogDeadline - clock()))
       const generations = new Map(portfolio.rows.map(r => [identity(r.target), r.generation]))
       const measures = snapshot.measures?.filter(m => generations.get(m.id) === m.generation)
-      update({ portfolio, measures, streaming, rows: portfolio.rows, catalogCheckedAt: checkedAt, catalogStale: false,
+      update({ portfolio, rescan: undefined, measures, streaming, rows: portfolio.rows, catalogCheckedAt: checkedAt, catalogStale: false,
         portfolioError: undefined, ...(listing() ? { error: null } : {}) })
       if (desired && fresh && fresh.summary.coverage !== 'legacy') select(fresh.target)
       else if (fresh && state.target && fresh.generation > (state.latest?.frame.generation ?? 0)) read()
     }
   }
 
-  function retryPortfolio(code: Code) {
+  function retryPortfolio(code: Code, continuation = false) {
     stopPortfolio()
     batch = undefined
     if (code === 'DENIED' || code === 'MISSING' || code === 'INVALID' || code === 'INCOMPATIBLE') {
@@ -394,28 +408,39 @@ function controller(host: string | null, workspace: string | null, session: Sess
       revoke(code)
       return
     }
-    if (code === 'EXPIRED') revoke(code)
+    // Só o transporte conhece a expiração de uma continuação. Um conflito
+    // no coletor ou a perda de um vínculo continuam revogando a seleção.
+    const { portfolio, rescan } = snapshot
+    if (code === 'EXPIRED' && continuation && !state.target && !desired &&
+        (rescan || (portfolio?.projects.length && !portfolio.partial))) {
+      if (!rescan && portfolio) revoke(null, {
+        location: state.location, stack: state.stack, projects: portfolio.projects.map(p => p.project),
+        rows: new Map(portfolio.rows.map(({ target, generation }) => [target.run + '.' + target.project, { target, generation }])),
+      })
+    } else if (code === 'EXPIRED') revoke(code)
     else update({ ...(snapshot.portfolio?.cursor ? emptyCatalog : {}), streaming: false,
       catalogStale: true, portfolioError: code })
     nextScan = setTimeout(refreshPortfolio, 2000)
   }
 
+  const observing = () => current() && production() && !direct(state) && (snapshot.portfolio || snapshot.rescan)
   function portfolioPage(reply: PortfolioReply) {
-    if (!current() || !production() || direct(state) || !snapshot.portfolio) return
+    if (!observing()) return
     if (!reply.ok) {
+      const continuation = !!batch
       batch = undefined
       if (reply.code === 'INCOMPATIBLE') return fallbackPortfolio()
-      return retryPortfolio(reply.code)
+      return retryPortfolio(reply.code, continuation)
     }
     stopPortfolio()
     batch ??= collector(true, retryPortfolio)
     batch(reply.data)
     if (!reply.data.cursor) batch = undefined
-    if (snapshot.portfolio && !nextScan) nextScan = setTimeout(fallbackPortfolio, 5000)
+    if (observing() && !nextScan) nextScan = setTimeout(fallbackPortfolio, 5000)
   }
 
   function fallbackPortfolio() {
-    if (!current() || !production() || direct(state) || !snapshot.portfolio) return
+    if (!observing()) return
     if (batch) return retryPortfolio('UNAVAILABLE')
     update({ streaming: false })
     void refreshPortfolio()
@@ -426,7 +451,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
     clearTimeout(nextScan)
     scanning = true
     const token = ++scan
-    const previous = snapshot.portfolio
+    const previous = snapshot.portfolio || snapshot.rescan
     const valid = () => token === scan && current() && production()
     const retryScan = (code: Code) => { if (valid()) retryPortfolio(code) }
     const consume = collector(false, retryScan)
@@ -446,7 +471,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
             update({ ...emptyCatalog, portfolioError: undefined, hint: 'Panorama indisponível nesta versão · catálogo v1' })
             return catalog(false, true)
           }
-          return retryScan(reply.code)
+          return retryPortfolio(reply.code, !!cursor)
         }
         cursor = reply.data.cursor
         consume(reply.data)
@@ -983,7 +1008,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
   }
 
   function dispatch(action: Intent) {
-    if (!current()) return
+    if (!current() || snapshot.rescan) return
     checkDeadlines()
     openingProjects = false
     cancel('record')
@@ -1260,7 +1285,7 @@ function Content({ surface, visible, session }: { surface: Surface, visible: boo
   const host = valid(surface.host.id) && (workspace === null || valid(workspace)) ? surface.host.id : null
   const control = useMemo(() => controller(host, workspace, session), [host, workspace, session])
   const queries = useQueries()
-  const { hint, ...view } = useSyncExternalStore(control.subscribe, control.get, control.get)
+  const { hint, rescan, ...view } = useSyncExternalStore(control.subscribe, control.get, control.get)
   const { state } = view
   const { epoch, target, playing, rate, shown } = state
   const watching = visible && host && target && !state.suspended && state.location.view !== 'catalog'
@@ -1283,7 +1308,7 @@ function Content({ surface, visible, session }: { surface: Surface, visible: boo
     return () => clearTimeout(timer)
   }, [control, watching, playing, shown, rate, view.busy])
   return <>
-    {visible && host && !direct(state) && view.portfolio && !view.portfolio.cursor && typeof useSubscription === 'function' &&
+    {visible && host && !direct(state) && (rescan || (view.portfolio && !view.portfolio.cursor)) && typeof useSubscription === 'function' &&
       <PortfolioChannel control={control} workspace={workspace} />}
     {watching && target && <Channel key={epoch} control={control} target={target} epoch={epoch}
       production={!!view.portfolio?.rows.some(r => same(r.target, target) && hasProductionFields(r))} />}

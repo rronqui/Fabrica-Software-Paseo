@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {join} from 'node:path';
 import {fixture,put} from './v011-config.test.mjs';
 import * as registration from '../core/registration.mjs';
 import {projectMonitor} from '../core/monitor.mjs';
@@ -135,4 +136,97 @@ test('Reconciliar catálogo, instalação, visibilidade e compatibilidade sem de
   assert.equal(await check({'monitor.read':{target:{...target,edition:'x'.repeat(43)},frame:frame(3)}}),false);
   assert.equal(await check({'monitor.replay':{target,through:3,first:1,coverage:'full',frames:[frame(1),frame(3)],cursor:null}}),false);
   assert.equal(await check({'monitor.resolve':null}),false);
+});
+
+for (const key of ['sync','check','history']) test('C26 · track registra e acompanha o evento '+key, t => {
+  const f=realFixture(t);
+  const {code,body}=f.run('track',key,'implementation','developer','running');
+  assert.deepEqual([code,body.action,body.error],[0,'track',null]);
+  assert.equal(f.state().coordination.key,key);
+  assert.equal(body.tracking?.generation,2);
+  assert.ok(body.warnings.includes('TRACKING_PENDING'));
+  const query=f.run('track',key).body;
+  if (key==='sync') assert.equal(query.action,'track sync');
+  else assert.equal(query.tracking,undefined);
+  assert.equal(f.state().generation,2);
+});
+
+// O sincronizador e a releitura do painel continuam reais. Injetar os dois
+// canais locais de teste no processo da CLI, já isolado pela fixture offline.
+function offlineProgress(f, concurrent) {
+  const {root,runId}=f;
+  const {edition,snapshot:{value:{rootId}}}=readMonitorRun(root,runId);
+  const binding={version:2,root,rootId,runId,panelRoot:root,panelRootId:rootId,edition,
+    ticket:'T01',title:'Coordenação',marker:'a'.repeat(32)};
+  f.env.FABRICA_PROGRESS=JSON.stringify(binding);
+  f.mock.binding=binding;
+  const url=name=>JSON.stringify(new URL('../core/'+name+'.mjs',import.meta.url).href);
+  put(join(f.dir,'offline-progress.mjs'),`
+    import fs from 'node:fs';
+    import {syncProgress as sync} from ${url('progress-sync')};
+    import {exclusive} from ${url('factory-journal')};
+    import {openRun} from ${url('store')};
+    const {trace,binding:{title,marker,root}}=JSON.parse(fs.readFileSync('offline.json'));
+    const tickets=new Map([['T01',{title:'Fábrica ['+marker+']',status:'Working'}]]);
+    const context=async()=>({hostId:'host',sessionId:'sessao',cwd:root,workspaceId:'ws',
+      workspaces:[{workspaceId:'ws',cwd:root}]});
+    async function transport(file,args) {
+      const [command,verb,id]=args;
+      if (command==='show') {
+        const lines=['Worktree: '+root,title];
+        for (const [key,row] of tickets) {
+          lines.push('  '+key+'  '+row.status+'  1m  '+row.title);
+          if (row.detail) lines.push('      Progress: '+row.detail+', reported just now');
+        }
+        return {stdout:lines.join('\\n')};
+      }
+      const flag=k=>args.includes(k)?args[args.indexOf(k)+1]:undefined;
+      const status={working:'Working',blocked:'Blocked',not_started:'Not started'}[flag('--status')];
+      if (command==='ticket' && verb==='add') {
+        tickets.set('T02',{title:id,status});
+        return {stdout:'T02'};
+      }
+      const row=tickets.get(id);
+      if (status) row.status=status;
+      if (flag('--detail')) row.detail=flag('--detail');
+      if (id==='T01') fs.appendFileSync(trace,JSON.stringify({op:'progress',...row})+'\\n');
+      return {stdout:''};
+    }
+    let calls=0;
+    export async function syncProgress(root,runId,options) {
+      if (${concurrent} && ++calls===2) await exclusive(openRun(root,runId),ctx=>ctx.save());
+      return sync(root,runId,{...options,context,transport});
+    }
+  `);
+  const hook=`export function resolve(name,ctx,next){
+    if (ctx.parentURL===${url('monitor-sync')} && name==='./progress-sync.mjs')
+      return {shortCircuit:true,url:new URL('./offline-progress.mjs',import.meta.url).href};
+    return next(name,ctx);
+  }`;
+  put(join(f.dir,'hook.mjs'),hook);
+  put(join(f.dir,'bin/factory.mjs'),`
+    import {register} from 'node:module';
+    register('../hook.mjs',import.meta.url);
+    await import('${new URL('../bin/factory.mjs',import.meta.url).href}');
+  `);
+  f.mock.dist=f.dir;
+}
+
+for (const concurrent of [false,true]) test('C26 · conflito manual na retomada '+
+  (concurrent?'não contamina geração concorrente':'permanece no Progress'), t => {
+  const f=realFixture(t);
+  offlineProgress(f,concurrent);
+  put(join(f.root,'divergencia.mjs'),'export const novo=true;');
+  const {code,body}=f.run('resume');
+  assert.deepEqual([code,body.error,body.result.generation],[1,'INTEGRATION_CONFLICT',1]);
+  assert.equal(f.state().generation,concurrent?2:1);
+  assert.deepEqual(f.starts(),[]);
+  const writes=f.calls().filter(c=>c.op==='progress');
+  assert.ok(writes.length);
+  if (concurrent) assert.ok(writes.every(c=>c.status!=='Blocked'));
+  else {
+    assert.equal(body.tracking.progress.status,'confirmed');
+    assert.equal(writes.at(-1).status,'Blocked');
+    assert.match(writes.at(-1).detail,/conflito.*reconcilia.*resume/i);
+  }
 });

@@ -377,7 +377,7 @@ async function publish(call, book, cut, block) {
  * @param {string} root
  * @param {string} runId
  * @param {{binding?: object, activityAt?: string, artifacts?: Artifact[],
- *   signal?: AbortSignal, timeout?: number, block?: 'conflict'|'resume',
+ *   signal?: AbortSignal, timeout?: number, block?: { version:number, integrity:string, reason:'conflict'|'resume' },
  *   context?: () => Promise<Context>, transport?: Function}} opts
  * @returns {Promise<ProgressResult>}
  */
@@ -401,6 +401,9 @@ export async function syncProgress(root, runId, opts = {}) {
     const key = JSON.stringify(['run', identity(root), runId]);
     return await withProgressLock(key, controller, async () => {
       const { cut, stamp } = readStampedRun(root, runId);
+      // O checkpoint pode mudar entre a decisão, a leitura do Monitor e esta trava.
+      const block = opts.block?.version === cut.snapshot.version &&
+        opts.block.integrity === cut.snapshot.value.integrity ? opts.block.reason : undefined;
       const guard = () => requireProof(same(monitorStamp(root, runId), stamp), stale);
       const book = journal(root, runId, stamp, cut, guard);
       const { data, save } = book;
@@ -430,7 +433,7 @@ export async function syncProgress(root, runId, opts = {}) {
         }
         save();
         await withProgressPanel(root, origin, controller, deadline, opts.transport, guard,
-          call => publish(call, book, cut, opts.block));
+          call => publish(call, book, cut, block));
         guard();
         data.generation = stamp.generation;
         data.integrity = cut.snapshot.value.integrity;

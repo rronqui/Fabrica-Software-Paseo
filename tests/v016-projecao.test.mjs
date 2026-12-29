@@ -9,7 +9,7 @@ import { track } from '../core/registration.mjs';
 import * as monitor from '../core/monitor.mjs';
 import * as reader from '../core/monitor-reader.mjs';
 import { listRunIds, monitorStamp, openRun } from '../core/store.mjs';
-import { fixture } from './v011-config.test.mjs';
+import { fixture, put } from './v011-config.test.mjs';
 import { accept, assertion, green, propose, reviewAndValidate } from './v011-integration.test.mjs';
 
 const marker = 'privado-meta-016';
@@ -306,6 +306,47 @@ function caller(entries, sessionId = 'sessao-1') {
 const workspace = (f, id = 'ws-original') =>
   ({ id, workspaceDirectory: f.root, projectDisplayName: 'Orla' });
 const all = { version: 1, filter: 'all' };
+
+test('C20 · outra edição nativa conserva o corte anterior e só substitui a origem autorizada', async t => {
+  const f = serial(t);
+  const previous = reference(f, read(f));
+  const open = (runId, change = {}) => {
+    const plan = structuredClone(f.plan);
+    plan.runId = runId;
+    plan.slices[1].dependsOn = [];
+    plan.replaces = { runId: f.runId, reference: previous, generation: 2,
+      authorization: digest('mudança aprovada'), reason: 'Separar frentes', ...change };
+    return f.cli('begin', f.root, runId, put(f.planFile, plan));
+  };
+  assert.equal(open('aberta', { generation: 1 }).code, 1);
+  const closed = await track(f.root, f.runId, ['fim', 'closure', 'coordinator', 'passed'],
+    async () => ({ workspaceId: 'ws-original', monitor: true }));
+  assert.equal(closed.generation, 2);
+  const frozen = read(f);
+  const history = await track(f.root, f.runId, ['history'],
+    async () => ({ workspaceId: 'ws-original', monitor: true }));
+  assert.equal(history.reference, previous);
+  assert.equal(history.generation, 2);
+  assert.equal(open('outra', { reference: 'z'.repeat(43) }).code, 1);
+  assert.equal(open('antiga', { generation: 1 }).code, 1);
+  const result = open('replanejada');
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(open('ramificada').code, 1);
+  assert.deepEqual(read(f), frozen);
+  const { call } = server(t);
+  const view = await call('portfolio', all, caller([workspace(f)]));
+  assert.equal(view.ok, true);
+  assert.equal(view.data.rows.length, 2);
+  const prior = view.data.rows.find(r => r.generation === 2);
+  const current = view.data.rows.find(r => r.generation === 1);
+  assert.deepEqual(current.replaces, { target: prior.target, generation: 2 });
+  assert.equal(done(current), 0);
+  assert.doesNotMatch(JSON.stringify(view), /replanejada|Separar frentes|privado-meta-016/);
+  replaceOpening(f);
+  const changed = await call('portfolio', all, caller([workspace(f)]));
+  assert.equal(changed.ok, true);
+  assert.equal(changed.data.rows.find(r => r.generation === 1)?.replaces, undefined);
+});
 
 test('C07 · uma segunda origem da pasta não autoriza o agente do workspace ausente', async t => {
   const f = opening(t);

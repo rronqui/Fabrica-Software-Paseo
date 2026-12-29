@@ -26,6 +26,17 @@ const decisions={
 const coordinator='coordinator';
 const conflict='ROUTING_RESERVATION_CONFLICT';
 
+// A decisão sem checkpoint acompanha apenas a resposta desta operação.
+// A identidade usada na conferência não faz parte do JSON público.
+const blocks=new WeakMap();
+export const progressBlock=result=>blocks.get(result);
+function rememberBlock(result,snapshot) {
+  const block={version:snapshot.version,integrity:snapshot.value.integrity,
+    reason:result.reason==='INTEGRATION_CONFLICT'?'conflict':'resume'};
+  blocks.set(result,block);
+  return block;
+}
+
 export function outcome(snapshot,statusView,status,reason,owner=coordinator,nextAction=statusView.nextAction) {
   const {runId,generation,phase,pending,remaining,slices}=statusView;
   const coverage=snapshot.value.finished?'complete':status==='waiting_execution'?'pending':'partial';
@@ -108,7 +119,9 @@ export function progressObserver(run,binding,{opening,warnings,signal}={}) {
         // O sincronizador durável publica transições normais fora da trava.
         // Uma recusa sem geração também precisa aparecer no mesmo item.
         if (blocked && snapshot.version===decision?.version && snapshot.value.integrity===decision.integrity) {
-          await publishRun(run,binding,{signal,block:blocked.reason==='INTEGRATION_CONFLICT'?'conflict':'resume'});
+          const block=rememberBlock(blocked,snapshot);
+          // run/resume publicam o resultado final na CLI.
+          if (!warnings) await publishRun(run,binding,{signal,block});
         }
         return;
       }
@@ -333,12 +346,11 @@ async function interrupt(run,snapshot,policy) {
   return outcome(snapshot,view(snapshot),'interrupted','INTERRUPTED',coordinator,'resume');
 }
 
-function verifyIdle(s) {
+function idleConflict(s) {
   verifyPrefix(s);
   const draft=last(s,'draft');
   if (draft?.state==='completed' && !draft.processed) return false;
-  ensure(inventory(candidate(s)).digest===s.current.digest,'INTEGRATION_CONFLICT');
-  return true;
+  return inventory(candidate(s)).digest!==s.current.digest;
 }
 
 // Usar as verificações do despacho em cópias, sem avançar a base nem as árvores.
@@ -403,8 +415,15 @@ export async function conduct(run,snapshot,signal,observer,binding=observer?.bin
       }
     }
     let mode=s.routing.autonomy==='manual'?'manual':await currentMode();
-    if (!s.delivery && !s.pending.length && !polling && (mode==='manual' || Object.hasOwn(decisions,action)))
-      verifyIdle(s);
+    if (!s.delivery && !s.pending.length && !polling && (mode==='manual' || Object.hasOwn(decisions,action)) &&
+        idleConflict(s)) {
+      // Ensaios continuam pelo observador legado no tratamento do erro.
+      if (s.routing.kind!=='real') throw Error('INTEGRATION_CONFLICT');
+      // Mesmo sem reserva explícita, fixar a geração que verificou o inventário.
+      const result=outcome(snapshot,current,'blocked','INTEGRATION_CONFLICT',coordinator,'resume');
+      rememberBlock(result,snapshot);
+      return result;
+    }
     if (observer && (observer.automatic || mode!=='manual')) {
       // A ação elegível ainda pode ser vetada pelo despacho. Em condução
       // automática, aguardar a geração resultante ou a pausa confirmada.

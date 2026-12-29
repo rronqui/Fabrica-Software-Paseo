@@ -37,6 +37,10 @@ No exemplo fictício de Orla, três demandas incluem uma ainda sem início. Em *
 
 ## Como ler o trabalho
 
+Quando o grafo nativo muda, a fila mostra a edição vigente e oferece **Edição anterior** no cartão da demanda. Abra o atalho para consultar o histórico correspondente. Uma edição substituída com vínculo confirmado fica fora dos totais de demandas, tarefas e indicadores. A edição nova requer aceites próprios. Duas demandas com o mesmo título continuam independentes. Consulte [como registrar a substituição](cli.md#substituir-o-grafo-de-uma-demanda).
+
+No Histórico, cada revisão do plano indica se estava pendente, parcial ou confirmada. **Plano registrado** indica que o fato antigo não informa essa situação.
+
 No detalhe da demanda, confira fase, frentes simultâneas, próxima ação e papel responsável. A fila e o detalhe usam a mesma ação quando mostram a mesma edição e geração. Se houver uma decisão e uma falha de prova na mesma demanda, a decisão orienta a resposta e o detalhe conserva os dois impedimentos. Entre demandas, a ordem padrão prioriza bloqueios de prova, promoção, revisão ou revalidação, seguidos de decisões, outros bloqueios, cobertura parcial ou desconhecida, trabalho normal e encerradas.
 
 Quando o servidor confirma o plano junto com a leitura individual, o detalhe atualiza a geração, as tarefas e a próxima ação sem esperar a carteira inteira. O Monitor suspende a atualização da lista oculta. Ao voltar, você reencontra a seleção, os filtros e a posição da lista enquanto o Monitor confere a carteira. Se essa consulta demorar, a última leitura fica identificada como desatualizada. Em servidores v1, o detalhe continua usando os dados disponíveis na versão instalada.

@@ -188,7 +188,8 @@ function productionFact(index, state, row) {
     block: 'wait', accept: 'decision', invalidate: 'refute' }[e.type];
   const reason = e.type === 'block' ? e.reason : e.type === 'invalidate' ? 'revalidation' : null;
   index.emit({ ...event(point, row.at, type, null, reason, related),
-    production: { type: e.type, revision: e.revision, total: index.production.total, task, criterion, proof } });
+    production: { type: e.type, revision: e.revision, total: index.production.total, task, criterion, proof,
+      ...(e.type === 'plan' && { status: e.status }) } });
 }
 
 function waveMarks(index, s, row, defect, points) {

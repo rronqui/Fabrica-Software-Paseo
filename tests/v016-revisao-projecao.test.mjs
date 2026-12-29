@@ -176,6 +176,8 @@ test('C09/C11 · histórico manual conserva ponto, vínculo de prova e revisão,
   const input = { after: 1, through: 11, limit: 50, offset: 0 };
   const page = options => history.monitorHistory(cut, { ...input, production: true, ...options });
   const manualFacts = page().events.filter(e => e.production);
+  assert.deepEqual(manualFacts.filter(e => e.production.type === 'plan').map(e => e.production.status),
+    ['confirmed', 'confirmed']);
   assert.deepEqual(manualFacts.map(e => [e.point.generation, e.production.type, e.production.revision, e.production.total]),
     [[2, 'plan', 1, 1], [3, 'ready', 1, 1], [4, 'reserve', 1, 1], [5, 'start', 1, 1],
       [6, 'accept', 1, 1], [7, 'accept', 1, 1], [9, 'invalidate', 1, 1], [10, 'block', 1, 1], [11, 'plan', 2, 2]]);

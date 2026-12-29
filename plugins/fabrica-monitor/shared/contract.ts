@@ -189,9 +189,10 @@ export type Frame = z.infer<typeof FrameSchema>
 const taskId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
 const opaque = z.string().regex(/^[a-f0-9]{64}$/)
 export const ProductionFactSchema = z.strictObject({
+  status: z.enum(['pending', 'partial', 'confirmed']).optional(),
   type: z.enum(['plan', 'ready', 'reserve', 'start', 'block', 'accept', 'invalidate']),
   revision: GSchema, task: opaque.nullable(), criterion: opaque.nullable(), proof: opaque.nullable(), total: NSchema,
-}).refine(p => (p.type === 'plan') === (p.task === null) &&
+}).refine(p => (p.type === 'plan' || !p.status) && (p.type === 'plan') === (p.task === null) &&
   (p.type === 'accept' || p.type === 'invalidate' ? p.proof !== null : p.proof === null && p.criterion === null))
 export type ProductionFact = z.infer<typeof ProductionFactSchema>
 
@@ -558,6 +559,7 @@ export const ProductionMetricsSchema = z.strictObject({
 export type ProductionMetrics = z.infer<typeof ProductionMetricsSchema>
 
 export const ProductionRowSchema = RowSchema.safeExtend({
+  replaces: z.strictObject({ target: TargetSchema, generation: GSchema }).optional(),
   metrics: ProductionMetricsSchema.nullable().optional(),
   title: productionTitle.nullable(), planVersion: GSchema.nullable(), complete: z.boolean(),
   started: z.boolean().nullable(), tasks: productionTasks, jobs: z.array(JobSchema),
@@ -566,7 +568,9 @@ export const ProductionRowSchema = RowSchema.safeExtend({
   capacity: NSchema.nullable(), remaining: NSchema.nullable(), deadline: TSchema.nullable(),
 }).refine(row => {
   const jobs = new Set(row.jobs.map(job => job.key))
-  return (!row.complete || (row.planVersion !== null && row.tasks.length > 0)) &&
+  return (!row.replaces || (row.replaces.target.project === row.target.project &&
+    row.replaces.target.run !== row.target.run)) &&
+    (!row.complete || (row.planVersion !== null && row.tasks.length > 0)) &&
     jobs.size === row.jobs.length && row.jobs.every(j => j.state === 'active' && j.started && !j.ended &&
       (!j.point || j.point.generation <= row.generation)) &&
     (!row.deliveredAt || row.summary.outcome === 'delivered') &&

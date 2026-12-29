@@ -6,12 +6,14 @@ import { validateSpecialties } from './dispatch.mjs';
 import { openExclusive } from './factory-journal.mjs';
 import { documentation } from './planning.mjs';
 import { reviewRoundConfig } from './slice.mjs';
-import { inventory, checkNewSliceBase, checkSlicePaths, preserveSliceBase, isPortableRunId } from './store.mjs';
+import { inventory, checkNewSliceBase, checkSlicePaths, preserveSliceBase, isPortableRunId, listRunIds, monitorStamp, openRun } from './store.mjs';
+import { monitorReference, readMonitorRun } from './monitor-reader.mjs';
+import { validateReplacement } from './factory-state.mjs';
 import { fields, id, list, restrictions, selector, topFields, topOptional, parseRoutingJson } from './routing-schema.mjs';
 import { normalizer, materialize, verifyProjectInventory } from './routing-config.mjs';
 import { assignments, chainFor, preferenceChain } from './routing-policy.mjs';
 import { routingCandidates, rankCandidates, decideRouting } from './routing-decision.mjs';
-import { initialRows, selectWave } from './factory-scheduler.mjs';
+import { active, initialRows, selectWave } from './factory-scheduler.mjs';
 import { recommendCapacity, history } from './factory-optimization.mjs';
 import { autonomyModes, decisions, digest, ensure, loadConfig, positive, text } from './factory-config.mjs';
 import { resolveProjectConfig } from './project-config.mjs';
@@ -32,6 +34,7 @@ function validatePlan(plan) {
       }),
       ...(Object.hasOwn(plan,'slices') ? {slices:Array.isArray} : {tests:list(text),sources:list(text)})
     },{...topFields,...topOptional,adapter:v=>v==='paseo',documents:list(text),
+      replaces:v=>validateReplacement(v,plan.runId),
       impact:v=>v!==null && typeof v==='object' && !Array.isArray(v),
       implementer:v=>['backend-developer','frontend-developer'].includes(v),specialties:list(id),
       reviewRound:positive,maxReviewRounds:positive,parentRunId:id,roundOverrideReason:text});
@@ -119,6 +122,7 @@ function policyFor(root,plan,registry,project,graph,initial,records,rule=2,examp
     base:parallelism.default,ceiling});
   const version = registry.patch?.localTargets?.length ? 4 : 3;
   const body = {version,rule,...(rule===2 && {autonomy:config.autonomy??'manual'}),root,plan,route,risk,dataClass,...(kind&&{kind}),graph,parallelism,
+    ...(initial.replacedTip && {replacedTip:initial.replacedTip}),
     policy,origins,tier,minimum,limit,ceiling,fixed,preferences,assignmentPreferences:profile.preferences,optimization,
     ...(registry.projectRevision && {projectRevision:registry.projectRevision})};
   const eligibility = [];
@@ -138,6 +142,25 @@ function policyFor(root,plan,registry,project,graph,initial,records,rule=2,examp
   return {...body,digest:digest(body)};
 }
 
+// A referência identifica a abertura. Fixar também a publicação exata do
+// encerramento, sem copiar tarefas, provas ou aceites para a nova edição.
+function replacementTip(root,plan,graph) {
+  const {runId,reference,generation}=plan.replaces;
+  try {
+    const stamp=monitorStamp(root,runId);
+    ensure(stamp?.generation===generation);
+    const cut=readMonitorRun(root,runId);
+    const {value:s,version}=cut.snapshot;
+    const closed=s.coordination?.stage==='closure' && s.coordination.status==='passed' &&
+      !s.jobs.length && !s.waves.length;
+    ensure(cut.coverage==='full' && version===generation && (s.finished || closed) &&
+      !s.pending.length && !s.jobs.some(active) && s.routing.kind===plan.routing.kind &&
+      s.routing.dataClass===plan.routing.dataClass && !isDeepStrictEqual(s.routing.graph,graph) &&
+      monitorReference(root,runId,cut)===reference && monitorStamp(root,runId)?.tip===stamp.tip);
+    return stamp.tip;
+  } catch { throw Error('ROUTING_PLAN_INVALID'); }
+}
+
 function resolvePlan(root,plan,provided) {
   const initial = validatePlan(plan);
   const stat = fs.lstatSync(root,{bigint:true});
@@ -146,7 +169,8 @@ function resolvePlan(root,plan,provided) {
   const registry = provided ?? resolveProjectConfig(root,loadConfig(root));
   const project = registry.project;
   const {graph,tests,sources} = graphFor(root,plan,initial.documents);
-  const routing = policyFor(root,plan,registry,project,graph,initial,history(root,registry.config.optimization.mode));
+  const basis = plan.replaces ? {...initial,replacedTip:replacementTip(root,plan,graph)} : initial;
+  const routing = policyFor(root,plan,registry,project,graph,basis,history(root,registry.config.optimization.mode));
   const after = fs.lstatSync(root,{bigint:true});
   ensure(stat.dev===after.dev && stat.ino===after.ino,'ROUTING_IDENTITY_UNVERIFIED');
   return {...initial,tests,sources,routing,root,runId:plan.runId,rootId:[String(stat.dev),String(stat.ino)]};
@@ -227,6 +251,12 @@ function captureBase(run,state,confirm,onOpened) {
   const {root,routing:{plan}}=state;
   ensure(run.projectRoot===root && run.runId===plan.runId,'ROUTING_IDENTITY_UNVERIFIED');
   const {routing:r,tests,sources,documents} = state;
+  // A trava de abertura já serializa todas as edições desta raiz.
+  if (plan.replaces) for (const id of listRunIds(root)) {
+    if (id===plan.replaces.runId) continue;
+    const prior=openRun(root,id).read().value?.routing?.plan?.replaces;
+    ensure(prior?.reference!==plan.replaces.reference,'ROUTING_RESERVATION_CONFLICT');
+  }
   checkNewSliceBase(root,plan.runId,[...tests,...sources,...documents]);
   const baseline = inventory(root);
   verifyImpact(root,plan,baseline);
@@ -236,7 +266,11 @@ function captureBase(run,state,confirm,onOpened) {
     scheduler:{capacity:r.optimization.initialCapacity,ceiling:r.ceiling,parallelism:r.parallelism,streak:0},
     phase:r.route==='full'?'preparation':'implementation'});
   confirm();
-  const opened = run.save(state,0,{beforePublish:confirm});
+  const opened = run.save(state,0,{beforePublish(staging) {
+    if (plan.replaces)
+      ensure(monitorStamp(root,plan.replaces.runId)?.tip===r.replacedTip,'ROUTING_IDENTITY_UNVERIFIED');
+    confirm(staging);
+  }});
   onOpened?.(opened);
   preserveSliceBase(opened.value);
   return opened;
