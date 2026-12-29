@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.16.0...v0.17.0) (2026-12-29)
+
+
+### Features
+
+* configurar modelos e autorizações por projeto no editor ([#98](https://github.com/rronqui/Fabrica-Software-Paseo/issues/98)) ([24c016b](https://github.com/rronqui/Fabrica-Software-Paseo/commit/24c016b14b3fdab49b770103fa434e32069ea2bc))
+
 ## [0.16.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.15.0...v0.16.0) (2026-12-29)
 
 
