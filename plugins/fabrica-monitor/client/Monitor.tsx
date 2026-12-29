@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { AppState, Text } from 'react-native'
+import { AppState, Platform, Text } from 'react-native'
 import {
   useRpc, useSubscription, useWorkspaceLayout,
   type PluginScreenProps, type PluginWorkspacePanelProps, type PluginWorkspaceRowBadgeItemProps,
@@ -142,6 +142,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
   let historyMissing = false
   let desired: Target | undefined
   let positions: Position[] = []
+  let timelineFocus: Position | undefined
   let sequence: { through: number, prefix?: string, head: number } | undefined
   const owner = Symbol()
   const listeners = new Set<() => void>()
@@ -155,9 +156,19 @@ function controller(host: string | null, workspace: string | null, session: Sess
     return target ? positions.find(p => same(p.target, target)) : undefined
   }
 
+  function claimTimelineFocus() {
+    const point = timelineFocus
+    timelineFocus = undefined
+    return !!point && current() && AppState.currentState === 'active' && freshness(state, time()) === 'live' &&
+      !snapshot.error && !snapshot.record && state.location.view === 'time' && !state.location.detail &&
+      state.mode === 'replay' && !state.playing && state.shown?.frame.generation === point.generation &&
+      same(point.target, state.shown.target)
+  }
+
   function update(patch: Partial<Snapshot> = {}) {
     const replayThrough = state.mode === 'replay' ? sequence?.through ?? currentPosition()?.through : undefined
     snapshot = { ...snapshot, ...patch, state, replayThrough, busy: pending.size > 0,
+      restoreTimelineFocus: timelineFocus && state.mode === 'replay' && state.shown ? claimTimelineFocus : undefined,
       historyMore: !!history?.cursor || historyMissing }
     for (const listener of listeners) listener()
   }
@@ -239,6 +250,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
   }
 
   function revoke(code: Code | null, rescan?: Snapshot['rescan']) {
+    timelineFocus = undefined
     releasePortfolio()
     reset()
     positions = []
@@ -588,6 +600,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
   }
 
   function select(target: Target, initial?: import('../shared/contract').Live, job?: string) {
+    if (timelineFocus && !same(target, timelineFocus.target)) timelineFocus = undefined
     desired = undefined
     if (state.target && same(target, state.target)) {
       if (listing()) leaveCatalog()
@@ -1009,6 +1022,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
 
   function dispatch(action: Intent) {
     if (!current() || snapshot.rescan) return
+    timelineFocus = undefined
     checkDeadlines()
     openingProjects = false
     cancel('record')
@@ -1117,6 +1131,11 @@ function controller(host: string | null, workspace: string | null, session: Sess
 
   function hide() {
     if (!visible) return
+    // O Android não informa o último foco do TalkBack. Ao retomar um corte
+    // pausado, use o controle estável do Histórico, após reconfirmar o quadro.
+    timelineFocus = Platform.OS === 'android' && AppState.currentState === 'background' &&
+      state.connected && state.mode !== 'live' && !state.playing && state.shown && !snapshot.record &&
+      state.location.view === 'time' && !state.location.detail ? currentPosition() : undefined
     visible = false
     releasePortfolio()
     session.observers.delete(checkWorkspace)
@@ -1177,6 +1196,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
       if (!current()) return
       const target = session.take(workspace)
       if (!target) return
+      timelineFocus = undefined
       releasePortfolio()
       reset()
       desired = target

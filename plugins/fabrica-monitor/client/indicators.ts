@@ -1,5 +1,5 @@
-import { isOpen, type ProductionRow as Observation, type ProductionUsageEntry as Usage } from '../shared/contract'
-import { count, identity, median, ratio } from './production'
+import type { ProductionRow as Observation, ProductionUsageEntry as Usage } from '../shared/contract'
+import { count, identity, inQueue, median, ratio } from './production'
 import { duration, stamp } from './theme'
 
 function reviewIntervals(row: Observation) {
@@ -70,7 +70,7 @@ function cache(entries: Usage[]) {
 }
 
 export function indicators(rows: Observation[]) {
-  const deliveries = rows.filter(r => r.summary.outcome === 'delivered')
+  const deliveries = rows.filter(r => inQueue(r, 'delivered'))
   const intervals = deliveries.flatMap(reviewIntervals)
   const lines: string[] = []
   if (intervals.length) lines.push('Espera na revisão · mediana ' +
@@ -103,10 +103,11 @@ export function indicators(rows: Observation[]) {
       lines.push('Custo confirmado · ' + money(currency, total) + ' · ' +
         money(currency, total / covered.length) + ' por entrega · ' + covered.length + ' de ' + deliveries.length)
     }
-    const open = rows.filter(r => isOpen(r.summary) && byRow.has(r))
-    const adverse = rows.filter(r => r.summary.outcome === 'adverse' && byRow.has(r))
-    if (open.length) lines.push('Abertas · gasto observado ' + money(currency, sum(open)))
-    if (adverse.length) lines.push('Sem entrega · gasto observado ' + money(currency, sum(adverse)))
+    for (const [filter, label] of [['open', 'Abertas'], ['administrative', 'Sem entrega · administrativas'],
+      ['adverse', 'Sem entrega · adversas']]) {
+      const group = rows.filter(r => byRow.has(r) && inQueue(r, filter))
+      if (group.length) lines.push(label + ' · gasto observado ' + money(currency, sum(group)))
+    }
   }
   if (!observed) lines.push('Custo por entrega indisponível · sem amostra integral confirmada.')
   const rates = cache(records.map(r => r.entry))

@@ -7,7 +7,7 @@ import { indicators } from './indicators'
 import type { UI } from './Views'
 import { coordinationLabel, coverage, currentStage, duration, elapsed, roles, stages, stamp } from './theme'
 import {
-  accepted, activeJobs, attention, count, deadline, demandMatch, future, groupProjects, identity, inPeriod,
+  accepted, activeJobs, attention, count, deadline, demandMatch, future, groupProjects, identity, inPeriod, inQueue,
   matches, owner, phase, plan, rank, ratio, taskMatch, taskState, title, unstarted, median, blockingTask,
   actionText, dispatchHold, dispatchable, directImpact, hasProductionFields,
 } from './production'
@@ -461,7 +461,8 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
     filters = <>
       <View style={row}>
         {choice('Todas')}{choice('Abertas', 'open', true)}{choice('Atenção', 'attention')}{choice('Decisões', 'decision', true)}
-        {choice('Backlog', 'backlog')}{choice('Entregues', 'delivered', true)}{choice('Sem entrega', 'adverse', true)}
+        {choice('Backlog', 'backlog')}{choice('Entregues', 'delivered', true)}{choice('Sem entrega', 'undelivered', true)}
+        {choice('Administrativas', 'administrative', true)}{choice('Adversas', 'adverse', true)}
       </View>
       {d.options && <>
         {options('Fase', 'phase', unique(scope.map(phase)))}
@@ -680,17 +681,24 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
       const corrected = observed.filter(m => m.corrections !== null)
       const passed = observed.filter(m => m.firstPass !== null)
       const human = observed.flatMap(m => m.human)
-      const metric = (name: string, filter: string, length: number) =>
-        link(join(group.name, name, String(length)), { section: 'demands', project: group.id, filter,
+      const metric = (name: string, filter: string) => {
+        const length = sample.filter(r => inQueue(r, filter)).length
+        return link(join(group.name, name, String(length)), { section: 'demands', project: group.id, filter,
           initialRoute: d.initialRoute, kind: d.kind, since: d.since, until: d.until, days }, group.id + '.' + filter, { caption: name + ' · ' + length, wide: true })
+      }
       entry(group.id, () => card(<>
         {heading(group.name)}
         {meta(count(sample.length, 'demanda') + ' · ' + count(plans.length, 'plano') + ' com base completa')}
         <View style={row}>
-          {metric('Abertas', 'open', sample.filter(r => isOpen(r.summary)).length)}
-          {metric('Entregues', 'delivered', sample.filter(r => r.summary.outcome === 'delivered').length)}
-          {metric('Pendências', 'attention', sample.filter(attention).length)}
-          {metric('Sem entrega', 'adverse', sample.filter(r => r.summary.outcome === 'adverse').length)}
+          {metric('Abertas', 'open')}
+          {metric('Entregues', 'delivered')}
+          {metric('Pendências', 'attention')}
+          {metric('Sem entrega', 'undelivered')}
+        </View>
+        {meta('Encerradas sem entrega por tipo')}
+        <View style={row}>
+          {metric('Administrativas', 'administrative')}
+          {metric('Adversas', 'adverse')}
         </View>
         {comparable && meta('Período anterior · ' + count(prior.filter(r => r.target.project === group.id).length, 'entrega'))}
         {included.length > 1 && groupMetrics?.lines.filter(text => !text.includes('indisponível'))

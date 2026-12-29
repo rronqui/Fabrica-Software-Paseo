@@ -433,6 +433,45 @@ const usage = (n, amount, currency = 'USD', extra = {}) => ({
 });
 const consumption = (...entries) => ({ usage: { coverage: 'full', entries } });
 
+test.for(['web', 'android'])('R13 · encerramentos administrativos, adversos e entregas têm filas e gastos próprios em %s', async (os, t) => {
+  // A coordenação encerra sem mudar o resultado nativo open e sem emitir recibo.
+  const coordination = { stage: 'closure', role: 'coordinator', status: 'passed', generation: 2 };
+  const ui = await mount(t, [
+    row(1, 'Fim local', [], { summary: { group: 'closed', coordination }, metrics: consumption(usage(1, 7)) }),
+    row(2, 'Falha terminal', [], { outcome: 'adverse', metrics: consumption(usage(2, 13)) }),
+    delivery(3, { metrics: consumption(usage(3, 19)) }),
+    row(4, 'Validação registrada', [], { summary: { coordination: { ...coordination, stage: 'validation' } },
+      metrics: consumption(usage(4, 23)) }),
+  ], { os });
+  await ui.tap(/^Indicadores$/);
+  await ui.tap(/^7 dias$/);
+  for (const label of ['Abertas · 1', 'Entregues · 1', 'Sem entrega · 2', 'Administrativas · 1', 'Adversas · 1'])
+    expect.soft(ui.names()).toContain('Orla · ' + label);
+  expect.soft(ui.text()).toMatch(/administrativas · gasto observado US\$ 7,00/i);
+  expect.soft(ui.text()).toMatch(/adversas · gasto observado US\$ 13,00/i);
+  expect(ui.text()).toContain('Abertas · gasto observado US$ 23,00');
+  expect(ui.text()).toContain('US$ 19,00 por entrega · 1 de 1');
+
+  const cards = () => ui.names().filter(name => /^Orla · D\d+ · /.test(name)).sort();
+  const admin = 'Orla · D1 · Fim local', adverse = 'Orla · D2 · Falha terminal';
+  await ui.tap(/^Orla · Sem entrega · \d+$/);
+  expect.soft(cards()).toEqual([admin, adverse]);
+  await ui.tap(/^Filtros$/);
+  await ui.tap(/^Administrativas$/);
+  expect(cards()).toEqual([admin]);
+  await ui.tap(/^Adversas$/);
+  expect(cards()).toEqual([adverse]);
+  await ui.tap(/^Sem entrega$/);
+  expect(cards()).toEqual([admin, adverse]);
+  await ui.tap(/^Voltar$/);
+  for (const [link, name] of [[/^Orla · Administrativas · 1$/, admin], [/^Orla · Adversas · 1$/, adverse],
+    [/^Orla · Entregues · 1$/, 'Orla · D3 · Remessa 3'], [/^Orla · Abertas · 1$/, 'Orla · D4 · Validação registrada']]) {
+    await ui.tap(link);
+    expect(cards()).toEqual([name]);
+    await ui.tap(/^Voltar$/);
+  }
+});
+
 test('C15 · seis entregas com US$ 24 entre dez, sem duplicar lançamento ou misturar moedas e desfechos', async t => {
   const sample = Array.from({ length: 10 }, (_, i) => delivery(i + 1, {
     metrics: i < 6 ? consumption(usage(i, 4), ...(i === 0 ? [usage(i, 4)] : [])) :

@@ -238,6 +238,8 @@ function offlineProgress(f, concurrent, beforeCatch=false) {
       return {shortCircuit:true,url:new URL('./concurrent-journal.mjs',import.meta.url).href};
     if (ctx.parentURL===${url('monitor-sync')} && name==='./progress-sync.mjs')
       return {shortCircuit:true,url:new URL('./offline-progress.mjs',import.meta.url).href};
+    if (${!!f.mock.monitorReplies} && ctx.parentURL===${url('monitor-sync')} && name==='../adapters/paseo.mjs')
+      return {shortCircuit:true,url:new URL('./offline-monitor.mjs',import.meta.url).href};
     return next(name,ctx);
   }`;
   put(join(f.dir,'hook.mjs'),hook);
@@ -412,4 +414,63 @@ for (const [command,explicit,concurrent] of [
     }
   }
   if (!concurrent) assert.deepEqual(vetoes.map(c=>c.locked),[false]);
+});
+
+for (const lost of ['progress','monitor',null]) test('P04 · diagnóstico da recusa individual de accept RED '+
+  (lost?'sem '+lost:'com os dois canais confirmados'),t=>{
+  const f=realFixture(t);
+  const args=individualDecision(f,'accept');
+  const starts=f.starts(), cut=readMonitorRun(f.root,f.runId);
+  const generation=cut.snapshot.version;
+  const target={project:'p'.repeat(43),run:'r'.repeat(43),edition:'e'.repeat(43)};
+  const frames=cut.frames.map(({version})=>projectMonitor(cut,{generation:version,alias:'D17'}));
+  const checkedAt=new Date().toISOString();
+  f.mock.monitorReplies={
+    'monitor.resolve':{target,generation},
+    'monitor.read':{target,frame:frames.at(-1),checkedAt,estimate:null},
+    'monitor.replay':{target,through:generation,first:1,prefix:'s'.repeat(43),coverage:'full',
+      frames,cursor:null,checkedAt,reused:false}
+  };
+  put(join(f.dir,'offline-monitor.mjs'),`
+    import fs from 'node:fs';
+    const {trace,monitorReplies,monitorOffline}=JSON.parse(fs.readFileSync('offline.json'));
+    export async function monitorPresence() {
+      fs.appendFileSync(trace,JSON.stringify({op:'monitor'})+'\\n');
+      if (monitorOffline) return null;
+      return {workspaceId:'ws',monitor:true,rpc:async name=>({version:1,ok:true,data:monitorReplies[name]})};
+    }
+  `);
+  offlineProgress(f,false);
+  assert.equal(f.run('track','sync').body.tracking.complete,true);
+  if (lost!=='monitor') delete f.env.FABRICA_PROGRESS;
+  put(join(f.root,'divergencia.mjs'),'export const novo=true;');
+  f.mock.panelOffline=lost==='progress';
+  f.mock.monitorOffline=lost==='monitor';
+  const index=f.calls().length;
+  const {code,stderr,body}=f.run(...args);
+  assert.deepEqual([code,stderr],[1,'INTEGRATION_CONFLICT']);
+  const attempt=f.calls().slice(index);
+  assert.deepEqual(attempt.filter(c=>c.op==='sync').map(c=>c.block),['conflict']);
+  assert.equal(attempt.filter(c=>c.op==='monitor').length,1);
+  f.mock.panelOffline=f.mock.monitorOffline=false;
+  const recovered=f.run('track','sync');
+  assert.equal(recovered.code,0);
+  assert.equal(recovered.body.tracking.complete,true);
+  assert.equal(recovered.body.tracking.generation,generation);
+  assert.equal(f.calls().findLast(c=>c.op==='progress').status,'Blocked');
+  assert.deepEqual(f.starts(),starts);
+  assert.equal(f.state().generation,generation);
+  assert.equal(body?.status,'blocked');
+  const {tracking}=body;
+  assert.equal(tracking.generation,generation);
+  assert.equal(tracking.complete,!lost);
+  const confirmed={status:'confirmed',generation};
+  assert.deepEqual(tracking.monitor,lost==='monitor'?
+    {status:'pending',generation:null,reason:'VISIBILITY_LOST'}:confirmed);
+  assert.deepEqual(tracking.progress,lost==='progress'?
+    {status:'unavailable',generation,reason:'PROGRESS_UNAVAILABLE'}:confirmed);
+  if (lost) {
+    assert.ok(Number.isFinite(Date.parse(tracking.checkedAt)));
+    assert.equal(tracking.recovery,'track sync');
+  } else assert.equal(tracking.recovery,undefined);
 });

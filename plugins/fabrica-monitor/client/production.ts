@@ -130,12 +130,24 @@ export function inPeriod(r: ProductionRow, desk: Desk) {
   if (!desk.since || r.summary.outcome !== 'delivered') return true
   return !!r.deliveredAt && time(r.deliveredAt) >= time(desk.since) && time(r.deliveredAt) < time(desk.until ?? null)
 }
+// O encerramento administrativo fecha a fila sem mudar o resultado nativo.
+// Use o mesmo recorte nos atalhos, nas linhas da fila e nos gastos observados.
+export function inQueue(r: ProductionRow, filter?: string) {
+  const s = r.summary
+  if (!filter) return true
+  if (filter === 'open') return isOpen(s)
+  if (filter === 'attention') return attention(r)
+  if (filter === 'backlog') return unstarted(r)
+  if (filter === 'decision') return isOpen(s) && s.group === 'decision'
+  const administrative = s.outcome === 'open' && s.group === 'closed' &&
+    s.coordination?.stage === 'closure' && s.coordination.status === 'passed'
+  if (filter === 'administrative') return administrative
+  if (filter === 'undelivered') return administrative || s.outcome === 'adverse'
+  return filter === s.outcome
+}
 export function demandMatch(r: ProductionRow, d: Desk, query: string) {
   const s = r.summary
-  const match = !d.filter || (d.filter === 'open' && isOpen(s)) ||
-    (d.filter === 'attention' && attention(r)) || (d.filter === 'backlog' && unstarted(r)) ||
-    (d.filter === 'decision' && isOpen(s) && s.group === 'decision') || (d.filter !== 'open' && d.filter === s.outcome)
-  return match && (!d.phase || d.phase === phase(r)) && (!d.role || d.role === owner(r)) &&
+  return inQueue(r, d.filter) && (!d.phase || d.phase === phase(r)) && (!d.role || d.role === owner(r)) &&
     matches(query, title(r), r.projectName, s.alias, owner(r), phase(r), ...[s.next, ...s.reasons].map(a => actionText(a, dispatchHold(r))))
 }
 export function taskMatch(r: ProductionRow, task: ProductionTask, d: Desk, query: string) {

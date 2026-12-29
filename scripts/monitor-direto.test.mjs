@@ -78,7 +78,7 @@ function FlatList({ data, renderItem, ListHeaderComponent, ListEmptyComponent, L
 
 // Laços de reconciliação pertencem ao servidor. Aqui cada publicação é explícita
 // e o relógio virtual só move os prazos e as tentativas do cliente.
-async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = false, delayRead = false, service } = {}) {
+async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = false, delayRead = false, service, lifecycle } = {}) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('IS_REACT_NATIVE_TEST_ENVIRONMENT', true);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
@@ -131,7 +131,8 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
   };
   const native = { Platform: { OS: os }, Text: 'Text', View: 'View', Pressable: 'Pressable',
     useWindowDimensions: () => ({ width: os === 'web' ? 1440 : 412, fontScale: 1 }),
-    AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    AppState: lifecycle?.AppState ?? { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    ...(lifecycle && { AccessibilityInfo: lifecycle.AccessibilityInfo }),
     BackHandler: { addEventListener: () => ({ remove() {} }) } };
   const primitives = { FlatList, ScrollView: 'ScrollView', Icon: 'Icon', TextInput: 'TextInput' };
   const mod = { exports: {} };
@@ -148,6 +149,7 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
   await act(async () => {
     tree = create(h(mod.exports.Monitor, { host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
       theme: { colors: {} } }), { createNodeMock: ({ props }) => ({
+      ...(lifecycle && { accessibilityLabel: props.accessibilityLabel }),
       focus() { focused = props.accessibilityLabel; }, scrollToOffset({ offset }) { offsets.push(offset); },
     }) });
   });
@@ -185,6 +187,7 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
     search: () => tree.root.findAllByType('TextInput').find(visible)?.props.value,
     setSearch: value => act(async () => tree.root.findByType('TextInput').props.onChangeText(value)),
     status: value => act(async () => active.get(watch).setStatus(value)),
+    deferRead() { delayRead = true; },
     release: generation => act(async () => releaseRead(live(generation, false))),
     stall() { stalled = true; },
   };
@@ -1096,3 +1099,66 @@ test.for([{ os: 'web', section: 'Projetos' }, { os: 'android', section: 'Demanda
     await ui.release();
     removed();
   });
+
+async function pausedAndroid(t) {
+  const changes = new Set(), events = [];
+  const AppState = { currentState: 'active', addEventListener(type, handler) {
+    if (type === 'change') changes.add(handler);
+    return { remove: () => changes.delete(handler) };
+  } };
+  const change = value => act(async () => {
+    AppState.currentState = value;
+    for (const fn of changes) fn(value);
+  });
+  let enable;
+  const reader = new Promise(resolve => { enable = resolve; });
+  const AccessibilityInfo = {
+    isScreenReaderEnabled: () => reader,
+    sendAccessibilityEvent(node, event) { events.push([node.accessibilityLabel, event]); },
+  };
+  const ui = await mount(t, { catalog: 4, os: 'android', lifecycle: { AppState, AccessibilityInfo } });
+  await ui.select();
+  await ui.tap(/^Histórico$/);
+  await ui.tap(/^Anterior$/);
+  expect(ui.text()).toContain('3 de 4');
+  expect(ui.names()).toContain('Voltar ao agora');
+  await change('background');
+  await ui.tick(22000);
+  expect(ui.active.has(watch)).toBe(false);
+  ui.deferRead();
+  await ui.page(5);
+  await change('active');
+  await ui.tick(250);
+  expect(events).toEqual([]);
+  await ui.push(5);
+  await ui.tick(250);
+  expect(ui.text()).toContain('3 de 4');
+  expect(ui.names()).toContain('Voltar ao agora');
+  return { ui, events, readerReady: () => act(async () => enable(true)) };
+}
+
+test('FocoC22 · Android recupera uma vez o foco acessível do Histórico pausado após reconfirmar o corte', async t => {
+  const { ui, events, readerReady } = await pausedAndroid(t);
+  await readerReady();
+  await ui.tick(250);
+  expect(events).toEqual([['Voltar ao agora', 'focus']]);
+  await ui.push(6);
+  await ui.tick(250);
+  expect(events).toHaveLength(1);
+  await ui.tap(/^Voltar ao agora$/);
+  expect(ui.text()).toContain('Geração 6');
+});
+
+test('FocoC22 · Android descarta o foco tardio se o acesso for revogado durante a retomada', async t => {
+  const { ui, events, readerReady } = await pausedAndroid(t);
+  const old = ui.active.get(watch);
+  await act(async () => old.send({ version: 1, ok: false, code: 'DENIED' }));
+  await readerReady();
+  await ui.release(4);
+  await act(async () => old.send(reply(live(6, old.input.production))));
+  await ui.tick(250);
+  expect(events).toEqual([]);
+  expect(ui.names()).not.toContain('Voltar ao agora');
+  expect(ui.text()).toContain('Sem autorização de leitura');
+  expect(ui.active.has(watch)).toBe(false);
+});

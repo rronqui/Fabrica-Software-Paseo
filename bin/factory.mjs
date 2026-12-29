@@ -82,7 +82,7 @@ async function main() {
   const routed=isRouted(value);
   if ([3,4].includes(value.routing?.version)) {
     publicErrors='factory';
-    const result=await factoryOperation(run,command,arg===undefined?[]:[arg,...extra],snapshot,progress);
+    const result=await factoryOperation(run,command,arg===undefined?[]:[arg,...extra],snapshot,progress,operation);
     if (command==='collect' && result.error) {
       const diagnostic=collectDiagnostic(result);
       if (diagnostic) console.error(diagnostic);
@@ -233,7 +233,10 @@ try {
 catch(error) {
   // Preservar o erro original. Depois da liberação, recuperar também uma
   // intenção ou confirmação inconclusiva gravada antes da exceção.
-  if (operation) {
+  // A recusa já tentou os dois canais, inclusive quando não gerou checkpoint.
+  if (operation?.refusalTracking) {
+    console.log(JSON.stringify({status:'blocked',tracking:operation.refusalTracking}));
+  } else if (operation) {
     try {
       const saved=operation.open().read();
       if (saved.version>operation.version && (!operation.opening || saved.value?.integrity===operation.opening) &&

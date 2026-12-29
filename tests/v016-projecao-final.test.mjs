@@ -4,9 +4,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { assignmentId, proposalPath } from '../core/factory-state.mjs';
+import { digest } from '../core/factory-config.mjs';
 import * as monitor from '../core/monitor.mjs';
 import * as history from '../core/monitor-history.mjs';
 import * as reader from '../core/monitor-reader.mjs';
+import { appendProduction } from '../core/production.mjs';
+import { progressPlan } from '../core/progress-projection.mjs';
+import { track } from '../core/registration.mjs';
 import { listRunIds, monitorStamp, openRun } from '../core/store.mjs';
 import { gateNames } from '../core/validation.mjs';
 import { fixture, put } from './v011-config.test.mjs';
@@ -57,6 +61,31 @@ function server(t, f) {
     }, DetailReplySchema),
   };
 }
+
+for (const [event, state, pending] of [
+  ['reserve', 'reserved', true], ['start', 'running', true], ['ready', 'ready', false],
+]) test('G06 · ressalva administrativa no Monitor e no Progress após ' + event, async t => {
+  const f = fixture(t);
+  f.begin();
+  await appendProduction(f.root, f.runId, {
+    type: 'plan', revision: 1, previous: null, status: 'confirmed', reason: 'Conferência manual',
+    authorization: digest('aprovação do plano'),
+    tasks: [{ id: 'A', title: 'Conferir total', phase: 'implementation', role: 'developer', dependsOn: [], criteria: [] }],
+  });
+  await appendProduction(f.root, f.runId, { type: event, revision: 1, task: 'A' });
+  const result = await track(f.root, f.runId, ['fim', 'closure', 'coordinator', 'passed'],
+    async () => ({ workspaceId: 'ws-original', monitor: true }));
+  assert.deepEqual([result.status, result.generation], ['ok', 4]);
+  const cut = read(f);
+  const plan = progressPlan(cut);
+  const row = await server(t, f).row();
+  const { summary } = row;
+  assert.deepEqual([row.generation, summary.group, summary.outcome, row.deliveredAt, row.tasks[0].state],
+    [4, 'closed', 'open', null, state]);
+  assert.deepEqual([!!plan.preventFinish, plan.detail.includes('impedimento pendente')], [pending, pending]);
+  assert.equal(summary.next.verb === 'blocked' && summary.next.reason === 'correction', pending);
+  if (pending) assert.deepEqual(summary.reasons, [summary.next]);
+});
 
 function sliceEvidence(detail) {
   const { frame } = detail.live;

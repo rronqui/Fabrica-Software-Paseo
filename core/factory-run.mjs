@@ -123,7 +123,7 @@ export function progressObserver(run,binding,{opening,warnings,signal,routing}={
         if (blocked && snapshot.version===decision?.version && snapshot.value.integrity===decision.integrity) {
           const block=rememberBlock(blocked,snapshot);
           // run/resume publicam o resultado final na CLI.
-          if (!warnings) await publishRun(run,binding,{signal,block});
+          if (!warnings) return await publishRun(run,binding,{signal,block});
         }
         return;
       }

@@ -564,6 +564,7 @@ export const ProductionRowSchema = RowSchema.safeExtend({
   title: productionTitle.nullable(), planVersion: GSchema.nullable(), complete: z.boolean(),
   started: z.boolean().nullable(), tasks: productionTasks, jobs: z.array(JobSchema),
   deliveredAt: TSchema.nullable().optional(), initialRoute: z.enum(['short', 'full']).nullable().optional(),
+  initialAutonomy: z.enum(['manual', 'advance', 'recover']).optional(),
   initialLimit: GSchema.nullable().optional(), veto: VetoReasonSchema.nullable().optional(),
   capacity: NSchema.nullable(), remaining: NSchema.nullable(), deadline: TSchema.nullable(),
 }).refine(row => {

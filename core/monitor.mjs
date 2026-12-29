@@ -779,6 +779,7 @@ export function projectProduction(cut, options) {
     const opening = cut.frames[0].value.routing;
     row.initialRoute = opening.route;
     row.initialLimit = opening.limit ?? null;
+    if (opening.rule === 2) row.initialAutonomy = opening.autonomy;
     const receipt = state.delivery && digest(state.delivery);
     if (receipt && !marks.withdrawn.has(receipt))
       row.deliveredAt = utc(marks.facts.find(({ fact }) => fact.type === 'decision' && fact.id === receipt)?.fact.at);
@@ -789,7 +790,8 @@ export function projectProduction(cut, options) {
     const result = state.production ? manualProduction(cut, row, state.production, options.evidence)
       : { ...row, capacity: null, remaining: null };
     if (summary.coordination && summary.group === 'closed' &&
-        (outstandingStages(cut.frames, generation).length || result.tasks.some(task => task.state === 'blocked'))) {
+        (outstandingStages(cut.frames, generation).length ||
+          result.tasks.some(task => ['blocked', 'reserved', 'running'].includes(task.state)))) {
       const next = action('blocked', 'correction');
       result.summary = { ...summary, next, reasons: [next], impact: null };
     }

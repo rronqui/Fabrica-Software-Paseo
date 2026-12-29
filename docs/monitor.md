@@ -45,7 +45,7 @@ No detalhe da demanda, confira fase, frentes simultâneas, próxima ação e pap
 
 Quando o servidor confirma o plano junto com a leitura individual, o detalhe atualiza a geração, as tarefas e a próxima ação sem esperar a carteira inteira. O Monitor suspende a atualização da lista oculta. Ao voltar, você reencontra a seleção, os filtros e a posição da lista enquanto o Monitor confere a carteira. Se essa consulta demorar, a última leitura fica identificada como desatualizada. Em servidores v1, o detalhe continua usando os dados disponíveis na versão instalada.
 
-Em **Dados do ciclo**, confira a rota e o limite definidos na abertura. **Último veto confirmado** indica que o motor impediu um novo despacho por limite, capacidade, espaço de trabalho, alvos ou política. O veto pode ocorrer antes da reserva. A ausência de execução, por si só, não comprova veto.
+Em **Dados do ciclo**, confira a rota, o limite e a autonomia definidos na abertura. A autonomia inicial indica se o operador autorizou avanço e recuperação, apenas avanço ou condução manual. Edições sem esse registro mostram **Não informada**. Consulte os indicadores para saber se houve intervenção durante a execução. **Último veto confirmado** indica que o motor impediu um novo despacho por limite, capacidade, espaço de trabalho, alvos ou política. O veto pode ocorrer antes da reserva. A ausência de execução, por si só, não comprova veto.
 
 Uma demanda com veto aparece em **Atenção** e **Pendências**. Uma tarefa **Pronta tecnicamente** continua no **Backlog** com o motivo do veto e fica fora de **Prontas**. Tarefas e agentes já em execução permanecem visíveis. Se a geração seguinte retirar o veto e a tarefa continuar pronta, ela reaparece em **Prontas**.
 
@@ -80,11 +80,13 @@ Em **Balanço**, confira o desfecho, as decisões, as correções e uma pergunta
 
 ## Como interpretar os tempos
 
+Com uma previsão válida, o Monitor compara o tempo restante até o prazo com a faixa estimada na última confirmação. **Risco de atraso** informa se parte da faixa ou até o tempo mínimo ultrapassa o prazo. **Prazo vencido** indica que a data passou com a demanda ainda aberta.
+
 Compare **Última mudança** com a última conferência. Em **Balanço**, abra os dois marcos de uma espera para identificar se o início ou o fim foi recortado pela janela. Confira [tempos, esforço e previsão](metrics.md#interpretar-o-tempo-no-monitor) antes de somar períodos simultâneos ou interpretar uma estimativa.
 
 ## Conexão, acesso e retorno
 
-**Última mudança** data o fato. **Conferido há** indica o tempo desde a verificação. Uma demanda longa pode continuar atual sem novos eventos. O selo depende de vínculo inequívoco e confirmação recente. Na queda, desaparece a indicação ao vivo. Após 15 segundos sem confirmação, os contadores ficam congelados e a previsão some. Ao retomar, aguarde nova leitura. Uma troca de edição ou perda de acesso elimina o contexto anterior.
+**Última mudança** data o fato. **Conferido há** indica o tempo desde a verificação. Uma demanda longa pode continuar atual sem novos eventos. O selo depende de vínculo inequívoco e confirmação recente. Na queda, desaparece a indicação ao vivo. Após 15 segundos sem confirmação, os contadores ficam congelados e a previsão some. Ao retomar, aguarde nova leitura. No Android, ao retornar a um histórico pausado com o TalkBack, o Monitor solicita foco em **Voltar ao agora** depois de reconfirmar a mesma edição e geração. O aplicativo não informa ao Monitor o último item lido pelo TalkBack. Uma troca de edição ou perda de acesso elimina o contexto anterior.
 
 Se o canal individual deixar de responder, o Monitor passa a consultar a demanda periodicamente. Quando o canal volta a confirmar a leitura, essas consultas param.
 

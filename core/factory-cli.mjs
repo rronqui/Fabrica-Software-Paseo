@@ -404,7 +404,7 @@ export async function retroOperation(run,request) {
 
 const observedOperations=new Set(['collect','answer','accept','request','review','validate','retry-absent','promote']);
 
-export async function factoryOperation(run,command,args,snapshot=run.read(),binding) {
+export async function factoryOperation(run,command,args,snapshot=run.read(),binding,operation) {
   if (snapshot.value?.coordination && observedOperations.has(command))
     throw routingError('ROUTING_RUN_INELIGIBLE');
   const routing=snapshot.value?.routing;
@@ -500,7 +500,8 @@ export async function factoryOperation(run,command,args,snapshot=run.read(),bind
         if (treeVeto(failure) && (durable || command==='promote' && saved.version===snapshot.version)) {
           const current=view(saved);
           const blocked=outcome(saved,current,'blocked',failure,'coordinator','resume');
-          await observer.publish(saved,current,{blocked});
+          const tracking=await observer.publish(saved,current,{blocked});
+          if (operation && tracking) operation.refusalTracking=tracking;
         } else if (!failure || saved.version>snapshot.version) await observer.publish(saved);
       } catch { /* Preservar o recibo ou erro da operação. */ }
     }

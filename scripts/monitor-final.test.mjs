@@ -46,11 +46,11 @@ function frame(r) {
     waves: [], jobs: [], slices: [], capacity: r.capacity, occupied: 0, active: 0, remaining: r.remaining,
     integrated: 0, total: 0, gaps: [], ...r.frame };
 }
-function FlatList({ data, renderItem, ListHeaderComponent, ListEmptyComponent, ListFooterComponent, onScroll, onContentSizeChange, ref }) {
-  return h('List', { ref, onScroll, onContentSizeChange }, ListHeaderComponent, data.length ? data.map((item, index) =>
+function FlatList({ data, renderItem, ListHeaderComponent, ListEmptyComponent, ListFooterComponent, onScroll, onContentSizeChange, onScrollBeginDrag, ref }) {
+  return h('List', { ref, onScroll, onContentSizeChange, onScrollBeginDrag, onHeaderLayout: ListHeaderComponent.props.onLayout }, ListHeaderComponent, data.length ? data.map((item, index) =>
     h(React.Fragment, { key: item.id ?? index }, renderItem({ item, index }))) : ListEmptyComponent, ListFooterComponent);
 }
-async function mount(t, rows, { past, os = 'web', facts = [], legacyAbsence = false } = {}) {
+async function mount(t, rows, { past, os = 'web', facts = [], forecast = null, intervals = [], screenReader, holdRead, holdDetail, balance = null, legacyAbsence = false } = {}) {
   const offsets = [];
   let focused;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -66,7 +66,7 @@ async function mount(t, rows, { past, os = 'web', facts = [], legacyAbsence = fa
     if (!r) throw Error('Alvo não autorizado no ensaio');
     const cut = past && input.generation === past.generation ? past : r;
     const live = { target: r.target, checkedAt, frame: frame(cut), estimate: null };
-    if (name === 'monitor.read') return live;
+    if (name === 'monitor.read') return { ...live, estimate: forecast };
     if (name === 'monitor.events') {
       const events = facts.filter(f => f.point.generation > input.after && f.point.generation <= input.through &&
         (!f.production || input.production === true));
@@ -74,11 +74,11 @@ async function mount(t, rows, { past, os = 'web', facts = [], legacyAbsence = fa
     }
     if (name === 'monitor.replay' && past) return { target: r.target, through: 2, first: 1, prefix: ref('P'),
       checkedAt, frames: [frame(past), frame(r)], coverage: 'full', reused: false, cursor: null };
-    if (name === 'monitor.detail') return { live, impact: null, balance: null,
+    if (name === 'monitor.detail') return { live, impact: null, balance,
       ...(input.production && cut.evidence ? { production: {
         planVersion: cut.planVersion, complete: cut.complete, tasks: cut.tasks, evidence: cut.evidence,
       } } : {}), timing: {
-      elapsedMs: null, unionMs: null, effortMs: null, longest: [], open: [], coverage: 'partial', gaps: ['gap'], spans: [],
+      elapsedMs: null, unionMs: null, effortMs: null, longest: [], open: intervals, coverage: 'partial', gaps: ['gap'], spans: [],
     } };
     throw Error('Consulta inesperada ' + name);
   }
@@ -87,15 +87,17 @@ async function mount(t, rows, { past, os = 'web', facts = [], legacyAbsence = fa
       try {
         rpc.input.parse(input);
         calls.push({ name: rpc.name, input });
+        if (holdRead && rpc.name === 'monitor.read') await holdRead();
+        if (holdDetail && rpc.name === 'monitor.detail') await holdDetail();
         const reply = rpc.output.parse({ version: 1, ok: true, data: response(rpc.name, input) });
         // Só o SDK antigo entregava a marca de ausência como valor de veto.
         if (legacyAbsence && rpc.name === 'monitor.portfolio') reply.data.rows[0].veto = 'not-invoked';
         return reply;
       } catch (e) { failures.push(e.message); throw e; }
-    }, [rpc]) };
+    }, [rpc, holdRead]) };
   const native = { Platform: { OS: os }, Text: 'Text', View: 'View', Pressable: 'Pressable',
     useWindowDimensions: () => ({ width: os === 'web' ? 1440 : 412, fontScale: 1 }),
-    AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    AccessibilityInfo: screenReader, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     BackHandler: { addEventListener: () => ({ remove() {} }) } };
   const primitives = { FlatList, ScrollView: 'ScrollView', Icon: 'Icon', TextInput: 'TextInput' };
   const mod = { exports: {} };
@@ -110,7 +112,7 @@ async function mount(t, rows, { past, os = 'web', facts = [], legacyAbsence = fa
   await act(async () => {
     tree = create(h(mod.exports.Monitor, { host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
       theme: { colors: {} } }), { createNodeMock: ({ props }) => ({
-      focus() { focused = props.accessibilityLabel; }, scrollToOffset({ offset }) { offsets.push(offset); },
+      label: props.accessibilityLabel, focus() { focused = props.accessibilityLabel; }, scrollToOffset({ offset }) { offsets.push(offset); },
     }) });
   });
   function visible(n) {
@@ -130,7 +132,9 @@ async function mount(t, rows, { past, os = 'web', facts = [], legacyAbsence = fa
   const list = () => tree.root.findAllByType('List').find(visible).props;
   const scroll = y => act(async () => list().onScroll({ nativeEvent: { contentOffset: { y } } }));
   const measure = (height = 1900) => act(async () => list().onContentSizeChange?.(650, height));
-  return { tap, text, names, calls, scroll, measure, offsets, focused: () => focused };
+  const header = height => act(async () => list().onHeaderLayout?.({ nativeEvent: { layout: { height, width: 412 } } }));
+  const drag = () => act(async () => list().onScrollBeginDrag?.());
+  return { tap, text, names, calls, scroll, measure, offsets, header, drag, focused: () => focused };
 }
 
 function competing(n, reverse) {
@@ -370,3 +374,229 @@ for (const os of ['web', 'android']) {
     expect(ui.offsets.at(-1)).toBe(868);
   });
 }
+
+for (const [mode, label] of [
+  ['manual', 'Manual'], ['advance', 'Avanço automático'], ['recover', 'Avanço e recuperação'], [undefined, 'Não informada'],
+]) test('R14 · Dados do ciclo diferencia a autonomia de abertura · ' + (mode ?? 'legado'), async t => {
+  const ui = await mount(t, [row(1, 'Fechamento', [], mode ? { initialAutonomy: mode } : {})]);
+  await openDemand(ui);
+  await ui.tap(/^Dados do ciclo$/);
+  expect(ui.text()).toContain('Autonomia inicial · ' + label);
+});
+
+const range = { minMs: 43 * 60000, medianMs: 48 * 60000, maxMs: 55 * 60000, count: 5 };
+for (const [minutes, forecast, state] of [
+  [45, range, 'risco'], [40, range, 'risco'], [55, range, 'prazo'], [-1, range, 'vencido'], [45, null, 'sem base'],
+]) test('R22 · comparação no instante confirmado · ' + minutes + ' min · ' + state, async t => {
+  const deadline = new Date(Date.parse(checkedAt) + minutes * 60000).toISOString();
+  const ui = await mount(t, [row(1, 'Fechamento', [], { deadline })], { forecast, os: 'android' });
+  await openDemand(ui);
+  const risk = /risco de atraso.{0,100}(prazo|limite)/i;
+  expect(ui.text()).toContain(state === 'vencido' ? 'Prazo vencido' : 'Prazo ·');
+  if (forecast) expect(ui.text()).toContain('5 ciclos comparáveis');
+  if (state === 'risco') expect(ui.text()).toMatch(risk);
+  else expect(ui.text()).not.toMatch(risk);
+});
+
+for (const origin of ['Inspecionar', 'Fatia']) test('C23 · retorno à comparação pela origem · ' + origin, async t => {
+  const keys = ['A', 'B'];
+  const intervals = keys.map((slice, i) => ({
+    kind: 'dependency', slice, job: null, start: opened, end: null, from: point(1, i + 1), to: null,
+    ms: 30000, leftClipped: false, rightClipped: false, coverage: 'full',
+  }));
+  const ui = await mount(t, [row(1, 'Comparar', [], { frame: { total: 2, slices: keys.map(key => ({
+    key, dependsOn: [], state: 'ready', reason: null, impact: 0, stages: ['RED', 'GREEN'], jobs: [], point: null,
+  })) } })], { intervals });
+  await openDemand(ui);
+  await ui.tap(/^Comparar$/);
+  const label = ui.names().find(x => origin === 'Fatia' ? x.startsWith('Fatia B Plano') : x === 'Inspecionar · Fatia B');
+  expect(label).toBeDefined();
+  await ui.scroll(952);
+  await ui.tap(new RegExp('^' + label));
+  ui.offsets.length = 0;
+  await ui.tap(/^Voltar ao contexto$/);
+  expect.soft(ui.focused()).toBe(label);
+  expect(ui.offsets.at(-1)).toBe(952);
+});
+
+test('C23 · TalkBack recupera a ficha de origem e descarta o retorno se a aba mudou', async t => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  t.onTestFinished(() => vi.useRealTimers());
+  const events = [];
+  const screenReader = { isScreenReaderEnabled: async () => true,
+    sendAccessibilityEvent(node, type) { events.push([node.label, type]); } };
+  const ui = await mount(t, [row(1, 'Conferência', [task('A', 'ready')])], { os: 'android', screenReader });
+  await openDemand(ui);
+  await ui.tap(/^Qualidade$/);
+  const label = 'Examinar tarefa · Atividade A';
+  const back = async () => {
+    await ui.tap(/^Examinar tarefa · Atividade A$/);
+    events.length = 0;
+    await ui.tap(/^Voltar$/);
+    expect(ui.focused()).toBe(label);
+  };
+  const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  await back();
+  await settle();
+  expect.soft(events).toEqual([[label, 'focus']]);
+  await back();
+  await ui.tap(/^Histórico$/);
+  await settle();
+  expect(events).not.toContainEqual([label, 'focus']);
+});
+
+for (const prior of [false, true]) {
+  test('C23 · Origem da tentativa em Qualidade · ' + (prior ? 'anterior' : 'atual'), async t => {
+    const reason = 'proof';
+    const jobs = [1, 2].map(attempt => ({
+      key: 'J' + attempt, stage: 'RED', state: 'failed', slice: 'A', role: 'author', provider: null,
+      attempt, wave: null, previous: attempt > 1 ? 'J1' : null, reason,
+      reserved: opened, started: opened, ended: at, proof: 'failed', point: point(2, attempt),
+    }));
+    const ui = await mount(t, [row(1, 'Conferência', [task('A', 'blocked')], {
+      frame: { jobs, slices: [{ key: 'A', dependsOn: [], state: 'blocked', reason,
+        impact: 0, stages: ['RED', 'GREEN'], jobs: ['J1', 'J2'], point: null }], total: 1 },
+    })], { os: 'android' });
+    await openDemand(ui);
+    await ui.tap(/^Qualidade$/);
+    const button = prior ? /^↩ Tentativa anterior J1/ : /^J2 · Fatia A/;
+    const label = ui.names().find(x => button.test(x));
+    expect(label).toBeDefined();
+    await ui.scroll(1690);
+    await ui.tap(button);
+    ui.offsets.length = 0;
+    await ui.tap(/^Voltar ao contexto$/);
+    await ui.measure(900);
+    await ui.measure(2800);
+    expect.soft(ui.focused()).toBe(label);
+    expect(ui.offsets.at(-1)).toBe(1690);
+  });
+}
+
+test('C23 · TalkBack aguarda a remontagem tardia da ficha sem focar outra rota', async t => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  t.onTestFinished(() => vi.useRealTimers());
+  const events = [];
+  let wait;
+  const ui = await mount(t, [row(1, 'Conferência', [task('A', 'ready')])], {
+    os: 'android', holdRead: () => wait,
+    screenReader: { isScreenReaderEnabled: async () => true,
+      sendAccessibilityEvent(node, type) { events.push([node.label, type]); } },
+  });
+  await openDemand(ui);
+  await ui.tap(/^Qualidade$/);
+  const label = 'Examinar tarefa · Atividade A';
+  await ui.tap(/^Examinar tarefa · Atividade A$/);
+  events.length = 0;
+  let release;
+  wait = new Promise(resolve => { release = resolve; });
+  await ui.tap(/^Voltar$/);
+  await act(async () => { await vi.advanceTimersByTimeAsync(450); });
+  expect(ui.names()).not.toContain(label);
+  expect(events).toEqual([]);
+  await act(async () => { release(); });
+  expect(ui.names()).toContain(label);
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  expect(events).toEqual([[label, 'focus']]);
+});
+
+test('C23 · TalkBack espera a última medição de Qualidade após a chegada das provas', async t => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  t.onTestFinished(() => vi.useRealTimers());
+  const events = [];
+  const ui = await mount(t, [row(1, 'Conferência', [task('A', 'ready')])], {
+    os: 'android',
+    screenReader: { isScreenReaderEnabled: async () => true,
+      sendAccessibilityEvent(node, type) { events.push([node.label, type]); } },
+  });
+  const tick = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  await openDemand(ui);
+  await ui.tap(/^Qualidade$/);
+  await ui.scroll(868);
+  await ui.tap(/^Examinar tarefa · Atividade A$/);
+  events.length = 0;
+  await ui.tap(/^Voltar$/);
+  await tick(85);
+  await ui.measure(1574);
+  await ui.scroll(752);
+  await tick(85);
+  await ui.measure(1900);
+  await ui.scroll(868);
+  expect.soft(events).toEqual([]);
+  await tick(300);
+  expect(events).toEqual([['Examinar tarefa · Atividade A', 'focus']]);
+});
+
+for (const section of ['Histórico', 'Balanço']) test('C23 · Intervalo de ' + section + ' recupera o acionador e a posição após consulta tardia', async t => {
+  const intervals = [{ kind: 'dependency', slice: 'A', job: 'J1', start: opened, end: null,
+    from: point(1, 1), to: null, ms: 30000, leftClipped: false, rightClipped: false, coverage: 'full' }];
+  const current = nativeCut(2);
+  const balance = section === 'Balanço' ? { outcome: 'adverse', waves: [], receipt: null,
+    decisions: [], corrections: [], longest: [], question: 'wait', coverage: 'partial' } : null;
+  if (balance) Object.assign(current.summary, { outcome: 'adverse', phase: 'closed', group: 'closed' });
+  const ui = await mount(t, [current], { past: nativeCut(1), intervals, balance, os: 'android' });
+  await openDemand(ui);
+  await ui.tap(new RegExp('^' + section + '$'));
+  const label = 'Inspecionar · Fatia A · J1';
+  expect(ui.names()).toContain(label);
+  await ui.scroll(1297);
+  await ui.tap(/^Inspecionar · Fatia A · J1$/);
+  ui.offsets.length = 0;
+  await ui.tap(/^Voltar ao contexto$/);
+  await ui.measure(1310);
+  await ui.scroll(560);
+  ui.offsets.length = 0;
+  await ui.measure(2350);
+  expect.soft(ui.focused()).toBe(label);
+  expect(ui.offsets.at(-1)).toBe(1297);
+});
+
+for (const via of ['conteúdo', 'cabeçalho', 'gesto', 'sem nova medição', 'recuo', 'arraste após recuo', 'posição estável']) test('C23 · Balanço preserva a posição se a lista antiga confirma o deslocamento antes do relatório · ' + via, async t => {
+  const intervals = [{ kind: 'dependency', slice: 'A', job: 'J1', start: opened, end: null,
+    from: point(1, 1), to: null, ms: 30000, leftClipped: false, rightClipped: false, coverage: 'full' }];
+  const current = nativeCut(2);
+  const balance = { outcome: 'adverse', waves: [], receipt: null,
+    decisions: [], corrections: [], longest: [], question: 'wait', coverage: 'partial' };
+  Object.assign(current.summary, { outcome: 'adverse', phase: 'closed', group: 'closed' });
+  let wait, release;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  t.onTestFinished(() => vi.useRealTimers());
+  const ui = await mount(t, [current], { intervals, balance, os: 'android', holdDetail: () => wait });
+  await openDemand(ui);
+  await ui.tap(/^Balanço$/);
+  await ui.scroll(1024);
+  const label = 'Inspecionar · Fatia A · J1';
+  await ui.tap(/^Inspecionar · Fatia A · J1$/);
+  wait = new Promise(resolve => { release = resolve; });
+  await ui.tap(/^Voltar ao contexto$/);
+  expect(ui.names()).not.toContain(label);
+  await ui.scroll(1024);
+  await ui.measure(938);
+  await ui.scroll(33);
+  if (via === 'gesto') await ui.drag();
+  ui.offsets.length = 0;
+  await act(async () => { release(); });
+  if (via === 'cabeçalho') ui.offsets.length = 0;
+  if (via === 'conteúdo') await ui.measure(2660);
+  else if (via !== 'sem nova medição') await ui.header(2660);
+  if (via.includes('recuo') || via === 'posição estável') {
+    await ui.scroll(1024);
+    ui.offsets.length = 0;
+    if (via.includes('recuo')) await ui.scroll(33);
+    if (via.startsWith('arraste')) await ui.drag();
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(ui.offsets).toEqual(via === 'recuo' ? [1024] : []);
+    await ui.scroll(120);
+    await ui.measure(2700);
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(ui.offsets.length).toBe(via === 'recuo' ? 1 : 0);
+    return;
+  }
+  if (via === 'gesto') {
+    await ui.measure(2660);
+    expect(ui.offsets).toEqual([]);
+    return;
+  }
+  expect.soft(ui.focused()).toBe(label);
+  expect(ui.offsets.at(-1)).toBe(1024);
+});

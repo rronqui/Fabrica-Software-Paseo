@@ -313,3 +313,15 @@ test('C21 · a carteira revalida as marcas sem reconstruir planos estáveis já 
   assert.ok(reads > previous, 'O selo de abertura e ponta não cobre o ancestral intermediário');
   assert.equal(repeats, 0, 'Plano inalterado consumiu novamente o orçamento da varredura');
 });
+
+for (const autonomy of ['manual', 'advance', 'recover']) {
+  test('R14 · carteira conserva a autonomia de abertura · ' + autonomy, async t => {
+    const f = fixture(t);
+    put(f.configFile, { ...f.config, autonomy });
+    f.begin();
+    assert.equal(f.state().routing.autonomy, autonomy);
+    put(f.configFile, { ...f.config, autonomy: autonomy === 'manual' ? 'recover' : 'manual' });
+    const result = await server(t, f)();
+    assert.equal(result.rows[0].initialAutonomy, autonomy);
+  });
+}
