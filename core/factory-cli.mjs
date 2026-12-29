@@ -185,8 +185,8 @@ async function control(args,binding) {
     const blocked = await registrationGate(run,snapshot,warnings);
     if (blocked) return response(blocked,{runId,generation:snapshot.version,status:'blocked',
       nextAction: blocked === 'COORDINATED_RUN' ? 'track history' : 'track check'});
-    observer=progressObserver(run,binding,{opening,warnings,signal:controller.signal});
     const state=snapshot.value;
+    observer=progressObserver(run,binding,{opening,warnings,signal:controller.signal,routing:state.routing});
     if (!state.delivery && !state.pending.length && !state.jobs.some(active))
       verifyImpactDecisions(state.routing.plan,state.alignment);
     const result=await conduct(run,snapshot,controller.signal,observer,observer?.binding ?? binding);

@@ -490,13 +490,16 @@ function productionPlan(s, end, clock) {
     const name = names.get(spec.id);
     const title = name + ' · ' + spec.title.replace(/\s+/g, ' ');
     const waiting = spec.dependsOn.filter(key => tasks.get(key).state !== 'done');
-    const status = state === 'done' ? 'done' : state === 'blocked' ? 'blocked' : end ? 'skipped' :
-      state === 'running' ? 'working' : 'not_started';
+    // O encerramento administrativo não cancela uma reserva nem uma execução.
+    const pending = end && (state === 'reserved' || state === 'running');
+    const status = state === 'done' ? 'done' : state === 'blocked' ? 'blocked' :
+      end && !pending ? 'skipped' : state === 'running' ? 'working' : 'not_started';
     const detail = [manualStages[spec.phase] ?? phases[spec.phase], manualRoles[spec.role],
       waiting.length ? 'aguarda ' + waiting.map(key => names.get(key)).join('/') : productionStates[state],
       impediments[reason], spec.criteria.length ? accepted.size + '/' + spec.criteria.length + ' critérios' : '']
       .filter(Boolean).join(' · ');
-    return { name: digest([spec.id, title]), status, title, detail };
+    return { name: digest([spec.id, title]), status, title, detail,
+      ...(pending && { pending: 'tarefa ' + productionStates[state] }) };
   });
   const counts = units.filter(unit => unit.status === 'done').length + '/' + units.length;
   const scope = plan.status === 'confirmed' ? counts + ' concluídas' : 'plano parcial · ' + units.length + ' observadas';
@@ -509,9 +512,13 @@ function productionPlan(s, end, clock) {
 export function progressPlan(cut, activityAt, block) {
   const plan = currentPlan(cut, activityAt, block);
   if (!plan.end) return plan;
-  const stages = outstandingStages(cut.frames, cut.snapshot.version).map(key => manualStages[key]);
-  if (stages.length || plan.units.some(unit => unit.status === 'blocked')) {
-    plan.detail = plan.end + ' · impedimento pendente · ' + (stages.join(', ') || 'ver frentes');
+  const reasons = new Set(outstandingStages(cut.frames, cut.snapshot.version).map(key => manualStages[key]));
+  for (const unit of plan.units) {
+    if (unit.status === 'blocked') reasons.add('ver frentes');
+    if (unit.pending) reasons.add(unit.pending);
+  }
+  if (reasons.size) {
+    plan.detail = plan.end + ' · impedimento pendente · ' + [...reasons].join(', ');
     plan.preventFinish = true;
   }
   return plan;
@@ -555,6 +562,7 @@ function currentPlan(cut, activityAt, block) {
   const step = nextStep(s, current, transitions, block);
   let detail;
   if (end) detail = end;
+  else if (block) detail = step;
   else if (s.coordination) {
     const action = { failed: 'coordenação avalia correção', waiting: 'aguarda responsável',
       running: 'acompanhar', passed: 'coordenação confere o próximo passo' };
@@ -563,7 +571,7 @@ function currentPlan(cut, activityAt, block) {
     detail = 'Qual requisito deve ser esclarecido? · responsável pelo requisito · execução aguarda answer';
   } else if (current.nextAction === 'accept') {
     detail = 'A prova RED é válida? · revisor independente · GREEN aguarda accept';
-  } else if (current.nextAction === 'promote' && !s.pending.length && !block) {
+  } else if (current.nextAction === 'promote' && !s.pending.length) {
     detail = 'Autorizar a entrega local? · operador · aguarda promote';
   } else detail = shortDetail(s, current, stages, byId, aliases, undefined, step);
   if (detail.length + clock.length > 187) detail = phases[s.phase] + ' · ' + step;

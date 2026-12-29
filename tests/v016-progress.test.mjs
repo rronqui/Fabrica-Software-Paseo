@@ -677,6 +677,42 @@ test('P03 · uma nova edição de painel nunca recebe atualizações do vínculo
   assert.deepEqual(p.writes(), before);
 });
 
+for (const [event, status, reason] of [
+  ['reserve', 'Not started', /reservada/i],
+  ['start', 'Working', /em execução/i],
+  ['accept', 'Done'],
+]) test('P04 P06 · encerramento administrativo recuperado após ' + event, async t => {
+  const { appendProduction } = await import('../core/production.mjs');
+  const f = project(t);
+  const p = dashboard(f.origin.cwd, false);
+  const append = entry => appendProduction(f.binding.root, f.binding.runId, { revision: 1, ...entry });
+  const tasks = ['A', 'B'].map(id => ({ id, title: 'Etapa ' + id, phase: 'implementation',
+    role: 'developer', dependsOn: [], criteria: [] }));
+  await append({ type: 'plan', previous: null, status: 'confirmed', tasks,
+    authorization: 'a'.repeat(64), reason: privateText });
+  await append({ type: event === 'reserve' ? 'reserve' : 'start', task: 'A' });
+  confirmed(await f.publish(p), 3);
+  p.offline = true;
+  if (event === 'accept') await append({ type: 'accept', task: 'A', proof: 'b'.repeat(64) });
+  await f.record('closure', 'coordinator', 'passed');
+  assert.notEqual((await f.publish(p)).status, 'confirmed');
+  p.offline = false;
+  const result = await f.publish(p);
+  const main = p.tickets.get('T01');
+  const task = id => [...p.tickets.values()].find(row => row.title.endsWith('Etapa ' + id));
+  const endings = p.writes().filter(args => args[0] === 'finish');
+  assert.equal(task('B').status, 'Skipped');
+  if (reason) {
+    assert.deepEqual([task('A').status, main.status, endings.length], [status, 'Blocked', 0]);
+    assert.match(task('A').detail, reason);
+    assert.match(main.detail, reason);
+    assert.deepEqual(result, { status: 'pending', generation: 3, reason: 'PROGRESS_BLOCKED' });
+  } else {
+    assert.deepEqual([task('A').status, main.status, endings.length], ['Done', 'Done', 1]);
+    confirmed(result, 5);
+  }
+});
+
 test('P06 · encerramento administrativo sem resolução de falha preserva o impedimento', async t => {
   const f = project(t);
   const p = dashboard(f.origin.cwd, false);
@@ -686,6 +722,43 @@ test('P06 · encerramento administrativo sem resolução de falha preserva o imp
   pending(await f.publish(p), 2);
   assert.ok([...p.tickets.values()].some(ticket => ticket.status === 'Blocked'));
   assert.ok(!p.writes().some(args => args[0] === 'finish'));
+});
+
+for (const action of ['answer', 'accept']) test('P02 P04 · conflito prevalece sobre ' + action + ' até reconciliação', async t => {
+  const f = fixture(t);
+  if (action === 'answer') f.plan.demand.questions = [privateText];
+  f.begin();
+  if (action === 'accept') {
+    const { assertion, propose } = await import('./v011-integration.test.mjs');
+    f.wave('next');
+    const [red] = f.state().jobs;
+    propose(f, red, assertion(f, red.sliceId));
+    f.wave('resume');
+  }
+  const cut = openRun(f.root, f.runId).read();
+  assert.equal(view(cut).nextAction, action);
+  const p = dashboard(f.root, false);
+  const origin = { hostId: 'local-a', sessionId: 'coordenador', cwd: f.root,
+    workspaceId: 'ws-a', workspaces: [{ workspaceId: 'ws-a', cwd: f.root }] };
+  async function publish(reason) {
+    const block = reason && { version: cut.version, integrity: cut.value.integrity, reason };
+    confirmed(await sync(f.root, f.runId, { context: async () => origin, transport: p.send, block }), cut.version);
+    return { ...p.tickets.get('T01') };
+  }
+  const normal = await publish();
+  const conflict = await publish('conflict');
+  const repeated = await publish();
+  const resolved = await publish('clear');
+  for (const ticket of [normal, resolved]) {
+    assert.equal(ticket.status, 'Working');
+    assert.match(ticket.detail, new RegExp('\\?.*' + action));
+    assert.doesNotMatch(ticket.detail, /conflito/i);
+  }
+  for (const ticket of [conflict, repeated]) {
+    assert.equal(ticket.status, 'Blocked');
+    assert.match(ticket.detail, /conflito.*coordenação.*reconcilia.*resume/i);
+    assert.doesNotMatch(ticket.detail, /answer|accept/i);
+  }
 });
 
 test('P02 · o ticket da coordenação segue o veto de limite e volta ao trabalho na retomada', async t => {

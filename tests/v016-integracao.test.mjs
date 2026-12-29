@@ -8,8 +8,9 @@ import {projectMonitor} from '../core/monitor.mjs';
 import {readMonitorRun} from '../core/monitor-reader.mjs';
 import {takeProgress} from '../core/factory-run.mjs';
 
-function realFixture(t) {
+function realFixture(t,autonomy) {
   const f=fixture(t);
+  if (autonomy) f.config.autonomy=autonomy;
   Object.assign(f.plan.routing,{kind:'real',dataClass:'internal'});
   for(const target of f.config.targets) target.allowedData=['internal'];
   f.env.FABRICA_ROUTING_DATA_CLASS='internal';
@@ -154,7 +155,7 @@ for (const key of ['sync','check','history']) test('C26 · track registra e acom
 
 // O sincronizador e a releitura do painel continuam reais. Injetar os dois
 // canais locais de teste no processo da CLI, já isolado pela fixture offline.
-function offlineProgress(f, concurrent) {
+function offlineProgress(f, concurrent, beforeCatch=false) {
   const {root,runId}=f;
   const {edition,snapshot:{value:{rootId}}}=readMonitorRun(root,runId);
   const binding={version:2,root,rootId,runId,panelRoot:root,panelRootId:rootId,edition,
@@ -206,7 +207,22 @@ function offlineProgress(f, concurrent) {
       return sync(root,runId,{...options,context,transport});
     }
   `);
+  // O concorrente vence depois da liberação da trava e antes de a CLI
+  // reler o vencedor para devolver o erro da retomada.
+  if (beforeCatch) put(join(f.dir,'concurrent-journal.mjs'),`
+    export * from ${url('factory-journal')};
+    import {exclusive as lock} from ${url('factory-journal')};
+    export async function exclusive(run,...args) {
+      try { return await lock(run,...args); }
+      catch (error) {
+        if (error.message==='INTEGRATION_CONFLICT') await lock(run,ctx=>ctx.save());
+        throw error;
+      }
+    }
+  `);
   const hook=`export function resolve(name,ctx,next){
+    if (${beforeCatch} && ctx.parentURL===${url('factory-run')} && name==='./factory-journal.mjs')
+      return {shortCircuit:true,url:new URL('./concurrent-journal.mjs',import.meta.url).href};
     if (ctx.parentURL===${url('monitor-sync')} && name==='./progress-sync.mjs')
       return {shortCircuit:true,url:new URL('./offline-progress.mjs',import.meta.url).href};
     return next(name,ctx);
@@ -238,6 +254,31 @@ for (const concurrent of [false,true]) test('C26 · conflito manual na retomada 
     assert.match(writes.at(-1).detail,/conflito.*reconcilia.*resume/i);
   }
 });
+
+for (const mode of ['advance','recover']) for (const concurrent of [false,true])
+  test('C26 · retomada automática '+mode+' sem reserva '+
+    (concurrent?'preserva a geração concorrente':'mantém o conflito após sync'), t=>{
+    const f=realFixture(t,mode);
+    assert.equal(f.state().routing.autonomy,mode);
+    offlineProgress(f,false,concurrent);
+    assert.equal(f.run('track','sync').body.tracking.progress.status,'confirmed');
+    delete f.env.FABRICA_PROGRESS;
+    put(join(f.root,'divergencia.mjs'),'export const novo=true;');
+    const main=()=>f.calls().findLast(c=>c.op==='progress');
+    const {code,body}=f.run('resume');
+    assert.deepEqual([code,body.error,body.tracking.progress.status],[1,'INTEGRATION_CONFLICT','confirmed']);
+    const afterResume=main();
+    assert.equal(f.run('track','sync').body.tracking.progress.status,'confirmed');
+    assert.equal(f.state().generation,concurrent?2:1);
+    assert.deepEqual(f.starts(),[]);
+    if (concurrent) {
+      assert.ok(f.calls().every(c=>c.op!=='progress' || c.status!=='Blocked'));
+      assert.equal(main().status,'Working');
+    } else for (const row of [afterResume,main()]) {
+      assert.equal(row.status,'Blocked');
+      assert.match(row.detail,/conflito.*reconcilia.*resume/i);
+    }
+  });
 
 for (const offline of [false,true]) test('C26 · sync conserva o conflito do mesmo corte '+
   (offline?'após indisponibilidade':'já publicado'), t => {

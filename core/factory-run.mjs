@@ -87,13 +87,16 @@ export function takeProgress() {
 }
 
 // Uma instância por operação. Somente run/resume fornecem o canal legado de avisos.
-export function progressObserver(run,binding,{opening,warnings,signal}={}) {
+export function progressObserver(run,binding,{opening,warnings,signal,routing}={}) {
+  // Em run/resume reais, acompanhar o corte da decisão mesmo quando
+  // o sincronizador durável recupera a origem sem reserva explícita.
+  const implicit=binding===undefined && routing?.kind==='real' && routing.rule===2;
   // A reserva inválida continua explícita para syncProgress, sem gerar aviso legado.
-  if (!binding || binding===invalidReservation) return;
-  const automatic=binding.version===2;
+  if (binding===invalidReservation || !binding && !implicit) return;
+  const automatic=implicit || binding.version===2;
   if (!automatic && !warnings) return;
   let options,destination,previous,confirmed,decision,unavailable=false;
-  if (automatic) {
+  if (automatic && !implicit) {
     try {
       ensure(binding.root===run.projectRoot && binding.runId===run.runId);
       let {edition}=binding;
@@ -124,6 +127,7 @@ export function progressObserver(run,binding,{opening,warnings,signal}={}) {
         }
         return;
       }
+      if (implicit) return;
       let projectionOptions=options;
       if (blocked) {
         if (snapshot.version!==decision?.version || snapshot.value.integrity!==decision.integrity) return;
