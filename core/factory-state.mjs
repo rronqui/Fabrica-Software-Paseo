@@ -1,4 +1,5 @@
 import { isDeepStrictEqual as same } from 'node:util';
+import { verifyProductionStep } from './production.mjs';
 import { align } from './alignment.mjs';
 import { fields, id, hash } from './routing-schema.mjs';
 import { baseAssignment, stages } from './routing-stage.mjs';
@@ -583,6 +584,10 @@ function validateTransition(s) {
 }
 
 export function verifyFactStep(before,s,seen) {
+  if (!same(s.liveVeto,before?.liveVeto))
+    ensure(before && s.liveVeto?.generation===s.generation);
+  if (Object.hasOwn(s, 'production') || before && Object.hasOwn(before, 'production'))
+    verifyProductionStep(before, s);
   const {at,facts}=s.transition;
   const expected=milestones(before,s,at,seen);
   const links = before?.coordinationLinks ?? [];
@@ -682,7 +687,25 @@ export function validateCoordination(event, generation) {
   });
 }
 
+const vetoReason = reason => ['limit','capacity','workspace','targets','policy'].includes(reason);
+
+// O registro pode permanecer na cadeia após a retomada. Só o corte que
+// recebeu o veto comprova a restrição, inclusive durante o replay.
+export function liveVetoReason(state) {
+  const veto = state.liveVeto;
+  return state.routing?.rule === 2 && veto && veto.generation === state.generation &&
+    vetoReason(veto.reason) ? veto.reason : null;
+}
+
 export function validateState(state) {
+  if (Object.hasOwn(state,'liveVeto')) {
+    ensure(state.routing.rule===2);
+    fields(state.liveVeto,{
+      generation: n=>Number.isSafeInteger(n) && n>1 && n<=state.generation,
+      reason: vetoReason
+    });
+  }
+  if (Object.hasOwn(state,'production')) ensure(state.routing.rule === 2 && state.production?.version === 1);
   if (Object.hasOwn(state,'coordination')) validateCoordination(state.coordination, state.generation);
   if (Object.hasOwn(state,'coordinationLinks')) {
     const links = state.coordinationLinks;

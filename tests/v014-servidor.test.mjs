@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { digest, sha } from '../core/factory-config.mjs';
 import { checkpointTransition, verifyFactStep } from '../core/factory-state.mjs';
 import { correlatedProof } from '../core/execution-identity.mjs';
-import { projectMonitor, monitorImpact } from '../core/monitor.mjs';
+import { projectMonitor, projectProduction, monitorImpact } from '../core/monitor.mjs';
 import * as history from '../core/monitor-history.mjs';
 
 const plugin = new URL('../plugins/fabrica-monitor/', import.meta.url);
@@ -19,7 +19,7 @@ const all = { version: 1, filter: 'all' };
 const at = minute => new Date(Date.UTC(2026, 11, 1, 14) + minute * 60000).toISOString();
 const key = n => Buffer.alloc(32, n).toString('base64url');
 const runId = 'privado-H';
-const names = ['catalog', 'read', 'detail', 'events', 'replay', 'navigate', 'watch'];
+const names = ['catalog', 'read', 'detail', 'events', 'replay', 'navigate', 'watch', 'portfolio', 'resolve', 'portfolio.watch'];
 const expired = { version: 1, ok: false, code: 'EXPIRED' };
 
 // Mesma instância de SDK e Zod para a contribuição, o serviço e os contratos.
@@ -847,6 +847,62 @@ test('Catálogo progressivo divide o mesmo projeto, revalida o prefixo e lê cad
   controls.afterRead = () => { b.identity += '-changed'; };
   assert.deepEqual(await fetch(cursor), expired);
   assert.deepEqual(await fetch(cursor), expired);
+});
+
+test('C30 · assinatura percorre lotes vazios e 24 projetos, reconfirma acesso e compartilha observadores', async t => {
+  const { reader, workspace, trace } = fixture(t);
+  const records = Array.from({ length: 24 }, (_, i) => workspace(i + 10));
+  const host = caller(...records);
+  const time = clock(reader);
+  let projected = 0, yieldOnce = true;
+  const original = reader.readMonitorRun;
+  reader.readMonitorRun = (...args) => {
+    if (yieldOnce) { yieldOnce = false; throw Object.assign(Error(), { code: 'YIELD' }); }
+    return original(...args);
+  };
+  reader.projectProduction = (...args) => { projected++; return projectProduction(...args); };
+  const api = (await load())(reader);
+  const svc = api.createMonitorService(time.deps);
+  t.after(() => svc.dispose());
+  const pushes = [];
+  const controller = new AbortController();
+  const context = { ...host.context(), signal: controller.signal,
+    async push(reply) { protect(reply); pushes.push(api.PortfolioReplySchema.parse(reply)); } };
+  await svc.subscribePortfolio(all, context);
+  await time.advance(25);
+  const pages = pushes.map(data);
+  assert.deepEqual(pages.map(p => [p.rows.length, !!p.cursor, p.partial]),
+    [[0, true, true], [20, true, true], [4, false, false]]);
+  assert.equal(new Set(pages.flatMap(p => p.rows.map(r => r.target.project))).size, 24);
+  assert.equal(time.watchers.size, 24);
+  assert.equal(projected, 24);
+  const last = trace.filter(([kind]) => kind === 'read').at(-1)[1];
+  const other = new AbortController();
+  const close = await svc.subscribePortfolio(all, { ...context, signal: other.signal, async push() {} });
+  await time.advance(25);
+  assert.equal(time.watchers.size, 24);
+  assert.equal(projected, 24, 'Reutilizar somente resumos com marca reconfirmada');
+  close();
+  assert.equal(time.watchers.size, 24);
+  records.find(r => r.ws.workspaceDirectory === last).identity += '-nova';
+  const prior = pages.at(-1).rows.at(-1);
+  await time.advance(2050);
+  const next = data(pushes.at(-1)).rows.at(-1);
+  assert.equal(next.target.run, prior.target.run);
+  assert.notEqual(next.target.edition, prior.target.edition);
+  assert.equal(projected, 25);
+  host.rows.length = 0;
+  time.notify();
+  await time.advance(150);
+  refused(pushes.at(-1), ['DENIED']);
+  controller.abort();
+  time.empty();
+  const cursor = pages[1].cursor;
+  const fresh = caller(...records);
+  refused(await svc.catalog({ ...all, cursor }, fresh.context()), ['EXPIRED']);
+  refused(await svc.portfolio({ ...all, cursor }, { ...fresh.context(), account: { id: 'outra' } }), ['EXPIRED']);
+  await time.advance(15000);
+  refused(await svc.portfolio({ ...all, cursor }, fresh.context()), ['EXPIRED']);
 });
 
 async function withSubscription(t, scenario) {

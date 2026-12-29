@@ -1,9 +1,7 @@
 # Monitor da Fábrica
 
-Painel de leitura opcional do Paseo. Use **Fábrica** no projeto para acompanhar uma demanda ou **Todos os projetos** para buscar decisões e bloqueios do host selecionado. **Processo**, **Agentes** e **Tempo** mostram o mesmo corte. A observação não despacha trabalho nem chama modelos.
+O Monitor V2 é uma interface de leitura no Paseo. Abra **Fábrica** no projeto ou **Todos os projetos** no host autorizado. Em **Operação**, localize a demanda, abra **Tarefas** e siga a dependência que impede o avanço. Confira tentativas em **Qualidade** e eventos em **Histórico**. Em um servidor sem suporte ao panorama, o cliente pode mostrar o catálogo anterior.
 
-Use a [distribuição completa conferida](../../docs/installation.md) e execute `node install.mjs --dest "../fabrica-local"` na raiz da distribuição com o destino já criado fora dela. O instalador registra uma cópia verificada por host mediante adesão. A chave global pode iniciar outros plugins e exige decisão separada quando desligada. Não copie o plugin em cada projeto.
+Use o [instalador da distribuição completa](../../docs/installation.md#decidir-sobre-o-monitor-no-host) uma vez por host. A verificação RPC do instalador funciona com a interface fechada. Confira a primeira leitura no computador e no Android separadamente. O aceite nativo da V2 continua pendente.
 
-No computador Windows e no Android Emulator oficial, use o host autorizado. No Android, confira **Configurações > Plugins > Permitir neste dispositivo**. Só a primeira consulta v1 válida, mesmo vazia, confirma cada cliente. O aceite nativo está pendente.
-
-Consulte o [guia de uso](../../docs/monitor.md), a [recuperação](../../docs/recovery.md) e o [protocolo de aceite](../../docs/monitor-ensaio.md).
+A Fábrica publica no Progress sem depender deste plugin. A interface não escreve recibos nem autoriza ações do motor. Consulte o [guia](../../docs/monitor.md), a [recuperação](../../docs/recovery.md) e o [roteiro de ensaio](../../docs/monitor-ensaio.md).

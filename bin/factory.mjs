@@ -8,6 +8,7 @@ import {isRouted} from '../core/routing-config.mjs';
 import {routingError,routingErrorCode} from '../core/routing-authority.mjs';
 import {routingActions} from '../core/routing-policy.mjs';
 import {publicRoutingError,routedLocalActions,routedPublicAction,routingOperation} from '../core/routing-operation.mjs';
+import {publishRun} from '../core/monitor-sync.mjs';
 import {openRun,inventory} from '../core/store.mjs';
 import {importProgress} from '../core/legacy.mjs';
 import {prepare} from '../core/planning.mjs';
@@ -20,6 +21,8 @@ const progress=takeProgress();
 const [command,directory,runId,arg,...extra]=process.argv.slice(2);
 const json=file=>JSON.parse(readFileSync(file,'utf8'));
 let publicErrors=routedPublicAction(command);
+const mutations=new Set(['begin','answer','request','accept','collect','review','validate','promote','retry-absent']);
+let operation;
 if (command!=='memory') delete process.env.FABRICA_MEMORY_CONFIRMATION;
 
 // begin has its own stderr protocol. Never forward filesystem details for a bound plan.
@@ -50,9 +53,11 @@ async function main() {
   // Check the routed inputs before touching the run directory.
   let opened;
   const open=()=>opened ??= openRun(root,runId);
+  if (mutations.has(command) && command!=='begin') operation={open,version:0};
   const run=command==='begin' && isRouted(plan) ? {
     read: () => open().read(),
     save: (value,version) => open().save(value,version),
+    onOpened: saved => { operation={open,version:0,opening:saved.value.integrity}; },
   } : open();
   if (command==='import') return importProgress(run,root,runId,json(arg));
   if (command==='begin') {
@@ -66,6 +71,7 @@ async function main() {
     return [3,4].includes(routing?.version) ? {version:2,runId,alignment,policyDigest:routing.digest} : alignment;
   }
   const snapshot=run.read();
+  if (operation) operation.version=snapshot.version;
   const {value}=snapshot;
   if (value?.root!==root || value.runId!==runId) throw Error('Unknown run or root changed');
   if (value.kind==='legacy-handoff') {
@@ -137,14 +143,62 @@ async function retroIssues(argv) {
   return (operation==='prepare' ? prepareRetroIssues : retroIssuesStatus)({root:target,runId});
 }
 
+async function observed(result, dir, id, options) {
+  if (!dir || !id) return result;
+  let tracking;
+  try { tracking=await publishRun(openRun(realpathSync(dir),id),progress,options); }
+  catch { tracking={complete:false,reason:'REGISTRATION_CHANGED'}; }
+  if (tracking) {
+    result.tracking=tracking;
+    if (!tracking.complete && result.warnings && !result.warnings.includes('TRACKING_PENDING'))
+      result.warnings.push('TRACKING_PENDING');
+  }
+  return result;
+}
+
 try {
-  if (command==='track') {
+  if (command==='production' || (command==='track' && arg==='sync')) {
+    const {track}=await import('../core/registration.mjs');
+    const check=await track(directory,runId,['check']);
+    const produce=command==='production';
+    if (check.error && (produce || check.error!=='WORKSPACE_UNAVAILABLE')) {
+      console.log(JSON.stringify(check));
+      process.exitCode=1;
+    } else {
+      const out={version:1,action:produce?'production':'track sync',status:'ok',warnings:[],error:null};
+      try {
+        if (produce) {
+          if (!arg || extra.length) throw Error('PRODUCTION_INVALID');
+          const {appendProduction}=await import('../core/production.mjs');
+          out.result=await appendProduction(realpathSync(directory),runId,json(arg));
+        } else if (extra.length>1) throw Error('TRACK_INVALID');
+        const options=extra.length ? {artifacts:json(extra[0])} : {};
+        if (extra.length && !Array.isArray(options.artifacts)) throw Error('TRACK_INVALID');
+        await observed(out,directory,runId,options);
+        if (!out.tracking?.complete) {
+          out.status='pending';
+          if (!produce) process.exitCode=2;
+        }
+      } catch (err) {
+        out.status='blocked';
+        out.error=['NATIVE_EXECUTION','EVENT_CONFLICT','RUN_CLOSED','REGISTRATION_CHANGED'].includes(err.message)
+          ? err.message : produce?'PRODUCTION_INVALID':'TRACK_INVALID';
+        process.exitCode=1;
+      }
+      console.log(JSON.stringify(out));
+    }
+  } else if (command==='track') {
     const { track } = await import('../core/registration.mjs');
     const result = await track(directory,runId,process.argv.slice(5));
+    if (!result.error && !['check','history'].includes(arg)) await observed(result,directory,runId);
     console.log(JSON.stringify(result));
     process.exitCode = result.error ? 1 : 0;
   } else if (['impact','memory','config','wave','run','resume','report'].includes(command)) {
     const result=await factoryCommand(process.argv.slice(2),progress);
+    if (['run','resume'].includes(command) && result.result?.runId)
+      await observed(result,directory,result.result.runId);
+    if (command==='wave' && ['next','resume'].includes(directory) && result.result)
+      await observed(result,runId,arg);
     console.log(JSON.stringify(result));
     process.exitCode=['run','resume'].includes(command) && result.result?.status==='interrupted' ? 130 : result.error ? 1 : 0;
   } else if (command==='retro-issues') {
@@ -168,9 +222,25 @@ try {
     process.exitCode=result.error ? 1 : 0;
   } else if (command==='--version' && process.argv.length===3)
     console.log(json(new URL('../package.json',import.meta.url)).version);
-  else console.log(JSON.stringify(await main(),null,2));
+  else {
+    const result=await main();
+    if (mutations.has(command) && result && typeof result==='object') await observed(result,directory,runId);
+    console.log(JSON.stringify(result,null,2));
+  }
 }
 catch(error) {
+  // Preservar o erro original. Depois da liberação, recuperar também uma
+  // intenção ou confirmação inconclusiva gravada antes da exceção.
+  if (operation) {
+    try {
+      const saved=operation.open().read();
+      if (saved.version>operation.version && (!operation.opening || saved.value?.integrity===operation.opening) &&
+          saved.value?.routing?.kind==='real' && saved.value.routing.rule===2) {
+        const out=await observed({status:'blocked'},directory,runId);
+        if (out.tracking) console.log(JSON.stringify(out));
+      }
+    } catch { /* O erro da operação continua sendo o diagnóstico principal. */ }
+  }
   const code=routingErrorCode(error);
   const integration=publicErrors==='factory' && (code==='INTEGRATION_CONFLICT' ||
     code==='RECOVERY_REQUIRED' || command==='promote' && code==='PROPOSAL_INVALID');

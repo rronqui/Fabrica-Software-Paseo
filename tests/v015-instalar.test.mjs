@@ -44,8 +44,18 @@ function simulate(cp, readline, fs, syncBuiltinESMExports) {
       serverId: 'ensaio', home, version: h.version, listen: '127.0.0.1:7777' };
     else if (scope === 'daemon' && action === 'config' && value === 'get') data = h.global;
     else if (scope === 'plugin' && action === 'ls') {
-      const rows = h.editor ? [...h.others, h.editor] : h.others;
+      const rows = h.editor ? [...h.others, h.editor] : [...h.others];
+      if (h.monitor) rows.push(h.monitor);
       data = value === '--json' ? rows : rows.filter(row => row.id === value);
+    } else if (scope === 'plugin' && action === 'install' && value.includes('monitor') && !h.monitor && h.global) {
+      h.monitor = { id:'fabrica-monitor', required:false, enabled:true, source:'directory',
+        status:'running', path:value };
+      h.monitorEffects.push('install');
+      data = {ok:true};
+    } else if (scope === 'plugin' && action === 'remove' && value === 'fabrica-monitor' && h.monitor) {
+      h.monitor = null;
+      h.monitorEffects.push('remove');
+      data = {ok:true};
     } else {
       h.effects.push(action);
       if (scope === 'daemon' && args.slice(-3).join(' ') === 'set pluginsEnabled true') h.global = true;
@@ -107,6 +117,12 @@ function fixture(t) {
       ...(name === id ? ['server/engine.js','server/binding.ts'] : ['server/reader.js'])]) add(dir + entry, 'export default null;');
   }
   const service = 'export const schema = 1;';
+  add('adapters/paseo.mjs', `
+    export async function probeMonitor(key,home,status) {
+      if (!key || home!==process.env.PASEO_HOME || status.serverId!=='ensaio') throw Error('host');
+      return 'empty';
+    }
+  `);
   add('core/project-service.mjs', service);
   add('core/project-store.mjs', 'export const activeDocuments = () => Number(process.env.DOCS);');
   add('bin/factory.mjs', `
@@ -132,7 +148,7 @@ function fixture(t) {
   const hostFile = join(box,'paseo.json');
   const area = join(dest, '.factory-install/config');
   function run(code, args = ['--paseo'], answers, docs = 0, cli = '') {
-    put(hostFile, { ...h, effects: [], calls: 0, questions: [], answers });
+    put(hostFile, { ...h, effects: [], monitorEffects: [], calls: 0, questions: [], answers });
     const r = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, join(source,'install.mjs'), '--dest', dest, ...args],
       { encoding: 'utf8', timeout: 60_000, windowsHide: true, input: '', cwd: box,
         env: { ...process.env, NODE_OPTIONS: '', USERPROFILE: home, HOME: home, PASEO_HOME: home, FABRICA_PASEO_CLI: cli,
@@ -160,7 +176,9 @@ function fixture(t) {
 test('C38 · recusar Monitor preserva editor automático, vínculo do perfil e reinstalação sem recarga', t => {
   const { run, h, profile, area, dest, service, home } = fixture(t);
   const others = structuredClone(h.others);
-  const { editor } = run(0, [], ['']);
+  const { editor, monitor } = run(2, [], ['']);
+  assert.equal(monitor.status,'skipped');
+  assert.deepEqual(h.monitorEffects,[]);
   assert.equal(editor?.status, 'active');
   assert.equal(editor.configuration, 'valid');
   assert.equal(editor.version, version);
@@ -173,7 +191,13 @@ test('C38 · recusar Monitor preserva editor automático, vínculo do perfil e r
   const binding = read(join(h.editor.path,'server/binding.ts'));
   assert.ok(binding.includes(JSON.stringify({ cli: join(dest,'bin/factory.mjs'), profile: hash(fs.realpathSync.native(home)), version, service: hash(service) })));
   const copy = h.editor.path;
-  assert.equal(run(0).editor.status, 'active');
+  const enabled = run(0);
+  assert.equal(enabled.editor.status, 'active');
+  assert.equal(enabled.monitor.status, 'active');
+  assert.equal(enabled.monitor.probe, 'empty');
+  assert.deepEqual(h.monitorEffects,['install']);
+  assert.equal(run(0).monitor.status,'active');
+  assert.deepEqual(h.monitorEffects,[]);
   assert.equal(h.editor.path, copy);
   assert.deepEqual(h.effects, []);
   assert.deepEqual(h.others, others);
@@ -201,7 +225,13 @@ test('C39 · pendências distintas, autorização global específica e revalida�
   run(2, [], ['ligar plugins', '']);
   assert.equal(h.global, false);
   assert.deepEqual(h.effects, []);
-  assert.equal(run(0, [], ['ligar plugins','']).editor.status, 'active');
+  // O perfil inválido do editor não impediu a instalação independente
+  // do Monitor. Ligar os plugins reconfirma a cópia sem nova autorização.
+  assert.equal(h.monitor?.id,'fabrica-monitor');
+  const activation = run(0, [], ['ligar plugins']);
+  assert.equal(activation.editor.status, 'active');
+  assert.equal(activation.monitor.status, 'active');
+  assert.deepEqual(h.monitorEffects, []);
   assert.deepEqual(h.effects, ['config','install']);
   h.editor.enabled = false;
   h.editor.status = 'disabled';
@@ -266,7 +296,8 @@ test('C40 · atualização incompatível que falha restaura arquivos e registro 
   const source = join(dirname(dest), 'src');
   const pkg = JSON.parse(read(join(source, 'package.json')));
   const after = '1.3.0';
-  for (const name of ['package.json','plugins/fabrica-config/package.json','plugins/fabrica-config/paseo-plugin.json']) {
+  for (const name of ['package.json','plugins/fabrica-config/package.json','plugins/fabrica-config/paseo-plugin.json',
+    'plugins/fabrica-monitor/package.json','plugins/fabrica-monitor/paseo-plugin.json']) {
     const file = join(source,name);
     put(file, { ...JSON.parse(read(file)), version: after });
   }

@@ -10,7 +10,7 @@ A 0.12.0 recusa o plano com mapa na abertura. Uma chamada direta antiga pode, po
 
 ## Retomar pelo ID na regra 2
 
-Use a pasta original e o `runId` do plano. Consulte `node bin/factory.mjs report "ALVO" ID` e confira geração, pendências e próxima ação. `node bin/factory.mjs resume "ALVO" ID` só lê em `manual`. Nos demais modos pode retomar efeitos autorizados. Confira a [matriz da CLI](cli.md) antes de continuar.
+Use a pasta original e o `runId` do plano. Consulte `node bin/factory.mjs report "ALVO" ID` e confira geração, pendências e próxima ação. `node bin/factory.mjs resume "ALVO" ID` preserva o checkpoint em `manual`, mas pode sincronizar o acompanhamento. Nos demais modos pode retomar efeitos autorizados. Confira a [matriz da CLI](cli.md) antes de continuar.
 
 | Situação | Próximo passo |
 |---|---|
@@ -19,6 +19,32 @@ Use a pasta original e o `runId` do plano. Consulte `node bin/factory.mjs report
 | Checkpoint publicado e cópia da base incompleta | A geração publicada prevalece. Suspenda os envios. Restaure apenas com autorização e originais comprovados pelo inventário inicial. Se faltarem, preserve o ID antigo e replaneje sobre a base reconciliada. |
 | Ctrl+C, queda ou resposta perdida | A sessão externa pode continuar. Reconcilie a mesma intenção com `resume`. A atividade confirmada não tem prazo total. Após 120 s contínuos de incerteza com pendências, `waiting_execution` conserva a vaga. Não reenvie por lista vazia ou silêncio. |
 | Transferência de promoção interrompida | Confira autorização original, lote, revisão, origem e destino. Somente o responsável usa `wave resume ALVO ID` explicitamente para concluir ou desfazer a transferência. |
+
+## Recuperar o acompanhamento
+
+Volte à sessão de origem no Paseo, com o mesmo host, workspace e pasta da demanda. Na distribuição usada para a execução, substitua `ALVO` e `ID` e comece pelas leituras.
+
+```sh
+node bin/factory.mjs track "ALVO" ID history
+node bin/factory.mjs track "ALVO" ID check
+```
+
+O histórico pode ser lido localmente. `check` verifica o registro e a visibilidade no workspace. Mesmo com o registro válido, `MONITOR_PENDING` indica que a leitura do plugin ativo ainda precisa de confirmação. A conferência não publica no Progress nem grava recibo de leitura. Em `REGISTRATION_CHANGED`, releia a geração e confira a edição antes de prosseguir.
+
+| Sinal | Como recuperar |
+|---|---|
+| `PROGRESS_ORIGIN` ou `PROGRESS_CONFLICT` | Confira sessão, pasta de origem do painel, workspace, edição e reserva. Em coordenação externa, preserve a origem mesmo quando o alvo é outro. Não assuma o painel de outra sessão. |
+| `PROGRESS_UNCONFIRMED` | Confira o efeito no painel. Marcador ausente, repetido ou truncado pode impedir a reconciliação. Preserve a intenção e esclareça a divergência antes de reenviar um entregável ou encerrar. |
+| `PROGRESS_BLOCKED` | Resolva os bloqueios e confira compromissos ainda abertos com os respectivos responsáveis. |
+| Veto vigente | Consulte o motivo na demanda. Confira os limites e as autorizações na origem. Não repita o despacho enquanto persistir o impedimento. Uma tarefa com dependências satisfeitas ainda pode estar impedida pela política da demanda. |
+| `PROGRESS_STALE`, `PROGRESS_UNAVAILABLE` ou `PROGRESS_INVALID` | Releia a geração, confira a disponibilidade do Progress na origem e valide o vínculo e os artefatos enviados. |
+| Entregável enviado durante indisponibilidade | Se o vínculo da origem e o pedido de reserva com marcador já foram registrados, a referência pode aguardar no diário da demanda. Mantenha o arquivo no caminho original. Retome com `track ALVO ID sync` na mesma sessão e confira o ticket. A publicação exige validar a reserva e a origem novamente. |
+| `VISIBILITY_LOST` ou `EDITION_UNKNOWN` | Confira o workspace autorizado, o projeto e a edição. Preserve o histórico se a pasta mudou. |
+| `MONITOR_STALE` ou `MONITOR_UNAVAILABLE` | Confira a geração lida e [reconcilie o Monitor](#reconciliar-o-monitor) no mesmo host. O Progress pode já estar confirmado. |
+
+Depois da correção, execute `node bin/factory.mjs track "ALVO" ID sync`. Se precisar apresentar os entregáveis, use o [arquivo de artefatos](cli.md#sincronizar-o-acompanhamento). Compare `tracking.progress` e `tracking.monitor` com a geração atual. Só `tracking.complete: true` confirma os dois canais para o mesmo estado. Repita a sincronização quando necessário, sem repetir a mutação que já foi registrada.
+
+Preserve `progress.json` e `monitor-receipt.json` em `.factory/runs/<id>/`. O primeiro guarda o vínculo, intenções e confirmações do Progress. O segundo registra até onde a CLI confirmou a leitura do Monitor. Mantenha esses arquivos privados e sem edições manuais.
 
 ## Recuperar a análise local
 
@@ -166,6 +192,8 @@ Escolhas entre destinos pessoais podem continuar no documento v1. O primeiro cad
 3. Compare `restored` com os originais, `removed` com os arquivos criados pela instalação e `preserved` com as alterações mantidas. Examine divergências mesmo com `ok: true`. Preserve as cópias em uso. A operação de arquivos não seleciona uma versão anterior do plugin.
 
 ### Reconciliar o Monitor
+
+Se `monitor.probe` falhar, confira os arquivos com `--check` a partir da mesma distribuição, inclusive o cliente RPC e o leitor gerados. Compare a revisão instalada com a revisão em execução. Após resolver acesso, origem e consentimentos, repita a [instalação gerida](installation.md#decidir-sobre-o-monitor-no-host) e confira `empty` ou `read`.
 
 Após uma resposta perdida, confira o efeito antes de repetir. No mesmo host local e perfil, compare o inventário `paseo plugin ls --json` com a consulta individual `paseo plugin ls fabrica-monitor --json`. Para um registro existente, procure uma única entrada correspondente em cada resposta. Confira estado, preferência individual, origem de diretório, recibo do host em `.factory-install/monitor/receipts/` e versão e bytes da cópia por revisão. Na CLI 0.22.4, `path` e a identidade de instalação devem indicar a mesma pasta.
 

@@ -280,7 +280,7 @@ function journal(dest, hostKey, plugin) {
   return { record, confirm, save, own, verifyCopy, hasCopy };
 }
 
-function localIdentity(status, home) {
+export function localIdentity(status, home) {
   const explicit = status.local === true && status.running === true;
   const daemon = status.localDaemon === 'running' && status.connectedDaemon === 'reachable';
   requireProof(publicId(status.serverId) && (explicit || daemon)
@@ -362,6 +362,7 @@ function hostClient(io, input, result) {
   let global;
   let changingGlobal = false;
   let endpoint;
+  let localStatus;
   const run = args => io.run('paseo', home ? ['--home', home, ...args] : args, 5000);
   async function read(args) {
     const response = await run(args);
@@ -375,11 +376,13 @@ function hostClient(io, input, result) {
     const binding = [status.host, status.listen, status.version, status.daemonVersion];
     requireProof(!key || (key === next && same(endpoint, binding)));
     endpoint = binding;
+    localStatus = status;
     key = next;
     home = status.home;
     result.host = 'local';
-    if (id === editor.id) {
-      const supported = v => /^\d+\.\d+\.\d+$/.test(v) && v.localeCompare(input.minimum, 'en', { numeric: true }) >= 0;
+    if (id === editor.id || input.managed) {
+      const minimum = input.minimum ?? '0.22.4';
+      const supported = v => /^\d+\.\d+\.\d+$/.test(v) && v.localeCompare(minimum, 'en', { numeric: true }) >= 0;
       if (!supported(status.daemonVersion ?? status.version) || !supported(cliVersion)) throw Error('INCOMPATIBLE_HOST');
     }
     return status.daemonVersion;
@@ -426,6 +429,7 @@ function hostClient(io, input, result) {
   return {
     connect, inspect, effect, exact,
     get key() { return key; },
+    get localStatus() { return localStatus; },
     get label() { return ['Paseo local', endpoint[1], key.slice(0, 12)].filter(Boolean).join(' · '); },
     get global() { return global; },
   };
@@ -458,8 +462,10 @@ async function integrate(input, io, host, result) {
   // Após interrupção entre a preparação e a remoção, o host ainda pode usar a anterior.
   requireProof(!original || (record && (original === record.revision
     || (['prepared', 'global'].includes(record.step) && original === record.previous))));
-  const interrupted = !original && record?.revision === revision && record.previous
-    && ['prepared', 'global'].includes(record.step);
+  const awaitingProbe = !automatic && input.managed && original === revision && record?.revision === revision &&
+    ['prepared', 'global', 'registered'].includes(record.step);
+  const interrupted = (!original || awaitingProbe) && record?.revision === revision && record.previous
+    && ['prepared', 'global', 'registered'].includes(record.step);
   const current = original === record?.revision || interrupted ? record : null;
 
   // A listagem geral prova ausência. Para alterar um registro, confrontar também
@@ -501,7 +507,13 @@ async function integrate(input, io, host, result) {
   if (original !== revision && receipt.hasCopy(revision)) receipt.verifyCopy(revision);
   if (interrupted && !rollback) receipt.verifyCopy(previous);
   const targetVersion = rollback ? receipt.verifyCopy(current.previous ?? original) : input.version;
-  const healthy = !updating && result.running;
+  const healthy = !updating && result.running && !awaitingProbe;
+  async function probe() {
+    if (automatic || !input.managed) return true;
+    try { result.probe = await io.verify(host.key, host.localStatus); }
+    catch { result.probe = 'unavailable'; }
+    return ['empty', 'read'].includes(result.probe);
+  }
   const choice = rollback ? 'rollback' : updating || interrupted ? 'update' : !original ? 'install'
     : healthy ? 'disable' : 'reactivate';
 
@@ -565,11 +577,20 @@ async function integrate(input, io, host, result) {
         return 'active';
       }
     }
+  } else if (awaitingProbe && result.running && !rollback) {
+    // A troca autorizada já ocorreu. Falta concluir a verificação ou restaurar.
+    requireProof(await confirm(original, true));
   } else if (healthy && !rollback) {
     requireProof(await confirm(original, true));
+    if (input.managed) return await probe() ? 'active' : 'pending';
     if (!await authorize('disable')) return 'kept';
   } else {
-    if (!await authorize(choice)) {
+    // --paseo autoriza a integração local, nunca uma mudança global ou
+    // a reativação de uma preferência que o operador desabilitou.
+    const unattended = input.managed && !input.interactive && !rollback;
+    if (unattended && (!state.global || state.plugin?.enabled === false ||
+      (interrupted && wasEnabled === false))) return 'pending';
+    if (!unattended && !await authorize(choice)) {
       if (rollback && original) io.tell('O registro do Monitor e suas cópias permanecem após a reversão dos arquivos.');
       if (updating) io.tell('A atualização do Monitor permanece pendente.');
       return original ? 'kept' : 'skipped';
@@ -691,7 +712,26 @@ async function integrate(input, io, host, result) {
     else if (['failed', 'error'].includes(state.plugin.status)) {
       await change(['plugin', 'reload', id, '--json'], revision);
     }
-    requireProof(await confirm(revision, true));
+    const confirmed = await confirm(revision, true);
+    if (!confirmed && awaitingProbe) {
+      // Só uma falha coincidente na consulta individual e no inventário
+      // permite desfazer a troca. Timeout ou estado incerto mantêm o recibo.
+      if (previous && ['failed', 'error'].includes(state.plugin.status)) {
+        await restore(revision, previous, wasEnabled);
+        report(state.plugin, await verifyRegistration(state.plugin));
+        io.tell('O Monitor continuou em erro após recarga. O registro anterior foi restaurado.');
+      }
+      return 'pending';
+    }
+    requireProof(confirmed);
+  }
+  if (!await probe()) {
+    if ((updating || interrupted) && previous) {
+      await restore(revision, previous, wasEnabled);
+      report(state.plugin, await verifyRegistration(state.plugin));
+      io.tell('A leitura do Monitor falhou. O registro anterior foi restaurado.');
+    } else receipt.save(plan, 'registered');
+    return 'pending';
   }
   receipt.save(plan, 'running');
   return 'active';
@@ -700,7 +740,7 @@ async function integrate(input, io, host, result) {
 export async function manageMonitor(input, io) {
   const result = { status: 'skipped', filesOk: input.filesOk, host: 'unchecked', enabled: null,
     globalChanged: false, version: null, running: null, client: 'unverified' };
-  if (input.filesOk !== true || input.interactive !== true || !['install', 'rollback'].includes(input.mode)) return result;
+  if (input.filesOk !== true || (input.interactive !== true && !(input.managed === true && input.mode === 'install')) || !['install', 'rollback'].includes(input.mode)) return result;
 
   const request = { ...input, plugin: monitor };
   const host = hostClient(io, request, result);

@@ -34,9 +34,10 @@ export function currentStage(s: Summary) {
   return s.coordination ? coordinatedStages[s.coordination.stage] : phases[s.phase]
 }
 
-export function coordinationLabel(c: Coordination) {
+export function coordinationLabel(c: Coordination, next?: Action) {
   const label = { running: 'Em andamento', waiting: 'Aguardando', failed: 'Falha', passed: 'Etapa concluída' }
-  const result = c.stage === 'closure' && c.status === 'passed' ? 'Encerrada' : label[c.status]
+  const closed = next?.verb === 'blocked' && next.reason === 'correction' ? 'Encerrada · impedimento pendente' : 'Encerrada'
+  const result = c.stage === 'closure' && c.status === 'passed' ? closed : label[c.status]
   return ['Coordenação externa', roles[c.role], result].join(' · ')
 }
 export const reasons: Record<Reason, string> = {

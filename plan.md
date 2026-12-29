@@ -1942,3 +1942,7 @@ Isolar o vínculo de cada botão na contribuição do cliente. Conferir a inscri
 Reutilizar a cadeia do motor e o leitor do [§25](contracts/interface-contract.md#registro-0142). Manter o ID na raiz física do projeto. Na coordenação manual, gravar os eventos por chave e vincular a pasta externa antes da passagem ao Ship. Verificar o workspace pela interface de leitura do Paseo e confirmar separadamente a projeção, sem serviço residente. Manter privados chaves, caminhos e identificadores internos.
 
 Conferir os dois READMEs, as skills e os [exemplos da CLI](docs/cli.md#registro-da-demanda) com perfil descartável. Exercitar o vínculo e a retomada na entrega. Comparar o histórico com o [Monitor](docs/monitor.md#conferir-o-registro) no computador e no Android, distinguindo provas locais de observações nos clientes.
+
+## Integração do Monitor de gestão
+
+Validar primeiro o cliente RPC distribuído. Entregar a recuperação do [Progress](docs/cli.md#sincronizar-o-acompanhamento) sem dependência do plugin. Combinar a projeção de produção com a carteira somente por contrato versionado. Manter as consultas anteriores disponíveis para investigação e compatibilidade. Exercitar o instalador em perfil dedicado e conferir a demanda nos dois clientes. Preservar o Monitor anterior até a revisão da implementação e o aceite de uso em Desktop e Android.

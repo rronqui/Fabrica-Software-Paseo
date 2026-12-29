@@ -1,0 +1,306 @@
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { beforeAll, expect, test, vi } from 'vitest';
+
+// Cliente React real. Consultas e respostas controladas, sem projeto ou serviço externo.
+const plugin = new URL('../plugins/fabrica-monitor/', import.meta.url);
+const requireReact = createRequire(new URL('../plugins/fabrica-config/package.json', import.meta.url));
+const React = requireReact('react');
+const { act, createElement: h } = React;
+const { create } = requireReact('react-test-renderer');
+let load;
+beforeAll(async () => {
+  const { build } = createRequire(new URL('package.json', plugin))('esbuild');
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL('client/Monitor.tsx', plugin))],
+    bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic',
+    external: ['react', 'react-native', '@getpaseo/plugin/client'],
+  });
+  load = new Function('module', 'exports', 'require', bundle.outputFiles[0].text);
+});
+
+const checkedAt = '2026-12-28T23:59:59.999Z';
+const opened = '2026-12-24T08:00:00.000Z';
+const at = '2026-12-28T16:00:00.000Z';
+const ref = n => String(n).padStart(43, 'A');
+const next = { verb: 'next', role: 'coordinator', slice: null, reason: null, point: null };
+const task = (id, state, dependsOn = [], extra = {}) => ({
+  id, title: 'Atividade ' + id, phase: 'Implementação', role: 'Desenvolvimento', state, dependsOn,
+  reason: null, agent: null, accepted: null, criteria: null, ...extra,
+});
+function row(n, title, tasks, { summary, ...extra } = {}) {
+  return {
+    target: { project: ref('Orla'), run: ref(n), edition: ref('E' + n) },
+    projectName: 'Orla', title, generation: 2, at, planVersion: tasks.length ? 1 : null, complete: tasks.length > 0,
+    started: true, tasks, jobs: [], capacity: 3, remaining: 5, deadline: null,
+    summary: { alias: 'D' + n, kind: 'real', opened, outcome: 'open', phase: 'implementation',
+      group: 'normal', coverage: 'full', waitingSince: null, impact: 0,
+      next, reasons: [], ...summary },
+    initialRoute: 'full', initialLimit: 3, veto: null, deliveredAt: null, ...extra,
+  };
+}
+const point = (generation, position) => ({ generation, position });
+function frame(r) {
+  return { generation: r.generation, at: r.at, summary: r.summary, route: ['implementation', 'review', 'validation'],
+    stages: ['RED', 'GREEN', 'integration', 'review-technical', 'review-requirements', 'validate', 'promote'],
+    waves: [], jobs: [], slices: [], capacity: r.capacity, occupied: 0, active: 0, remaining: r.remaining,
+    integrated: 0, total: 0, gaps: [], ...r.frame };
+}
+function FlatList({ data, renderItem, ListHeaderComponent, ListEmptyComponent, ListFooterComponent }) {
+  return h('View', null, ListHeaderComponent, data.length ? data.map((item, index) =>
+    h(React.Fragment, { key: item.id ?? index }, renderItem({ item, index }))) : ListEmptyComponent, ListFooterComponent);
+}
+async function mount(t, rows, { past, os = 'web', facts = [], legacyAbsence = false } = {}) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('IS_REACT_NATIVE_TEST_ENVIRONMENT', true);
+  const projects = [...new Map(rows.map(r => [r.target.project,
+    { project: r.target.project, projectName: r.projectName }])).values()];
+  const failures = [], calls = [];
+  function response(name, input) {
+    if (name === 'monitor.portfolio') return {
+      rows: rows.map(({ frame, evidence, ...dto }) => dto), projects, checkedAt, unavailable: 0, partial: false, cursor: null,
+    };
+    const r = rows.find(r => ['project', 'run', 'edition'].every(k => r.target[k] === input.target?.[k]));
+    if (!r) throw Error('Alvo não autorizado no ensaio');
+    const cut = past && input.generation === past.generation ? past : r;
+    const live = { target: r.target, checkedAt, frame: frame(cut), estimate: null };
+    if (name === 'monitor.read') return live;
+    if (name === 'monitor.events') {
+      const events = facts.filter(f => f.point.generation > input.after && f.point.generation <= input.through &&
+        (!f.production || input.production === true));
+      return { target: r.target, events, through: input.through, cursor: null, coverage: 'full' };
+    }
+    if (name === 'monitor.replay' && past) return { target: r.target, through: 2, first: 1, prefix: ref('P'),
+      checkedAt, frames: [frame(past), frame(r)], coverage: 'full', reused: false, cursor: null };
+    if (name === 'monitor.detail') return { live, impact: null, balance: null,
+      ...(input.production && cut.evidence ? { production: {
+        planVersion: cut.planVersion, complete: cut.complete, tasks: cut.tasks, evidence: cut.evidence,
+      } } : {}), timing: {
+      elapsedMs: null, unionMs: null, effortMs: null, longest: [], open: [], coverage: 'partial', gaps: ['gap'], spans: [],
+    } };
+    throw Error('Consulta inesperada ' + name);
+  }
+  const sdk = { useWorkspaceLayout: () => true, useSubscription: () => ({ status: 'live' }),
+    useRpc: rpc => React.useCallback(async input => {
+      try {
+        rpc.input.parse(input);
+        calls.push({ name: rpc.name, input });
+        const reply = rpc.output.parse({ version: 1, ok: true, data: response(rpc.name, input) });
+        // Só o SDK antigo entregava a marca de ausência como valor de veto.
+        if (legacyAbsence && rpc.name === 'monitor.portfolio') reply.data.rows[0].veto = 'not-invoked';
+        return reply;
+      } catch (e) { failures.push(e.message); throw e; }
+    }, [rpc]) };
+  const native = { Platform: { OS: os }, Text: 'Text', View: 'View', Pressable: 'Pressable',
+    useWindowDimensions: () => ({ width: os === 'web' ? 1440 : 412, fontScale: 1 }),
+    AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    BackHandler: { addEventListener: () => ({ remove() {} }) } };
+  const primitives = { FlatList, ScrollView: 'ScrollView', Icon: 'Icon', TextInput: 'TextInput' };
+  const mod = { exports: {} };
+  load(mod, mod.exports, name => name === 'react-native' ? native : name === '@getpaseo/plugin/client' ? sdk :
+    name === '@getpaseo/plugin/client/ui' ? primitives : requireReact(name));
+  let tree;
+  t.onTestFinished(async () => {
+    await act(async () => tree?.unmount());
+    vi.unstubAllGlobals();
+    expect(failures).toEqual([]);
+  });
+  await act(async () => {
+    tree = create(h(mod.exports.Monitor, { host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
+      theme: { colors: {} } }), { createNodeMock: () => ({
+      focus() {}, scrollToOffset() {},
+    }) });
+  });
+  function visible(n) {
+    for (let p = n; p; p = p.parent) if (p.props.style?.display === 'none' ||
+      p.props.importantForAccessibility === 'no-hide-descendants') return false;
+    return true;
+  }
+  const controls = () => tree.root.findAllByType('Pressable').filter(n => visible(n) && !n.props.disabled);
+  const names = () => controls().map(n => n.props.accessibilityLabel);
+  const content = n => typeof n === 'string' ? n : n.children.map(content).join('');
+  const text = () => tree.root.findAllByType('Text').filter(visible).map(content).join(' ').replace(/\s+/g, ' ');
+  const tap = pattern => act(async () => {
+    const hits = controls().filter(n => pattern.test(n.props.accessibilityLabel));
+    expect(hits.map(n => n.props.accessibilityLabel), 'Ação única ' + pattern + ' em ' + names().join(' | ')).toHaveLength(1);
+    hits[0].props.onPress();
+  });
+  return { tap, text, names, calls };
+}
+
+function competing(n, reverse) {
+  const fault = task('a'.repeat(64), 'blocked', [], { title: 'Reparar prova ' + n, reason: 'Prova recusada' });
+  const decision = task('b'.repeat(64), 'blocked', [], {
+    title: 'Definir tolerância ' + n, role: 'Responsável', reason: 'Decisão pendente',
+  });
+  const block = { ...next, verb: 'blocked', reason: 'proof', point: point(1, 1) };
+  const answer = { ...next, verb: 'answer', role: 'owner', reason: 'requirement', point: point(2, 1) };
+  return row(n, 'Apuração ' + n, reverse ? [decision, fault] : [fault, decision], {
+    summary: { group: 'decision', next: answer, reasons: reverse ? [answer, block] : [block, answer],
+      waitingSince: at, impact: 1 },
+  });
+}
+
+test('C04 · Decisões + Responsável preserva as duas demandas, qualquer que seja a ordem dos bloqueios', async t => {
+  const ui = await mount(t, [competing(1, false), competing(2, true)]);
+  await ui.tap(/^Demandas 2 · Orla$/);
+  await ui.tap(/^Decisões$/);
+  const labels = () => ui.names().filter(n => /^Orla · D\d+ · Apuração/.test(n)).sort();
+  const both = ['Orla · D1 · Apuração 1', 'Orla · D2 · Apuração 2'];
+  expect(labels()).toEqual(both);
+  await ui.tap(/^Filtros$/);
+  await ui.tap(/^Responsável$/);
+  expect(labels(), 'A falha de prova não troca o responsável pela decisão de D1').toEqual(both);
+  await ui.tap(/^Orla · D1 · Apuração 1$/);
+  expect(ui.text()).toContain('Reparar prova 1');
+  expect(ui.text()).toContain('Definir tolerância 1');
+  await ui.tap(/^Voltar$/);
+  expect(labels()).toEqual(both);
+});
+
+test('C04 · o cartão explica a tarefa da decisão prioritária mesmo com a prova recusada primeiro', async t => {
+  const ui = await mount(t, [competing(1, false)], { os: 'android' });
+  await ui.tap(/^Demandas 1 · Orla$/);
+  await ui.tap(/^Filtros$/);
+  await ui.tap(/^Decisões$/);
+  expect(ui.text()).toMatch(/Responsável.*Responder ao requisito/);
+  expect(ui.text()).toMatch(/1 sucessora/);
+  expect(ui.text(), 'A decisão de B precisa aparecer na fila').toContain('Definir tolerância 1');
+  expect(ui.text()).not.toMatch(/Decisão · Implementação · Tarefa bloqueada · Desenvolvimento/);
+});
+
+async function openDemand(ui) {
+  await ui.tap(/^Demandas 1 · Orla$/);
+  await ui.tap(/^Orla · D1 · /);
+}
+
+test('C18 · not-invoked legado após reserva e proposta inválida não comprova veto de política', async t => {
+  const absent = { key: 'J1', stage: 'RED', state: 'absent', slice: 'A', role: 'author', provider: null,
+    attempt: 1, wave: null, previous: null, reason: 'absence', reserved: opened,
+    started: null, ended: at, proof: 'pending', point: point(2, 0) };
+  const ui = await mount(t, [row(1, 'Importação', [task('A', 'ready')], {
+    started: false, summary: { next: { ...next, verb: 'retry', reason: 'absence' } },
+    frame: { jobs: [absent], slices: [{ key: 'A', dependsOn: [], state: 'ready', reason: null,
+      impact: 0, stages: ['RED', 'GREEN'], jobs: ['J1'], point: null }], total: 1 },
+  })], { legacyAbsence: true });
+  await openDemand(ui);
+  await ui.tap(/^Dados do ciclo$/);
+  expect(ui.text()).toMatch(/Limite inicial · 3/);
+  expect(ui.text()).not.toMatch(/veto confirmado|veto de política|limite reduzido/i);
+});
+
+test('C18 · um corte sem veto não infere restrição a partir da capacidade disponível', async t => {
+  const ui = await mount(t, [row(1, 'Retomada', [], { initialLimit: 20, capacity: 1, veto: null })]);
+  await openDemand(ui);
+  await ui.tap(/^Dados do ciclo$/);
+  expect(ui.text()).toMatch(/Limite inicial · 20/);
+  expect(ui.text()).not.toMatch(/veto confirmado|limite reduzido/i);
+});
+
+for (const [reason, cause] of [
+  ['limit', /limite/i], ['capacity', /capacidade|vaga/i], ['workspace', /workspace|espaço de trabalho|projeto/i],
+  ['targets', /alvo|destino/i], ['policy', /política/i],
+]) test('C18 · veto ' + reason + ' antes da reserva explica a causa e preserva o limite inicial', async t => {
+  const ui = await mount(t, [row(1, 'Fechamento', [], {
+    initialRoute: 'short', initialLimit: 20, started: false, veto: reason,
+  })]);
+  await openDemand(ui);
+  const message = ui.text().match(/veto.{0,110}/i)?.[0];
+  await ui.tap(/^Dados do ciclo$/);
+  expect(ui.text()).toMatch(/Rota inicial · Curta/);
+  expect(ui.text()).toMatch(/Limite inicial · 20/);
+  expect(message, 'Veto atual ausente no detalhe').toBeDefined();
+  expect(message).toMatch(cause);
+  expect(message).not.toMatch(/\b(?:limit|capacity|targets|policy)\b/);
+});
+
+// O quadro da execução contém tentativas. A carteira contém apenas agentes ativos.
+// A mesma fatia aparece integrada antes de haver pareceres e, depois, com segurança recusada.
+const opaque = n => n.toString(16).padStart(64, '0');
+const stages = ['RED', 'GREEN', 'integration', 'review-technical', 'review-requirements', 'security', 'validate', 'promote'];
+function nativeCut(generation) {
+  const integratedOnly = generation === 1;
+  const job = (n, stage, role, slice, failed = false) => ({
+    key: 'J' + n, stage, role, slice, provider: 'codex', attempt: 1, wave: null, previous: null,
+    state: failed ? 'failed' : 'completed', reason: failed ? 'proof' : null, reserved: opened, started: opened,
+    ended: slice ? opened : at, proof: failed ? 'failed' : 'passed', point: point(slice ? 1 : 2, slice ? n - 1 : n - 3),
+  });
+  const jobs = [job(1, 'RED', 'author', 'A'), job(2, 'GREEN', 'developer', 'A')];
+  if (!integratedOnly) jobs.push(job(3, 'review-technical', 'reviewer', null),
+    job(4, 'review-requirements', 'reviewer', null), job(5, 'validate', 'validator', null, true));
+  const slice = { key: 'A', dependsOn: [], state: 'integrated', reason: null, impact: 0,
+    stages: ['RED', 'GREEN', 'integration'], jobs: ['J1', 'J2'], point: point(1, 2) };
+  const trace = stages.map((stage, i) => {
+    if ((integratedOnly && i >= 3) || stage === 'promote') return {
+      stage, status: 'missing', job: null, point: null, proof: null, revision: null, changes: null,
+    };
+    const j = [1, 2, null, 3, 4, 5, 5][i];
+    return { stage, status: i >= 5 ? 'rejected' : 'accepted', job: j ? 'J' + j : null,
+      point: j ? jobs[j - 1].point : slice.point, proof: opaque(20 + i), revision: opaque(i < 2 ? 10 + i : 12),
+      changes: i < 2 ? { authorized: i + 1, outside: 0 } : null };
+  });
+  return row(1, 'Conciliação', [task('A', 'done', [], { title: 'Frente A', accepted: 2, criteria: 2 })], {
+    generation, at: integratedOnly ? opened : at, summary: { phase: integratedOnly ? 'review' : 'validation' },
+    frame: { jobs, slices: [slice], integrated: 1, total: 1 },
+    evidence: [
+      { task: 'A', criterion: opaque(2), criterionNumber: 2, proof: opaque(32) },
+      { task: 'A', criterion: opaque(1), criterionNumber: 1, proof: opaque(31) },
+      { task: 'A', criterion: null, proof: opaque(22), trace },
+    ],
+  });
+}
+
+async function quality(t, replay) {
+  const past = nativeCut(1), current = nativeCut(2);
+  const facts = current.frame.jobs.map(j => ({ point: j.point, at: j.ended, job: j.key,
+    slice: j.slice, type: j.reason ? 'failure' : 'attempt', reason: j.reason, related: null }));
+  facts.splice(2, 0, { point: point(1, 2), at: opened, type: 'integration', slice: 'A',
+    job: null, reason: null, related: null });
+  const ui = await mount(t, [current], { past, facts });
+  await openDemand(ui);
+  if (replay) {
+    await ui.tap(/^Histórico$/);
+    await ui.tap(/^Anterior$/);
+    expect(ui.text()).toContain('1 de 2');
+  }
+  await ui.tap(/^Qualidade$/);
+  expect(ui.calls).toContainEqual({ name: 'monitor.detail', input: {
+    version: 1, target: current.target, generation: replay ? 1 : 2, production: true,
+  } });
+  expect(ui.text()).toMatch(/Frente A.*2 de 2 critérios/);
+  expect(ui.text() + ui.names().join(' ')).not.toMatch(/[a-f0-9]{64}/i);
+  return ui;
+}
+
+test('C09 · Qualidade no replay liga a fatia aos testes e à implementação, sem antecipar os pareceres', async t => {
+  const ui = await quality(t, true);
+  expect(ui.text()).toMatch(/Critério 1.*Critério 2/);
+  expect(ui.text()).not.toMatch(/J[345]\b/);
+  expect.soft(ui.text()).toMatch(/RED.{0,55}aceit[ao]\b/i);
+  expect.soft(ui.text()).toMatch(/GREEN.{0,55}aceit[ao]\b/i);
+  expect.soft(ui.text()).toMatch(/integração.{0,35}aceit[ao]\b/i);
+  expect.soft(ui.text()).toMatch(/revisão técnica.{0,40}(?:ausente|sem prova|pendente)/i);
+  expect.soft(ui.text()).toMatch(/revisão de requisitos.{0,40}(?:ausente|sem prova|pendente)/i);
+  expect(ui.text()).toMatch(/segurança.{0,40}(?:ausente|sem prova|pendente)/i);
+});
+
+test('R10 · as alterações autorizadas do RED e do GREEN são distinguíveis e permitem voltar da origem', async t => {
+  const ui = await quality(t, true);
+  expect.soft(ui.text()).toMatch(/RED.{0,110}(?:1 (?:alteração |arquivo )?autorizad|autorizad[oa]s? · 1)/i);
+  expect.soft(ui.text()).toMatch(/GREEN.{0,110}(?:2 (?:alterações |arquivos )?autorizad|autorizad[oa]s? · 2)/i);
+  expect.soft(ui.text()).toMatch(/0 fora|fora (?:do escopo|da autorização) · 0/i);
+  await ui.tap(/GREEN.*1\.1$/i);
+  expect(ui.text()).toContain('Registro · 1.1');
+  await ui.tap(/^Voltar à origem$/);
+  expect(ui.text()).toMatch(/Geração 1.*Provas e controles.*Frente A/);
+});
+
+test('C09 · pareceres aceitos não transformam segurança recusada em entrega', async t => {
+  const ui = await quality(t, false);
+  expect.soft(ui.text()).toMatch(/revisão técnica.{0,40}aceit[ao]\b/i);
+  expect.soft(ui.text()).toMatch(/revisão de requisitos.{0,40}aceit[ao]\b/i);
+  expect.soft(ui.text()).toMatch(/segurança.{0,40}recusad[ao]/i);
+  expect.soft(ui.text()).toMatch(/validação.{0,40}recusad[ao]/i);
+  expect(ui.text()).toMatch(/sem recibo confirmado|recibo.{0,40}ausente/i);
+  expect(ui.text()).not.toMatch(/entrega local registrada/i);
+});

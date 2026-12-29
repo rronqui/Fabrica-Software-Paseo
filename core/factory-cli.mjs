@@ -6,6 +6,7 @@ import { compareImpact, prepareImpact, verifyImpactDecisions } from './impact-co
 import { queryMemory, rebuildMemory, removeMemory } from './memory.mjs';
 import { projectId } from './references.mjs';
 import { conduct, outcome, progressObserver } from './factory-run.mjs';
+import { publishRun } from './monitor-sync.mjs';
 import { factoryReport, exportF9 } from './factory-report.mjs';
 import { separate, verifyTree } from './factory-worktree.mjs';
 import { align } from './alignment.mjs';
@@ -188,7 +189,7 @@ async function control(args,binding) {
     const state=snapshot.value;
     if (!state.delivery && !state.pending.length && !state.jobs.some(active))
       verifyImpactDecisions(state.routing.plan,state.alignment);
-    const result=await conduct(run,snapshot,controller.signal,observer);
+    const result=await conduct(run,snapshot,controller.signal,observer,observer?.binding ?? binding);
     if (result.status==='delivered') {
       const current=run.read();
       ensure(current.version===result.generation,'ROUTING_RESERVATION_CONFLICT');
@@ -273,7 +274,11 @@ export async function factoryCommand(args,binding) {
       if (blocked) return response(blocked);
     }
     observer=progressObserver(run,binding);
+    if (before.value.routing.kind==='real' && before.value.routing.rule===2) {
+      await publishRun(run,binding);
+    }
     const decided=await exclusive(run,async ctx=>{
+      ctx.onReservation=()=>publishRun(run,binding);
       if (ctx.state.coordination || (verb === 'next' && ctx.state.routing.kind === 'real' &&
           ctx.state.integrity !== before.value?.integrity)) throw Error('ROUTING_RESERVATION_CONFLICT');
       initial=ctx.version;
@@ -423,6 +428,7 @@ export async function factoryOperation(run,command,args,snapshot=run.read(),bind
     }
     return await exclusive(run,async ctx=>{
       const {state}=ctx;
+      ctx.onReservation=()=>publishRun(run,binding);
       if (command==='answer'&&args.length===1) {
         ensure(!state.jobs.length);
         let answers;

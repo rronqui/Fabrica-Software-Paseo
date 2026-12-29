@@ -232,17 +232,23 @@ function takeLock(dir,key) {
 
 function locked(paths,run) {
   const dir=directory(true), taken=[];
+  let result, failed=false, cause;
   try {
     for(const key of [...new Set(paths)].sort()) {
       check(keyPattern.test(key));
       taken.push(takeLock(dir,key));
     }
-    return run();
-  } finally {
-    let failure;
-    for(const release of taken.reverse()) try { release(); } catch(e) { failure=e; }
-    if(failure) throw failure;
+    result=run();
+  } catch(error) {
+    failed=true;
+    cause=error;
   }
+  // Release every acquired lock. A cleanup failure takes precedence.
+  let failure;
+  for(const release of taken.reverse()) try { release(); } catch(e) { failure=e; }
+  if(failure) throw failure;
+  if(failed) throw cause;
+  return result;
 }
 export function withProjectLock(root,run) {
   const primary=projectRoot(root);

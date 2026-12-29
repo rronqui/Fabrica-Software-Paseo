@@ -34,7 +34,10 @@ function launcher(file, root) {
 }
 
 function execute(file, args, options, root) {
-  const command = launcher(file, root);
+  return executeCommand(launcher(file, root), args, options);
+}
+
+function executeCommand(command, args, options) {
   const windows = process.platform === 'win32';
   // execFile pode avisar do aborto antes de o filho terminar. Reter o nome IPC
   // até close, mesmo quando o chamador já recebeu o aviso de indisponibilidade.
@@ -228,7 +231,7 @@ export function progressDestination(input, transport = execute) {
         clearTimeout(timer);
       }
     }
-    const lock = await acquireDestination(key, controller);
+    const lock = await acquireDestination(panelKey(panelRoot), controller);
     try {
       if (stale(generation)) return;
       if (edition) confirm();
@@ -245,6 +248,7 @@ export function progressDestination(input, transport = execute) {
   }
 
   // Resolver o prazo do chamador não libera a fila do transporte em curso.
+  /** @param {{generation: number, detail: string}} view @param {{signal?: AbortSignal, timeout?: number}} [options] */
   async function upsert(view, { signal, timeout = 6000 } = {}) {
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -272,4 +276,217 @@ export function progressDestination(input, transport = execute) {
     }
   }
   return { upsert };
+}
+
+// O daemon é local. A raiz física também serializa os observadores antigos,
+// que não conhecem o identificador do host ou a edição do novo produtor.
+function panelKey(root) {
+  const path = realpathSync.native(root);
+  return JSON.stringify(['panel', process.platform === 'win32' ? path.toLowerCase() : path]);
+}
+
+export async function withProgressLock(key, controller, action) {
+  const lock = await acquireDestination(key, controller);
+  try {
+    controller.signal.throwIfAborted();
+    return await action();
+  } finally {
+    lock.close();
+  }
+}
+
+// A consulta de contexto e os transportes injetados podem não consumir o
+// sinal. O processo real continua retendo a trava até o evento close.
+export async function progressDeadline(signal, action) {
+  signal.throwIfAborted();
+  let abort;
+  const cancelled = new Promise((_, reject) => {
+    abort = () => reject(Error(unavailable));
+    signal.addEventListener('abort', abort, { once: true });
+  });
+  try { return await Promise.race([cancelled, action()]); }
+  finally { signal.removeEventListener('abort', abort); }
+}
+
+export function checkProgressBinding(binding) {
+  fields(binding, binding.version === 2 ? automatic : explicit);
+}
+
+// Não procurar o primeiro workspace pelo caminho. Em retomada, a origem
+// registrada pode ser diferente do diretório de trabalho do novo processo.
+export async function progressContext(previous, binding, signal) {
+  const { PASEO_AGENT_ID: sessionId, PASEO_AGENT_CWD, PASEO_WORKSPACE_ID } = process.env;
+  if (!id(sessionId) || process.env.FABRICA_PROGRESS !== undefined) return;
+  const cwd = realpathSync(PASEO_AGENT_CWD || process.cwd());
+  const root = previous?.panelRoot ?? binding?.panelRoot ?? binding?.root ?? cwd;
+  const { Paseo, visibleWorkspace } = await import('./paseo.mjs');
+  const client = new Paseo(root);
+  Object.assign(client, { collection: { signal, timeout: 3000 } });
+  const { authority: hostId } = await client.authority();
+  const row = !PASEO_WORKSPACE_ID && previous
+    ? await client.lookupWorkspace(root, previous.workspaceId)
+    : await visibleWorkspace(root);
+  signal.throwIfAborted();
+  if ((await client.authority()).authority !== hostId) throw Error(unavailable);
+  return { hostId, sessionId, cwd, workspaceId: PASEO_WORKSPACE_ID, workspaces: [row] };
+}
+
+export async function withProgressPanel(root, origin, controller, deadline, transport, guard, action) {
+  const { panelRoot, panelRootId } = origin;
+  const { signal } = controller;
+  let directory;
+  if (!transport && !process.env.PASEO_PROGRESS_PLUGIN_DIR) {
+    const { progressPluginDirectory } = await import('./paseo.mjs');
+    const found = await progressPluginDirectory(signal).catch(() => undefined);
+    signal.throwIfAborted();
+    if (typeof found === 'string' && isAbsolute(found)) {
+      const resolved = realpathSync(found);
+      for (const base of [root, panelRoot]) {
+        const rel = relative(base, resolved);
+        if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) throw Error(unavailable);
+      }
+      directory = resolved;
+    }
+  }
+  return withProgressLock(panelKey(panelRoot), controller, async () => {
+    // Custos deste ciclo e destino. Até observar a primeira escrita, usar
+    // o custo de show como estimativa da inicialização da mesma CLI.
+    let readMs = 1, writeMs = 0;
+    async function call(args, intent) {
+      signal.throwIfAborted();
+      const minimum = intent ? (writeMs || readMs) + readMs : 1;
+      function available() {
+        const remaining = Math.floor(deadline - performance.now());
+        if (remaining < minimum) throw Error(unavailable);
+        return remaining;
+      }
+      if (intent) {
+        available();
+        intent.prepare();
+      }
+      const start = performance.now();
+      guard();
+      confirmProgressDirectory(panelRoot, panelRootId);
+      const env = { ...process.env };
+      if (directory) env.PASEO_PROGRESS_PLUGIN_DIR = directory;
+      for (const key of Object.keys(env))
+        if (key.toUpperCase() === 'FABRICA_PROGRESS') delete env[key];
+      const command = transport ? undefined : launcher('paseo-progress', root);
+      // Reavaliar após o diário e as conferências. A reserva de show só
+      // decide a admissão. Uma escrita admitida dispõe de todo o saldo.
+      signal.throwIfAborted();
+      const timeout = available();
+      const options = { cwd: panelRoot, env, timeout, signal, shell: false, windowsHide: true, encoding: 'utf8' };
+      const timer = setTimeout(() => controller.abort(), timeout);
+      try {
+        intent?.onDispatch();
+        const response = transport
+          ? await progressDeadline(signal, () => transport('paseo-progress', args, options))
+          : await executeCommand(command, args, options);
+        signal.throwIfAborted();
+        guard();
+        confirmProgressDirectory(panelRoot, panelRootId);
+        if (typeof response?.stdout !== 'string') throw Error(unavailable);
+        const elapsed = Math.ceil(performance.now() - start);
+        if (args[0] === 'show') readMs = Math.max(readMs, elapsed);
+        else writeMs = Math.max(writeMs, elapsed);
+        return response.stdout.trimEnd();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return action(call);
+  });
+}
+
+// "show" é uma janela de itens recentes, nunca prova da ausência de um
+// efeito. Só os cabeçalhos explícitos de painel vazio autorizam o primeiro start.
+export function readProgressPanel(stdout, root) {
+  const lines = stdout.split(/\r?\n/).filter(line => line.trim());
+  if (lines.shift() !== 'Worktree: ' + root ||
+      lines.some(s => /^\s*Worktree:/.test(s) || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(s)))
+    throw Error(unavailable);
+  if (lines[0]?.startsWith('Question mode: ')) lines.shift();
+  const title = lines.shift();
+  if (!singleLine(title) || /(?:…|\.\.\.)$/u.test(title)) throw Error(unavailable);
+  const free = !lines.length && (title === 'No run yet. Start one with: paseo-progress start "<title>"' ||
+    title === 'No active run.');
+  const items = new Map();
+  // A CLI repete os títulos adicionados por outra sessão em um rodapé.
+  // Só o retire da conferência de marcadores após validar cada referência.
+  const at = lines.findIndex(line => line.startsWith('Another session added '));
+  const echoes = at < 0 ? [] : lines.splice(at);
+  let ticket, total, done, stuck, finished, waiting = 0, open = 0, inQuestions = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (raw === 'Questions waiting') inQuestions = true;
+    else if (!raw.startsWith(' ')) inQuestions = false;
+    const count = /^(\d+) of (\d+) (?:tickets?|etapas?) done(?:, ([1-9]\d*) question(s?) waiting for you)?(?:, (\d+) stuck)?$/i.exec(line);
+    if (count) {
+      if (total !== undefined || items.size) throw Error(unavailable);
+      done = Number(count[1]);
+      total = Number(count[2]);
+      waiting = Number(count[3] ?? 0);
+      if (waiting && count[4] !== (waiting === 1 ? '' : 's')) throw Error(unavailable);
+      stuck = Number(count[5] ?? 0);
+      if (![done, total, stuck].every(Number.isSafeInteger) || done + stuck > total) throw Error(unavailable);
+    } else if (/^[+-]?\d+\s+(?:of\b|\/)/.test(line)) throw Error(unavailable);
+    if (line.startsWith('Progress:')) {
+      if (!ticket || ticket.detail !== undefined || !raw.startsWith(' ')) throw Error(unavailable);
+      ticket.detail = normalize(line.slice(9)).replace(/, reported (?:just now|[^,]+ ago)$/u, '');
+      continue;
+    }
+    ticket = undefined;
+    if (line.startsWith('Finished ')) finished = line;
+    const item = /^([TDAQS]\d+)\s+(.+)$/u.exec(line);
+    if (!item) {
+      if (/^[TDAQS]\d|^(?:…|\.\.\.)/.test(line)) throw Error(unavailable);
+      continue;
+    }
+    const [, key, text] = item;
+    if (items.has(key)) throw Error(unavailable);
+    if (inQuestions && key.startsWith('Q')) open++;
+    const row = { key, text };
+    if (key[0] === 'T') {
+      const parts = /^(Working|Done|Blocked|Not started|Skipped|Waiting for T\d+)(?:, .+? stage)?  +(?:\d+(?:[smhd]\d+)*[smhd]  +)?(.+)$/.exec(text);
+      if (!parts || /(?:…|\.\.\.)$/u.test(text)) throw Error(unavailable);
+      row.status = parts[1];
+      row.title = parts[2];
+      ticket = row;
+    }
+    items.set(key, row);
+  }
+  const tickets = [...items.values()].filter(row => row.key.startsWith('T'));
+  if (waiting !== open) throw Error(unavailable);
+  if (echoes.length) {
+    const header = /^Another session added (a|[1-9]\d*) (ticket|etapa)(s?) since your last update:$/.exec(echoes.shift());
+    if (!header || total === undefined) throw Error(unavailable);
+    const [, amount, label, suffix] = header;
+    const one = amount === 'a';
+    const end = one ? 'It is part of this run: work it' : 'They are part of this run: work them';
+    if (echoes.pop() !== end + ' in order after your current ' + label + '.' ||
+        (one ? suffix || echoes.length !== 1 : !suffix || echoes.length < 2 || echoes.length !== Number(amount)))
+      throw Error(unavailable);
+    const seen = new Set();
+    for (const echo of echoes) {
+      const match = /^  (T\d+)  (.+)$/.exec(echo);
+      if (!match || seen.has(match[1]) || items.get(match[1])?.title !== match[2]) throw Error(unavailable);
+      seen.add(match[1]);
+    }
+    stdout = stdout.slice(0, stdout.lastIndexOf('\nAnother session added '));
+  }
+  // O show lista os pulados, mas os exclui do total e das conclusões.
+  if (total !== undefined) {
+    const counted = tickets.filter(t => t.status !== 'Skipped');
+    if (counted.length !== total || counted.filter(t => t.status === 'Done').length !== done)
+      throw Error(unavailable);
+  }
+  for (const row of tickets) {
+    const dependency = /^Waiting for (T\d+)$/.exec(row.status)?.[1];
+    if (dependency && (dependency === row.key || !items.has(dependency))) throw Error(unavailable);
+  }
+  const closed = lines.some(s => s.startsWith('This run is closed.'));
+  if (closed !== Boolean(finished)) throw Error(unavailable);
+  return { title, free, closed, finished, items, tickets, stdout,
+    blocked: open > 0 || lines.some(s => /^(?:Stuck\b|Open questions?\b)|[1-9]\d* stuck\b/i.test(s.trim())) };
 }

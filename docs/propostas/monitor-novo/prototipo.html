@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fábrica · Monitor de produção | Demonstração</title>
+<style>
+*{box-sizing:border-box}body{margin:0;--bg:#f2f5f9;--paper:#fff;--ink:#14253a;--dim:#53657a;--line:#dce3ec;--blue:#2455bc;--tint:#eef4ff;--red:#ae283e;--rose:#fff0f1;--gold:#8d5100;--sand:#fff5dd;--green:#006b58;--mint:#e3f7ef;background:var(--bg);color:var(--ink);font:15px/1.48 'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+body.dark{color-scheme:dark;--bg:#0d1725;--paper:#152236;--ink:#edf4ff;--dim:#afc1d6;--line:#31415b;--blue:#9ebeff;--tint:#21375a;--red:#ffacb7;--rose:#421f2d;--gold:#ffcf81;--sand:#392d1a;--green:#70e5ca;--mint:#103832}
+button,select,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--paper);min-height:48px;padding:9px 14px;max-width:100%}button,select{cursor:pointer;font-weight:600}button:hover{background:var(--tint);color:var(--blue)}button:disabled{opacity:.55;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #548bff;outline-offset:2px}button{display:inline-flex;align-items:center;justify-content:center;gap:8px}svg{width:19px;height:19px;flex:none;vertical-align:middle}.wrap,main{max-width:1440px;margin:auto;padding:0 3.2vw}.row,.wrap,.nav,.spread,.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.spread,.wrap{justify-content:space-between}
+header{background:#10223c;color:#fff}.wrap{min-height:76px}.logo{font-size:19px;font-weight:700;letter-spacing:-.6px;gap:9px}.logo svg{width:32px;height:32px;color:#6befc8}.nav button,.ghost{background:transparent;border:0}.nav button{color:#bdd0ec}.nav button:hover,.nav .sel{background:#233c5c;color:white}.demo{font-size:13px;color:#c9d8ef}.demo select,.demo button{background:#1a3251;color:white;border-color:#3b5270}.demo button{width:48px}.demo select{max-width:172px}
+main{padding-bottom:50px}.title{margin:28px 0 22px}.eyebrow{font-size:12px;font-weight:700;letter-spacing:1.15px;text-transform:uppercase;color:var(--dim)}h1,h2,h3,p{margin:0;overflow-wrap:anywhere}h1{font-size:30px;letter-spacing:-1px;line-height:1.25;margin-bottom:5px}h2{font-size:24px;letter-spacing:-.6px;line-height:1.22;margin:5px 0 10px}h3{font-size:17px;letter-spacing:-.25px}small,.sub,.muted{color:var(--dim);font-weight:400;font-size:14px}small{font-size:13px}.live{color:var(--green);font-weight:600}.group{display:flex;gap:4px;flex-wrap:wrap}.group button{border:0;color:var(--dim);background:transparent;padding:8px 13px;font-size:14px}.group button.sel,.sel{color:var(--blue);background:var(--tint)}.switch{padding:4px;border:1px solid var(--line);background:var(--paper);border-radius:13px}
+.split{display:grid;grid-template-columns:minmax(325px,35%) minmax(0,1fr);gap:22px;align-items:start}.panel{background:var(--paper);border:1px solid var(--line);box-shadow:0 3px 12px #14253a05;border-radius:17px;min-width:0}.pad{padding:24px}.filters{padding:14px 16px 10px}.filters input{width:100%;background:var(--bg);margin-bottom:7px}.filters input::placeholder{color:var(--dim)}.filters .group button{flex:auto;padding-inline:6px}.item{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);padding:16px 20px;border-radius:0;font-weight:400;overflow-wrap:anywhere}.item:last-child{border-radius:0 0 16px 16px}.item.chosen{background:var(--tint);box-shadow:inset 4px 0 var(--blue)}.item strong{display:block;font-size:17px;margin:5px 0 3px;letter-spacing:-.3px}.item .sub{display:block}.tag{display:inline-flex;align-items:center;gap:5px;font-weight:650;font-size:13px;padding:4px 9px;border-radius:7px}.bad{background:var(--rose);color:var(--red)}.warn{background:var(--sand);color:var(--gold)}.good{background:var(--mint);color:var(--green)}.info{background:var(--tint);color:var(--blue)}.tag svg{width:15px;height:15px}.note{padding:16px 18px;border-radius:12px;margin:18px 0}.note p{margin:5px 0 12px;color:var(--ink);max-width:65ch}.primary,.primary:hover{background:#2455bc;color:white;border:0}.primary:hover{background:#1645a6}
+.tabs{border-bottom:1px solid var(--line);margin:4px 0 18px;gap:0}.tabs button{border-radius:0;border-bottom:3px solid transparent}.tabs button:disabled{cursor:default;opacity:.65}.tabs button.sel{border-color:var(--blue);background:transparent}
+.flow{display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:24px;align-items:center;margin:18px 0 12px;position:relative}.flow:before{content:"";position:absolute;left:15%;right:15%;height:2px;background:var(--line)}.parallel{position:relative;display:grid;gap:12px}.parallel:before{content:"";position:absolute;inset:24% -12px;border:2px solid var(--line);border-radius:12px}
+.node{display:block;text-align:left;position:relative;overflow-wrap:anywhere;padding:12px;min-height:84px}.node span,.node small{display:block}.node.sel{box-shadow:0 0 0 2px var(--blue)}.node.bad{border:1px solid var(--red)}.bar{height:9px;border-radius:4px;background:var(--bg);margin:8px 0}.bar i{display:block;background:var(--blue);height:100%;border-radius:4px}.soft{background:var(--bg);border-radius:11px;padding:16px}.record{padding:14px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.record:last-child{border-bottom:0}.record p{margin-top:4px}.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.column{min-width:0}.column h3{margin:6px 0 14px}.column button.item{border:1px solid var(--line);border-radius:12px;margin-bottom:12px;padding:14px}.board .column h3 span{float:right;color:var(--dim)}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:18px 0}.big{font-size:26px;font-weight:650}.back{margin:14px 0}.foot{margin-top:18px}.detail{overflow-wrap:anywhere}.solo{max-width:850px;margin:auto}.quiet{padding:32px 18px;text-align:center}.notice{padding:12px 16px;margin-top:16px;border-radius:12px}.sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}summary{cursor:pointer;padding:14px 0;color:var(--blue);font-weight:600}
+@media(max-width:1120px){.board{grid-template-columns:1fr 1fr}.pad{padding:18px}.nav button{padding:8px}.wrap{padding-block:10px}.logo{font-size:17px}.demo{gap:6px}}
+@media(max-width:899px){.split,.board,.cards{display:block}.cards article,.column{margin-bottom:16px}.wrap,main{padding-inline:16px}.wrap{gap:4px}.nav{order:3;width:100%;gap:4px}.nav button{flex:auto}.demo select{max-width:150px}.title{margin:20px 0 14px;gap:14px}h1{font-size:25px}.tools{width:100%}.tools select{flex:auto}.tabs button{flex:auto;padding:8px 6px}.detail .pad{padding:16px}.node{font-size:14px}.filters{padding:12px}.item{padding:14px 16px}}
+#mode{display:none}
+.owner{display:block;font-size:13px;color:var(--dim);margin-top:3px}
+.rail{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:14px 0}.rail span{font-size:13px;font-weight:600;border-radius:6px;padding:6px 8px}.rail .muted{background:var(--bg)}.links{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 18px}.tasks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-block:16px}.tasks .item{border-radius:12px;border:1px solid var(--line)}.tasks .item:hover{border-color:var(--blue)}.tasks .sub{margin-top:6px}
+@media(max-width:899px){.tasks{grid-template-columns:1fr}.tasks .item{padding:16px}.rail{gap:3px}.rail span{font-size:12px}.links button{width:100%;justify-content:flex-start}}
+
+/* Carteira e navegação */
+button,select,input{min-height:48px}
+.wrap{display:flex;flex-wrap:nowrap;gap:10px}
+.nav{gap:4px;order:0;width:auto}
+.nav button{font-size:15px;padding:8px 16px}
+.demo{position:static;margin:0}.demo button{color:white;background:#1a3251;border-color:#536887}
+.strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 18px}
+.strip button{border-radius:14px;min-height:76px;justify-content:flex-start;gap:12px;padding:12px 16px;font-weight:500;color:var(--dim);text-align:left}
+.strip strong{font-size:26px;color:var(--ink);letter-spacing:-.6px}
+.sig{width:36px;height:36px;display:grid;place-items:center;border-radius:12px;background:var(--tint);color:var(--blue)}.strip button:first-child .sig{color:var(--red);background:var(--rose)}.strip button:last-child .sig{color:var(--green);background:var(--mint)}.chev{display:inline-block;margin-left:7px;color:var(--blue);font-size:18px;line-height:1}.strip button:hover{border-color:var(--blue)}.strip button:first-child strong{color:var(--red)}
+.topfilter{margin-top:12px}.topfilter input{flex:1 1 250px}.topfilter select{flex:1 1 140px}
+.topfilter input::placeholder{color:var(--dim)}.tiny{margin:4px 0}.tiny button{color:var(--blue)}
+.pgrid{display:grid;grid-template-columns:minmax(170px,1fr) minmax(205px,2fr) 100px 248px;align-items:center;gap:12px;padding:0 16px}
+.legend{min-height:44px;font-size:13px;font-weight:600;color:var(--dim);background:var(--bg);border-radius:16px 16px 0 0}
+.ledger article{border-top:1px solid var(--line)}.ledger article:last-child{border-radius:0 0 16px 16px}
+.summary{display:grid;grid-column:1/4;grid-template-columns:subgrid;align-items:center;justify-content:stretch;gap:12px;text-align:left;min-height:82px;padding:9px 0;border:none;font-weight:400;background:transparent}
+.projectname,.why{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.projectname strong{font-size:17px}.projectname .tag{justify-self:start}
+.why b{font-size:15px;font-weight:600}.online{color:var(--dim);font-size:14px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.smallbtn{padding:6px;font-size:14px;font-weight:500;gap:7px}.smallbtn b{color:var(--blue);font-size:15px}.pair button{background:var(--tint);border:1px solid transparent;color:var(--blue)}.pair button:hover{border-color:var(--blue)}
+.expanded{padding:16px 20px 22px;display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:24px;background:var(--bg);border-top:1px solid var(--line)}.expanded p{margin-top:6px}
+.shortcuts{display:grid;gap:6px}.shortcuts button{justify-content:space-between;padding:8px 12px}
+.shortcuts h3{margin:4px 0}.expanded .record{padding:10px 0}
+.queueNav,.filterset{display:flex;flex-wrap:wrap;gap:5px}.queueNav button,.filterset button{flex:auto}.filterset{margin:14px 0}.filterset button{border:0;background:transparent;color:var(--dim)}.filterset .sel,.queueNav .sel{background:var(--tint);color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+.explain{margin:14px 0}.item{overflow-wrap:anywhere}.demandRows .item:first-child{border-top:none;border-radius:16px 16px 0 0}
+.board{grid-template-columns:repeat(3,minmax(0,1fr))}.links button span{overflow-wrap:anywhere}.links small{display:block;margin-top:4px}
+.tabs{scroll-margin-top:10px}.tabs button{min-height:48px}.solo .links button{text-align:left}
+@media(max-width:1120px){.board{grid-template-columns:1fr 1fr}.cards{grid-template-columns:repeat(2,1fr)}.strip button{font-size:14px;padding:8px 12px}.sig{display:none}.pgrid{grid-template-columns:minmax(150px,1fr) minmax(200px,2fr) 90px 232px}}
+@media(max-width:899px){
+ .pgrid.legend{display:none}.ledger article:first-of-type{border-top:0}.pgrid{display:block;padding:8px 14px 12px}
+ .summary{grid-template-columns:1fr auto;gap:2px 8px;width:100%;padding:3px 0 8px;min-height:0}
+ .projectname{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+ .why{grid-area:2/1/3/3;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}.online{grid-area:1/2;font-size:13px}
+ .expanded{grid-template-columns:1fr;gap:14px}.board{display:block}.nav button{font-size:14px;padding-inline:8px}
+ .strip{grid-template-columns:1fr 1fr;gap:6px}.strip button{min-height:54px;gap:8px}.strip strong{font-size:22px}
+ .topfilter{gap:6px}.topfilter input{width:100%}.group button{font-size:14px}.tools select{width:auto}
+}
+@media(max-width:620px){
+ .logo{display:none}.nav{flex:1;gap:0;justify-content:space-between}.wrap{padding:6px 8px;gap:2px;min-height:60px}.nav button{padding:6px 4px;font-size:14px}
+ .demo button{padding:4px;width:48px}.title{margin:14px 0}.title h1{font-size:24px;letter-spacing:-.5px;padding-right:0}
+ .title .sub{max-width:none}.title{display:block}.strip{margin-bottom:8px}.strip button{font-size:13px;padding:6px 8px}
+ .topfilter select{font-size:14px;padding:7px}.tiny{margin:0}.tiny button{padding:6px;font-size:14px}
+ .queueNav button,.filterset button{padding:6px;font-size:14px}.filterset{display:grid;grid-template-columns:1fr 1fr}
+ .pgrid{padding:9px 12px}.projectname strong{font-size:16px}.why b{font-size:14px}.back{margin:10px 0}
+ .tabs{display:grid;grid-template-columns:1fr 1fr}.tabs button{font-size:14px}
+}
+@media(max-width:385px){.nav button{font-size:13px;padding-inline:3px}.strip button{font-size:12px}.topfilter select{font-size:13px;flex-basis:125px}.pgrid{padding:7px 9px}.online{font-size:12px}}
+@media(max-width:349px){.wrap{flex-wrap:wrap}.nav{display:grid;grid-template-columns:1fr 1fr}.pair button{font-size:13px}}
+
+</style>
+<header id="top"></header><main id="main"></main><div role="status" class="sr" id="status"></div>
+<script>
+const $=s=>document.querySelector(s)
+const paths={logo:'M3 8 12 3 21 8 12 13Z M3 12 12 17 21 12 M3 16 12 21 21 16',queue:'M4 6h16M4 12h16M4 18h16',board:'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v11h-4z',chart:'M4 20V10m7 10V4m7 16v-7',moon:'M20 15A9 9 0 0 1 9 4 9 9 0 1 0 20 15Z',back:'M20 12H4m7-7-7 7 7 7',go:'M4 12h16m-7-7 7 7-7 7',bad:'M12 3 2 21h20ZM12 9v4m0 4v.1',warn:'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',good:'M5 12l5 5L20 6',info:'M3 12h4l3-7 4 14 3-7h4'}
+const ic=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'
+const data=[
+['Orla','Conciliação de pagamentos',1,'bad','Bloqueada','Teste de estorno falhou','Coordenação','12 min','O teste da frente B detectou um estorno em dobro. A frente C continua. A integração D depende das duas.','Conferir a falha de B antes de decidir sobre a correção.','14:20','Teste de estorno · tentativa 2','Falhou na verificação de estorno único. A prova da tentativa 2 foi recusada.'],
+['Atlas','Checkout expresso',0,'warn','Decisão','Aceite do teste inicial','Responsável pelo produto','8 min','O teste reproduziu a falha. A implementação aguarda a decisão sobre o comportamento esperado.','Revisar o teste inicial na sessão de origem.','14:24','Critério 2 · frete zero','O cenário foi registrado. A decisão de aceite continua pendente.'],
+['Norte','Cálculo de frete',2,'info','Em revisão','Revisão de requisitos','Revisor de requisitos','7 min','A revisão técnica terminou. A validação aguarda o parecer de requisitos.','Conferir a cobertura do prazo de entrega.','14:25','Revisão técnica','Parecer aceito para a revisão atual.'],
+['Atlas','Importação de clientes',1,'info','Em execução','Validação dos campos','Implementador','5 min','A segunda frente implementa a validação dos campos obrigatórios.','Executar os testes da frente B.','14:27','Teste inicial · frente B','Falha esperada aceita pelo revisor.'],
+['Orla','Extrato mensal',3,'info','Em validação','Suíte de regressão','Validador','3 min','Os dois pareceres foram aceitos. A suíte completa está em execução.','Conferir o resultado da regressão.','14:29','Requisitos','Revisão independente aceita.'],
+['Norte','Busca de produtos',3,'good','Entregue','Entrega local confirmada','Coordenação','14:02','O motor confirmou a entrega local. Houve uma correção antes da validação.','Examinar a correção na retrospectiva.','14:02','Recibo de entrega','Entrega local registrada após validação. Nenhuma publicação.']]
+const phases=['Preparação','Implementação','Revisão','Validação'],tabs=['Fluxo','Agentes','Qualidade','Histórico']
+const btn=(a,t,c='',on)=>'<button data-a="'+a+'" class="'+c+(on?' sel':'')+'" '+(on==null?'':'aria-pressed="'+on+'"')+'>'+t+'</button>'
+const tag=(c,t)=>'<span class="tag '+c+'">'+ic(c)+t+'</span>',rec=(title,t)=>'<div class="record"><strong>'+title+'</strong><p class="sub">'+t+'</p></div>'
+const norm=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+const liveJobs=[['Orla',0,'Implementador','Conferir lançamento no extrato','18 min','C','Codex'],['Atlas',3,'Implementador','Validar campos obrigatórios','5 min','B','OpenCode'],['Norte',2,'Revisor de requisitos','Conferir prazo de entrega','7 min','Global','Codex'],['Orla',4,'Validador','Executar testes de regressão','3 min','Global','Codex']]
+const plan=[
+[0,0,'Definir regras de estorno',3,[],'Produto','Critérios aceitos.'],
+[0,1,'A · Preparar lançamentos',3,[0],'Implementador','Base integrada.'],
+[0,1,'B · Corrigir estorno duplicado',2,[1],'Coordenação','O teste falhou na segunda tentativa. Conferir a evidência antes de repetir.'],
+[0,1,'C · Atualizar extrato',1,[1],'Implementador','Agente ativo desde 14:14.'],
+[0,1,'D · Integrar pagamentos',0,[2,3],'Integrador','Precisa da correção de B e da conclusão de C. Nenhuma sessão reservada.'],
+[0,2,'Revisar implementação',0,[4],'Revisor técnico','Exige a revisão integrada de D.'],
+[0,2,'Verificar critérios de estorno',0,[4],'Revisor de requisitos','Pode avançar em paralelo com a revisão técnica após D.'],
+[0,3,'Validar conciliação',0,[5,6],'Validador','Aguarda os dois pareceres sobre a mesma revisão.'],
+[0,4,'Entregar conciliação localmente',0,[7],'Coordenação','Exige validação e autorização de entrega.'],
+[1,0,'Aceitar cenário de frete zero',2,[],'Produto','O responsável pelo produto precisa avaliar o teste inicial.'],
+[1,1,'Aplicar regra de frete',0,[9],'Implementador','Aguarda aceite do cenário de frete zero.'],
+[2,2,'Revisar prazo de entrega',1,[],'Revisor de requisitos','Parecer técnico aceito. Revisão de requisitos em andamento.'],
+[2,3,'Validar cálculo de frete',0,[11],'Validador','Falta o parecer de requisitos.'],
+[3,1,'Validar campos obrigatórios',1,[],'Implementador','Implementação em andamento.'],
+[3,2,'Revisar importação',0,[13,18],'Revisor técnico','Aguarda implementação e teste.'],
+[4,3,'Executar regressão do extrato',1,[],'Validador','Suíte em execução.'],
+[4,4,'Entregar extrato localmente',0,[15],'Coordenação','Exige validação e autorização de entrega.'],
+[5,4,'Confirmar entrega da busca',3,[],'Coordenação','Recibo local confirmado às 14:02.'],
+[3,1,'Preparar dados de teste',4,[],'Autor de testes','O motor confirmou os pré-requisitos. Ainda sem reserva.']]
+
+// Carteira de referência. O ID lógico de cada tarefa é estável neste recorte.
+const projects=['Todos os projetos','Orla','Atlas','Norte']
+const samples=[
+ ['Orla','Agenda de liquidações','pedido'],
+ ['Aurora','Consulta de tarifas','pronta'],
+ ['Cais','Notificação de chegada','recurso'],
+ ['Cedro','Revisão de permissões','pedido'],
+ ['Delta','Relatório de comissões','pronta'],
+ ['Estação','Emissão de bilhetes','recurso'],
+ ['Farol','Histórico de alertas','pedido'],
+ ['Horizonte','Cadastro de contratos','pronta'],
+ ['Íris','Aprovação de despesas','recurso'],
+ ['Jardim','Filtro por região','pedido'],
+ ['Lago','Importação de fornecedores','pronta'],
+ ['Matriz','Recibos individuais','recurso'],
+ ['Nuvem','Agrupamento por cliente','pedido'],
+ ['Oeste','Conferência de estoque','pronta'],
+ ['Ponte','Painel de pedidos','recurso'],
+ ['Quartzo','Reserva de horário','pedido'],
+ ['Rede','Pagamentos recorrentes','pronta'],
+ ['Serra','Relatório de expedição','recurso'],
+ ['Trilha','Roteiro de visitas','pedido'],
+ ['União','Exportação de notas','pronta'],
+ ['Vila','','vazio'],
+ ['Zênite','Prazo de cancelamento','decisão']
+]
+const unstarted=new Set()
+for(const [name,title,kind] of samples){
+ if(!projects.includes(name))projects.push(name)
+ if(kind==='vazio')continue
+ const id=data.length
+ if(kind==='decisão'){
+   data.push([name,title,0,'warn','Decisão','Confirmar prazo de 7 dias','Produto','4 min','O limite de cancelamento ainda não foi aceito.','Conferir o prazo com o responsável pelo produto.','14:28','Decisão pendente','O plano exige aceite antes de registrar a regra.'])
+   plan.push([id,0,'Confirmar prazo de 7 dias',2,[],'Produto','O prazo proposto ainda aguarda aceite.'])
+   plan.push([id,1,'Aplicar prazo de cancelamento',0,[plan.length-1],'Implementador','A decisão de produto continua aberta.'])
+   continue
+ }
+ unstarted.add(id)
+ const noPlan=kind==='pedido',ready=kind==='pronta'
+ const reason=noPlan?'Aguarda planejamento':ready?'Teste pronto para iniciar':'Aguarda recurso compartilhado'
+ const why=noPlan?'Pedido registrado, sem plano de tarefas confirmado.':ready?'O motor confirmou a prontidão do teste. Ainda não há agente reservado.':'A agenda de integração está ocupada. O teste aguarda a liberação do recurso.'
+ data.push([name,title,0,'info','Backlog',reason,'Coordenação','32 min',why,noPlan?'Definir os critérios e publicar o plano.':ready?'Conferir a próxima atribuição do motor.':'Aguardar a liberação do ambiente de teste.','14:00','Registro do pedido',why])
+ if(!noPlan){
+   plan.push([id,0,'Preparar teste de aceite',ready?4:0,[],'Autor de testes',why])
+   plan.push([id,1,'Implementar regra aprovada',0,[plan.length-1],'Implementador','Depende da confirmação do teste inicial.'])
+ }
+}
+const route=[...phases,'Entrega']
+const stateNames=['Aguarda','Em execução','Intervenção','Concluída','Pronta']
+const tones=['warn','info','bad','good','good']
+function agentName(id){return ['AG-04','—','AG-09','AG-07','AG-11'][id]||'Sem vínculo'}
+const allIds=data.map((d,i)=>i),allTasks=plan.map((t,i)=>i)
+const isAttention=i=>['warn','bad'].includes(data[i][3])
+const delivered=i=>data[i][3]==='good'
+const ofProject=(i,p)=>!p||data[i][0]===projects[p]
+const taskCounts=ids=>ids.reduce((counts,i)=>{counts[plan[i][3]]++;return counts},[0,0,0,0,0])
+const portfolio=projects.map((name,p)=>{
+ const ids=allIds.filter(i=>ofProject(i,p)),tasks=allTasks.filter(j=>ofProject(plan[j][0],p))
+ const agents=liveJobs.filter(j=>!p||j[0]===name)
+ const lead=ids.find(isAttention)??ids.find(i=>!delivered(i))??ids[0]
+ const [wait,active,blocked,done,ready]=taskCounts(tasks)
+ return {p,name,ids,tasks,agents,lead,wait,active,blocked,done,ready,
+    open:ids.filter(i=>!delivered(i)),orders:ids.filter(i=>unstarted.has(i)),
+    sent:ids.filter(delivered),attention:ids.filter(isAttention)}
+})
+let s={page:'projects',p:0,search:'',filter:'all',idx:null,tab:0,past:false,focusNode:1}
+const stack=[]
+const pageNames={projects:'Projetos',demands:'Demandas',board:'Etapas',tasks:'Tarefas',agents:'Agentes',metrics:'Indicadores',job:'Tarefa',detail:'Demanda'}
+const taskStatus={all:'Todas',live:'Em execução',stop:'Intervenção',future:'Backlog',ready:'Prontas',waiting:'Aguardando',done:'Concluídas'}
+const taskMatch=(i,k)=>({all:true,live:plan[i][3]===1,stop:plan[i][3]===2,future:[0,4].includes(plan[i][3]),ready:plan[i][3]===4,waiting:plan[i][3]===0,done:plan[i][3]===3})[k]
+const demandStatus={all:'Todas',active:'Abertas',stop:'Atenção',future:'Backlog',done:'Entregues'}
+const demandMatch=(i,k)=>({all:true,active:!delivered(i),stop:isAttention(i),future:unstarted.has(i),done:delivered(i)})[k]
+const itemName=(n,unit)=>n+' '+unit+(n===1?'':'s')
+const pluralAgent=n=>n===1?'1 agente ativo':n+' agentes ativos'
+const qField=(text)=>'<input id="search" type="search" autocomplete="off" aria-label="'+text+'" placeholder="'+text+'">'
+const empty=txt=>'<div class="quiet panel"><p>'+txt+'</p>'+btn('clear','Limpar filtros','foot')+'</div>'
+const title=(t,info='')=>'<div class="spread title"><div><h1 tabindex="-1">'+t+'</h1><span class="sub">'+info+'</span></div></div>'
+const countBtn=(key,label,n)=>btn(key,label+' <b>'+n+'</b>','smallbtn')
+ .replace('<button ','<button aria-label="'+label+' '+n+' · '+projects[Number(key.split(':')[1])]+'" ')
+const assigned=(i,id)=>plan[i][3]===1?agentName(id)+' · ':''
+const heading=(label,text)=>'<div class="eyebrow">'+label+'</div><h3>'+text+'</h3>'
+let announcement=''
+function projectRows(){
+ const groups={all:'Todos os projetos',stop:'Atenção',ready:'Tarefas prontas',orders:'Pedidos na fila'}
+ const match=p=>(s.filter==='all'||(s.filter==='stop'?p.attention.length:s.filter==='ready'?p.ready>0:p.orders.length>0))&&norm(p.name).includes(norm(s.search.trim()))
+ const rank=p=>!p.ids.length?5:p.attention.length?data[p.lead][3]==='bad'?0:1:p.active?2:p.ready?3:4
+ const rows=portfolio.slice(1).filter(match)
+ rows.sort((a,b)=>s.sort==='az'?a.name.localeCompare(b.name,'pt-BR'):s.sort==='load'?b.tasks.length-a.tasks.length:rank(a)-rank(b)||a.p-b.p)
+ announcement=itemName(rows.length,'projeto')
+ const all=portfolio[0]
+ const stats=[['stop','Pendências',all.attention.length],['open','Demandas abertas',all.open.length],['agents','Agentes ativos',all.agents.length],['ready','Tarefas prontas',all.ready]]
+ return title('Projetos','Carteira de '+(portfolio.length-1)+' projetos · recorte ilustrativo das 14:32')+
+ '<div class="strip">'+stats.map(([key,name,count])=>btn('stat:'+key,'<span class="sig">'+ic(({stop:'bad',open:'queue',agents:'info',ready:'good'})[key])+'</span><strong>'+count+'</strong>'+name)).join('')+'</div>'+
+ '<div class="tools topfilter">'+qField('Buscar projeto')+options('scope',groups,s.filter,'Filtrar projetos')+
+ options('order',{priority:'Prioridade',az:'Nome A–Z',load:'Mais tarefas'},s.sort||'priority','Ordenar projetos')+'</div>'+
+ '<div class="spread tiny"><small>'+announcement+' no filtro</small>'+btn('changes',s.changes?'Ocultar mudanças':'O que mudou '+ic('go'),'ghost',!!s.changes)+'</div>'+
+ (s.changes?'<section class="panel pad">'+heading('Desde 14:14','Mudanças em destaque')+rec('14:20 · Orla','O teste de estorno falhou.')+rec('14:24 · Atlas','A primeira decisão está pronta para revisão.')+rec('14:25 · Norte','Começou a revisão de requisitos.')+rec('14:28 · Zênite','O produto precisa confirmar o prazo.')+'</section>':'')+
+ (rows.length?'<section class="panel ledger"><div class="pgrid legend"><span>Projeto</span><span>Situação e próxima ação</span><span>Agentes</span><span>Atalhos do projeto</span></div>'+rows.map(projectRow).join('')+'</section>':empty('Nenhum projeto corresponde à busca.'))
+}
+function options(id,map,value,label){
+ return '<select id="'+id+'" aria-label="'+label+'">'+Object.entries(map).map(([v,t])=>'<option value="'+v+'" '+(String(value)===String(v)?'selected':'')+'>'+t+'</option>').join('')+'</select>'
+}
+function projectRow(row){
+ const {p,name,agents,ids,lead,open,orders,wait,ready,done,sent,tasks}=row
+ const d=data[lead],expanded=s.expanded===p
+ const line=d?d[5]:'Sem demandas registradas'
+ const status=d?tag(d[3],d[4]):'<small>Vazio</small>'
+ const action=d&&!unstarted.has(lead)?d[6]+' · '+d[7]:orders.length?itemName(orders.length,'pedido')+' no backlog':'Sem atividade'
+ const summary=btn('expand:'+p,'<span class="projectname"><strong>'+name+'</strong>'+status+'</span><span class="why"><b>'+line+'</b><small>'+action+'</small></span><span class="online">'+(agents.length?agents.length+(agents.length===1?' ativo':' ativos'):'Sem agente')+'<span class="chev" aria-hidden="true">'+(expanded?'⌃':'⌄')+'</span>'+'</span>','summary').replace('<button ','<button aria-expanded="'+expanded+'" ')
+ const meta='<div class="pgrid">'+summary+'<div class="pair">'+countBtn('project:'+p,'Demandas',ids.length)+countBtn('tasks:'+p,'Tarefas',tasks.length)+'</div></div>'
+ let more=''
+ if(expanded){
+  more='<div class="expanded">'+(d?'<div>'+heading('Demanda em destaque',d[1])+'<p>'+d[8]+'</p>'+rec('Próxima ação · '+d[6],d[9])+progress(lead,true)+
+   btn('lead:'+p,isAttention(lead)?'Examinar pendência':'Abrir demanda','primary foot')+'</div>':'<p>O projeto ainda não tem pedidos registrados.</p>')+
+  '<div>'+heading('Execução',pluralAgent(agents.length))+agents.map(a=>rec(agentName(a[1])+' · '+a[2],a[3]+' · '+a[4])).join('')+
+  (p===1?rec('Próximo marco · integração D','B e C precisam terminar. Prazo não definido.'):p===2?rec('Marco · aceite do frete','Prazo acordado para 15:00 · sem previsão calculada.'):p===3?rec('Próximo marco · validação','Sem previsão confiável.'):d?rec('Marco',unstarted.has(lead)?'Início da produção · sem prazo acordado':'Decisão de produto · sem prazo acordado'):'')+'</div>'+
+  '<div class="shortcuts"><h3>Demandas · '+open.length+' abertas</h3>'+countBtn('orders:'+p,'Backlog de demandas',orders.length)+countBtn('ship:'+p,'Entregues',sent.length)+
+  '<h3>Tarefas · '+(wait+ready)+' no backlog</h3>'+countBtn('plan:'+p,'Todo o backlog',wait+ready)+countBtn('ready:'+p,'Prontas',ready)+countBtn('waiting:'+p,'Aguardando',wait)+countBtn('done:'+p,'Concluídas',done)+'</div></div>'
+ }
+ return '<article aria-label="'+name+'">'+meta+more+'</article>'
+}
+function rail(n){return '<div class="rail" aria-label="Fases da demanda">'+route.map((x,i)=>'<span class="'+(i<n?'good':i===n?'info':'muted')+'">'+(i<n?'✓ ':i===n?'Agora · ':'')+x+'</span>').join('')+'</div>'}
+function flow(focusNode){
+let nodes=[['A · Base','Integrada','A base foi integrada. B falhou depois e C continua.'],['B · Estorno','Teste falhou','O teste identificou dois estornos para a mesma transação. D ainda depende da correção e da integração de B.'],['C · Extrato','Em execução','O implementador está conferindo o lançamento no extrato. Pode continuar enquanto B está bloqueada.'],['D · Integração','Aguarda B e C','B precisa de correção e C está em execução. As duas integrações são necessárias para liberar D.']]
+let node=i=>btn('n'+i,'<span>'+nodes[i][0]+'</span><small>'+nodes[i][1]+'</small>','node '+(i===1?'bad':''),focusNode===i)
+return '<div class="spread"><h3>Onda 2</h3><small>1 de 4 frentes integradas</small></div><div class="flow">'+node(0)+'<div class="parallel">'+node(1)+node(2)+'</div>'+node(3)+'</div><div class="soft"><b>'+nodes[focusNode][0]+'</b><p>'+nodes[focusNode][2]+'</p></div>'}
+function progress(id,short=false){
+const total=plan.filter(j=>j[0]===id),n=total.filter(j=>j[3]===3).length
+if(!total.length)return short?'':'<p class="sub foot">O plano de tarefas ainda não foi publicado.</p>'
+if(id!==0)return short?'':'<p class="sub foot">'+n+' de '+total.length+' tarefas visíveis concluídas · plano parcial</p>'
+const pct=Math.floor(100*n/total.length)
+const line='<span class="spread"><b>'+pct+'% do plano aceito</b><span>'+n+' de '+total.length+' tarefas</span></span><div class="bar"><i style="width:'+pct+'%"></i></div>'
+return short?'<div class="foot">'+line+'</div>':'<details><summary>'+line+'Como calculamos</summary><p>Plano 1 · cada tarefa tem o mesmo peso. '+n+' aceitas ÷ '+total.length+' previstas. O valor inteiro é arredondado para baixo. Uma prova invalidada retira o crédito até novo aceite. Mudanças de escopo iniciam outra versão do plano.</p>'+rec('Aceitas',total.filter(j=>j[3]===3).map(j=>j[2]).join(' e '))+'<p class="sub">Não estima prazo ou esforço. A entrega exige recibo.</p></details>'
+}
+function detail(){
+const {idx,tab,past,focusNode}=s
+const d=data[idx],fault=idx===0
+let body=''
+if(tab===0)body=fault?rail(1)+flow(focusNode):rec('Etapa atual',unstarted.has(idx)?'Backlog de demandas':idx===5?'Entrega local':phases[d[2]])+rec('Última evidência',d[11]+' · '+d[12])
+if(tab===1)body=fault?'<div class="soft">1 agente ativo · 1 de 3 vagas da demanda ocupadas · 2 tentativas disponíveis</div>'+rec('B · Implementador · encerrado','Tentativa 2 · prova recusada às 14:20. A coordenação deve examinar o resultado.')+rec('C · AG-04 · Implementador · ativo','Tentativa 1 · iniciado às 14:14 · Codex · modelo não confirmado.'):liveJobs.some(j=>j[1]===idx)?rec('Sessão ativa · '+agentName(idx)+' · '+d[6],liveJobs.find(j=>j[1]===idx)[6]+' · '+d[7]+' · modelo não confirmado')+rec('Atividade',liveJobs.find(j=>j[1]===idx)[3]):rec('Papel responsável · '+d[6],'Identidade da sessão não confirmada. Não é possível abrir o agente.')
+if(tab===2)body='<div class="soft"><div class="eyebrow">Evidência · '+d[10]+'</div><h3>'+d[11]+'</h3><p>'+d[12]+'</p></div>'+(fault?rec('Critério 3 · um estorno por pagamento','Frente B → teste inicial aceito → implementação reprovada → correção pendente.')+rec('Entrega impedida','Faltam as integrações de B, C e D, as revisões e a validação.'):rec('Situação da entrega',idx===5?'Recibo confirmado':'Sem recibo de entrega.'))
+if(tab===3)body=(fault?'<div class="soft">'+(past?'<b>Histórico · 14:14</b><p>B e C em execução. A falha ainda não havia ocorrido. Volte ao agora para consultar as outras abas.</p>'+btn('now','Voltar ao agora'):'<b>Última confirmação · 14:32</b><p>Uma falha desde 14:14.</p>'+btn('past','Ver situação às 14:14'))+'</div>'+(past?'':rec('14:20 · Falha em B',d[12]))+rec('14:14 · Início de C','B e C em paralelo.')+rec('14:09 · Início de B','Segunda tentativa de implementação.'):rec(d[10]+' · '+d[11],d[12]))
+return '<article class="panel detail"><div class="pad"><div class="spread"><span class="eyebrow">'+d[0]+' / D'+(idx+1)+' · '+(unstarted.has(idx)?'Backlog':idx===5?'Entrega':phases[d[2]])+'</span>'+(!past?tag(d[3],d[4]):tag('warn','Histórico · 14:14'))+'</div><h2 tabindex="-1" id="demand">'+d[1]+'</h2>'+
+(!past?'<p class="sub">'+(idx===5?'Entregue às ':'Nesta situação desde ')+d[10]+' · '+d[6]+'</p><div class="note '+d[3]+'"><h3>'+d[5]+'</h3><p>'+d[8]+'</p><p><strong>'+d[6]+'</strong> · '+d[9]+'</p>'+(tab!==2?btn('evidence','Ver evidência '+ic('go'),'primary'):'')+'</div>':'')+
+(!past?progress(idx)+btn('children','Tarefas da demanda · '+plan.filter(t=>t[0]===idx).length,'foot'):'')+'<div class="group tabs" aria-label="Detalhes da demanda">'+tabs.map((t,i)=>{const item=btn('t'+i,t,'',i===tab);return past&&i!==tab?item.replace('<button ','<button disabled '):item}).join('')+'</div>'+body+
+(!past?'<details class="foot"><summary>Contexto da execução</summary><div class="soft">Projeto local · parâmetros da abertura preservados. '+(fault?'O limite de três vagas foi confirmado pelo motor. ':'')+'Para revisar os padrões, abra Configurar projeto no workspace de '+d[0]+'.</div></details>':'')+'</div></article>'}
+function compare(){ const view=[['Orla','3 de 4','2 de 3','1 de 3','20 min','Teste de estorno falhou','bad','1 bloqueada'],['Atlas','4 de 4','3 de 3','0 de 3','10 min','Aceite do teste inicial','warn','1 decisão'],['Norte','3 de 4','1 de 2','1 de 2','22 min','Revisão de requisitos','info','Em revisão']]; return '<div class="spread"><h2>Comparar projetos</h2><small>Últimos 30 dias e situação atual</small></div><div class="cards">'+view.map(([name,ship,pass,redo,wait,motive,tone,label],i)=>'<article class="panel pad"><div class="spread"><h3>'+name+'</h3>'+tag(tone,label)+'</div>'+rec(motive,portfolio[i+1].open.length+(portfolio[i+1].open.length===1?' aberta agora':' abertas agora'))+rec(ship+' entregues','Demandas encerradas')+rec(pass+' na primeira revisão','Com nova rodada · '+redo)+rec(wait+' de espera','Mediana na revisão · '+(i===2?'2':'3')+' observações')+btn('project:'+(i+1),'Ver fila de '+name+' '+ic('go'),'foot')+'</article>').join('')+'</div>' } function metrics(){return '<p class="sub">Últimos 30 dias · 12 demandas encerradas · 3 projetos com série histórica · dados fictícios</p><div class="cards">'+[['10 de 12','Entregas confirmadas','2 encerradas sem entrega'],['46 min','Tempo de ciclo mediano','9 entregas com horários completos'],['6 de 8','Aceitas na primeira revisão','2 entregas sem histórico suficiente']].map(x=>'<article class="panel pad"><div class="big">'+x[0]+'</div><h3>'+x[1]+'</h3><p class="sub">'+x[2]+'</p></article>').join('')+'</div>'+compare()+'<section class="panel pad"><h2>Onde se esperou mais?</h2><p class="sub">Mediana por demanda · 8 entregas com registro completo de espera</p>'+[['Revisão',18],['Decisão humana',9],['Capacidade',4]].map(([t,v])=>'<div class="record"><div class="spread"><b>'+t+'</b>'+v+' min</div><div class="bar"><i style="display:block;width:'+v*5+'%"></i></div></div>').join('')+'<details><summary>Conferir a amostra de revisão</summary>Minutos de espera observados nas oito entregas em ordem crescente<br>6 · 8 · 10 · 16 · 20 · 21 · 28 · 35<br>Orla 8, 20 e 21 · Atlas 6, 10 e 35 · Norte 16 e 28<br>A mediana é a média de 16 e 20.</details>'+'</section>'+economy()}
+function economy(){return '<section class="panel pad foot"><h2>Autonomia e custo das entregas</h2><p class="sub">Últimos 30 dias · 10 entregas · valores ilustrativos em USD</p>'+rec('5 de 8 sem intervenção','Duas entregas sem histórico completo. Aprovações obrigatórias contam como intervenção.')+rec('US$ 4,00 por entrega com cobertura completa','US$ 24,00 confirmados em 6 de 10 entregas. Faltam registros financeiros nas demais.')+'<details><summary>Ver por projeto</summary>'+rec('Orla · US$ 12,00 em 2 de 3','1 de 3 entregas sem intervenção')+rec('Atlas · US$ 8,00 em 3 de 4','3 de 3 entregas observadas sem intervenção')+rec('Norte · US$ 4,00 em 1 de 3','1 de 2 entregas observadas sem intervenção')+'</details></section>'}
+
+function queueNav(tasks=false){
+ const at=s.page
+ return '<div class="queueNav">'+['demands','tasks','board'].map(k=>btn('view:'+k,pageNames[k],'',k===at)).join('')+'</div>'+
+  '<div class="tools topfilter">'+options('project',projects,s.p,'Projeto')+qField(tasks?'Tarefa, demanda, agente ou papel':'Demanda, projeto ou responsável')+'</div>'
+}
+function demandList(){
+ const board=s.page==='board'
+ const ids=portfolio[s.p].ids.filter(i=>norm(data[i].slice(0,7).join(' ')).includes(norm(s.search.trim())))
+ const filtered=k=>ids.filter(i=>demandMatch(i,k))
+ const visible=filtered(s.filter)
+ const list=visible.map(i=>demandItem(i)).join('')
+ announcement=itemName(visible.length,'demanda')
+ let body='<div class="panel demandRows">'+list+'</div>'
+ if(board){
+  const lanes=s.filter==='done'?['Entregues']:['Backlog',...phases,...(s.filter==='all'?['Entregues']:[])]
+  body='<div class="board">'+lanes.map((name,k)=>{
+    const values=visible.filter(i=>s.filter==='done'||(delivered(i)?name==='Entregues':unstarted.has(i)?k===0:k===data[i][2]+1))
+    return '<section class="column"><h3>'+name+' <span>'+values.length+'</span></h3>'+
+    (values.map(i=>demandItem(i)).join('')||'<small>Nenhuma demanda</small>')+'</section>'
+  }).join('')+'</div>'
+ }
+ return title(pageNames[s.page],projects[s.p])+
+ queueNav()+'<div class="filterset">'+Object.entries(demandStatus).map(([k,label])=>btn('f:'+k,label+' '+filtered(k).length,'',k===s.filter)).join('')+'</div>'+
+ '<p class="sub explain">'+(s.filter==='future'?'Pedidos registrados sem início da produção.':board?'Uma demanda por etapa. Abra o cartão para ver as frentes paralelas.':'Abertas incluem pedidos no backlog. Entregues exigem recibo.')+'</p>'+
+ (visible.length?body:empty(portfolio[s.p].ids.length?'Nenhuma demanda neste filtro.':'Sem demandas registradas neste projeto.'))
+}
+function demandItem(i){
+ const d=data[i]
+ return '<button class="item" data-a="open:'+i+'"><span class="spread"><span class="eyebrow">'+d[0]+' / D'+(i+1)+'</span>'+tag(d[3],d[4])+'</span><strong>'+d[1]+'</strong><span class="sub">'+d[5]+' · '+d[7]+'</span><span class="owner">'+d[6]+'</span></button>'
+}
+function taskList(){
+ const id=s.parent
+ const byDemand=id!=null
+ const base=portfolio[s.p].tasks.filter(i=>!byDemand||plan[i][0]===id)
+ const scope=base.filter(i=>{
+  const [d,f,name,st,deps,role]=plan[i]
+  return (s.phase==null||s.phase==='all'||String(f)===s.phase)&&norm([data[d][0],data[d][1],name,role,assigned(i,d)].join(' ')).includes(norm(s.search.trim()))
+ })
+ const count=k=>scope.filter(i=>taskMatch(i,k)).length
+ const list=scope.filter(i=>taskMatch(i,s.filter))
+ const priority=[4,1,0,5,2]
+ list.sort((a,b)=>priority[plan[a][3]]-priority[plan[b][3]])
+ announcement=itemName(list.length,'tarefa')
+ let head=title('Tarefas',byDemand?data[id][0]+' / '+data[id][1]:projects[s.p])
+ const demandOptions={all:'Filtrar por demanda'}
+ for(const d of portfolio[s.p].ids)demandOptions['d'+d]=data[d][0]+' · '+data[d][1]+' · D'+(d+1)
+ return head+(byDemand?'<div class="topfilter">'+qField('Tarefa, agente ou papel')+'</div>':queueNav(true))+
+ '<div class="tools topfilter">'+(!byDemand?options('demandScope',demandOptions,'all','Filtrar por demanda'):'')+
+ options('phase',Object.fromEntries([['all','Todas as fases'],...route.map((n,i)=>['p'+i,n])]),s.phase==null||s.phase==='all'?'all':'p'+s.phase,'Fase da tarefa')+
+ options('taskState',Object.fromEntries(Object.entries(taskStatus).map(([k,t])=>[k,t+' · '+count(k)])),s.filter,'Estado da tarefa')+'</div>'+
+ '<div class="spread explain"><strong>'+announcement+'</strong><small>'+count('future')+' no backlog · '+count('ready')+' prontas · '+count('waiting')+' aguardando</small></div>'+
+ (list.length?'<div class="tasks">'+list.map(taskRow).join('')+'</div>':empty(base.length?'Nenhuma tarefa neste filtro.':'Ainda não há tarefas publicadas para este recorte.'))
+}
+function taskRow(i){
+ const [id,f,name,st,deps,owner,note]=plan[i]
+ const remaining=deps.filter(j=>plan[j][3]!==3)
+ let info=remaining.length?'Aguarda '+remaining.map(j=>plan[j][2]).join(' e '):note
+ return '<button class="item" data-a="job:'+i+'"><span class="spread"><span class="eyebrow">'+data[id][0]+' / '+route[f]+'</span>'+tag(tones[st],stateNames[st])+'</span><strong>'+name+'</strong><span class="sub">'+data[id][1]+' · '+assigned(i,id)+owner+'</span><span class="sub">'+info+'</span></button>'
+}
+function taskDetail(){
+ const n=s.job,[id,f,name,st,deps,owner,note]=plan[n],after=allTasks.filter(i=>plan[i][4].includes(n))
+ function links(items,down){
+  return '<div class="links">'+(items.map(i=>{
+   const other=plan[i][4].filter(k=>k!==n&&plan[k][3]!==3)
+   let pending=!down?'':plan[i][3]===3?'Já concluída.':plan[i][3]===1?'Já está em execução.':plan[i][3]===2?'Aguardando intervenção.':other.length?'Ainda depende de '+other.map(k=>plan[k][2]).join(' e '):'A prontidão exige confirmação do motor.'
+   return btn('job:'+i,'<span>'+plan[i][2]+' · '+stateNames[plan[i][3]]+(pending?'<small>'+pending+'</small>':'')+'</span>'+ic('go'))
+  }).join('')||'<span class="sub">Nenhuma no recorte do plano.</span>')+'</div>'
+ }
+ return '<article class="panel pad solo"><div class="eyebrow">'+data[id][0]+' / '+data[id][1]+'</div><h2 tabindex="-1">'+name+'</h2>'+
+ tag(tones[st],stateNames[st])+' · '+assigned(n,id)+owner+
+ '<p class="foot">Fase da tarefa · <b>'+route[f]+'</b></p>'+
+ (unstarted.has(id)?'<p class="sub foot">Demanda no backlog · produção ainda não iniciada</p>':rail(delivered(id)?5:data[id][2]))+
+ '<p class="soft">'+note+'</p>'+
+ (n===3?'<div class="foot"><b>1 de 2 critérios aceitos · 50%</b><div class="bar"><i style="width:50%"></i></div><p class="sub">Lançamento conferido. Saldo final pendente. A tarefa só conta para a demanda quando for aceita.</p></div>':rec('Aceite da tarefa',st===3?'Confirmado':'Pendente · sem divisão em critérios mensuráveis'))+
+ '<h3 class="foot">Depende de</h3>'+links(deps,false)+'<h3>Tarefas sucessoras</h3>'+links(after,true)+btn('open:'+id,'Abrir demanda '+ic('go'),'primary')+'</article>'
+}
+function agents(){
+ const row=portfolio[s.p]
+ const jobs=row.agents
+ announcement=pluralAgent(jobs.length)
+ return title('Agentes',announcement+' · posição às 14:32')+options('project',projects,s.p,'Projeto')+
+ '<div class="cards">'+(jobs.map(([name,i,role,task,time,slice,provider])=>'<article class="panel pad"><div class="spread"><b>'+name+'</b>'+tag('info',time)+'</div><h3 class="foot">'+data[i][1]+'</h3>'+rec(agentName(i)+' · '+role,task)+rec(provider,slice==='Global'?slice:'Frente '+slice)+btn('agent:'+i,'Ver execução '+ic('go'),'foot')+'</article>').join('')||'<p>Não há agentes ativos neste projeto.</p>')+'</div>'+
+ (row.ids.includes(0)?'<div class="panel pad"><h3>Tentativa com falha · Orla</h3><p>O teste de estorno foi recusado na tentativa 2. A frente C segue ativa.</p>'+btn('attempts:0','Examinar tentativas','foot')+'</div>':'')
+}
+
+
+function draw(key='',top=false){
+ const active=({board:'demands',detail:'demands',job:'tasks'})[s.page]||s.page
+ const nav=[['projects','Projetos'],['demands','Operação'],['agents','Agentes'],['metrics','Indicadores']]
+ $('#top').innerHTML='<div class="wrap"><div class="row logo">'+ic('logo')+'Fábrica</div><nav class="nav">'+nav.map(([id,t])=>btn('nav:'+id,t,'',active===id||(active==='tasks'&&id==='demands'))).join('')+'</nav><div class="row demo"><button data-a="theme" aria-label="Alternar tema">'+ic('moon')+'</button></div></div>'
+ const prev=stack.at(-1)
+ const back=prev?btn('back',ic('back')+'Voltar · '+pageNames[prev.state.page],'back'):''
+ announcement=pageNames[s.page]
+ const render={projects:projectRows,tasks:taskList,job:taskDetail,demands:demandList,board:demandList,detail:()=>'<div class="solo">'+detail()+'</div>',agents,metrics:()=>title('Indicadores','Histórico disponível para Orla, Atlas e Norte')+metrics()}
+ const body=render[s.page]()
+ $('#main').innerHTML=back+body+'<p class="sub foot">Protótipo · dados fictícios · posição fixa às 14:32</p>'
+ if($('#search'))$('#search').value=s.search
+ $('#status').textContent=announcement
+ if(top)window.scrollTo(0,0)
+ const control=key?document.querySelector('[data-a="'+key+'"]')||document.getElementById(key):null
+ if(control)control.focus({preventScroll:true})
+ else if(top){
+  const head=$('main h1,main h2')
+  if(head){head.tabIndex=-1;head.focus({preventScroll:true})}
+ }
+}
+function visit(key,page,extra={}){
+ stack.push({state:{...s},key,y:scrollY,details:[...document.querySelectorAll('main details')].map(x=>x.open)})
+ s={page,p:s.p,filter:'all',search:'',idx:null,tab:0,past:false,focusNode:1,...extra}
+ draw('',true)
+}
+function back(){
+ const prev=stack.pop()
+ if(!prev)return
+ s=prev.state
+ draw(prev.key)
+ document.querySelectorAll('main details').forEach((e,i)=>e.open=!!prev.details[i])
+ window.scrollTo(0,prev.y)
+ const anchor=document.activeElement
+ if(anchor&&anchor!==document.body){
+  const rect=anchor.getBoundingClientRect()
+  if(rect.top<0||rect.bottom>innerHeight)anchor.scrollIntoView({block:'center',inline:'nearest'})
+ }
+}
+document.addEventListener('click',e=>{
+ const key=e.target.closest('button')?.dataset.a
+ if(!key)return
+ const [type,value]=key.split(':'),i=Number(value)
+ if(type==='theme'){document.body.classList.toggle('dark');return}
+ if(type==='back')return back()
+ if(type==='nav'){
+  stack.length=0
+  s={page:value,p:0,filter:'all',search:'',idx:null,tab:0,past:false,focusNode:1}
+  draw('',true);return
+ }
+ if(type==='stat'){
+  if(value==='agents')return visit(key,'agents')
+  if(value==='ready')return visit(key,'tasks',{filter:'ready'})
+  return visit(key,'demands',{filter:value==='stop'?'stop':'active'})
+ }
+ if(type==='view'){
+  if(s.page!==value){
+   const carry=value!=='tasks'&&s.page!=='tasks'?{search:s.search,filter:s.filter}:{}
+   return visit(key,value,carry)
+  }
+  return
+ }
+ if(type==='lead')return visit(key,'detail',{idx:portfolio[i].lead,p:i})
+ if(['open','agent','attempts'].includes(type))return visit(key,'detail',{idx:i,p:projects.indexOf(data[i][0]),tab:type==='open'?0:1})
+ if(type==='job')return visit(key,'job',{job:i,p:projects.indexOf(data[plan[i][0]][0])})
+ if(type==='children')return visit(key,'tasks',{parent:s.idx})
+ const demands={project:'all',orders:'future',ship:'done'}
+ const tasks={tasks:'all',plan:'future',done:'done',ready:'ready',waiting:'waiting'}
+ if(demands[type])return visit(key,'demands',{p:i,filter:demands[type]})
+ if(tasks[type])return visit(key,'tasks',{p:i,filter:tasks[type]})
+ let focus=key
+ if(type==='clear'){s.search='';s.filter='all';s.phase=null;focus='search'}
+ if(type==='f')s.filter=value
+ if(type==='expand')s.expanded=s.expanded===i?null:i
+ if(type==='changes')s.changes=!s.changes
+ if(type==='evidence'){s.tab=2;focus='t2'}
+ if(/^t\d$/.test(type)&&s.past)return
+ if(/^t\d$/.test(type))s.tab=+type[1]
+ if(/^n\d$/.test(type))s.focusNode=+type[1]
+ if(type==='past'||type==='now'){s.past=type==='past';focus=s.past?'now':'past'}
+ draw(focus)
+ if(type==='evidence'||/^t\d$/.test(type))$('.tabs').scrollIntoView({block:'start'})
+ else if(type==='past'||type==='now'||/^n\d$/.test(type))document.activeElement.scrollIntoView({block:'center'})
+})
+document.addEventListener('input',e=>{
+ if(e.target.id!=='search')return
+ const field=e.target
+ s.search=field.value
+ const parent=field.parentElement
+ // Preservar o campo ativo e o teclado virtual durante a busca.
+ const render={projects:projectRows,tasks:taskList,demands:demandList,board:demandList}
+ const fragment=document.createElement('div')
+ fragment.innerHTML=render[s.page]()
+ const tmp=fragment.querySelector('#search').parentElement
+ while(parent.nextElementSibling)parent.nextElementSibling.remove()
+ while(tmp.nextElementSibling)parent.parentNode.appendChild(tmp.nextElementSibling)
+ const foot=document.createElement('p');foot.className='sub foot';foot.textContent='Protótipo · dados fictícios · posição fixa às 14:32';parent.parentNode.appendChild(foot)
+ $('#status').textContent=announcement
+})
+document.addEventListener('change',e=>{
+ const {id,value}=e.target
+ if(id==='project'){s.p=+value;s.search='';s.filter='all';s.phase=null}
+ else if(id==='scope'){s.filter=value;s.expanded=null}
+ else if(id==='order')s.sort=value
+ else if(id==='taskState')s.filter=value
+ else if(id==='phase')s.phase=value==='all'?'all':value.slice(1)
+ else if(id==='demandScope'&&value!=='all'){
+  e.target.value='all'
+  return visit('demandScope','tasks',{parent:+value.slice(1),p:projects.indexOf(data[+value.slice(1)][0]),phase:s.phase,filter:s.filter,search:s.search})
+ }else return
+ draw(id)
+})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&stack.length&&!e.target.closest?.('input,select,textarea')){e.preventDefault();back()}})
+draw()
+</script></html>

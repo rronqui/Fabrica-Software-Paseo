@@ -6,7 +6,7 @@ import * as reader from './server/reader.js'
 import { createMonitorService } from './server/service'
 import {
   CatalogReplySchema, monitorCatalog, monitorRead, monitorDetail, monitorEvents,
-  monitorReplay, monitorNavigate, monitorWatch,
+  monitorReplay, monitorNavigate, monitorWatch, monitorPortfolio, monitorResolve, monitorPortfolioWatch,
 } from './shared/contract'
 
 const start: PluginServerContribution = server => {
@@ -23,9 +23,9 @@ const start: PluginServerContribution = server => {
     reader,
     now: Date.now,
     token: () => randomBytes(32).toString('base64url'),
-    watch(directory, notify) {
+    watch(directory, notify, runs) {
       const watcher = watch(directory, { persistent: false }, (_, file) => {
-        if (!file || /^[1-9]\d*$/.test(file)) notify()
+        if (runs || !file || /^[1-9]\d*$/.test(file)) notify()
       })
       // A reconciliação pela ponta continua mesmo se o SO perder o observador.
       watcher.on('error', () => { watcher.close(); notify() })
@@ -45,6 +45,9 @@ const start: PluginServerContribution = server => {
     server.handle(monitorReplay, service.replay)
     server.handle(monitorNavigate, service.navigate)
     server.handle(monitorWatch, service.subscribe)
+    server.handle(monitorPortfolio, service.portfolio)
+    server.handle(monitorResolve, service.resolve)
+    server.handle(monitorPortfolioWatch, service.subscribePortfolio)
     return service.dispose
   } catch {
     service.dispose()

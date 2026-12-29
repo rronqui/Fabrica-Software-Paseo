@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Platform, Pressable, Text, View } from 'react-native'
 import type { LayoutRectangle } from 'react-native'
 import { FlatList } from '@getpaseo/plugin/client/ui'
 import type { PluginTheme } from '@getpaseo/plugin'
@@ -8,6 +8,7 @@ import { layoutFor, monitorTheme, reasons, stages, status, tone } from './theme'
 
 type FlowProps = {
   frame: Frame
+  hold?: string
   selected: Key | null
   layout: ReturnType<typeof layoutFor>
   theme: PluginTheme
@@ -32,6 +33,10 @@ function layers(slices: Slice[]): Layer[] {
   return result
 }
 
+export function sliceStatus(slice: Slice, hold?: string) {
+  return slice.state === 'ready' && hold ? 'Pronta tecnicamente · ' + hold : status[slice.state]
+}
+
 function Node({ graph, slice, measure }: {
   graph: Graph, slice: Slice, measure?: (rect: LayoutRectangle) => void
 }) {
@@ -42,13 +47,14 @@ function Node({ graph, slice, measure }: {
   const jobs = graph.frame.jobs.filter(j => j.slice === slice.key)
   const relation = slice.dependsOn.length ? 'Depende de ' + slice.dependsOn.join(' e ') : 'Sem predecessores'
   const plan = relation + (graph.compare && slice.stages.length ? ' · ' + slice.stages.map(s => stages[s]).join(' → ') : '')
-  const actual = [status[slice.state], slice.reason && reasons[slice.reason],
+  const actual = [sliceStatus(slice, graph.hold), slice.reason && reasons[slice.reason],
     waves.join(' · '), ...jobs.filter(j => graph.compare || j.state === 'active').map(j =>
       [j.previous && j.previous + ' ↩', j.key, stages[j.stage], status[j.state],
         j.reason ? reasons[j.reason] : j.previous ? 'Causa desconhecida' : null].filter(Boolean).join(' ')),
   ].filter(Boolean).join(' · ')
   const title = 'Fatia ' + slice.key
   return <Pressable accessibilityRole="button" accessibilityState={{ selected }}
+    aria-pressed={Platform.OS === 'web' ? selected : undefined}
     accessibilityLabel={[title, graph.compare ? 'Plano' : '', plan, graph.compare ? 'Realizado' : '', actual].join(' ')}
     accessibilityHint="Abre condições, tentativas e impacto"
     ref={node => graph.bind?.(slice.key, node)}
@@ -56,7 +62,7 @@ function Node({ graph, slice, measure }: {
     onLayout={measure ? e => measure(e.nativeEvent.layout) : undefined}
     onPress={() => graph.onSelect(slice.key)}
     style={({ pressed }) => ({
-      gap, padding: 12, minHeight: target, borderRadius: 12, borderWidth: 2,
+      gap, padding: 12, minHeight: target, minWidth: target, borderRadius: 12, borderWidth: 2,
       borderColor: focused ? colors.foreground : selected ? colors.accent : colors.border,
       backgroundColor: pressed || selected ? colors.surface2 : colors.surface1,
     })}>
@@ -64,7 +70,8 @@ function Node({ graph, slice, measure }: {
       {title}{selected ? ' · Selecionada' : ''}
     </Text>
     <Text style={{ color: colors.foregroundMuted, fontSize: meta }}>{graph.compare ? 'Plano · ' : ''}{plan}</Text>
-    <Text style={{ color: tone(colors, slice.state), fontSize: body }}>{graph.compare ? 'Realizado · ' : ''}{actual}</Text>
+    <Text style={{ color: graph.hold && slice.state === 'ready' ? colors.statusWarning : tone(colors, slice.state),
+      fontSize: body }}>{graph.compare ? 'Realizado · ' : ''}{actual}</Text>
     {slice.impact !== null && slice.impact > 0 &&
       <Text style={{ color: colors.foregroundMuted, fontSize: meta }}>Dependentes pendentes · {slice.impact}</Text>}
   </Pressable>

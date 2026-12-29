@@ -1,0 +1,711 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test as nodeTest } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { progressDestination } from '../adapters/progress.mjs';
+import { progressObserver } from '../core/factory-run.mjs';
+import { view } from '../core/factory-wave.mjs';
+import { confirmedSummary, factoryProjection, progressEdition } from '../core/progress-projection.mjs';
+import { track } from '../core/registration.mjs';
+import { openRun } from '../core/store.mjs';
+import { fixture, put } from './v011-config.test.mjs';
+
+// Na base 0.15, exercitar o observador sem vínculo e a publicação real da
+// reserva com transporte injetado. Não simular o resultado de uma sincronização.
+async function publish015(root, runId, { binding, transport }) {
+  const run = openRun(root, runId);
+  const cut = run.read();
+  if (!binding) return progressObserver(run, binding)?.publish(cut);
+  const projection = factoryProjection(cut, confirmedSummary(run, cut), view(cut),
+    undefined, { edition: binding.edition });
+  return progressDestination(binding, transport).upsert(projection);
+}
+
+const entry = new URL('../core/progress-sync.mjs', import.meta.url);
+const sync = existsSync(entry) ? (await import(entry)).syncProgress : publish015;
+const marker = 'b47c30ca17d7480eb55c995da04d0631';
+const title = 'Coordenação de ensaio';
+const foreign = 'Outra equipe';
+const privateText = 'reservado-816';
+const identity = path => {
+  const { dev, ino } = lstatSync(path, { bigint: true });
+  return [String(dev), String(ino)];
+};
+
+function project(t, autonomy = 'manual') {
+  const f = fixture(t, 2);
+  put(f.configFile, { ...f.config, autonomy });
+  f.plan.demand.goal = privateText;
+  f.begin();
+  const run = openRun(f.root, f.runId);
+  const panelRoot = join(f.dir, 'origem');
+  mkdirSync(panelRoot);
+  const binding = { version: 2, root: f.root, rootId: identity(f.root), runId: f.runId,
+    panelRoot, panelRootId: identity(panelRoot), title, ticket: 'T02', marker,
+    edition: progressEdition(run, run.read()) };
+  const origin = { hostId: 'local-a', sessionId: 'coordenador', cwd: panelRoot,
+    workspaceId: 'ws-a', workspaces: [
+      { workspaceId: 'ws-b', cwd: f.root }, { workspaceId: 'ws-outro', cwd: panelRoot },
+      { workspaceId: 'ws-a', cwd: panelRoot },
+    ] };
+  async function record(stage, role, status) {
+    const generation = run.read().version + 1;
+    const result = await track(f.root, f.runId, [privateText + generation, stage, role, status],
+      async () => ({ workspaceId: 'ws-b', monitor: false }));
+    assert.equal(result.generation, generation);
+    assert.ok(result.warnings.includes('VISIBILITY_LOST'));
+  }
+  const publish = (p, options = {}) => sync(f.root, f.runId, {
+    context: async () => structuredClone(origin), transport: p.send, ...options,
+  });
+  return { run, origin, binding, record, publish, env: f.env };
+}
+
+// A leitura é independente da resposta ao comando. Uma escrita pode ser
+// aceita sem efeito, ou ter efeito e perder a resposta. Nunca executar a CLI externa.
+function panel(root, shared = true) {
+  const calls = [], tickets = new Map(), history = [];
+  if (shared) {
+    tickets.set('T01', { title: foreign, status: 'Working', detail: 'em curso' });
+    tickets.set('T02', { title: 'Fábrica [' + marker + ']', status: 'Working' });
+  }
+  const state = {
+    title: shared ? title : undefined, calls, tickets, history,
+    writes: () => calls.filter(c => c.args[0] !== 'show').map(c => c.args),
+    show() {
+      const lines = ['Worktree: ' + root, state.title ?? 'No active run.'];
+      for (const [id, item] of tickets) {
+        lines.push('  ' + id + '  ' + item.status + '  1m  ' + item.title);
+        if (item.detail) lines.push('      Progress: ' + item.detail + ', reported just now');
+      }
+      return [...lines, ...history].join('\n');
+    },
+    async send(file, args, { cwd, shell }) {
+      calls.push({ file, args, cwd, shell });
+      if (state.offline) throw Error(privateText);
+      const [command, verb, id] = args;
+      const flag = key => args.includes(key) ? args[args.indexOf(key) + 1] : undefined;
+      const status = { working: 'Working', done: 'Done', blocked: 'Blocked', skipped: 'Skipped',
+        not_started: 'Not started' }[flag('--status')];
+      if (command === 'show') return { stdout: state.show() };
+      if (state.discard) return { stdout: '' };
+      let stdout = '';
+      if (command === 'start') {
+        state.title = flag('--title') ?? verb;
+        tickets.clear();
+      } else if (command === 'ticket' && verb === 'add') {
+        stdout = 'T' + String(tickets.size + 1).padStart(2, '0');
+        tickets.set(stdout, { title: flag('--title') ?? id, status: status ?? 'Not started' });
+        if (state.verbose) stdout = 'Added ' + stdout + ': ' + id;
+      } else if (command === 'ticket' && verb === 'update') {
+        const item = tickets.get(id);
+        if (status) item.status = status;
+        if (flag('--detail')) item.detail = flag('--detail');
+      } else if (['activity', 'deliverable', 'question'].includes(command) && verb === 'add') {
+        stdout = command[0].toUpperCase() + (history.length + 1);
+        history.push(stdout + '  ' + args.slice(2).join(' '));
+        if (state.verbose) stdout = 'Logged ' + stdout + ' on ' + flag('--ticket') + ': ' + id;
+      }
+      if (state.lose === command && (command !== 'ticket' || verb === 'update' && id === 'T02')) {
+        state.lose = undefined;
+        state.offline = true;
+        throw Error(privateText);
+      }
+      return { stdout };
+    },
+  };
+  return state;
+}
+
+// Novo processo em B. Só a saída visível do painel sobrevive no dublê.
+const resuming = process.argv[2] === '--resume-progress-test';
+const test = resuming ? () => {} : nodeTest;
+if (resuming) {
+  const { root, runId, origin, visible } = JSON.parse(readFileSync(0, 'utf8'));
+  const calls = [];
+  const context = async () => origin;
+  const transport = async (file, args, { cwd, shell }) => {
+    calls.push({ file, args, cwd, shell });
+    return { stdout: args[0] === 'show' ? visible : '' };
+  };
+  const result = await sync(root, runId, { context, transport });
+  console.log(JSON.stringify({ calls, result }));
+}
+
+test('P04 · resposta Added e título repetido em Stuck confirmam o mesmo item', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd, false);
+  p.verbose = true;
+  const show = p.show;
+  p.show = () => {
+    const stuck = [...p.tickets.values()].filter(row => row.status === 'Blocked')
+      .map(row => '  ' + row.title + ' (blocked), since Dec 28, 7:32 PM (just now)');
+    return [show(), ...(stuck.length ? ['Stuck', ...stuck] : [])].join('\n');
+  };
+  confirmed(await f.publish(p), 1);
+  const root = p.tickets.get('T01');
+  root.status = 'Blocked';
+  confirmed(await f.publish(p), 1);
+  assert.equal(root.status, 'Working');
+});
+
+test('C26 · cada canal se recupera sem repetir produção nem criar geração', async t => {
+  const {synchronize} = await import('../core/monitor-sync.mjs');
+  const {run,origin,record} = project(t);
+  const p = panel(origin.cwd,false);
+  const target = {project:'a'.repeat(43),run:'b'.repeat(43),edition:'c'.repeat(43)};
+  const {projectMonitor}=await import('../core/monitor.mjs');
+  const {readMonitorRun}=await import('../core/monitor-reader.mjs');
+  const frame = generation => projectMonitor(readMonitorRun(run.projectRoot,run.runId),{alias:'D23',generation});
+  const checkedAt=new Date().toISOString();
+  const rpc = async name => ({ok:true,version:1,data:{
+    'monitor.resolve':{target,generation:2},
+    'monitor.read':{target,frame:frame(2),checkedAt,estimate:null},
+    'monitor.replay':{target,first:1,through:2,coverage:'full',frames:[frame(1),frame(2)],cursor:null,
+      checkedAt,reused:false,prefix:'v'.repeat(43)},
+  }[name]});
+  const check = monitor => synchronize(run.projectRoot,run.runId,{
+    presence:{workspaceId:'ws-b',monitor,rpc},
+    context:async()=>origin,transport:p.send
+  });
+  const first = await check(false);
+  assert.equal(first.complete,false);
+  confirmed(first.progress,1);
+  await record('implementation','developer','running');
+  p.offline=true;
+  const second = await check(true);
+  assert.equal(second.complete,false);
+  assert.equal(second.monitor.generation,2);
+  assert.equal(second.progress.generation,1);
+  p.offline=false;
+  assert.equal((await check(true)).complete,true);
+  const writes=p.writes();
+  assert.equal((await check(true)).complete,true);
+  assert.deepEqual(p.writes(),writes);
+  assert.equal(run.read().version,2);
+});
+
+function confirmed(result, generation) {
+  assert.deepEqual(result, { status: 'confirmed', generation });
+}
+
+function pending(result, generation = null) {
+  assert.equal(result?.status, 'pending');
+  assert.equal(result.generation, generation);
+  assert.ok(result.reason?.trim());
+  assert.ok(!result.reason.includes(privateText));
+}
+
+function onlyOrigin(p, origin) {
+  assert.ok(p.calls.length, 'faltou consultar o Progress da coordenação');
+  for (const { file, cwd, shell } of p.calls) {
+    assert.equal(file, 'paseo-progress');
+    assert.equal(cwd, origin.cwd);
+    assert.equal(shell, false);
+  }
+  assert.ok(!JSON.stringify(p.writes()).includes(privateText));
+}
+
+function compete(p, first, second) {
+  let release, arrived = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  return Promise.all([first, second].map(f => f.publish(p, {
+    async context() {
+      if (++arrived === 2) release();
+      await gate;
+      return structuredClone(f.origin);
+    },
+  })));
+}
+
+test('P01 P03 · abertura nativa sem FABRICA_PROGRESS disputa um único painel em A para o plano de B', async t => {
+  const f = project(t, 'advance');
+  const p = panel(f.origin.cwd, false);
+  const before = f.run.read();
+  const results = await compete(p, f, f);
+  assert.equal(p.writes().filter(a => a[0] === 'start').length, 1, 'um único início na origem');
+  onlyOrigin(p, f.origin);
+  assert.ok(p.tickets.size >= 3, 'plano com duas frentes e a dependente');
+  assert.match(p.show(), /C aguarda A.*B|C depende de A.*B/i);
+  assert.ok([...p.tickets.values()].some(row => row.status === 'Working'));
+  for (const result of results) confirmed(result, before.version);
+  assert.deepEqual(f.run.read(), before);
+});
+
+test('P01 P03 · duas edições manuais sem vínculo disputam A, só o titular pode continuar', async t => {
+  const first = project(t), second = project(t);
+  const p = panel(first.origin.cwd, false);
+  first.origin.workspaces.push({ workspaceId: 'ws-c', cwd: second.binding.root });
+  Object.assign(second.origin, first.origin, { sessionId: 'segunda-sessao' });
+  assert.notEqual(first.binding.edition, second.binding.edition);
+  const results = await compete(p, first, second);
+  const starts = () => p.writes().filter(a => a[0] === 'start');
+  assert.equal(starts().length, 1, 'a trava deve cobrir o painel antes de existir ticket');
+  const winner = results.findIndex(r => r?.status === 'confirmed');
+  assert.notEqual(winner, -1);
+  pending(results[1 - winner]);
+  const owner = [first, second][winner];
+  await owner.record('review', 'reviewer', 'waiting');
+  confirmed(await owner.publish(p), 2);
+  assert.match(p.show(), /revisão/i);
+  assert.equal(starts().length, 1);
+  onlyOrigin(p, first.origin);
+});
+
+test('P02 P07 · reserva compartilhada publica a etapa manual, responsável e situação sem Monitor', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd);
+  await f.record('review', 'reviewer', 'waiting');
+  const result = await f.publish(p, { binding: f.binding });
+  onlyOrigin(p, f.origin);
+  const detail = p.tickets.get('T02').detail;
+  assert.match(detail, /revisão/i);
+  assert.match(detail, /revisor/i);
+  assert.match(detail, /aguard|esper/i);
+  assert.equal(p.calls.at(-1).args[0], 'show');
+  confirmed(result, 2);
+});
+
+test('P03 · sessão alheia não pode usar a reserva mesmo com título, ticket e marcador válidos', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd);
+  await f.publish(p, { binding: f.binding });
+  assert.ok(p.tickets.get('T02').detail);
+  const offset = p.writes().length;
+  // Forçar uma diferença visível mesmo se a projeção ignorar a etapa manual.
+  p.tickets.get('T02').detail = 'atualizado pelo titular';
+  await f.record('validation', 'validator', 'running');
+  f.origin.sessionId = 'outra-sessao';
+  const result = await f.publish(p, { binding: f.binding });
+  assert.deepEqual(p.writes().slice(offset), []);
+  pending(result, 1);
+});
+
+test('P03 · duas raízes para o mesmo ID não autorizam o primeiro destino listado', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd, false);
+  f.origin.workspaces.unshift({ workspaceId: 'ws-a', cwd: f.binding.root });
+  const result = await f.publish(p);
+  assert.deepEqual(p.writes(), []);
+  pending(result);
+});
+
+test('P04 · sucesso do comando sem efeito visível exige releitura e deixa confirmação pendente', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd);
+  p.discard = true;
+  const result = await f.publish(p, { binding: f.binding });
+  assert.ok(p.writes().length);
+  assert.equal(p.calls.at(-1).args[0], 'show', 'o recibo depende da releitura depois da escrita');
+  pending(result);
+});
+
+test('P04 · resposta perdida após efeito recupera a reserva em A a partir de B, sem repetir a escrita', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd);
+  p.lose = 'ticket';
+  await f.publish(p, { binding: f.binding });
+  assert.ok(p.tickets.get('T02').detail);
+  assert.ok(p.offline, 'o dublê perdeu a resposta após aplicar o detalhe');
+  const { root, runId } = f.binding;
+  const origin = { ...f.origin, workspaceId: undefined, cwd: root };
+  const env = { ...f.env };
+  delete env.PASEO_WORKSPACE_ID;
+  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--resume-progress-test'], {
+    cwd: root, env, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    input: JSON.stringify({ root, runId, origin, visible: p.show() }),
+  });
+  assert.ifError(child.error);
+  assert.equal(child.status, 0, child.stderr);
+  const { calls, result } = JSON.parse(child.stdout);
+  assert.ok(calls.some(c => c.args[0] === 'show'), 'revalidar o vínculo persistido');
+  p.calls.push(...calls);
+  onlyOrigin(p, f.origin);
+  assert.equal(p.writes().filter(a => a.includes('--detail') && a.includes('T02')).length, 1);
+  confirmed(result, 1);
+});
+
+test('P05 · nova observação atualiza só o horário no detalhe, sem geração ou histórico artificial', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd);
+  await f.record('implementation', 'developer', 'running');
+  const before = f.run.read();
+  const at = new Date(Date.parse(before.value.transition.at) + 60_000).toISOString();
+  const opts = { binding: f.binding };
+  await f.publish(p, opts);
+  const initial = p.tickets.get('T02').detail;
+  t.mock.method(Date, 'now', () => Date.parse(at));
+  const offset = p.writes().length;
+  await f.publish(p, { ...opts, activityAt: at });
+  const updated = p.tickets.get('T02').detail;
+  assert.notEqual(updated, initial, 'a atividade observada deve ficar visível');
+  assert.ok(updated.includes(at.slice(11, 16)), 'mostrar a hora da observação em UTC');
+  assert.doesNotMatch(updated, /\d+%/);
+  await f.publish(p, { ...opts, activityAt: at });
+  const writes = p.writes().slice(offset);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0], ['ticket', 'update', 'T02', '--detail', updated]);
+  assert.deepEqual(f.run.read(), before);
+});
+
+for (const duplicate of [false, true]) {
+  test('P03 P04 P06 · inclusão sem resposta com marcador ' + (duplicate ? 'duplicado' : 'único'), async t => {
+    const f = project(t);
+    const p = panel(f.origin.cwd);
+    const opts = { binding: f.binding };
+    await f.publish(p, opts);
+    const artifact = { id: 'report', title: 'Relatório revisável', path: 'relatorio.md' };
+    put(join(f.origin.cwd, artifact.path), '# Evidência sintética');
+    await f.record('review', 'reviewer', 'running');
+    p.lose = 'deliverable';
+    await f.publish(p, { ...opts, artifacts: [artifact] });
+    const additions = () => p.writes().filter(a => a[0] === 'deliverable' && a[1] === 'add');
+    assert.equal(additions().length, 1, 'publicar o artefato autorizado assim que ficar revisável');
+    const item = p.history.find(line => line.includes(artifact.title));
+    assert.match(item, /\[[^\]]+\]/, 'marca verificável além do título humano');
+    if (duplicate) p.history.push(item.replace(/^D\d+/, 'D99'));
+    p.offline = false;
+    const result = await f.publish(p, opts);
+    assert.equal(additions().length, 1, 'não reenviar às cegas após a queda');
+    if (duplicate) pending(result, 1);
+    else confirmed(result, 2);
+    onlyOrigin(p, f.origin);
+  });
+}
+
+test('P04 P06 · recupera falha, correção e encerramento administrativo offline sem fechar painel alheio', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd);
+  const opts = { binding: f.binding };
+  await f.publish(p, opts);
+  const other = structuredClone(p.tickets.get('T01'));
+  p.offline = true;
+  await f.record('validation', 'validator', 'failed');
+  await f.publish(p, opts);
+  await f.record('validation', 'validator', 'passed');
+  await f.record('closure', 'coordinator', 'passed');
+  const cut = f.run.read();
+  assert.equal(cut.value.delivery, undefined);
+  const offline = await f.publish(p, opts);
+  p.offline = false;
+  const result = await f.publish(p, opts);
+  const visible = p.history.join('\n');
+  assert.match(visible, /falh[\s\S]*(aprov|passou|resol|corrig|sucesso)[\s\S]*encerr/i);
+  assert.doesNotMatch(visible, /entrega local concluída|publicação concluída/i);
+  assert.equal(p.tickets.get('T02').status, 'Done');
+  assert.deepEqual(p.tickets.get('T01'), other);
+  assert.ok(!p.writes().some(a => ['start', 'ticker', 'finish'].includes(a[0]) || a.includes('T01')));
+  assert.ok(['pending', 'unavailable'].includes(offline?.status));
+  assert.equal(offline.generation, 1);
+  confirmed(result, cut.version);
+  const writes = p.writes();
+  await f.publish(p, opts);
+  assert.deepEqual(p.writes(), writes);
+  assert.deepEqual(f.run.read(), cut);
+});
+
+// Formatos públicos observados em "show". O título do ticket também aparece
+// ao lado do entregável, sem constituir uma segunda reserva.
+function dashboard(root, shared) {
+  const p = panel(root, shared);
+  const send = p.send;
+  p.send = async (file, args, options) => {
+    const before = p.history.length;
+    if (args[0] === 'finish') p.outcome = args[1];
+    const result = await send(file, args, options);
+    if (p.history.length > before) {
+      const parent = args[args.indexOf('--ticket') + 1];
+      if (args[0] === 'activity') p.history[before] = result.stdout + '  [' + parent + '] ' + args[2] + ' (just now)';
+      if (args[0] === 'deliverable') p.history[before] = result.stdout + '  ' + args[2] + ': ' +
+        args[3] + ', ' + p.tickets.get(parent).title;
+    }
+    if (args[0] !== 'show') return result;
+    const lines = result.stdout.split('\n');
+    lines.splice(1, 0, 'Question mode: Work around, set by the user in Paseo.', '');
+    if (!p.title) lines[3] = 'No run yet. Start one with: paseo-progress start "<title>"';
+    else {
+      const counted = [...p.tickets.values()].filter(r => r.status !== 'Skipped');
+      const summary = [counted.filter(r => r.status === 'Done').length + ' of ' + counted.length + ' tickets done'];
+      if (p.outcome) summary.push('Finished Dec 28, 7:07 PM (just now): ' + p.outcome,
+        'This run is closed. Start new work with: paseo-progress start "<title>"');
+      lines.splice(4, 0, ...summary, 'Last updated Dec 28, 7:07 PM (just now)', 'Tickets');
+    }
+    return { stdout: lines.join('\r\n') };
+  };
+  return p;
+}
+
+test('P04 P06 · retoma start e finish sem resposta uma vez no painel próprio', async t => {
+  const f = project(t);
+  const p = dashboard(f.origin.cwd, false);
+  p.lose = 'start';
+  assert.notEqual((await f.publish(p)).status, 'confirmed');
+  p.offline = false;
+  confirmed(await f.publish(p), 1);
+  await f.record('closure', 'coordinator', 'passed');
+  p.lose = 'finish';
+  assert.notEqual((await f.publish(p)).status, 'confirmed');
+  p.offline = false;
+  confirmed(await f.publish(p), 2);
+  assert.equal(p.writes().filter(a => a[0] === 'start').length, 1);
+  assert.equal(p.writes().filter(a => a[0] === 'finish').length, 1);
+  assert.match(p.outcome, /administrativo/);
+});
+
+test('P03 P06 · o entregável identifica o ticket pai, inclusive com o título da reserva repetido', async t => {
+  const f = project(t);
+  const p = dashboard(f.origin.cwd, true);
+  put(join(f.origin.cwd, 'guia.md'), 'Guia');
+  const artifacts = [{ id: 'guide', title: 'Guia', path: 'guia.md' }];
+  confirmed(await f.publish(p, { binding: f.binding, artifacts }), 1);
+  await f.record('review', 'reviewer', 'failed');
+  confirmed(await f.publish(p), 2);
+  assert.equal(p.tickets.get('T02').status, 'Blocked');
+  assert.equal(p.tickets.get('T01').status, 'Working');
+  assert.equal(p.writes().filter(a => a[0] === 'deliverable').length, 1);
+});
+
+test('P03 · reserva externa antes de finish preserva o painel e o item concorrente', async t => {
+  const f = project(t);
+  const p = dashboard(f.origin.cwd, false);
+  confirmed(await f.publish(p), 1);
+  await f.record('closure', 'coordinator', 'passed');
+  const send = p.send;
+  p.send = async (...args) => {
+    const result = await send(...args);
+    if (args[1].includes('done')) p.tickets.set('T99', { title: foreign, status: 'Working' });
+    return result;
+  };
+  pending(await f.publish(p), 1);
+  assert.ok(!p.writes().some(a => a.includes('T99') || a[0] === 'finish'));
+  assert.equal(p.tickets.get('T99').status, 'Working');
+});
+
+test('P04 · reconciliar a inclusão anterior antes de projetar uma nova geração', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd);
+  put(join(f.origin.cwd, 'revisao.md'), 'Revisão');
+  p.lose = 'deliverable';
+  const artifacts = [{ id: 'review', title: 'Revisão', path: 'revisao.md' }];
+  await f.publish(p, { binding: f.binding, artifacts });
+  await f.record('validation', 'validator', 'passed');
+  p.offline = false;
+  confirmed(await f.publish(p), 2);
+  assert.equal(p.writes().filter(a => a[0] === 'deliverable').length, 1);
+  assert.match(p.history.at(-1), /Validação/);
+});
+
+for (const remaining of [0, 1]) {
+  test('P04 · retomar entre atividades com ' + remaining + ' ms para a próxima inclusão e releitura', async t => {
+    const f = project(t);
+    const p = dashboard(f.origin.cwd, true);
+    confirmed(await f.publish(p, { binding: f.binding }), 1);
+    await f.record('validation', 'validator', 'failed');
+    await f.record('validation', 'validator', 'passed');
+    const cut = f.run.read();
+
+    // A releitura da primeira atividade consome quase ou todo o ciclo.
+    // O transporte registra até tentativas sem tempo para produzir efeito.
+    const budget = 15_000;
+    let elapsed = 0, attempts = 0;
+    t.mock.method(performance, 'now', () => elapsed);
+    const transport = async (file, args, options) => {
+      if (args[0] === 'activity' && args[1] === 'add') {
+        attempts++;
+        if (options.timeout < 100) throw Error('PROGRESS_UNAVAILABLE');
+        elapsed += 100;
+      }
+      const result = await p.send(file, args, options);
+      if (args[0] === 'show' && p.history.length === 1) elapsed = budget - remaining;
+      return result;
+    };
+    const interrupted = await f.publish(p, { timeout: budget, transport });
+    assert.ok(['pending', 'unavailable'].includes(interrupted.status) && interrupted.reason);
+    assert.equal(interrupted.generation, 1);
+    assert.equal(p.history.length, 1);
+    const first = p.history[0];
+    assert.match(first, /falha/i);
+    assert.equal(attempts, 1, 'sem saldo para add e show, não despachar a segunda atividade');
+
+    // Novo ciclo com orçamento inteiro, mesmo painel e nenhum novo checkpoint.
+    confirmed(await f.publish(p), cut.version);
+    assert.equal(p.history.length, 2);
+    assert.equal(p.history[0], first);
+    assert.match(p.history[1], /aprovada/i);
+    assert.equal(p.writes().filter(a => a[0] === 'activity').length, 2);
+    assert.deepEqual(f.run.read(), cut);
+  });
+}
+
+test('P04 · ausência de sessão autorizada mantém o motor e o painel intactos', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd, false);
+  const before = f.run.read();
+  const result = await f.publish(p, { context: async () => undefined });
+  assert.equal(result.status, 'unavailable');
+  assert.equal(result.generation, null);
+  assert.deepEqual(p.calls, []);
+  assert.deepEqual(f.run.read(), before);
+});
+
+test('P02 P04 · cinquenta transições observadas sem repetir eventos ou perder o término', async t => {
+  const f = project(t);
+  const p = dashboard(f.origin.cwd, true);
+  confirmed(await f.publish(p, { binding: f.binding }), 1);
+  const times = [];
+  const statuses = ['running', 'waiting', 'failed', 'passed'];
+  for (let i = 0; i < 50; i++) {
+    if (i === 49) await f.record('closure', 'coordinator', 'passed');
+    else await f.record('validation', 'validator', statuses[i % statuses.length]);
+    const start = performance.now();
+    confirmed(await f.publish(p), i + 2);
+    times.push(performance.now() - start);
+  }
+  assert.equal(p.history.length, 50);
+  assert.equal(new Set(p.history.map(line => line.match(/\[F\w+\]/)?.[0])).size, 50);
+  assert.match(p.history.at(-1), /encerramento administrativo/i);
+  const p95 = times.sort((a, b) => a - b)[Math.ceil(times.length * 0.95) - 1];
+  t.diagnostic('p95 local com transporte simulado = ' + Math.round(p95) + ' ms');
+  assert.ok(p95 <= 5000);
+});
+
+test('P02 · plano de produção manual preserva a frente paralela, a dependência e a mudança de escopo', async t => {
+  const { appendProduction } = await import('../core/production.mjs');
+  const f = project(t);
+  const p = dashboard(f.origin.cwd, false);
+  confirmed(await f.publish(p), 1);
+  const task = (id, title, dependsOn = []) => ({ id, title, dependsOn,
+    phase: 'implementation', role: 'developer', criteria: [] });
+  const a = task('a', 'Conferir filtro'), b = task('b', 'Ordenar nomes');
+  const c = task('c', 'Gerar resumo', ['a', 'b']);
+  const plan = { type: 'plan', previous: null, revision: 1, status: 'confirmed', tasks: [a, b, c],
+    authorization: 'a'.repeat(64), reason: privateText };
+  async function publish(event) {
+    const { generation } = await appendProduction(f.binding.root, f.binding.runId, { revision: 1, ...event });
+    confirmed(await f.publish(p), generation);
+  }
+  await publish(plan);
+  await publish({ type: 'start', task: 'a' });
+  await publish({ type: 'start', task: 'b' });
+  await publish({ type: 'block', task: 'a', reason: 'proof' });
+  const status = title => [...p.tickets.values()].find(row => row.title.includes(title))?.status;
+  assert.equal(status(a.title), 'Blocked');
+  assert.equal(status(b.title), 'Working');
+  assert.equal(status(c.title), 'Not started');
+  assert.match(p.show(), /aguarda A.*B/i);
+  await publish({ ...plan, previous: 1, revision: 2, tasks: [...plan.tasks, task('d', 'Conferir totais')] });
+  assert.match(p.history.at(-1), /3.*4/);
+  assert.doesNotMatch(p.show(), /reservado-816/);
+});
+
+test('P03 P04 · primeira consulta offline mantém a reserva informada para a próxima chamada sem variável', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd);
+  p.offline = true;
+  assert.equal((await f.publish(p, { binding: f.binding })).status, 'unavailable');
+  p.offline = false;
+  confirmed(await f.publish(p), 1);
+  assert.ok(p.tickets.get('T02').detail);
+  assert.ok(!p.writes().some(args => args[0] === 'start'));
+});
+
+test('P04 P06 · entregável recebido durante reserva pendente aguarda confirmação da origem', async t => {
+  const f = project(t);
+  const p = dashboard(f.origin.cwd, true);
+  p.offline = true;
+  assert.equal((await f.publish(p, { binding: f.binding })).status, 'unavailable');
+  const artifact = { id: 'proof', title: 'Resultado verificável', path: 'prova.md' };
+  put(join(f.origin.cwd, artifact.path), 'Prova local');
+  const request = async sessionId => f.publish(p, {
+    artifacts: [{ ...artifact, id: sessionId === f.origin.sessionId ? 'proof' : 'other' }],
+    context: async () => ({ ...f.origin, sessionId, workspaces: [] })
+  });
+  assert.notEqual((await request('outra-sessao')).status, 'confirmed');
+  assert.notEqual((await request(f.origin.sessionId)).status, 'confirmed');
+  assert.equal(p.writes().length, 0);
+  p.offline = false;
+  confirmed(await f.publish(p), 1);
+  confirmed(await f.publish(p), 1);
+  const additions = p.writes().filter(a => a[0] === 'deliverable');
+  assert.equal(additions.length, 1);
+  assert.deepEqual(additions[0].slice(3), ['prova.md', '--ticket', 'T02']);
+  assert.ok(!p.writes().some(a => ['start', 'finish'].includes(a[0])));
+});
+
+test('P04 · leitura lenta dentro do orçamento global não interrompe a criação do ticket', async t => {
+  const f = project(t);
+  const p = dashboard(f.origin.cwd, false);
+  let delayed = false;
+  const transport = async (file, args, options) => {
+    if (args[0] === 'ticket' && args[1] === 'add' && !delayed) {
+      delayed = true;
+      await new Promise(resolve => setTimeout(resolve, 3100));
+      options.signal.throwIfAborted();
+    }
+    return p.send(file, args, options);
+  };
+  confirmed(await f.publish(p, { transport, timeout: 8000 }), 1);
+  assert.equal(delayed, true);
+  assert.equal(p.tickets.size, 4);
+  assert.equal(p.writes().filter(([cmd, op, title]) => cmd === 'ticket' && op === 'add' &&
+    title.endsWith('Coordenação · Fábrica')).length, 1);
+});
+
+test('P04 · limitar transporte parado e permitir nova sincronização sem manter trava', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd);
+  const transport = async () => new Promise(resolve => setTimeout(() => resolve({ stdout: p.show() }), 500));
+  const start = performance.now();
+  const result = await f.publish(p, { binding: f.binding, transport, timeout: 100 });
+  assert.equal(result.status, 'unavailable');
+  assert.ok(performance.now() - start < 450, 'o prazo não pode aguardar um transporte que ignora o cancelamento');
+  confirmed(await f.publish(p, { binding: f.binding }), 1);
+});
+
+test('P03 · uma nova edição de painel nunca recebe atualizações do vínculo anterior', async t => {
+  const f = project(t);
+  const p = panel(f.origin.cwd, false);
+  confirmed(await f.publish(p), 1);
+  const before = p.writes();
+  p.title = 'Sucessor';
+  p.tickets.clear();
+  p.tickets.set('T01', { title: foreign, status: 'Working' });
+  await f.record('closure', 'coordinator', 'passed');
+  pending(await f.publish(p), 1);
+  assert.deepEqual(p.writes(), before);
+});
+
+test('P06 · encerramento administrativo sem resolução de falha preserva o impedimento', async t => {
+  const f = project(t);
+  const p = dashboard(f.origin.cwd, false);
+  await f.record('validation', 'validator', 'failed');
+  confirmed(await f.publish(p), 2);
+  await f.record('closure', 'coordinator', 'passed');
+  pending(await f.publish(p), 2);
+  assert.ok([...p.tickets.values()].some(ticket => ticket.status === 'Blocked'));
+  assert.ok(!p.writes().some(args => args[0] === 'finish'));
+});
+
+test('P02 · o ticket da coordenação segue o veto de limite e volta ao trabalho na retomada', async t => {
+  const f = fixture(t);
+  f.begin();
+  const p = dashboard(f.root, false);
+  const origin = { hostId: 'local-a', sessionId: 'coordenador', cwd: f.root,
+    workspaceId: 'ws-a', workspaces: [{ workspaceId: 'ws-a', cwd: f.root }] };
+  const publish = () => sync(f.root, f.runId, { context: async () => origin, transport: p.send });
+  confirmed(await publish(), 1);
+  put(f.configFile, { ...f.config, restrictions: { ...f.config.restrictions, limit: 18 } });
+  f.wave('next', 'ROUTING_LIVE_VETO');
+  confirmed(await publish(), f.state().generation);
+  const ticket = p.tickets.get('T01');
+  assert.equal(ticket.status, 'Blocked');
+  assert.match(ticket.detail, /limite/i);
+  assert.doesNotMatch(ticket.detail, /wave next|avançar/i);
+  put(f.configFile, f.config);
+  f.wave('next');
+  confirmed(await publish(), f.state().generation);
+  assert.equal(ticket.status, 'Working');
+  assert.equal(p.history.filter(x => /limite/i.test(x)).length, 1);
+});

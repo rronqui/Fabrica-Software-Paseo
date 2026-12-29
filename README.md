@@ -20,7 +20,7 @@ Em **Atividades e risco**, selecione a atividade e toque em **Trocar provedor, m
 
 1. Use Node.js `^20.19.0`, `^22.12.0` ou `>=24.0.0`.
 2. Baixe o pacote `.tgz` da [última release](https://github.com/rronqui/Fabrica-Software-Paseo/releases/latest), confira o SHA-256 e extraia o arquivo. Entre na pasta que contém `package.json`.
-3. Rode a demonstração abaixo ou siga o [guia de instalação e reversão](docs/installation.md#manter-uma-cópia-separada). A CLI usa módulos nativos do Node.js.
+3. Rode a demonstração abaixo ou siga o [guia de instalação e reversão](docs/installation.md#manter-uma-cópia-separada). Para integrar o editor e o Monitor V2 ao Paseo, confira se a distribuição traz o leitor e o cliente RPC desta revisão. A versão publicada pode ter outro fluxo.
 
 <a id="se-você-acabou-de-clonar-o-repositório"></a>
 
@@ -46,9 +46,9 @@ Confira o projeto e as permissões antes do [primeiro envio](docs/cli.md#primeir
 
 ### Acompanhe uma demanda
 
-Desde o início, a coordenação [registra a demanda](docs/cli.md#registro-da-demanda) no projeto e confere o workspace antes de implementar. Até uma correção rápida ou release mantém o mesmo ID. Se o painel ficar indisponível, consulte o histórico local com `node bin/factory.mjs track "ALVO" ID history`.
+A coordenação [registra a demanda](docs/cli.md#registro-da-demanda) no projeto original e confere o workspace antes de implementar. Em trabalho real na regra 2, a Fábrica tenta atualizar o Progress da sessão e conferir o Monitor após as mudanças. Se `tracking.complete` for `false`, preserve o ID, consulte `node bin/factory.mjs track "ALVO" ID history` e [sincronize o acompanhamento](docs/cli.md#sincronizar-o-acompanhamento) sem repetir o trabalho.
 
-O [Monitor da Fábrica](docs/monitor.md) é um painel opcional de leitura no Paseo. Abra **Fábrica** para ver quem precisa agir ou **Todos os projetos** para localizar um bloqueio. A consulta não chama modelos nem consome créditos de agente. A ativação executa código local no host e depende da sua escolha. Consulte o [roteiro de ensaio](docs/monitor-ensaio.md) para o computador Windows e o emulador oficial do Android.
+No Paseo, abra **Fábrica** ou **Todos os projetos**. O [Monitor V2](docs/monitor.md) permite localizar uma tarefa bloqueada e conferir quem pode liberá-la. Abrir o painel é opcional. A leitura não chama modelos nem consome créditos de agente. A integração executa código local no host e exige autorização. O [aceite no computador e no Android](docs/monitor-ensaio.md) está pendente.
 
 <a id="por-que-usar-a-fábrica"></a>
 

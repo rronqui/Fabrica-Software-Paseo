@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AppState, Text } from 'react-native'
 import {
   useRpc, useSubscription, useWorkspaceLayout,
@@ -8,10 +8,12 @@ import {
 import { WorkspaceRowBadge } from '@getpaseo/plugin/client/ui'
 import {
   isOpen, monitorCatalog, monitorRead, monitorWatch, monitorEvents, monitorReplay, monitorDetail, monitorNavigate,
+  monitorPortfolio, monitorPortfolioWatch, type Portfolio, type PortfolioReply, type ProductionRow,
   type Catalog, type Code, type Fact, type Point, type HistoryInput, type LiveReply, type ReplayPage, type Reply, type Row, type Target,
 } from '../shared/contract'
 import { changes, freshness, initialState, rankRows, reduceMonitor, type Location, type State } from '../shared/model'
 import { Views, type Intent, type ViewProps } from './Views'
+import { hasProductionFields, identity, linkedJob, measure, type Measure } from './production'
 
 type Surface = PluginWorkspacePanelProps | PluginScreenProps
 type Snapshot = Omit<ViewProps, 'theme' | 'compact' | 'dispatch'> & {
@@ -26,6 +28,10 @@ const valid = (id: string) => !!id?.trim() && id.length <= 512 && !/[\u0000-\u00
 const active = (row: Row) => isOpen(row.summary)
 const clock = () => Math.floor(performance.now())
 const ttl = 15000
+// A reconciliação de 750 ms não publica quadros idênticos. A batida de 5 s
+// confirma o canal mesmo sem mudança. Dê margem antes de consultar por RPC.
+const watchGrace = 7500
+const direct = (s: State) => !!s.latest?.row && s.location.view !== 'catalog'
 
 // Uma sessão por contribuição, sem estado de módulo, parâmetros de URL ou dados da aba.
 // Guardar somente a origem de leitura. Quadros precisam de nova autorização ao remontar.
@@ -91,10 +97,11 @@ function useQueries() {
   return {
     catalog: useRpc(monitorCatalog), read: useRpc(monitorRead), detail: useRpc(monitorDetail),
     events: useRpc(monitorEvents), replay: useRpc(monitorReplay), navigate: useRpc(monitorNavigate),
+    portfolio: useRpc(monitorPortfolio),
   }
 }
 type Queries = ReturnType<typeof useQueries>
-type Operation = keyof Queries | 'gap' | 'record' | 'inspect'
+type Operation = keyof Queries | 'gap' | 'record' | 'inspect' | 'sample'
 
 function failure(error: unknown): Code {
   return error instanceof Error && error.name === 'ZodError' ? 'INCOMPATIBLE' : 'UNAVAILABLE'
@@ -109,7 +116,18 @@ function controller(host: string | null, workspace: string | null, session: Sess
   let rpc: Queries
   let visible = false
   let openingProjects = false
+  let interested = false
+  let legacy = false
+  let scan = 0
+  let nextScan: ReturnType<typeof setTimeout> | undefined
+  let scanTimeout: ReturnType<typeof setTimeout> | undefined
+  let scanning = false
+  let batch: ReturnType<typeof collector> | undefined
+  const production = () => interested && !legacy
   let fallback = false
+  let watchLive = false
+  let silent = false
+  let watchTimer: ReturnType<typeof setTimeout> | undefined
   let polling: ReturnType<typeof setInterval> | undefined
   let liveTimer: ReturnType<typeof setTimeout> | undefined
   let catalogTimer: ReturnType<typeof setTimeout> | undefined
@@ -136,7 +154,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
 
   function update(patch: Partial<Snapshot> = {}) {
     const replayThrough = state.mode === 'replay' ? sequence?.through ?? currentPosition()?.through : undefined
-    snapshot = { ...snapshot, ...patch, state, replayThrough, busy: pending.size > 0 }
+    snapshot = { ...snapshot, ...patch, state, replayThrough, busy: pending.size > 0,
+      historyMore: !!history?.cursor || historyMissing }
     for (const listener of listeners) listener()
   }
 
@@ -168,11 +187,17 @@ function controller(host: string | null, workspace: string | null, session: Sess
 
   function reset() {
     cancelAll()
-    snapshot = { ...snapshot, record: undefined }
+    snapshot = { ...snapshot, record: undefined, awaitingConfirmation: false }
+    watchLive = false
     retry(false)
+    clearTimeout(watchTimer)
+    silent = false
     clearTimeout(liveTimer)
-    clearTimeout(catalogTimer)
-    catalogDeadline = liveDeadline = 0
+    if (!production()) {
+      clearTimeout(catalogTimer)
+      catalogDeadline = 0
+    }
+    liveDeadline = 0
     catalogPages = []
     discardReplay()
     history = null
@@ -181,11 +206,37 @@ function controller(host: string | null, workspace: string | null, session: Sess
     fallback = false
   }
 
+  function stopPortfolio() {
+    scan++
+    scanning = false
+    clearTimeout(nextScan)
+    nextScan = undefined
+    clearTimeout(scanTimeout)
+  }
+
+  function releasePortfolio() {
+    stopPortfolio()
+    batch = undefined
+    clearTimeout(catalogTimer)
+    catalogDeadline = 0
+  }
+
+  // A lista e sua posição ficam no cliente. A remontagem do canal solicita
+  // a primeira página. Se ele não publicar, retome a consulta periódica.
+  function resumePortfolio() {
+    if (!snapshot.portfolio || !production()) return
+    update({ streaming: false, catalogStale: true })
+    if (snapshot.portfolio.cursor || typeof useSubscription !== 'function') void refreshPortfolio()
+    else nextScan = setTimeout(fallbackPortfolio, 5000)
+  }
+
   const emptyCatalog = {
-    rows: [], catalogCheckedAt: undefined, catalogStale: false, catalogUnavailable: 0, catalogMore: false,
+    rows: [], portfolio: undefined, portfolioError: undefined, measures: undefined, streaming: false,
+    catalogCheckedAt: undefined, catalogStale: false, catalogUnavailable: 0, catalogMore: false,
   }
 
   function revoke(code: Code) {
+    releasePortfolio()
     reset()
     positions = []
     desired = undefined
@@ -206,6 +257,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
       discardReplay()
       state = reduceMonitor(state, { type: 'disconnect' })
       retry(true)
+      // Mudar de aba limpa o aviso local, mas não reconfirma a ponta da demanda.
+      return update({ error: code, awaitingConfirmation: code === 'UNSTABLE' && watchLive })
     }
     update({ error: code })
   }
@@ -220,7 +273,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
     discardReplay()
     state = reduceMonitor(state, { type: 'disconnect' })
     retry(true)
-    update({ now: Math.max(time(), confirmed + ttl) })
+    update({ now: Math.max(time(), confirmed + ttl), awaitingConfirmation: false })
   }
 
   function expireCatalog() {
@@ -229,7 +282,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
     clearTimeout(catalogTimer)
     cancel('navigate')
     cancel('catalog')
-    update({ catalogStale: true })
+    update({ catalogStale: true, streaming: false })
   }
 
   function checkDeadlines() {
@@ -276,7 +329,152 @@ function controller(host: string | null, workspace: string | null, session: Sess
     update()
   }
 
+  // Uma leitura inicial por RPC. A assinatura envia páginas em sequência,
+  // sem exigir outra varredura por evento. Só o fim do lote substitui a carteira.
+  function collector(streaming: boolean, failed: (code: Code) => void) {
+    const started = clock()
+    const ids = new Set<string>()
+    const projects = new Map<string, Portfolio['projects'][number]>()
+    const rows = new Map<string, ProductionRow>()
+    const previous = snapshot.portfolio
+    const pendingRows = new Map(previous?.rows.map(r => [r.target.run + '.' + r.target.project, r]))
+    let checkedAt = ''
+    let unavailable = 0
+    return (page: Portfolio) => {
+      if (clock() - started >= ttl) return failed('UNAVAILABLE')
+      if (!checkedAt || Date.parse(page.checkedAt) < Date.parse(checkedAt)) checkedAt = page.checkedAt
+      unavailable += page.unavailable
+      // Um projeto pode atravessar páginas. Preserve a referência durante o toque nesta varredura.
+      for (const p of page.projects) {
+        if (projects.get(p.project)?.projectName !== p.projectName) projects.set(p.project, p)
+      }
+      for (const r of page.rows) {
+        const key = r.target.run + '.' + r.target.project
+        const former = rows.get(key)
+        if (former && (!same(former.target, r.target) || former.generation !== r.generation)) return failed('EXPIRED')
+        const old = pendingRows.get(key)
+        if (old && same(old.target, r.target) && old.generation > r.generation) return failed('UNSTABLE')
+        rows.set(key, r)
+      }
+      const cursor = page.cursor
+      if (cursor && ids.has(cursor)) return failed('EXPIRED')
+      if (cursor) ids.add(cursor)
+      const partial = !!cursor || page.partial || unavailable > 0
+      const portfolio: Portfolio = { rows: [...rows.values()], projects: [...projects.values()], partial, cursor, checkedAt, unavailable }
+      if (cursor) {
+        if (!previous) update({ portfolio, rows: portfolio.rows, catalogCheckedAt: checkedAt })
+        return
+      }
+      const retained = (target: Target) => {
+        const found = rows.get(target.run + '.' + target.project)
+        return found ? same(found.target, target) : partial
+      }
+      positions = positions.filter(p => retained(p.target))
+      const target = desired ?? state.target
+      if (target && !retained(target)) return failed('EXPIRED')
+      const fresh = target && rows.get(target.run + '.' + target.project)
+      if (state.origins) state = { ...state, origins: state.origins.filter(o => retained(o.target)) }
+      clearTimeout(catalogTimer)
+      catalogDeadline = started + ttl
+      catalogTimer = setTimeout(expireCatalog, Math.max(0, catalogDeadline - clock()))
+      const generations = new Map(portfolio.rows.map(r => [identity(r.target), r.generation]))
+      const measures = snapshot.measures?.filter(m => generations.get(m.id) === m.generation)
+      update({ portfolio, measures, streaming, rows: portfolio.rows, catalogCheckedAt: checkedAt, catalogStale: false,
+        portfolioError: undefined, ...(listing() ? { error: null } : {}) })
+      if (desired && fresh && fresh.summary.coverage !== 'legacy') select(fresh.target)
+      else if (fresh && state.target && fresh.generation > (state.latest?.frame.generation ?? 0)) read()
+    }
+  }
+
+  function retryPortfolio(code: Code) {
+    stopPortfolio()
+    batch = undefined
+    if (code === 'DENIED' || code === 'MISSING' || code === 'INVALID' || code === 'INCOMPATIBLE') {
+      session.forget()
+      revoke(code)
+      return
+    }
+    if (code === 'EXPIRED') revoke(code)
+    else update({ ...(snapshot.portfolio?.cursor ? emptyCatalog : {}), streaming: false,
+      catalogStale: true, portfolioError: code })
+    nextScan = setTimeout(refreshPortfolio, 2000)
+  }
+
+  function portfolioPage(reply: PortfolioReply) {
+    if (!current() || !production() || direct(state) || !snapshot.portfolio) return
+    if (!reply.ok) {
+      batch = undefined
+      if (reply.code === 'INCOMPATIBLE') return fallbackPortfolio()
+      return retryPortfolio(reply.code)
+    }
+    stopPortfolio()
+    batch ??= collector(true, retryPortfolio)
+    batch(reply.data)
+    if (!reply.data.cursor) batch = undefined
+    if (snapshot.portfolio && !nextScan) nextScan = setTimeout(fallbackPortfolio, 5000)
+  }
+
+  function fallbackPortfolio() {
+    if (!current() || !production() || direct(state) || !snapshot.portfolio) return
+    if (batch) return retryPortfolio('UNAVAILABLE')
+    update({ streaming: false })
+    void refreshPortfolio()
+  }
+
+  async function refreshPortfolio() {
+    if (!current() || !production() || direct(state) || scanning || batch) return
+    clearTimeout(nextScan)
+    scanning = true
+    const token = ++scan
+    const previous = snapshot.portfolio
+    const valid = () => token === scan && current() && production()
+    const retryScan = (code: Code) => { if (valid()) retryPortfolio(code) }
+    const consume = collector(false, retryScan)
+    let cursor: string | null = null
+    scanTimeout = setTimeout(() => retryScan('UNAVAILABLE'), ttl)
+    try {
+      do {
+        const reply = await rpc.portfolio({
+          version: 1, ...(workspace ? { filter: 'workspace' as const, workspaceId: workspace } : { filter: 'all' as const }),
+          ...(cursor ? { cursor } : {}),
+        })
+        if (!valid()) return
+        if (!reply.ok) {
+          if (reply.code === 'INCOMPATIBLE' && !previous && !cursor) {
+            stopPortfolio()
+            legacy = true
+            update({ ...emptyCatalog, portfolioError: undefined, hint: 'Panorama indisponível nesta versão · catálogo v1' })
+            return catalog(false, true)
+          }
+          return retryScan(reply.code)
+        }
+        cursor = reply.data.cursor
+        consume(reply.data)
+        if (!valid()) return
+      } while (cursor)
+      if (!valid()) return
+      clearTimeout(scanTimeout)
+      scanning = false
+      nextScan = setTimeout(refreshPortfolio, 2000)
+    } catch (e) {
+      if (!valid()) return
+      if (!previous && !cursor && e instanceof Error && /^(?:unknown|unregistered) (?:plugin )?rpc[: ]+monitor\.portfolio$/i.test(e.message)) {
+        stopPortfolio()
+        legacy = true
+        update({ hint: 'Host anterior · catálogo v1' })
+        return catalog(false, true)
+      }
+      retryScan(failure(e) === 'INCOMPATIBLE' ? 'INVALID' : 'UNAVAILABLE')
+    }
+  }
+
   function catalog(more = false, initial = false) {
+    if (production()) {
+      if (listing() && state.location.view !== 'catalog') state = { ...state, location: { ...state.location, view: 'catalog' } }
+      update()
+      void refreshPortfolio()
+      return
+    }
     const prefix = more ? catalogPages : []
     let receivedAt = 0
     if (more && (!prefix.at(-1)?.cursor || pending.has('catalog'))) return
@@ -364,7 +562,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
     })
   }
 
-  function select(target: Target, initial?: import('../shared/contract').Live) {
+  function select(target: Target, initial?: import('../shared/contract').Live, job?: string) {
     desired = undefined
     if (state.target && same(target, state.target)) {
       if (listing()) leaveCatalog()
@@ -373,9 +571,13 @@ function controller(host: string | null, workspace: string | null, session: Sess
     }
     reset()
     const origin = state.location
+    const stack = state.stack
     if (state.target && listing()) state = reduceMonitor(state, { type: 'back' })
     state = reduceMonitor(state, { type: 'context', host, workspace, target })
-    if (origin.view === 'catalog') {
+    if (production()) {
+      state = { ...state, stack: [...stack, origin], location: { ...state.location, view: job ? 'agents' : 'process',
+        job: job ?? null, search: '', attention: false } }
+    } else if (origin.view === 'catalog') {
       state = { ...state, stack: [origin], location: { ...state.location, search: '', attention: false } }
     }
     update({ events: [], detail: null, error: null, partial: false, hint: undefined })
@@ -386,16 +588,18 @@ function controller(host: string | null, workspace: string | null, session: Sess
   function read() {
     const target = state.target
     if (!current() || !target || listing() || pending.has('read')) return
-    void request('read', () => rpc.read({ version: 1, target }), live => receive({ version: 1, ok: true, data: live }))
+    void request('read', () => rpc.read({ version: 1, target, ...productionFields(target) }),
+      live => receive({ version: 1, ok: true, data: live }))
   }
 
-  function receive(reply: LiveReply) {
+  function receive(reply: LiveReply, pushed = false) {
     if (!current() || listing()) return
     if (!reply.ok) return fail(reply.code)
     checkDeadlines()
     const live = reply.data
     if (!state.target || !same(live.target, state.target)) return fail('EXPIRED')
     const reconnect = !state.connected
+    const wasDirect = direct(state)
     const old = state.latest?.frame.generation
     const generation = live.frame.generation
     const now = time()
@@ -408,20 +612,43 @@ function controller(host: string | null, workspace: string | null, session: Sess
       sequence = { through: saved.through, prefix: saved.prefix, head: generation }
       state = { ...next, mode: 'replay', shown: null, playing: false }
     } else state = next
-    retry(fallback)
+    if (pushed) {
+      // Uma leitura iniciada antes desta publicação não pode sobrescrever
+      // a linha nem restaurar um vínculo retirado na mesma geração.
+      cancel('read')
+      silent = false
+    }
+    if (direct(state)) {
+      if (!wasDirect) releasePortfolio()
+      if (pushed || !wasDirect) {
+        clearTimeout(watchTimer)
+        watchTimer = setTimeout(() => {
+          if (!current() || !direct(state)) return
+          silent = true
+          retry(true)
+          read()
+        }, watchGrace)
+      }
+    } else if (wasDirect) {
+      clearTimeout(watchTimer)
+      silent = false
+      resumePortfolio()
+    }
+    retry(fallback || silent)
     clearTimeout(liveTimer)
     liveDeadline = clock() + ttl
     liveTimer = setTimeout(expireLive, ttl)
     const changed = old !== generation
     const lostRelation = changed && pending.has('inspect') && state.mode === 'live'
     if (changed) cancel('navigate')
-    if (saved || (changed && state.mode === 'live')) {
+    const clearDetail = saved || (changed && state.mode === 'live')
+    if (clearDetail) {
       cancel('detail')
       cancel('events')
       history = null
-      update({ detail: null, partial: false, events: [] })
     }
-    update({ now, error: lostRelation ? 'UNSTABLE' :
+    update({ now, awaitingConfirmation: false, ...(clearDetail ? { detail: null, partial: false, events: [] } : {}),
+      error: lostRelation ? 'UNSTABLE' :
       !changed && snapshot.error === 'UNLINKED' ? snapshot.error : null })
     if (saved) return replay(saved.generation)
     if (!state.shown) return
@@ -435,6 +662,19 @@ function controller(host: string | null, workspace: string | null, session: Sess
         update({ events: result.events, partial: !!page.cursor || result.partial })
       })
     }
+  }
+
+  // Os servidores antigos rejeitam campos extras. A carteira nova inclui as chaves mesmo sem valor.
+  function productionFields(target: Target) {
+    const row = snapshot.portfolio?.rows.find(r => same(r.target, target))
+    return row && hasProductionFields(row) ? { production: true as const } : {}
+  }
+
+  // O replay traz somente o quadro v1. Consultar a ação manual ou o veto
+  // ao parar em uma geração, sem buscar evidências a cada quadro animado.
+  function historicalProduction() {
+    return state.mode !== 'live' && !state.playing && !state.shown?.row &&
+      state.target && productionFields(state.target).production
   }
 
   function wantsEvents() {
@@ -453,12 +693,13 @@ function controller(host: string | null, workspace: string | null, session: Sess
     const after = loc.view === 'changes' && !loc.detail && state.seen !== null && state.seen <= through
       ? state.seen : 0
     const query: HistoryInput = more && history ? history : {
-      version: 1, target, after, through,
+      version: 1, target, after, through, ...productionFields(target),
       ...(loc.view === 'time' && !loc.detail ? { filters: loc.filters } : {}),
     }
     if (!more) {
       gaps = false
       history = null
+      historyMissing = false
       update({ events: [], partial: true })
     }
     void request('events', () => rpc.events(query), page => {
@@ -476,15 +717,24 @@ function controller(host: string | null, workspace: string | null, session: Sess
   function detail(loc: Location, inspect = false) {
     const { target, shown } = state
     if (!target || !shown) return
-    const generation = shown.frame.generation
-    const { slice, job, window } = loc
+    const { generation, slices, jobs, waves } = shown.frame
+    const { window } = loc
+    // O replay pode anteceder a seleção. Limitar só a consulta e manter a origem para a volta.
+    const slice = loc.slice && slices.find(s => s.key === loc.slice)?.key
+    const job = loc.job && jobs.find(j => j.key === loc.job && (!loc.slice || j.slice === loc.slice))?.key
+    const includeWindow = window && (!('wave' in window) || waves.some(w => w.key === window.wave))
     cancel('detail')
     void request(inspect ? 'inspect' : 'detail', () => rpc.detail({
       version: 1, target, generation, ...(slice ? { slice } : {}), ...(job ? { job } : {}),
-      ...(window ? { window } : {}),
+      ...(includeWindow ? { window } : {}),
+      ...(loc.view === 'quality' || loc.view === 'time' || historicalProduction() ? productionFields(target) : {}),
     }), data => {
       if (state.shown?.frame.generation !== generation) return
       if (!same(data.live.target, target) || data.live.frame.generation !== generation) return fail('EXPIRED')
+      // A troca de aba descarta tempos e provas, mas não a decisão do quadro fixo.
+      if (state.mode !== 'live' && !state.shown.row && data.live.row) {
+        state = { ...state, shown: { ...state.shown, row: data.live.row } }
+      }
       if (inspect) {
         state = reduceMonitor(state, { type: 'move', patch: loc, push: true })
         events()
@@ -495,7 +745,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
 
   function loadView() {
     const loc = state.location
-    if (loc.detail || loc.compare || ['impact', 'time', 'balance'].includes(loc.view)) detail(loc)
+    if (loc.detail || loc.compare || ['impact', 'time', 'balance'].includes(loc.view) || historicalProduction() ||
+        (loc.view === 'quality' && state.target && productionFields(state.target).production)) detail(loc)
     if (wantsEvents()) events()
   }
 
@@ -506,7 +757,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
     const navigation = surface.navigation
     if (!host || !navigation || !target || !generation) return fail('UNLINKED')
     if (!row && (!job || !state.location.detail || state.mode !== 'live' ||
-        freshness(state, time()) !== 'live' || !state.shown?.frame.jobs.some(j =>
+        freshness(state, time()) !== 'live' || !state.shown || !isOpen(state.shown.frame.summary) ||
+        !linkedJob(state.shown, job, snapshot.portfolio, snapshot.catalogStale) || !state.shown.frame.jobs.some(j =>
           j.key === job && j.state === 'active' && j.started && j.provider))) return fail('UNLINKED')
     void request('navigate', () => rpc.navigate({
       version: 1, target, generation, gesture: true, ...(job ? { job } : {}),
@@ -515,7 +767,9 @@ function controller(host: string | null, workspace: string | null, session: Sess
       if (!nav || surface.host.id !== host) return fail('UNLINKED')
       try {
         if (row) {
-          if (destination.kind !== 'workspace' || !snapshot.rows.includes(row)) return fail('UNLINKED')
+          const current = state.shown?.row ?? snapshot.rows.find(r => same(r.target, row.target))
+          if (destination.kind !== 'workspace' || !current || !same(current.target, row.target) ||
+              current.generation !== row.generation) return fail('UNLINKED')
           const { workspaceId } = destination
           if (!session.allowed(workspaceId)) return fail('DENIED')
           if (!session.deliver(workspaceId, target)) {
@@ -523,8 +777,9 @@ function controller(host: string | null, workspace: string | null, session: Sess
           }
           nav.openWorkspace({ workspaceId, serverId: host })
         } else {
-          if (destination.kind !== 'agent' || state.location.job !== job || !state.location.detail ||
+          if (destination.kind !== 'agent' || !job || state.location.job !== job || !state.location.detail ||
               state.shown?.frame.generation !== generation || state.mode !== 'live' ||
+              !linkedJob(state.shown, job, snapshot.portfolio, snapshot.catalogStale) ||
               freshness(state, time()) !== 'live') return fail('UNLINKED')
           nav.openAgent({ agentId: destination.agentId, serverId: host })
         }
@@ -587,6 +842,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
       history = null
       historyMissing = wantsEvents()
       update({ detail: null, partial: page.coverage !== 'full' || historyMissing, error: null })
+      // Manter a consulta de eventos sob o controle de “Carregar mais”.
+      if (historicalProduction()) detail(state.location)
     }
 
     if (saved && sequence?.head === head) return show(saved)
@@ -627,6 +884,25 @@ function controller(host: string | null, workspace: string | null, session: Sess
     const before = state.location
     const wasListing = listing()
     cancel('navigate')
+    if (production() && (wasListing || (action.type === 'move' && action.patch.view === 'catalog') ||
+        (action.type === 'back' && state.stack.at(-1)?.view === 'catalog'))) {
+      if (!wasListing) {
+        reset()
+        const clean = reduceMonitor(reduceMonitor(state, { type: 'disconnect' }), { type: 'context', host, workspace, target: null })
+        state = { ...clean, location: { ...before, returnTarget: origin.target ?? undefined }, stack: origin.stack,
+          origins: clean.origins?.filter(o => !origin.target || !same(o.target, origin.target)) }
+      }
+      state = reduceMonitor(state, action)
+      if (direct(origin) && listing()) resumePortfolio()
+      const target = state.location.returnTarget
+      if (target && state.location.view !== 'catalog') {
+        if (!snapshot.rows.some(r => same(r.target, target))) return fail('EXPIRED')
+        state = { ...state, target, epoch: state.epoch + 1 }
+        read()
+      }
+      update({ events: [], detail: null, partial: false, error: null })
+      return
+    }
     if (wasListing && action.type === 'back' && state.target) return leaveCatalog()
     state = reduceMonitor(state, action)
     const loc = state.location
@@ -666,7 +942,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
       const cursors = new Set<string>()
       let cursor: HistoryInput['cursor']
       while (valid()) {
-        const page = await rpc.events({ version: 1, target, after: through - 1, through, ...(cursor ? { cursor } : {}) })
+        const page = await rpc.events({ version: 1, target, after: through - 1, through,
+          ...productionFields(target), ...(cursor ? { cursor } : {}) })
         if (!page.ok) return page
         if (!same(page.data.target, target) || page.data.through !== through) break
         const fact = page.data.events.find(f => f.point.generation === through && f.point.position === point.position)
@@ -677,6 +954,32 @@ function controller(host: string | null, workspace: string | null, session: Sess
       }
       return { version: 1, ok: false, code: 'UNLINKED' }
     }, record => update({ record, error: null }))
+  }
+
+  // Só aprofundar o recorte solicitado. Uma consulta por vez, cancelável
+  // quando a pessoa muda de recorte, sem carregar o histórico do host inteiro.
+  function sample(ids: string[]) {
+    if (!snapshot.portfolio || state.location.desk?.section !== 'metrics' || snapshot.catalogStale) return
+    const selected = new Set(ids)
+    const requested = snapshot.portfolio.rows.filter(r => selected.has(identity(r.target)) && r.summary.coverage !== 'legacy')
+    void request<Measure[]>('sample', async valid => {
+      const result: Measure[] = []
+      for (const { target, generation } of requested) {
+        if (!valid()) break
+        const reply = await rpc.detail({ version: 1, target, generation })
+        if (!reply.ok) return reply
+        if (!same(target, reply.data.live.target) || generation !== reply.data.live.frame.generation) {
+          return { version: 1, ok: false, code: 'EXPIRED' }
+        }
+        result.push(measure(reply.data))
+      }
+      return { version: 1, ok: true, data: result }
+    }, result => {
+      const generations = new Map(snapshot.rows.map(r => [identity(r.target), r.generation]))
+      const current = result.filter(m => generations.get(m.id) === m.generation)
+      update({ measures: [...(snapshot.measures ?? []).filter(m => !selected.has(m.id)), ...current],
+        hint: current.length < result.length ? 'A amostra mudou durante a leitura. Confira as exclusões.' : undefined })
+    })
   }
 
   function dispatch(action: Intent) {
@@ -692,6 +995,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
     if (!state.shown && state.mode === 'replay' &&
         ['inspect', 'jump', 'now', 'pause', 'stop'].includes(action.type)) return
     switch (action.type) {
+      case 'sample': return sample(action.ids)
       case 'all':
         openingProjects = true
         try {
@@ -707,11 +1011,24 @@ function controller(host: string | null, workspace: string | null, session: Sess
         // A escolha tem precedência sobre o lote em trânsito. Mesmo antes
         // do fim da consulta inicial, a origem explícita é a lista visível.
         cancel('catalog')
-        if (!workspace) return navigate(row)
+        if (!workspace && !production()) return navigate(row)
         if (!state.target) state = { ...state, location: { ...state.location, view: 'catalog' } }
-        return select(row.target)
+        if (action.job) {
+          const confirmed = snapshot.portfolio?.rows.find(r => same(r.target, action.target))
+          if (!confirmed || !isOpen(confirmed.summary) || confirmed.generation !== action.generation ||
+              !confirmed.jobs.some(j => j.key === action.job && j.state === 'active' && j.started)) {
+            return update({ hint: 'Execução alterada. Confira a lista atualizada.' })
+          }
+        }
+        return select(row.target, undefined, action.job)
       }
       case 'openAgent': return navigate()
+      case 'workspace': {
+        const row = state.shown?.row ?? snapshot.rows.find(r => state.target && same(state.target, r.target))
+        if (row && state.mode === 'live' && row.generation === state.shown?.frame.generation) navigate(row)
+        else fail('UNLINKED')
+        return
+      }
       case 'refresh':
         update({ error: null, hint: undefined })
         if (listing()) return catalog(false, !state.target)
@@ -719,8 +1036,12 @@ function controller(host: string | null, workspace: string | null, session: Sess
         if (state.shown && state.connected) loadView()
         return
       case 'more': return listing() ? catalog(true) : events(true)
-      case 'move': return move(action)
-      case 'back': return move({ type: 'back' })
+      case 'move':
+        if (action.patch.desk || action.patch.search !== undefined) cancel('sample')
+        return move(action)
+      case 'back':
+        cancel('sample')
+        return move({ type: 'back' })
       case 'inspect':
         cancel('navigate')
         cancel('replay')
@@ -765,11 +1086,14 @@ function controller(host: string | null, workspace: string | null, session: Sess
     }
     state = reduceMonitor(state, action)
     update()
+    if ((action.type === 'pause' || action.type === 'stop') && historicalProduction() &&
+        !snapshot.detail?.live.row && !pending.has('detail')) detail(state.location)
   }
 
   function hide() {
     if (!visible) return
     visible = false
+    releasePortfolio()
     session.observers.delete(checkWorkspace)
     const readingRecord = !!snapshot.record
     reset()
@@ -781,7 +1105,10 @@ function controller(host: string | null, workspace: string | null, session: Sess
     state = reduceMonitor(state, { type: 'suspend' })
     const selected = listing() ? null : state.target
     const clean = reduceMonitor(state, { type: 'context', host, workspace, target: null })
-    if (listing()) clean.location = state.location
+    if (listing()) {
+      clean.location = state.location
+      if (production()) clean.stack = state.stack
+    }
     if (session.current(host) && session.allowed(workspace)) {
       session.saved.set(workspace, { state: clean, selected: desired ?? selected, positions })
     }
@@ -792,6 +1119,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
   }
 
   function reveal() {
+    legacy = false
     session.enter(host)
     visible = true
     session.observers.add(checkWorkspace)
@@ -814,12 +1142,17 @@ function controller(host: string | null, workspace: string | null, session: Sess
       return () => { listeners.delete(fn) }
     },
     get: () => snapshot,
+    observePortfolio() {
+      interested = true
+      return () => { interested = false; releasePortfolio() }
+    },
     bind(props: Surface, queries: Queries) { surface = props; rpc = queries },
-    reveal, hide, dispatch,
+    reveal, hide, dispatch, portfolioPage, fallbackPortfolio,
     retarget() {
       if (!current()) return
       const target = session.take(workspace)
       if (!target) return
+      releasePortfolio()
       reset()
       desired = target
       state = reduceMonitor(state, { type: 'context', host, workspace, target: null })
@@ -833,24 +1166,50 @@ function controller(host: string | null, workspace: string | null, session: Sess
         discardReplay()
         state = reduceMonitor(state, { type: 'disconnect' })
         retry(true)
-        update()
-      } else if (status === 'live') {
-        if (state.connected) retry(false)
+      }
+      // O canal pode continuar ativo enquanto a leitura perdeu a confirmação.
+      watchLive = status === 'live'
+      if (fallback || (!watchLive && snapshot.awaitingConfirmation)) update({ awaitingConfirmation: false })
+      if (watchLive) {
+        if (state.connected) retry(silent)
         else if (state.latest) read()
       }
     },
     push(epoch: number, reply: LiveReply) {
-      if (epoch === state.epoch && (!fallback || !reply.ok)) receive(reply)
+      if (epoch === state.epoch && (!fallback || !reply.ok)) receive(reply, true)
     },
   }
 }
 
 type Controller = ReturnType<typeof controller>
-type WatchProps = { control: Controller, target: Target, epoch: number }
 
-function Watch({ control, target, epoch }: WatchProps) {
-  const input = useMemo(() => ({ version: 1 as const, target }), [target])
-  const { status } = useSubscription(monitorWatch, input, reply => control.push(epoch, reply))
+function PortfolioChannel({ control, workspace }: { control: Controller, workspace: string | null }) {
+  const input = useMemo(() => workspace
+    ? { version: 1 as const, filter: 'workspace' as const, workspaceId: workspace }
+    : { version: 1 as const, filter: 'all' as const }, [workspace])
+  // A instância do controlador sobrevive à suspensão. O receptor, porém,
+  // pertence a esta montagem e não pode alimentar a assinatura seguinte.
+  const attached = useRef(false)
+  useLayoutEffect(() => {
+    attached.current = true
+    return () => { attached.current = false }
+  }, [])
+  const receive = useMemo(() => (value: PortfolioReply) => {
+    if (attached.current) control.portfolioPage(value)
+  }, [control])
+  const { status } = useSubscription(monitorPortfolioWatch, input, receive)
+  useEffect(() => {
+    if (status === 'error' || status === 'closed') control.fallbackPortfolio()
+  }, [status, control])
+  return null
+}
+type WatchProps = { control: Controller, target: Target, epoch: number, production: boolean }
+
+function Watch({ control, target, epoch, production }: WatchProps) {
+  const input = useMemo(() => ({ version: 1 as const, target, ...(production && { production: true as const }) }),
+    [target, production])
+  const receive = useMemo(() => (reply: LiveReply) => control.push(epoch, reply), [control, epoch])
+  const { status } = useSubscription(monitorWatch, input, receive)
   useStatus(control, epoch, status)
   return null
 }
@@ -905,6 +1264,11 @@ function Content({ surface, visible, session }: { surface: Surface, visible: boo
   const { state } = view
   const { epoch, target, playing, rate, shown } = state
   const watching = visible && host && target && !state.suspended && state.location.view !== 'catalog'
+  const { location } = state
+  const beforeAttempt = watching && state.connected && state.mode === 'replay' && !playing && !view.record &&
+    location.view === 'time' && !location.detail && location.job && shown &&
+    !shown.frame.jobs.some(j => j.key === location.job) ? shown.row : undefined
+  const running = beforeAttempt?.tasks.filter(t => t.state === 'running') ?? []
   const Channel = typeof useSubscription === 'function' ? Watch : Poll
   useLayoutEffect(() => { control.bind(surface, queries) })
   useLayoutEffect(() => {
@@ -919,9 +1283,17 @@ function Content({ surface, visible, session }: { surface: Surface, visible: boo
     return () => clearTimeout(timer)
   }, [control, watching, playing, shown, rate, view.busy])
   return <>
-    {watching && target && <Channel key={epoch} control={control} target={target} epoch={epoch} />}
+    {visible && host && !direct(state) && view.portfolio && !view.portfolio.cursor && typeof useSubscription === 'function' &&
+      <PortfolioChannel control={control} workspace={workspace} />}
+    {watching && target && <Channel key={epoch} control={control} target={target} epoch={epoch}
+      production={!!view.portfolio?.rows.some(r => same(r.target, target) && hasProductionFields(r))} />}
     {hint && <Text accessibilityRole="alert" style={{ color: surface.theme.colors.foreground }}>{hint}</Text>}
-    <Views {...view} events={state.mode === 'replay' && shown
+    {beforeAttempt && <Text style={{ color: surface.theme.colors.foreground, paddingHorizontal: 12, paddingVertical: 6 }}>
+      {location.job} não consta na geração {beforeAttempt.generation}.
+      {running.length > 0 && ' Em execução na demanda nesse corte · ' + running[0].title +
+        (running.length > 1 ? ' e mais ' + (running.length - 1) : '')}
+    </Text>}
+    <Views {...view} observePortfolio={control.observePortfolio} events={state.mode === 'replay' && shown
       ? view.events.filter(event => event.point.generation <= shown.frame.generation) : view.events} now={Math.max(view.now, clock())} theme={surface.theme} compact={surface.layout.compact}
       dispatch={control.dispatch} />
   </>

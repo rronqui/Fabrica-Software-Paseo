@@ -411,17 +411,22 @@ function verifyInstalled(source, dest, files, desired, manifest) {
   return sha256(JSON.stringify(pairs));
 }
 
-async function optionalMonitor(mode, source, dest, files, desired, manifest) {
-  if (!interactive || (mode === 'rollback' && manifest?.status !== 'installed')) return;
+async function optionalMonitor(mode, source, dest, files, desired, manifest, managed = false) {
+  if ((!interactive && !managed) || (mode === 'rollback' && manifest?.status !== 'installed')) return;
   try {
     const revision = verifyInstalled(source, dest, files, desired, manifest);
     const { manageMonitor } = await import('./core/monitor-install.mjs');
     const version = JSON.parse(readQualityFile(source, 'package.json')).version;
     tell(mode === 'install' ? 'Arquivos da Fábrica instalados e conferidos.' : 'Arquivos da Fábrica conferidos para reversão.');
-    await manageMonitor({ mode, source, dest, version, revision,
-      filesOk: true, interactive: true, home: process.env.PASEO_HOME }, { run: paseoRunner(), ask, tell });
+    const home=process.env.PASEO_HOME;
+    const result=await manageMonitor({ mode, source, dest, version, revision,
+      filesOk: true, interactive, managed, home }, { run: paseoRunner(), ask, tell,
+      verify: async (key,status) => (await import('./adapters/paseo.mjs')).probeMonitor(key,status.home,status) });
+    if (managed && result.status !== 'active') tell('Monitor pendente. Confira o consentimento e a leitura do catálogo.');
+    return result;
   } catch {
     tell('Monitor pendente. Confira a distribuição, a instalação e o registro no Paseo.');
+    return {status:'pending'};
   }
 }
 
@@ -503,11 +508,13 @@ async function main(args) {
     return { ok: drift.length === 0, mode: 'check', drift };
   }
   const managed = mode === '--paseo' || (interactive && desired.has('plugins/fabrica-config/paseo-plugin.json'));
-  if (managed) tell('A instalação ativa o editor fabrica-config, que executa código local no host do Paseo.');
+  if (managed) tell('A instalação integra fabrica-config e fabrica-monitor, que executam código local no host do Paseo.');
   const outcome = install(source, root, desired, live, manifest, managed);
   if (managed) outcome.editor = await editorIntegration('install', source, root, files, desired, manifest, !mode && interactive);
   if (outcome.editor?.filesRestored) outcome.changed = [];
-  else if (!mode) await optionalMonitor('install', source, root, files, desired, manifest);
+  else if (managed && desired.has('plugins/fabrica-monitor/paseo-plugin.json')) {
+    outcome.monitor=await optionalMonitor('install', source, root, files, desired, manifest, true);
+  } else if (!mode) await optionalMonitor('install', source, root, files, desired, manifest);
   return outcome;
 }
 
@@ -515,7 +522,7 @@ try {
   const result = await main(process.argv.slice(2));
   console.log(JSON.stringify(result));
   if (!result.ok) process.exitCode = 1;
-  else if (result.editor?.status === 'pending') process.exitCode = 2;
+  else if (result.editor?.status === 'pending' || (result.monitor && result.monitor.status !== 'active')) process.exitCode = 2;
 } catch (error) {
   if (process.argv.includes('--paseo')) console.log(JSON.stringify({ ok: false, mode: 'install' }));
   console.error(error.message);

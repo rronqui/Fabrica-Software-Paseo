@@ -163,6 +163,9 @@ test('Configuração explícita inválida preserva o aviso anterior sem autoriza
   const partial = invoke(resume, { ...c.binding, marker: undefined });
   assert.deepEqual(partial.commands, []);
   assert.deepEqual(partial.result, local.result);
+  const repeated = invoke(resume, '{"ticket":"T07",' + JSON.stringify(c.binding).slice(1));
+  assert.deepEqual(repeated.commands, []);
+  assert.deepEqual(repeated.result, local.result, 'reserva v2 duplicada deve ser recusada sem aviso legado');
   const duplicate = invoke(resume, '{"ticket":"T07",' + JSON.stringify(legacy).slice(1));
   assert.deepEqual(duplicate.commands, []);
   assert.deepEqual(reader(f).read(), before);
@@ -170,4 +173,21 @@ test('Configuração explícita inválida preserva o aviso anterior sem autoriza
   assert.deepEqual(invalid.result.body.warnings, ['PROGRESS_UNAVAILABLE']);
   assert.deepEqual(duplicate.result, { ...local.result,
     body: { ...local.result.body, warnings: ['PROGRESS_UNAVAILABLE'] } });
+});
+
+test('Publicar o veto anterior à reserva no mesmo resume com vínculo automático', t => {
+  const c = coordinator(t, 'advance');
+  const { f } = c;
+  f.mock.panel = { runId: f.runId };
+  f.begin();
+  c.pin();
+  f.config.restrictions.limit = 18;
+  put(f.configFile, { ...f.config, autonomy: 'advance' });
+  const { result, writes } = c.invoke(c.run('resume'));
+  const state = f.state();
+  assert.equal(result.body.error, 'ROUTING_LIVE_VETO');
+  assert.deepEqual(state.liveVeto, { generation: state.generation, reason: 'limit' });
+  assert.deepEqual(f.starts(), []);
+  assert.deepEqual(writes, [detail(c)]);
+  assert.match(writes[0], /veto por limite/i);
 });

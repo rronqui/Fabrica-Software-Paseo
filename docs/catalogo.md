@@ -14,7 +14,13 @@ O editor consulta provedores, modelos, esforços e modos na pasta aberta. A sele
 
 ## Acompanhamento opcional no Paseo
 
-O [Monitor da Fábrica](monitor.md) reúne demandas do host autorizado, destaca decisões e bloqueios e permite rever uma entrega por geração. Na [coordenação externa](cli.md#registro-da-demanda), cada evento informa etapa, papel e resultado na mesma demanda. A consulta local funciona mesmo offline. A leitura não envia mensagens, inicia agentes ou consome créditos de modelo. Decisões e promoção continuam no fluxo da demanda. A adesão ocorre por host e o Android tem uma permissão local. A [validação nos dois clientes](monitor-ensaio.md) está pendente.
+O gestor pode abrir o [Monitor V2](monitor.md) no Desktop ou no Android para consultar projetos autorizados, demandas, tarefas e indicadores. A Fábrica mantém o acompanhamento mesmo com a tela fechada.
+
+A leitura não inicia agentes nem consome créditos de modelo. A integração requer autorização no host e o Android tem permissão própria. Consulte os [limites das métricas](metrics.md) e o [aceite pendente nos clientes](monitor-ensaio.md).
+
+## Acompanhamento obrigatório pela Fábrica
+
+Em cada demanda real da regra 2, a Fábrica deve atualizar o Progress e conferir separadamente a geração do Monitor. A [coordenação externa](cli.md#registro-da-demanda) registra etapas com `track` e detalha tarefas, dependências e aceites com `production`. Se um canal falhar, o outro continua sendo atualizado e a pendência permanece visível. O histórico local continua consultável offline.
 
 ## As 42 capacidades
 
@@ -49,7 +55,7 @@ O [exemplo do cadastro](cli.md#v013-analise-local) funciona com o mapa sozinho. 
 |---|---|
 | Abrir ou continuar | A coordenação confere o [modo de autonomia](installation.md#configurar-a-condução-local), abre com `run` e retoma com `resume` pelo ID. O padrão é `manual`. |
 | Corrigir uma falha | O diagnóstico indica o responsável. O [procedimento de TDD](../tdd-orchestrator/SKILL.md#correções) preserva provas independentes e exige outro aceite se o teste mudar. |
-| Acompanhar e conferir | O [Progress](paseo.md#acompanhar-uma-demanda-por-fatias) atualiza automaticamente o ticket reservado pela coordenação, inclusive em `manual`. Mostra fatias, dependências, saldo e próxima ação. Sem vínculo seguro, o acompanhamento é local. `report` permite conferir a geração local e [exportar para o balanço](metrics.md). |
+| Acompanhar e conferir | O [Progress](paseo.md#acompanhar-uma-demanda-por-fatias) mostra trabalho, impedimentos e artefatos autorizados na sessão de origem. Use [`track sync`](cli.md#sincronizar-o-acompanhamento) para recuperar pendências dos dois canais e `report` para [conferir o registro local](metrics.md). |
 | Entregar | Após dois pareceres independentes e validação atual, o responsável decide sobre `promote`. Ship e publicação têm autorização própria. |
 
 ## As dez skills

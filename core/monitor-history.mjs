@@ -1,5 +1,6 @@
 import { isDeepStrictEqual as same } from 'node:util';
 import { digest } from './factory-config.mjs';
+import { liveVetoReason } from './factory-state.mjs';
 import { estimateRemaining, factoryReport } from './factory-report.mjs';
 import { reportView } from './factory-wave.mjs';
 
@@ -144,12 +145,50 @@ function nativeFacts(index, row) {
 export function monitorRowPoints(row, state) {
   const start = row.facts.length;
   const slices = start + 2 * state.waves.length;
+  const production = slices + state.slices.length + state.jobs.length;
   const point = position => ({ generation: row.generation, position });
   return {
     wave: (i, integrated = false) => point(start + 2 * i + Number(integrated)),
     slice: i => point(slices + i),
     job: i => point(slices + state.slices.length + i),
+    production: point(production),
+    veto: point(production + 1),
   };
+}
+
+// O mesmo vínculo serve ao histórico e ao detalhe de uma edição. Não
+// publicar chaves internas, o motivo livre do plano ou o digest da prova.
+export function productionRef(edition, kind, task, value) {
+  if (kind === 'task') return digest([kind, edition, task]);
+  return value == null ? null : digest([kind, edition, task, value]);
+}
+
+function productionFact(index, state, row) {
+  const e = state.production?.events.at(-1);
+  if (!e || e.generation !== row.generation) return;
+  const { edition, accepts } = index.production;
+  const point = monitorRowPoints(row, state).production;
+  const task = e.task ? productionRef(edition, 'task', e.task) : null;
+  const proof = productionRef(edition, 'proof', e.task, e.proof);
+  let criterion = productionRef(edition, 'criterion', e.task, e.criterion);
+  let related = null;
+  if (e.type === 'plan') {
+    index.production.total = e.tasks.length;
+    const retained = new Set((e.revalidated ?? []).map(r => productionRef(edition, 'proof', r.task, r.proof)));
+    for (const key of accepts.keys()) if (!retained.has(key)) accepts.delete(key);
+  } else if (e.type === 'accept') {
+    accepts.set(proof, { point, criterion });
+  } else if (e.type === 'invalidate') {
+    const prior = accepts.get(proof);
+    if (!prior) fail();
+    ({ point: related, criterion } = prior);
+    accepts.delete(proof);
+  }
+  const type = { plan: 'phase', ready: 'phase', reserve: 'attempt', start: 'attempt',
+    block: 'wait', accept: 'decision', invalidate: 'refute' }[e.type];
+  const reason = e.type === 'block' ? e.reason : e.type === 'invalidate' ? 'revalidation' : null;
+  index.emit({ ...event(point, row.at, type, null, reason, related),
+    production: { type: e.type, revision: e.revision, total: index.production.total, task, criterion, proof } });
 }
 
 function waveMarks(index, s, row, defect, points) {
@@ -240,7 +279,7 @@ function changes(index, s, prior, row, defect) {
   }
 }
 
-function buildIndex(cut, g, emit = () => {}) {
+function buildIndex(cut, g, emit = () => {}, production = false) {
   const data = prefix(cut, g);
   const { state, transitions } = data;
   const slices = new Map(state.routing.graph.map(({ id }, i) => [id, alias(i)]));
@@ -254,6 +293,7 @@ function buildIndex(cut, g, emit = () => {}) {
     decisions: [], receiptId: state.delivery ? digest(state.delivery) : null, receipt: null,
     gaps: new Set(), seen: new Set(), ids: new Map(), incidents: new Map(), failures: new Map(),
     waiting: new Map(), waits: new Map() };
+  if (production) index.production = { edition: cut.edition, accepts: new Map(), total: 0 };
   let prior, clock = -Infinity;
   for (const row of transitions) {
     const s = cut.frames[row.generation - 1].value;
@@ -264,6 +304,11 @@ function buildIndex(cut, g, emit = () => {}) {
     nativeFacts(index, row);
     const refuted = row.facts.some(f => (f.type === 'phase' || f.type === 'open') && withdrawn.has(f.id));
     changes(index, s, prior, row, refuted ? 'gap' : defect);
+    if (production) {
+      productionFact(index, s, row);
+      const veto = liveVetoReason(s);
+      if (veto) emit({ ...event(monitorRowPoints(row, s).veto, row.at, 'wait', null, 'ineligible'), veto });
+    }
     prior = s;
   }
   for (const [slice, start] of index.waiting) {
@@ -277,7 +322,7 @@ function buildIndex(cut, g, emit = () => {}) {
   return index;
 }
 
-export function monitorHistory(cut, { after, through, limit, offset, filters = {} }) {
+export function monitorHistory(cut, { after, through, limit, offset, filters = {}, production = false }) {
   if (!natural(after) || after > through || !natural(offset) || !natural(limit) || !limit || limit > 50) fail();
   const events = [];
   let skipped = 0, nextOffset = null;
@@ -293,7 +338,7 @@ export function monitorHistory(cut, { after, through, limit, offset, filters = {
     if (skipped++ < offset) return;
     if (events.length === limit) nextOffset = offset + limit;
     else events.push(e);
-  });
+  }, production);
   return { events, nextOffset, coverage: index.gaps.size ? 'partial' : 'full' };
 }
 

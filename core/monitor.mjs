@@ -1,8 +1,12 @@
 import { isDeepStrictEqual as same } from 'node:util';
+import { digest } from './factory-config.mjs';
+import { liveVetoReason } from './factory-state.mjs';
+import { outstandingStages, productionView } from './production.mjs';
+import { readGates } from './validation.mjs';
 import { hasExecutionProof, executionKey } from './execution-identity.mjs';
 import { active } from './factory-scheduler.mjs';
 import { reportView } from './factory-wave.mjs';
-import { monitorRowPoints } from './monitor-history.mjs';
+import { monitorRowPoints, productionRef } from './monitor-history.mjs';
 
 const phases = ['preparation', 'implementation', 'integration', 'review', 'validation', 'promotion', 'closed'];
 const localStages = ['RED', 'accept', 'GREEN', 'integration'];
@@ -66,7 +70,9 @@ function topology(rows, identity = rows) {
     degree.set(key, node.parents.length);
     node.ordered = [...node.parents].sort(byOrder);
   }
+  let rank = 0;
   for (const key of ready) {
+    nodes.get(key).rank = rank++;
     for (const child of nodes.get(key).children) {
       degree.set(child, degree.get(child) - 1);
       if (!degree.get(child)) ready.push(child);
@@ -129,7 +135,7 @@ function plan(state, opening) {
 
 // Os pontos nunca dependem da posição numa página. A reserva pertence à onda
 // que existia no despacho, mesmo após reabertura da mesma fatia em outra onda.
-function evidence(cut, generation, state, gaps) {
+function evidence(cut, generation, state, gaps, trace) {
   const selected = [], attempts = [], changes = [], facts = [];
   const withdrawn = new Set(), seen = new Set();
   let lastTime = null, prior;
@@ -179,6 +185,14 @@ function evidence(cut, generation, state, gaps) {
         native.get(job.assignmentId) ?? points.job(j);
       attempts.push({ wave: w < 0 ? null : 'W' + (w + 1), point });
     }
+    // Mesmas posições dos eventos de tentativa, retirada e revalidação no histórico.
+    if (trace && !state.production) for (const [j, job] of value.jobs.entries()) {
+      const old = prior?.jobs[j];
+      if (job.stale && !old?.stale || job.revalidated && !old?.revalidated)
+        attempts[j].result = points.job(j);
+      else if (job.state !== old?.state || job.valid !== old?.valid || job.acceptanceDigest !== old?.acceptanceDigest)
+        attempts[j].result = native.get(job.assignmentId) ?? points.job(j);
+    }
     prior = value;
   }
 
@@ -203,7 +217,7 @@ function evidence(cut, generation, state, gaps) {
   }
   if (!opened) gaps.add('missing');
   const since = point => point ? utc(cut.transitions[point.generation - 1].at) : null;
-  return { opened, at: lastTime, selected, attempts, changes, byJob, phase, finish, since,
+  return { opened, at: lastTime, selected, attempts, changes, byJob, phase, finish, since, facts, withdrawn,
     human: [...waits.values()].find(w => w.kind === 'human') };
 }
 
@@ -315,7 +329,7 @@ function projectSlices(state, view, plan, batch, marks, gaps) {
 }
 
 function action(verb, reason = null, slice = null, point = null) {
-  const role = verb === 'accept' ? 'reviewer' : verb === 'answer' ? 'owner' :
+  const role = verb === 'accept' ? 'reviewer' : ['answer', 'promote'].includes(verb) ? 'owner' :
     ['unknown', 'done'].includes(verb) ? 'unknown' : 'coordinator';
   return { verb, role, slice, reason, point };
 }
@@ -407,7 +421,7 @@ function legacyFrame(snapshot, alias) {
     active: null, remaining: null, integrated: null, total: null, gaps: ['legacy'] };
 }
 
-function project(cut, alias, generation) {
+function project(cut, { alias, generation = cut.snapshot.version, evidence: trace }) {
   const { snapshot, frames, transitions, coverage } = cut;
   const tip = snapshot.version;
   check(typeof alias === 'string' && /^D[1-9][0-9]{0,30}$/.test(alias));
@@ -415,7 +429,7 @@ function project(cut, alias, generation) {
   if (coverage === 'legacy') {
     check(frames.length === 1 && same(frames[0], snapshot) && !transitions.length && cut.edition === null);
     if (generation !== tip) fail('MISSING');
-    return legacyFrame(frames[0], alias);
+    return { frame: legacyFrame(frames[0], alias) };
   }
   check(coverage === 'full' && typeof cut.edition === 'string' && cut.edition.length && frames.length === tip && transitions.length === tip);
   if (!Number.isSafeInteger(generation) || generation < 1 || generation > tip) fail('MISSING');
@@ -423,7 +437,7 @@ function project(cut, alias, generation) {
   if (generation === tip) check(same(selected, snapshot));
   const state = selected.value;
   const gaps = new Set();
-  const marks = evidence(cut, generation, state, gaps);
+  const marks = evidence(cut, generation, state, gaps, trace);
   const layout = plan(state, frames[0].value);
   // reportView confere o recibo contra a própria revisão histórica, sem
   // inventariar a árvore atual, inclusive após outra entrega no mesmo alvo.
@@ -439,19 +453,346 @@ function project(cut, alias, generation) {
   });
   const batch = projectJobs(state, layout, marks, gaps);
   const slices = projectSlices(state, view, layout, batch, marks, gaps);
-  return { generation, at: marks.at,
+  const frame = { generation, at: marks.at,
     summary: summary(alias, state, view, slices, batch, layout.nodes, marks, gaps),
     route: layout.route, stages: layout.stages, waves, slices, jobs: batch.jobs,
     capacity: view.capacity, occupied: state.jobs.filter(active).length, active: batch.active,
     remaining: view.remaining, integrated: slices.filter(s => s.state === 'integrated').length,
     total: slices.length, gaps: [...gaps] };
+  const veto = liveVetoReason(state);
+  if (veto && frame.summary.group !== 'closed') {
+    const next = action('blocked', 'ineligible');
+    frame.summary = { ...frame.summary, group: 'blocked', next, reasons: [next, ...frame.summary.reasons],
+      impact: null, waitingSince: frame.summary.coverage === 'full' ? frame.at : null };
+  }
+  return { frame, marks, veto };
 }
 
 export function projectMonitor(cut, options) {
   try {
-    return project(cut, options.alias, options.generation === undefined ? cut.snapshot.version : options.generation);
+    return project(cut, options).frame;
   } catch (error) {
     // Não propagar detalhes de exceções do motor, do recibo ou do formato privado.
     fail(error?.code === 'MISSING' ? 'MISSING' : 'INVALID');
   }
+}
+
+const phaseNames = { preparation: 'Preparação', implementation: 'Implementação', integration: 'Integração',
+  review: 'Revisão', validation: 'Validação', promotion: 'Entrega', delivery: 'Entrega' };
+const roleNames = { developer: 'Desenvolvimento', reviewer: 'Revisão', coordinator: 'Coordenação',
+  operator: 'Operação', architect: 'Arquitetura', author: 'Autoria', validator: 'Validação', owner: 'Responsável' };
+const reasonNames = { dependency: 'Aguardando predecessoras', capacity: 'Aguardando vaga', resource: 'Recurso ocupado',
+  proof: 'Prova recusada', review: 'Aguardando parecer', correction: 'Correção solicitada',
+  revalidation: 'Prova a revalidar', conflict: 'Conflito na integração', requirement: 'Decisão pendente',
+  uncertain: 'Confirmação pendente', absence: 'Execução ausente', unknown: 'Motivo não confirmado' };
+
+// Prioridade da carteira. Uma ação só elimina a última pendência direta.
+// O alcance transitivo permanece disponível em monitorImpact e no quadro v1.
+function directImpact(tasks, summary, eligible) {
+  // Mesmo desempate de blockingTask na carteira. A decisão de requisito
+  // precede uma falha paralela, depois vale a ordem das tarefas no plano.
+  const { next, group } = summary;
+  let cause = next.slice;
+  if (!cause && group === 'decision') {
+    if (next.reason === 'requirement')
+      cause = tasks.find(t => t.state === 'blocked' && t.reason === reasonNames.requirement)?.id;
+  } else if (!cause) {
+    cause = tasks.find(t => t.state === 'blocked')?.id ??
+      tasks.find(t => ['running', 'reserved', 'reopened'].includes(t.state))?.id;
+  }
+  if (!cause) return 0;
+  const done = new Set(tasks.filter(t => t.state === 'done').map(t => t.id));
+  let count = 0;
+  for (const task of tasks) {
+    if (task.state !== 'waiting' || (eligible && !eligible.has(task.id))) continue;
+    const missing = task.dependsOn.filter(key => !done.has(key));
+    if (missing.length === 1 && missing[0] === cause) count++;
+  }
+  return count;
+}
+
+function manualProduction(cut, row, production, includeEvidence) {
+  const { plan, tasks, started } = productionView(production, row.generation);
+  const keys = new Map([...tasks.keys()].map(key => [key, productionRef(cut.edition, 'task', key)]));
+  const publicTasks = [...tasks.values()].map(({ spec, state, reason, accepted }) => ({
+    id: keys.get(spec.id), title: spec.title, phase: phaseNames[spec.phase], role: roleNames[spec.role],
+    state, dependsOn: spec.dependsOn.map(id => keys.get(id)), reason: reasonNames[reason] ?? null,
+    agent: null, accepted: spec.criteria.length ? accepted.size : null, criteria: spec.criteria.length || null,
+  }));
+  if (includeEvidence) {
+    row.evidence = [];
+    for (const { spec, accepted, proof } of tasks.values()) {
+      const task = keys.get(spec.id);
+      for (const criterion of spec.criteria) {
+        row.evidence.push({ task, criterion: productionRef(cut.edition, 'criterion', spec.id, criterion),
+          proof: productionRef(cut.edition, 'proof', spec.id, accepted.get(criterion)) });
+      }
+      row.evidence.push({ task, criterion: null, proof: productionRef(cut.edition, 'proof', spec.id, proof) });
+    }
+  }
+  const blocked = [...tasks.values()].filter(t => t.state === 'blocked');
+  if (row.summary.group !== 'closed') {
+    if (blocked.length) {
+      const marks = new Map();
+      for (const e of production.events) {
+        if (e.type !== 'block') continue;
+        const i = e.generation - 1;
+        marks.set(e.task, monitorRowPoints(cut.transitions[i], cut.frames[i].value).production);
+      }
+      const reasons = blocked.map(t => action(t.reason === 'requirement' ? 'answer' : 'blocked',
+        t.reason, null, marks.get(t.spec.id)));
+      const decision = reasons.find(a => a.verb === 'answer');
+      const waits = reasons.filter(a => !decision || a.verb === 'answer')
+        .map(a => utc(cut.transitions[a.point.generation - 1].at)).filter(Boolean);
+      const waitingSince = row.summary.opened && row.summary.coverage === 'full' ? waits.sort()[0] ?? null : null;
+      if (row.veto) row.summary.reasons.push(...reasons);
+      else row.summary = { ...row.summary, group: decision ? 'decision' : 'blocked',
+        next: decision ?? reasons[0], reasons, waitingSince };
+    }
+    row.summary.impact = !row.veto && plan.status === 'confirmed' ? directImpact(publicTasks, row.summary) : null;
+  }
+  return { ...row, title: plan.title ?? null, deadline: plan.deadline ?? null, planVersion: plan.revision,
+    complete: plan.status === 'confirmed', started, tasks: publicTasks, capacity: null, remaining: null };
+}
+
+function nativeChanges(state, raw) {
+  if (!Array.isArray(raw.delta)) return null;
+  const allowed = new Set(raw.writes);
+  if (raw.proposalDir) {
+    // Na árvore compartilhada só o diário comprova aplicação da proposta.
+    // Toda escrita direta da tentativa é externa, mesmo em arquivo previsto.
+    const applied = state.journal.filter(r => r.assignmentId === raw.assignmentId &&
+      r.status === 'COMMITTED' && !r.intent && allowed.has(r.file));
+    return { authorized: new Set(applied.map(r => r.file)).size, outside: raw.delta.length };
+  }
+  const authorized = raw.delta.filter(file => allowed.has(file)).length;
+  return { authorized, outside: raw.delta.length - authorized };
+}
+
+function nativeEvidence(edition, state, marks, tasks, latest, nodes) {
+  const evidence = [];
+  const revision = value => productionRef(edition, 'revision', 'native', value);
+  const proof = (stage, value) => productionRef(edition, 'proof', stage, value);
+  function missing(stage) {
+    return { stage, status: 'missing', job: null, point: null, proof: null, revision: null, changes: null };
+  }
+  function step(stage, slice = '') {
+    const entry = latest.get(slice + ':' + (stage === 'security' ? 'validate' : stage));
+    if (!entry) return missing(stage);
+    const { job, raw, point } = entry;
+    const invalid = job.proof === 'invalid' || (!slice && raw.revision !== state.current.digest);
+    let status = 'missing';
+    if (job.proof === 'passed') {
+      if (stage === 'RED') status = raw.acceptance?.proofDigest === raw.proofDigest ? 'accepted' : 'produced';
+      else status = slice || (raw.result.status === 'PASS' && raw.output === raw.revision) ? 'accepted' : 'rejected';
+    } else if (job.proof === 'failed') status = 'rejected';
+    if (stage === 'security') {
+      // Um parecer válido pode reprovar a validação por outro controle.
+      if (!raw.valid && raw.diagnostic?.failureKind !== 'QUALITY_BLOCKED') return missing(stage);
+      let gate;
+      try { gate = readGates(raw.result).security; } catch { return missing(stage); }
+      if (!gate?.evidence?.trim()) return missing(stage);
+      if (gate.status === 'FAIL') status = 'rejected';
+      else if (gate.status === 'NA') status = 'na';
+      else if (gate.status === 'PASS') status = 'accepted';
+      else return missing(stage);
+    }
+    const source = raw.proofDigest ?? raw.resultDigest ?? raw.diagnostic?.evidenceDigest ?? raw.responseDigest;
+    if (invalid && source) status = 'invalid';
+    return { stage, status, job: job.key, point, revision: revision(raw.proof?.revision ?? raw.revision),
+      proof: status === 'missing' ? null : proof(stage, source), changes: slice ? nativeChanges(state, raw) : null };
+  }
+  const receipt = state.delivery && digest(state.delivery);
+  const promote = missing('promote');
+  if (receipt && !marks.withdrawn.has(receipt)) {
+    const event = marks.facts.find(({ fact }) => fact.type === 'decision' && fact.id === receipt);
+    if (event) Object.assign(promote, { status: 'accepted', point: event.point,
+      revision: revision(state.delivery.revision), proof: proof('promote', receipt) });
+  }
+  const controls = [step('review-technical'), step('review-requirements'), step('security'), step('validate'), promote];
+  const global = { P1: 'draft', P2: 'requirements', P3: 'architecture', R1: 'review-technical',
+    R2: 'review-requirements', V1: 'validate', E1: 'promote' };
+  for (const { id, state: status } of tasks) {
+    const done = status === 'done';
+    const unit = { task: id, criterion: null, proof: null };
+    evidence.push(unit);
+    if (!nodes.has(id)) {
+      const stage = global[id];
+      if (done) unit.proof = proof(stage, id === 'E1' ? receipt : latest.get(':' + stage).raw.resultDigest);
+      continue;
+    }
+    const { order } = nodes.get(id);
+    const spec = state.routing.graph[order];
+    const green = latest.get(id + ':GREEN')?.raw;
+    const wave = state.waves.findLast(w => w.integrated && w.proofDigest &&
+      (w.ids.includes(spec.id) || green?.revalidated?.wave === w.id));
+    const integration = missing('integration');
+    if (wave) Object.assign(integration, { status: done ? 'accepted' : 'invalid',
+      point: marks.changes[order], revision: revision(wave.proof.revision), proof: proof('integration', wave.proofDigest) });
+    const test = step('RED', id), implementation = step('GREEN', id);
+    unit.trace = [test, implementation, integration, ...controls];
+    if (done) unit.proof = integration.proof;
+    for (const n of spec.criteria) {
+      const criterion = productionRef(edition, 'criterion', id, n);
+      evidence.push({ task: id, criterion, criterionNumber: n,
+        proof: done ? proof(criterion, [test.proof, implementation.proof, unit.proof]) : null });
+    }
+  }
+  return evidence;
+}
+
+function nativeProduction(frame, state, row, edition, marks) {
+  const tasks = [], latest = new Map(), byKey = new Map();
+  for (const [index, job] of frame.jobs.entries()) {
+    latest.set([job.slice, job.stage].join(':'), { job, raw: state.jobs[index], point: marks?.attempts[index].result });
+    byKey.set(job.key, job);
+  }
+  const jobs = frame.jobs.filter(job => job.state === 'active' && job.started !== null);
+  const running = new Set(jobs.map(j => j.key));
+  const result = new Map(), eligible = new Set();
+  function add(id, title, phase, role, dependsOn, status, reason, job, criteria = null) {
+    if (job && running.has(job.key)) status = 'running';
+    else if (job?.state === 'reserved') status = 'reserved';
+    else if (job?.state === 'reconciling') { status = 'waiting'; reason = 'uncertain'; }
+    else if (status !== 'reopened' && dependsOn.some(key => !result.get(key))) {
+      // Uma dependência pode ocultar outro impedimento na tarefa futura.
+      if (status !== 'blocked' && (!reason || reason === 'dependency') &&
+          (id === 'E1' || frame.remaining > 0)) eligible.add(id);
+      status = 'waiting';
+      reason = 'dependency';
+    }
+    result.set(id, status === 'done');
+    tasks.push({ id, title, phase: phaseNames[phase], role: roleNames[role], dependsOn, state: status,
+      reason: reasonNames[reason] ?? null, agent: status === 'running' ? job.key : null,
+      accepted: criteria ? (status === 'done' ? criteria : 0) : null, criteria });
+  }
+  function global(id, stage, title, phase, role, dependsOn) {
+    const { job, raw } = latest.get(':' + stage) ?? {};
+    const prepared = phase === 'preparation';
+    const current = prepared || (raw?.revision === state.current.digest && raw.output === state.current.digest);
+    const passed = job?.proof === 'passed' && current && (prepared || raw.result?.status === 'PASS');
+    const failed = job?.proof === 'failed' || job?.state === 'absent';
+    const status = passed ? 'done' : failed ? 'blocked' : job?.proof === 'invalid' ? 'reopened' : 'planned';
+    add(id, title, phase, role, dependsOn, status, job?.reason, job);
+  }
+  const full = state.routing.route === 'full';
+  if (full) {
+    global('P1', 'draft', 'Preparar especificação', 'preparation', 'author', []);
+    global('P2', 'requirements', 'Conferir requisitos', 'preparation', 'reviewer', ['P1']);
+    global('P3', 'architecture', 'Conferir arquitetura', 'preparation', 'architect', ['P1']);
+  }
+  const parents = new Set(frame.slices.flatMap(s => s.dependsOn));
+  // O plano aceita referências para frente. Verificar as predecessoras na
+  // ordem topológica já conferida pela projeção v1, mantendo os aliases.
+  const nodes = indexes.get(frame.slices);
+  const ordered = [...frame.slices].sort((a, b) => nodes.get(a.key).rank - nodes.get(b.key).rank);
+  for (const slice of ordered) {
+    const spec = state.routing.graph[nodes.get(slice.key).order];
+    const red = latest.get(slice.key + ':RED'), green = latest.get(slice.key + ':GREEN');
+    const last = byKey.get(slice.jobs.at(-1));
+    const integrated = slice.state === 'integrated' && red?.job.proof === 'passed' &&
+      green?.job.proof === 'passed' && red.raw.acceptance?.proofDigest === red.raw.proofDigest &&
+      state.waves.some(w => w.integrated && w.proofDigest && w.ids.includes(spec.id));
+    const status = integrated ? 'done' : slice.state === 'stale' ? 'reopened' :
+      ['ready', 'waiting', 'blocked'].includes(slice.state) ? slice.state :
+      slice.state === 'redReview' ? 'blocked' : slice.state === 'proved' ? 'waiting' : 'planned';
+    const dependsOn = full && !slice.dependsOn.length ? ['P2', 'P3'] : slice.dependsOn;
+    add(slice.key, 'Frente ' + slice.key, 'implementation', roleNames[last?.role] ? last.role : 'developer', dependsOn, status,
+      slice.reason, last, spec.criteria?.length || null);
+  }
+  const leaves = frame.slices.filter(s => !parents.has(s.key)).map(s => s.key);
+  global('R1', 'review-technical', 'Revisão técnica', 'review', 'reviewer', leaves);
+  global('R2', 'review-requirements', 'Revisão de requisitos', 'review', 'reviewer', leaves);
+  global('V1', 'validate', 'Validação', 'validation', 'validator', ['R1', 'R2']);
+  add('E1', 'Entrega', 'promotion', 'coordinator', ['V1'], state.delivery ? 'done' : 'planned');
+  const started = frame.jobs.some(j => j.started || ['completed', 'failed'].includes(j.state)) ? true :
+    frame.jobs.some(j => ['reconciling', 'invalid', 'refuted', 'unknown'].includes(j.state)) ? null : false;
+  if (row.summary.outcome === 'open' && !row.veto)
+    row.summary.impact = directImpact(tasks, row.summary, eligible);
+  if (marks) row.evidence = nativeEvidence(edition, state, marks, tasks, latest, nodes);
+  return { ...row, planVersion: 1, complete: true, started, tasks, jobs };
+}
+
+// Reutilizar os marcos já deduplicados do corte. Não consultar o histórico
+// paginado, a configuração ou sessões externas para completar uma amostra.
+function productionMetrics(cut, state, frame, marks, receipt) {
+  const { opened, at, facts, withdrawn } = marks;
+  if (!opened || !at || frame.gaps.includes('clock') || state.coordination || state.production) return;
+  const waits = [], pending = new Map();
+  const accepted = new Set(state.jobs.map(j => j.acceptanceDigest).filter(Boolean));
+  let complete = !!receipt && !withdrawn.size && !state.jobs.some(j => j.previousAssignmentId);
+  let interventions = 0, humanPauseMs = 0, human = null;
+  for (const { fact, point } of facts) {
+    if (withdrawn.has(fact.id)) continue;
+    const { type, kind, waitId } = fact;
+    if (type === 'decision' && point.generation > 1) {
+      // Respostas, aceites obrigatórios e promoção durante a espera humana.
+      // Um pedido de repetição também pode partir da recuperação automática.
+      if (human && (!fact.assignmentId || accepted.has(fact.id) || fact.id === receipt)) interventions++;
+      else complete = false;
+    }
+    if (type !== 'wait' && type !== 'resume') continue;
+    if (kind !== 'human' && kind !== 'operational') continue;
+    if (type === 'wait') {
+      if (kind === 'human') human = waitId;
+      const phase = cut.frames[point.generation - 1].value.phase;
+      pending.set(waitId, { phase, kind, start: fact.at });
+      continue;
+    }
+    const span = pending.get(waitId);
+    pending.delete(waitId);
+    if (kind === 'human') human = null;
+    if (!span || span.kind !== kind || !phases.includes(span.phase)) {
+      complete = false;
+      continue;
+    }
+    // O registro da promoção pode chegar após o fim local confirmado.
+    const end = kind === 'human' && marks.finish?.generation === point.generation &&
+      state.finished < fact.at ? state.finished : fact.at;
+    if (span.start < opened || end > (state.finished ?? at) || span.start > end) {
+      complete = false;
+      continue;
+    }
+    if (span.start === end) continue;
+    waits.push({ ...span, end, coverage: 'full' });
+    if (kind === 'human') humanPauseMs += Date.parse(end) - Date.parse(span.start);
+  }
+  const metrics = {};
+  if (waits.length) metrics.waits = waits;
+  if (humanPauseMs && !human && !withdrawn.size) metrics.humanPauseMs = humanPauseMs;
+  if (complete && interventions && !human)
+    metrics.decisions = { coverage: 'full', interventions };
+  if (Object.keys(metrics).length) return metrics;
+}
+
+// Mesmo corte e envelope temporal de v1. O servidor vincula projeto, alvo e
+// autorização das sessões antes de enviar a linha ao cliente.
+export function projectProduction(cut, options) {
+  try {
+    const { frame, marks, veto } = project(cut, options);
+    const { summary, generation, at, capacity, remaining } = frame;
+    const row = { summary, generation, at, title: null, deadline: null, planVersion: null, complete: false,
+      started: null, tasks: [], jobs: [], capacity, remaining,
+      deliveredAt: null, initialRoute: null, initialLimit: null, veto: veto ?? null };
+    if (cut.coverage === 'legacy') return row;
+    const state = cut.frames[generation - 1].value;
+    const opening = cut.frames[0].value.routing;
+    row.initialRoute = opening.route;
+    row.initialLimit = opening.limit ?? null;
+    const receipt = state.delivery && digest(state.delivery);
+    if (receipt && !marks.withdrawn.has(receipt))
+      row.deliveredAt = utc(marks.facts.find(({ fact }) => fact.type === 'decision' && fact.id === receipt)?.fact.at);
+    const metrics = productionMetrics(cut, state, frame, marks, row.deliveredAt && receipt);
+    if (metrics) row.metrics = metrics;
+    if (!state.production && !summary.coordination)
+      return nativeProduction(frame, state, row, cut.edition, options.evidence ? marks : null);
+    const result = state.production ? manualProduction(cut, row, state.production, options.evidence)
+      : { ...row, capacity: null, remaining: null };
+    if (summary.coordination && summary.group === 'closed' &&
+        (outstandingStages(cut.frames, generation).length || result.tasks.some(task => task.state === 'blocked'))) {
+      const next = action('blocked', 'correction');
+      result.summary = { ...summary, next, reasons: [next], impact: null };
+    }
+    return result;
+  } catch (error) { fail(error?.code === 'MISSING' ? 'MISSING' : 'INVALID'); }
 }

@@ -97,6 +97,13 @@ export async function track(target, runId, args, probe) {
       cut = requireRegistration(root, runId, root);
       if (cut.frames[version]?.value.integrity !== saved) return blocked('REGISTRATION_CHANGED');
     }
+    // A presença isolada não confirma que a edição atual foi publicada.
+    // Consultar o quadro não cria um checkpoint nem consome um recibo.
+    if (check && (presence?.rpc || (!probe && value.routing.kind === 'real'))) {
+      const {syncMonitor}=await import('./monitor-sync.mjs');
+      const observed=await syncMonitor(root,runId,cut,presence,false);
+      if (observed.status!=='confirmed') warnings.push('MONITOR_PENDING');
+    }
     return { version: 1, action: 'track', status: 'ok', error: null, warnings,
       runId, generation: cut.snapshot.version, reader: 'verified',
       workspaceId: presence?.workspaceId ?? null, plugin: presence?.monitor ? 'running' : 'unconfirmed',

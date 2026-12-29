@@ -220,10 +220,10 @@ export function beginFactory(run,root,plan) {
   // Validar antes de tomar uma trava abandonada e congelar a política sob exclusão.
   resolvePlan(root,plan);
   return openExclusive(root,plan.runId,(confirm,lockedRun)=>withOpeningLock(root,()=>
-    captureBase(lockedRun,resolvePlan(root,plan),confirm)));
+    captureBase(lockedRun,resolvePlan(root,plan),confirm,run.onOpened)));
 }
 
-function captureBase(run,state,confirm) {
+function captureBase(run,state,confirm,onOpened) {
   const {root,routing:{plan}}=state;
   ensure(run.projectRoot===root && run.runId===plan.runId,'ROUTING_IDENTITY_UNVERIFIED');
   const {routing:r,tests,sources,documents} = state;
@@ -237,6 +237,7 @@ function captureBase(run,state,confirm) {
     phase:r.route==='full'?'preparation':'implementation'});
   confirm();
   const opened = run.save(state,0,{beforePublish:confirm});
+  onOpened?.(opened);
   preserveSliceBase(opened.value);
   return opened;
 }

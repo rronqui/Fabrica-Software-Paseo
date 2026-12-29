@@ -3415,7 +3415,7 @@ Exportar `CatalogReplySchema`, `LiveReplySchema`, `DetailReplySchema`, `PageRepl
 type Target = {project:Ref,run:Ref,edition:Ref}
 type Row = {target:Target,projectName:string,summary:Summary,generation:G,at:T|null}
 type Catalog = {rows:Row[],cursor:Ref|null,partial:boolean,unavailable:N,checkedAt:T}
-type Live = {target:Target,frame:Frame,checkedAt:T,estimate:Estimate|null}
+type Live = {target:Target,frame:Frame,checkedAt:T,estimate:Estimate|null,row?:ProductionRow}
 type Page = {target:Target,through:G,events:Fact[],cursor:Ref|null,coverage:Coverage}
 type ReplayPage = {target:Target,through:G,first:G,prefix:Ref,checkedAt:T,
   frames:Frame[],cursor:Ref|null,coverage:Coverage,reused:boolean}
@@ -3424,11 +3424,12 @@ type Detail = {live:Live,timing:Timing,balance:Balance|null,
 type Code = 'MISSING'|'INVALID'|'DENIED'|'UNAVAILABLE'|'UNSTABLE'|'INCOMPATIBLE'|'EXPIRED'|'UNLINKED'
 type Reply<D> = {version:1,ok:true,data:D}|{version:1,ok:false,code:Code}
 type CatalogInput = {version:1,workspaceId?:string,filter:'all'|'attention',cursor?:Ref}
-type ReadInput = {version:1,target:Target}
+type TargetInput = {version:1,target:Target}
+type ReadInput = TargetInput & {production?:true}
 type DetailInput = ReadInput & {generation:G,slice?:Key,job?:Key,window?:Window}
 type HistoryInput = ReadInput & {after:N,through:G,filters?:Filters,cursor?:Ref}
-type ReplayInput = ReadInput & {through:G,first:G,cursor?:Ref,prefix?:Ref}
-type NavigateInput = ReadInput & {generation:G,gesture:true,job?:Key}
+type ReplayInput = TargetInput & {through:G,first:G,cursor?:Ref,prefix?:Ref}
+type NavigateInput = TargetInput & {generation:G,gesture:true,job?:Key}
 type Destination = {kind:'agent',agentId:string}|{kind:'workspace',workspaceId:string}
 ```
 
@@ -3441,6 +3442,8 @@ type Destination = {kind:'agent',agentId:string}|{kind:'workspace',workspaceId:s
 | monitorReplay · monitor.replay | ReplayInput | Reply<ReplayPage> |
 | monitorNavigate · monitor.navigate | NavigateInput | Reply<Destination> |
 | monitorWatch · monitor.watch | ReadInput | Reply<Live> por assinatura |
+
+Na conexão V2, `monitor.read` e `monitor.watch` aceitam `production: true` para incluir `Live.row` no mesmo corte autorizado do quadro. O alvo completo, a geração e o alias precisam coincidir. A ação e o impacto da produção podem diferir do resumo técnico. O detalhe usa essa linha sem esperar a atualização da carteira. Em `monitor.detail`, a linha corresponde à geração solicitada. A opção também habilita os fatos de produção em `monitor.events`. A ausência da opção preserva o formato v1 sem `row`. `monitor.replay` e `monitor.navigate` recusam o campo.
 
 Exemplo global `{"version":1,"filter":"all"}` → `{"version":1,"ok":true,"data":{"rows":[],"cursor":null,"partial":false,"unavailable":0,"checkedAt":"2026-12-27T12:00:00.000Z"}}`. Falha de vínculo `{"version":1,"ok":false,"code":"UNLINKED"}`. Não serializar erros de validação. Versão estrutural diferente exige aviso local de incompatibilidade inclusive se o SDK rejeitar a entrada antes do handler. Nomes de projeto são apenas os públicos autorizados, até 160 caracteres visíveis, sem caminhos ou controles, com alias se necessário. workspaceId local é seletor exato do SDK, não caminho nem prova. IDs do SDK são strings não vazias limitadas a 512 caracteres, sem controles. Ausência de workspaceId indica catálogo do host da chamada.
 
@@ -3606,3 +3609,17 @@ Em abertura manual sem execução nativa, `track ALVO ID CHAVE ETAPA PAPEL RESUL
 Sem workspace confirmado, `check`, `link` e início de atividade retornam `WORKSPACE_UNAVAILABLE`. Resultados observados ainda podem ser registrados. `track ALVO ID history` retorna a sequência local de eventos de coordenação, com chaves, gerações e instantes, mesmo offline. Uma mudança concorrente exige releitura antes de repetir. O encerramento coordenado com sucesso impede novos eventos.
 
 O resumo público v1 admite `coordination?: { stage, role, status, generation }` para a última atividade de coordenação registrada até o corte, com os [valores da CLI](../docs/cli.md#registro-da-demanda). Omitir chave, caminho e identidade privada. O grupo é `blocked` em espera ou falha, `closed` em `closure` com `passed` e `normal` nos demais eventos. Preservar a fase nativa, `outcome`, sessões, provas, ocupação e recibos do motor. Ao vincular uma pasta externa, preserve a última atividade e a geração original do evento. Antes da primeira atividade ou quando houver sessões, ondas, entrega ou encerramento do motor, vale a projeção nativa.
+
+### 25.15. Carteira, produção e conferência
+
+A carteira só apresenta `veto` quando o motor registrou `liveVeto` na geração consultada. Os motivos possíveis são `limit`, `capacity`, `workspace`, `targets` e `policy`. A prova `not-invoked` confirma apenas a ausência de invocação. A aprovação de uma nova configuração não altera a rota nem o orçamento iniciais. Um workspace indisponível torna o catálogo parcial mesmo quando a consulta não devolve nenhuma demanda.
+
+Em `monitor.detail` com `production: true`, cada critério nativo tem número a partir de 1. A evidência da fatia reúne as etapas em `trace`, com resultados, referências opacas e contagens de alterações dentro e fora do escopo. A consulta histórica usa apenas as provas visíveis naquele corte.
+
+A intenção é gravada sob exclusão. Antes do despacho real da regra 2, o motor libera a trava de integração para sincronizar os canais. Depois recupera a exclusão, reconfirma a geração, a identidade da reserva, o inventário e a política. Se a demanda mudou, a tentativa antiga não inicia o agente. A retomada de uma instalação gerenciada interrompida entre registro e leitura exige confirmar o RPC ou restaurar o registro anterior verificado.
+
+`monitor.portfolio` usa o envelope v1 com escopo `all` ou `workspace`. As páginas incluem projetos, demandas, tarefas, cursor e cobertura. Preservar o escopo autorizado na continuação e na assinatura `monitor.portfolio.watch`. Revogação invalida o conteúdo. Uma resposta parcial não prova ausência de pendências.
+
+`monitor.resolve` recebe workspace, referência opaca da publicação e geração. A autorização pertence ao chamador. Uma leitura só é confirmada quando o alvo e a geração são consistentes em `resolve`, `read` e `replay` e a fonte permanece estável. Um recibo local permite retomar da página da última geração íntegra. O servidor não altera o motor.
+
+A [CLI](../docs/cli.md#sincronizar-o-acompanhamento) distingue o resultado da produção de `tracking.complete`. A geração publicada no Progress só avança após releitura do painel vinculado. O evento manual configura uma tarefa dentro da edição vigente. Uma chave igual com conteúdo diferente gera `EVENT_CONFLICT`. A retomada de publicação com `track sync` não repete o evento nem despacha trabalho.

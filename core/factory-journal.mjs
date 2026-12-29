@@ -499,10 +499,30 @@ export async function exclusive(run,action,resuming=false,snapshot=run.read()) {
           throw error;
         }
         pending=next;
+        this.onCheckpoint?.(published);
       },
       confirm() {
         ensure(readSource(ownerFile)?.toString()===token,recovery);
         ensure(run.read().version===this.version,'ROUTING_RESERVATION_CONFLICT');
+      },
+      async publishReservation(job) {
+        if (!this.onReservation || state.routing.kind!=='real' || state.routing.rule!==2) return;
+        this.durable(job);
+        ensure(!pending && !state.pending.some(p=>p.kind==='file'),recovery);
+        release(lock,token);
+        token=undefined;
+        try { await this.onReservation(); }
+        finally {
+          token=acquire(lock,{...owner,generation:this.version,batch:randomUUID()});
+          syncDirectory(lock);
+          syncDirectory(path.dirname(lock));
+        }
+        // Um concorrente pode ter retomado a demanda durante a publicação.
+        // Só o dono da mesma reserva e do mesmo corte pode iniciar o efeito.
+        this.durable(job);
+        const tip=read();
+        ensure(tip.version===this.version && tip.value.integrity===state.integrity &&
+          same(tip.value.jobs.at(-1),job),'ROUTING_RESERVATION_CONFLICT');
       },
       durable(job) {
         ensure(readSource(ownerFile)?.toString()===token,recovery);
@@ -515,7 +535,23 @@ export async function exclusive(run,action,resuming=false,snapshot=run.read()) {
     verifySliceBase(state);
     const stat = fs.lstatSync(root,{bigint:true});
     ensure(identity(stat)===state.rootId.join(':'),conflict);
-    return await action(context);
+    try { return await action(context); }
+    catch (error) {
+      // Não persistir as mutações em memória de uma operação recusada.
+      // Registrar apenas o veto de política sobre a última geração confirmada.
+      if (error.message==='ROUTING_LIVE_VETO' && token && !pending && state.routing.rule===2) {
+        const current=read();
+        context.confirm();
+        const reason=['limit','capacity','workspace','targets'].includes(error.reason) ? error.reason : 'policy';
+        const prior=current.value.liveVeto;
+        if (prior?.generation!==context.version || prior.reason!==reason) {
+          current.value.liveVeto={generation:context.version+1,reason};
+          const saved=run.save(current.value,context.version);
+          context.onCheckpoint?.(saved);
+        }
+      }
+      throw error;
+    }
   } finally {
     if (pending) {
       // Transfer the already durable claim without needing a fresh write
@@ -523,7 +559,7 @@ export async function exclusive(run,action,resuming=false,snapshot=run.read()) {
       ensure(readSource(ownerFile)?.toString()===token && fs.readdirSync(lock).length===1,recovery);
       fs.renameSync(ownerFile,pendingFile);
       syncDirectory(lock);
-    } else release(lock,token);
+    } else if (token!==undefined) release(lock,token);
   }
 }
 

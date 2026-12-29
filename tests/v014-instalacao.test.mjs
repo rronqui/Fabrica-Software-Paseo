@@ -182,6 +182,7 @@ async function drive(manage, input, h, answers = {}, options = {}) {
   }
 
   const result = await manage(input, {
+    verify: options.verify,
     async run(...args) {
       // Uma captura ampla em GREEN não pode engolir as asserções do simulador.
       try { return invoke(...args); }
@@ -287,6 +288,26 @@ test('Instala e reverte o Monitor com consentimento separado e preserva automaç
       if (patch.mode === 'check') assert.deepEqual(r.result, { status: 'skipped', filesOk: true,
         host: 'unchecked', enabled: null, globalChanged: false, version: null, running: null, client: 'unverified' });
     }
+  });
+
+  await t.test('C24 · instalação integrada autorizada reconfirma sem solicitar desativação', async () => {
+    const { h, run } = setup(true);
+    const managed = { managed: true, interactive: false };
+    const healthy = { verify: async () => 'read' };
+    const first = await run({}, healthy, managed);
+    assert.equal(first.result.status, 'active');
+    assert.equal(first.result.probe, 'read');
+    assert.deepEqual(first.effects, ['install']);
+    const second = await run({ disable: true }, healthy, managed);
+    assert.equal(second.result.status, 'active');
+    assert.equal(second.result.probe, 'read');
+    assert.deepEqual(second.effects, []);
+    assert.deepEqual(second.prompts, []);
+    assert.equal(h.monitor.enabled, true);
+    const off = setup(false);
+    const missing = await off.run({}, {}, managed);
+    assert.equal(missing.result.status, 'pending');
+    assert.deepEqual(missing.effects, []);
   });
 
   await t.test('adesão e chave vinculadas ao inventário, cópia por revisão e reinstalação', async () => {
@@ -548,6 +569,58 @@ test('Instala e reverte o Monitor com consentimento separado e preserva automaç
         if (h.monitor) verifyCopy(input);
       }
     }
+  });
+
+  for (const status of ['failed', 'error']) await t.test('C25 · recarga confirma falha após interrupção ' + status, async () => {
+    const { input: a, run, h, box } = setup();
+    active(await run(yes), a.version, true);
+    const b = stage(box, '1.2.5');
+    const interrupted = await run({ update: true }, { previous: a,
+      after(op, host) { if (op === 'install') host.monitor.status = status; },
+      read(op, host) { if (op === 'exact' && host.monitor?.path === copy(b)) return timeout; }
+    }, { ...b, managed: true });
+    assert.equal(interrupted.result.status, 'pending');
+    receipt(b, 'prepared', a.revision);
+    const resumed = await run({}, { previous: a }, { ...b, interactive: false, managed: true });
+    assert.equal(resumed.result.status, 'pending');
+    assert.deepEqual(resumed.effects, ['refresh', 'remove', 'install']);
+    assert.equal(h.monitor.path, copy(a));
+    assert.equal(h.monitor.status, 'running');
+    receipt(a, 'restored');
+  });
+
+  for (const probe of ['read', 'unavailable']) await t.test('C25 · retoma após registro e antes da leitura ' + probe, async () => {
+    const { input: a, run, h, box } = setup();
+    active(await run(yes), a.version, true);
+    const b = stage(box, '1.2.5');
+    const interrupted = await run({ update: true }, { previous: a,
+      read(op, host) { if (op === 'exact' && host.monitor?.path === copy(b)) return timeout; }
+    }, { ...b, managed: true });
+    assert.equal(interrupted.result.status, 'pending');
+    assert.equal(h.monitor.path, copy(b));
+    receipt(b, 'prepared', a.revision);
+    const resumed = await run({}, { previous: a, verify: async () => probe }, { ...b, managed: true });
+    assert.equal(resumed.result.probe, probe);
+    if (probe === 'read') {
+      assert.equal(resumed.result.status, 'active');
+      receipt(b, 'running', a.revision);
+    } else {
+      assert.equal(resumed.result.status, 'pending');
+      assert.equal(h.monitor.path, copy(a));
+      receipt(a, 'restored');
+    }
+  });
+
+  await t.test('C25 · registro ativo com RPC incompatível restaura a revisão anterior verificada', async () => {
+    const { input: a, run, h, box } = setup();
+    active(await run(yes), a.version, true);
+    const b = stage(box, '1.2.5');
+    const update = await run({ update: true }, { previous: a, verify: async () => 'unavailable' },
+      { ...b, managed: true });
+    assert.equal(update.result.status, 'pending');
+    assert.equal(update.result.probe, 'unavailable');
+    assert.equal(h.monitor.path, copy(a));
+    assert.equal(h.monitor.status, 'running');
   });
 
   await t.test('chave efetiva, carregamento, falha do autoteste e reversão de atualização interrompida', async () => {
