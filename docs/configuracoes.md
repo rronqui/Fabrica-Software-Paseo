@@ -7,7 +7,7 @@ No projeto desejado, abra **Configurar Fábrica neste projeto** pelo painel do w
 ## Consultar a oferta e fazer uma escolha
 
 1. Em **Modelos e dados**, abra **Disponíveis para este projeto**. Confira o risco, a classe de dados e a rota da simulação. No modo avançado, varie esses parâmetros e observe quais atividades admitem cada destino. Um bloqueio pode vir da oferta, da classe, do custo ou de uma restrição do perfil.
-2. Em **Atividades e risco**, abra o campo desejado. Use **Escolha rápida** para buscar pelo modelo, provedor, serviço, ID ou apelido. Em **Escolha guiada**, abra os detalhes de um modelo, escolha esforço e modo e confira o serviço. Duas combinações com o mesmo modelo podem corresponder a contratos diferentes.
+2. Em **Atividades e risco**, escolha o risco e toque na atividade, por exemplo **Requisitos**. Selecione uma opção já cadastrada ou use **Trocar provedor, modelo ou esforço**. Escolha o provedor, o modelo e o esforço oferecidos pelo Paseo. Se faltar autorização, siga os passos abaixo.
 3. Confira o efeito no rascunho. Na estratégia equilibrada, o motor considera primeiro a preferência da demanda, depois as da atividade, do projeto e do cadastro pessoal, seguidas do padrão. Escolher um ID específico no lugar de critérios gerais restringe a preferência. Para um lote, confira quais atividades admitem a escolha antes de substituir os campos.
 4. Revise as alterações e confirme no projeto. A simulação mostra uma hipótese para o perfil e os dados indicados. As atividades elegíveis descrevem possibilidades estruturais. A demanda real pode impor outros limites e o despacho volta a consultar a oferta.
 
@@ -23,11 +23,23 @@ No projeto desejado, abra **Configurar Fábrica neste projeto** pelo painel do w
 
 ## Cadastrar uma combinação no projeto
 
-Em **Explorar Paseo**, abra **Ver detalhes**, escolha o esforço e o modo confirmados e, se necessário, sugira um serviço. Use **Adicionar combinação** para cada linha, até 50 por lote. **Preparar cadastro** consulta as reservas da sua conta. Sem reserva, solicite a [concessão local ao operador](cli.md#reservar-destinos-no-projeto). Uma sugestão de serviço não cria uma reserva.
+Se uma combinação já existe no cadastro pessoal e a política pessoal exclui o provedor, mudar apenas o perfil de risco não a libera. Escolha outra combinação. A autorização local é para combinações novas e não duplica um destino herdado.
+
+O proprietário pode fazer a troca inteira pelo editor. Toque em **ⓘ** junto ao campo para saber o que muda. Toque de novo para recolher. **Essencial** mostra os ajustes mais usados. **Avançado** dá acesso aos demais controles.
+
+1. Na atividade, depois de escolher a combinação, indique a **Qualidade declarada** e confira os dados que poderão ser enviados. Se necessário, abra **Serviço, validade e preço**. A validade sugerida é de 30 dias. Um teto de custo exige preço comparável.
+2. Toque em **Revisar autorização** e confira o projeto e a combinação. **Confirmar autorização** autoriza imediatamente sua conta neste projeto e nas árvores vinculadas. Descartar o rascunho depois disso mantém a autorização.
+3. Confira as mudanças propostas para o cadastro, o perfil de risco e a atividade. Toque em **Revisar alterações** e **Aplicar ao projeto**. O motor passa a ler a nova configuração. Use **Simular no motor** para conferir o resultado previsto.
+
+Em **Modelos e dados → Avançado → Gerenciar autorizações**, revise e confirme uma revogação ou renove uma autorização vencida ou revogada. A revogação é imediata e pode interromper o uso de um modelo em demandas abertas. Substitua a escolha antes se quiser evitar essa interrupção.
+
+Para cadastrar várias combinações já autorizadas, abra **Explorar Paseo** e **Ver detalhes**. Escolha o esforço e o modo confirmados e confira o serviço. Use **Adicionar combinação** para cada linha, até 50 por lote. **Preparar cadastro** consulta as reservas da sua conta. Autorize novas combinações uma de cada vez. A [reserva pela CLI](cli.md#reservar-destinos-no-projeto) continua disponível como alternativa.
 
 Confira o ID reservado, o serviço e a qualidade atestada. Selecione pelo menos uma classe de dados permitida. Se houver preço atestado, declare o valor com a unidade e a moeda originais ou deixe o preço ausente. Um teto de custo exige preço comparável. Use **Cadastrar no rascunho**. Escolha separadamente os usos em cada perfil, revise o conjunto e confirme. O lote confirmado entra inteiro ou fica sem efeito.
 
-O cadastro confirmado é compartilhado pelas contas com acesso ao projeto, inclusive nas árvores vinculadas. A concessão para cadastrar pertence à conta indicada pelo operador. O cadastro não autoriza execução nem amplia os limites pessoais. Revogação ou vencimento pode suspender o uso. Para restaurar uma revisão, confira o rascunho histórico, retire referências a concessões que perderam a validade e revise novamente. Antes de trocar para uma distribuição mais antiga, confira o [formato do projeto e das demandas](recovery.md#retornar-ao-formato-anterior-do-projeto).
+O cadastro confirmado é compartilhado pelas contas com acesso ao projeto, inclusive nas árvores vinculadas. A autorização do proprietário pode incluir um provedor fora da lista pessoal apenas para a combinação aprovada. Os demais modelos desse provedor continuam sujeitos à política anterior. A lista fechada de destinos, as restrições do repositório e da demanda e os limites obrigatórios continuam valendo. Cadastrar não inicia nenhuma execução.
+
+Para restaurar uma revisão, confira o rascunho histórico, retire referências a autorizações que perderam a validade e revise novamente. Antes de trocar para uma distribuição mais antiga, confira o [formato do projeto e das demandas](recovery.md#retornar-ao-formato-anterior-do-projeto).
 
 ## O que muda
 

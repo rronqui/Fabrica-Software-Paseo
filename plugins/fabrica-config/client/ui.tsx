@@ -8,6 +8,23 @@ export const Theme = createContext<PluginTheme>(null!)
 export const row: ViewStyle = { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }
 export const between: ViewStyle = { ...row, justifyContent: 'space-between' }
 
+export function HelpLabel({ name, hint, context, trailing }: {
+  name: string, hint: string, context?: string, trailing?: string,
+}) {
+  const [open, setOpen] = useState(false)
+  return <View style={{ gap: 4 }}>
+    <View style={between}>
+      <View style={{ ...row, flex: 1, flexWrap: 'nowrap' }}>
+        <Copy kind="bold">{name}</Copy>
+        <Button text="ⓘ" plain name={'Ajuda sobre ' + (context ?? name)}
+          expanded={open} onPress={() => setOpen(!open)} />
+      </View>
+      {trailing && <Copy kind="muted">{trailing}</Copy>}
+    </View>
+    {open && <Copy live kind="muted">{hint}</Copy>}
+  </View>
+}
+
 type TextKind = 'title' | 'heading' | 'bold' | 'muted' | 'small' | 'label'
 export function Copy({ children, kind, color, live }: {
   children: ReactNode, kind?: TextKind, color?: string, live?: boolean,

@@ -16,12 +16,14 @@ test('C19 · o contrato do editor rejeita caminho e ator fornecidos pelo cliente
   const mod={exports:{}};
   Function('module','require',outputFiles[0].text)(mod,req);
   const methods=Object.values(mod.exports);
-  assert.equal(methods.length,10);
+  assert.equal(methods.length,12);
   for(const rpc of methods) {
     assert.deepEqual(rpc.permissions,['daemon.manage']);
     const input={workspaceId:'a'};
     if(rpc.name==='config.catalog') Object.assign(input,{version:1,op:'browse',revision:'r1'});
     if(rpc.name==='config.local-targets') Object.assign(input,{version:1,op:'review',revision:'r1',patch:{}});
+    if(rpc.name==='config.grant') Object.assign(input,{version:1,op:'confirm',revision:'r1',previewId:'p1'});
+    if(rpc.name==='config.grants') Object.assign(input,{version:1,op:'list',revision:'r1'});
     assert.ok(!rpc.input.safeParse({...input,root:'foreign',actor:'user'}).success);
     assert.ok(rpc.input.safeParse(input).success);
   }

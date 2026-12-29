@@ -4406,7 +4406,7 @@ function projectMonitor(cut, options) {
 }
 
 // reader.mjs
-var version = "0.15.0";
+var version = "0.16.0";
 function selfCheck() {
   const slices = [
     { key: "A", dependsOn: [], state: "integrated" },

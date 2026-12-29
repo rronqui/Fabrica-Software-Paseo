@@ -7,7 +7,7 @@ import { extendedTarget, fields, id, identityFields, list } from './routing-sche
 const identity=t=>JSON.stringify(Object.keys(identityFields).map(key=>t[key]));
 export const account=s=>typeof s==='string' && s.length>0 && s.length<=512 && !/[\u0000-\u001f\u007f]/u.test(s);
 const instant=s=>typeof s==='string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString()===s;
-const entry=v=>fields(v,{accountId:account,expiresAt:instant,target:extendedTarget},{revokedAt:instant});
+const entry=v=>fields(v,{accountId:account,expiresAt:instant,target:extendedTarget},{revokedAt:instant,owner:v=>v===true});
 
 export function grantState(doc) {
   if(!doc.root) return {rows:[],revision:null};
@@ -33,14 +33,16 @@ export function listGrants(root) {
   return grantState(readProject(root)).rows;
 }
 
-// Somente o assistente local chama estas mutações. A tela nunca fornece um ID para reserva.
-export function grantTargets(root,{accountId,expiresAt,targets}) {
+// Só o serviço do proprietário fornece a verificação de revisão e política.
+// O assistente local continua podendo renovar as reservas sem essa exceção.
+export function grantTargets(root,{accountId,expiresAt,targets},{checkOwner,dryRun=false,onSaved}={}) {
   ensure(account(accountId) && instant(expiresAt) && Date.parse(expiresAt)>Date.now(),'PROJECT_GRANT_INVALID');
   ensure(Array.isArray(targets) && targets.length>0 && targets.length<=50,'PROJECT_GRANT_LIMIT');
-  return withProjectLock(root,()=>{
+  const reserve=()=>{
     const doc=readProject(root);
-    const {config}=loadConfig(root);
-    const grants=grantState(doc).rows.map(({active,...row})=>row);
+    const registry=loadConfig(root), {config}=registry;
+    const state=grantState(doc);
+    const grants=state.rows.map(({active,...row})=>row);
     const aliases=new Set([...Object.keys(config.aliases??{}),...Object.keys(doc.patch.aliases??{})]);
     const registered=[...config.targets,...doc.patch.localTargets??[],...grants.map(g=>g.target)];
     const batch=new Map();
@@ -57,33 +59,52 @@ export function grantTargets(root,{accountId,expiresAt,targets}) {
       try { extendedTarget(row); } catch { throw Error('PROJECT_GRANT_INVALID'); }
       ensure(!aliases.has(reserved) && registered.every(t=>t.id!==reserved || identity(t)===key),'PROJECT_GRANT_CONFLICT');
       const index=grants.findIndex(g=>g.target.id===reserved && g.accountId===accountId);
-      grants[index<0 ? grants.length : index]={accountId,expiresAt,target:row};
+      ensure(checkOwner || !state.rows[index]?.active || !state.rows[index].owner,'PROJECT_GRANT_CONFLICT');
+      if(checkOwner) {
+        checkOwner(doc,registry,state,row);
+        ensure(!state.rows[index]?.active,'PROJECT_GRANT_CONFLICT');
+      }
+      grants[index<0 ? grants.length : index]={accountId,expiresAt,target:row,...(checkOwner && {owner:true})};
       batch.set(key,row);
       registered.push(row);
     }
-    save(doc,grants);
+    if(dryRun) ensure(grants.length<=512,'PROJECT_GRANT_LIMIT');
+    else {
+      save(doc,grants);
+      onSaved?.(doc);
+    }
     return [...batch.values()];
-  });
+  };
+  return dryRun ? reserve() : withProjectLock(root,reserve);
 }
 
-export function revokeTargets(root,ids) {
+export function revokeTargets(root,ids,{accountId,checkRevision,onSaved}={}) {
   ensure(list(id)(ids),'PROJECT_GRANT_INVALID');
   return withProjectLock(root,()=>{
-    const doc=readProject(root), rows=grantState(doc).rows;
-    ensure(ids.every(value=>rows.some(g=>g.target.id===value && g.active)),'PROJECT_GRANT_REQUIRED');
+    const doc=readProject(root), state=grantState(doc);
+    checkRevision?.(doc,state);
+    // A CLI revoga em todas as contas. A tela opera só nas autorizações
+    // que o próprio titular concedeu no editor deste projeto.
+    const selected=state.rows.filter(g=>g.active && ids.includes(g.target.id) &&
+      (accountId===undefined || (g.owner && g.accountId===accountId)));
+    ensure(ids.every(value=>selected.some(g=>g.target.id===value)),'PROJECT_GRANT_REQUIRED');
     // A revogação invalida o uso sem liberar o ID para outra identidade.
     const revokedAt=new Date().toISOString();
-    save(doc,rows.map(({active,...row})=>active && ids.includes(row.target.id) ? {...row,revokedAt} : row));
+    for(const row of selected) row.revokedAt=revokedAt;
+    save(doc,state.rows.map(({active,...row})=>row));
+    onSaved?.(doc);
     return ids.length;
   });
 }
 
 // Somente a recuperação local da cópia íntegra usa a concessão compartilhada.
 export const archivedPolicy=Symbol('archivedPolicy');
-export function authorized(grants,target,actor) {
-  return grants.rows.some(({active,accountId,target:bound})=>active &&
+export function authorized(grants,target,actor,ownerOnly=false) {
+  return grants.rows.some(({active,accountId,target:bound,owner})=>active && (!ownerOnly || owner) &&
     (actor===undefined || actor===archivedPolicy || actor==='paseo:'+accountId) && bound.id===target.id &&
     identity(bound)===identity(target) && bound.qualityClass===target.qualityClass &&
     target.allowedData.every(item=>bound.allowedData.includes(item)) &&
     (!target.cost || isDeepStrictEqual(target.cost,bound.cost)));
 }
+
+export const ownerAuthorized=(grants,target,actor)=>authorized(grants,target,actor,true);

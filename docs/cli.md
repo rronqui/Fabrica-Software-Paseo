@@ -20,6 +20,8 @@ Sem terminal interativo, a integração é omitida. Mesmo com o processo ativo n
 
 ## Reservar destinos no projeto
 
+O proprietário também pode [autorizar e gerenciar combinações pelo editor](configuracoes.md#cadastrar-uma-combinação-no-projeto), sem abrir o terminal. Os comandos abaixo são uma alternativa para operadores. A revogação no editor atua sobre a autorização da própria conta. Na CLI, a revogação abrange todas as contas do projeto.
+
 Na cópia instalada e no mesmo perfil do editor, use um terminal local interativo. Os assistentes exigem entrada, saída e diagnósticos ligados ao terminal. Eles recusam os marcadores conhecidos de CI e de agentes com `PROJECT_TERMINAL_REQUIRED`. Cada pergunta expira em 60 segundos. Enter na confirmação cancela a operação. Esses controles evitam acionamentos acidentais. O perfil do sistema continua sendo a fronteira de confiança.
 
 | Comando | Quando usar |

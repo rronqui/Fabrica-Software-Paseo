@@ -14,7 +14,7 @@ Fábrica coordinates coding agents in Paseo. You define the request, the files a
 
 Open **Configurar Fábrica neste projeto** on desktop or Android. Check the project and inherited settings, then review the impact before applying changes. The [project editor](docs/configuracoes.md) requires Paseo 0.23.0 or later. The installer sets it up in interactive mode and with `--paseo` for automation.
 
-In **Modelos e dados**, use **Explorar Paseo** to see what the host offers in the open folder. **Disponíveis para este projeto** shows which destinations your draft allows. To register a new combination, the operator must [reserve it on the host](docs/cli.md#reservar-destinos-no-projeto) for an owner account. Check [compatibility before reverting to an earlier version](docs/recovery.md#retornar-ao-formato-anterior-do-projeto).
+In **Atividades e risco**, choose the activity and tap **Trocar provedor, modelo ou esforço**. Owners can [authorize the combination in the editor](docs/configuracoes.md#cadastrar-uma-combinação-no-projeto) for the current project. To view the options available in the open folder, use **Modelos e dados → Explorar Paseo**. Check [compatibility before reverting to an earlier version](docs/recovery.md#retornar-ao-formato-anterior-do-projeto).
 
 ## Installation
 

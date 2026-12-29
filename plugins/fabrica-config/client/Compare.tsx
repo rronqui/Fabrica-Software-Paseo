@@ -1,7 +1,7 @@
 import { View } from 'react-native'
 import { Box, Button, Copy, Sheet, row } from './ui'
 import {
-  changes, field, format, origin, paths, reset, risks, section, sections, title, value, type Patch, type Recovery, type Snapshot,
+  changes, displayChoice, field, format, origin, paths, reset, risks, section, sections, title, value, type Patch, type Recovery, type Snapshot,
 } from './model'
 import { diagnostic, type Project } from './useProject'
 
@@ -57,7 +57,7 @@ export function Differences({ saved, after, before = saved.patch, edit, compare,
       return <Box key={path} tone={path === 'autonomy' ? 'statusWarning' : undefined}>
         <Copy kind="label">{sections[section(path)]}</Copy>
         <Copy kind="bold">{title(path)}</Copy>
-        <Copy>{format(left)} → {format(right)}</Copy>
+        <Copy>{displayChoice(saved, before, left)} → {displayChoice(saved, after, right)}</Copy>
         <Copy kind="muted">{compare ? 'Padrão pessoal' : origin(saved, before, path)} → {origin(saved, after, path)}</Copy>
         <RuleSources snapshot={saved} path={path} />
         <Copy kind="muted">{effect(path)}</Copy>
@@ -173,7 +173,7 @@ export function Confirmation({ project }: { project: Project }) {
     {review.expansions.map(path => <Box key={path} tone="statusWarning">
       <Copy kind="bold">Ampliação · {title(path)}</Copy>
       <Copy>Herdado · {format(field(saved.base, path))}</Copy>
-      <Copy>Proposto · {format(field(review.config, path))}</Copy>
+      <Copy>Proposto · {displayChoice(saved, draft, field(review.config, path))}</Copy>
     </Box>)}
     {!!changes(saved.patch, draft).length && <Differences saved={saved} after={draft} />}
     <Copy kind="heading">Próximas demandas</Copy>

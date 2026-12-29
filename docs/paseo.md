@@ -8,7 +8,7 @@ Para escolher o fluxo, consulte o [roteiro vigente](../README.md#uso-vigente) e 
 
 Na Central de Comandos, abra **Configurar Fábrica neste projeto**. Confira a pasta e o risco. Em **Atividades e risco**, abra o destino da atividade e pesquise pelo modelo ou apelido. Se houver mais de um serviço, compare o ID, o preço e as classes de dados antes de escolher. Confira os efeitos no rascunho e revise antes de aplicar.
 
-Se faltar uma combinação, use **Modelos e dados → Explorar Paseo**. Veja a idade da coleta e o motivo do bloqueio. Siga o [guia de configuração](configuracoes.md#consultar-a-oferta-e-fazer-uma-escolha) para atualizar o provedor ou preparar o cadastro. O operador reserva novos destinos no terminal local.
+Se faltar uma combinação, use **Modelos e dados → Explorar Paseo**. Veja a idade da coleta e o motivo do bloqueio. Siga o [guia de configuração](configuracoes.md#consultar-a-oferta-e-fazer-uma-escolha) para atualizar o provedor ou preparar o cadastro. O proprietário pode autorizar a combinação pelo próprio editor. A reserva em terminal é opcional.
 
 ## Descobrir quem usa um campo
 

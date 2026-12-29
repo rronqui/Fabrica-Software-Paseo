@@ -10,7 +10,7 @@ Uma **capacidade** descreve o que a Fábrica precisa conseguir fazer. Uma **skil
 
 O [editor de projeto](configuracoes.md) integra o instalador, o motor e a CLI. Permite simular, revisar, confirmar e recuperar ajustes do projeto ativo no computador e no Android. O [roteiro de ensaio](configuracoes-ensaio.md) cobre instalação, acesso e interação entre dispositivos.
 
-O editor consulta provedores, modelos, esforços e modos na pasta aberta. A seleção por atividade ou lote cruza essa oferta com os destinos cadastrados e as restrições propostas. O operador pode [reservar combinações exatas](cli.md#reservar-destinos-no-projeto) para cadastro no projeto. O despacho confere novamente a oferta antes de iniciar uma execução.
+O editor consulta provedores, modelos, esforços e modos na pasta aberta. A seleção por atividade ou lote cruza essa oferta com os destinos cadastrados e as restrições propostas. O proprietário pode [autorizar uma combinação pela atividade](configuracoes.md#cadastrar-uma-combinação-no-projeto). O operador também pode [reservar combinações exatas](cli.md#reservar-destinos-no-projeto) para cadastro no projeto. O despacho confere novamente a oferta antes de iniciar uma execução.
 
 ## Acompanhamento opcional no Paseo
 

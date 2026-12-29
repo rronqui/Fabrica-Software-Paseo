@@ -72,7 +72,8 @@ async function panel(t,overrides={}) {
     timers.delete(fn);
     await fn();
   });
-  return {calls,tap,button,tick,text:()=>tree.root.findAllByType('Text').map(row=>row.children.join('')).join(' ')};
+  const fill=(name,value)=>act(async()=>tree.root.findByProps({accessibilityLabel:name}).props.onChangeText(value));
+  return {calls,tap,button,tick,fill,text:()=>tree.root.findAllByType('Text').map(row=>row.children.join('')).join(' ')};
 }
 
 test('C03/C06/C10 · o seletor da atividade separa serviços e preserva o ID canônico',async t=>{
@@ -141,6 +142,23 @@ test('C13 · lote aplica exclusivamente as atividades projetadas para o rascunho
   assert.deepEqual(p.calls.at(-1).input.patch,{profiles:{low:{preferByAssignment:{GREEN:'d2'}}}});
 });
 
+for(const error of ['DENIED','PROJECT_OWNER_REQUIRED']) {
+  test('Acesso na lista de autorizações · ' + error,async t=>{
+    const p=await panel(t,{configGrants:()=>({ok:false,error})});
+    await p.tap('Modelos e dados');
+    await p.tap('Avançado');
+    await p.tap('Gerenciar autorizações');
+    if(error==='DENIED') {
+      assert.match(p.text(),/Sem acesso/);
+      assert.ok(!p.button('Gerenciar autorizações'));
+    } else {
+      assert.match(p.text(),/Somente o proprietário/);
+      await p.tap('Cancelar');
+      assert.ok(p.button('Gerenciar autorizações'));
+    }
+  });
+}
+
 test('C02/C26 · cursor sai da captura e perda de autorização limpa a tela',async t=>{
   const p=await panel(t,{configCatalog:({op,cursor})=>cursor ? {ok:false,error:'DENIED'} :
     {...source,op,choices,nextCursor:'opaco'}});
@@ -185,4 +203,153 @@ test('C23 · falha prolongada mostra cadastro e não libera escolha sem oferta',
   assert.match(p.text(),/Somente cadastro/);
   assert.match(p.text(),/M\/v:1/);
   assert.ok(!p.button('Escolher d2'));
+});
+
+test('Proprietário autoriza pela atividade com modo padrão e conserva o restante do rascunho',async t=>{
+  const offer={...model,id:'Novo',label:'Novo',efforts:['low','high'],modes:['outro','test']};
+  const {id,...origin}=target;
+  const cost={amount:0.01,unit:'token',currency:'USD'};
+  const selected={...origin,model:offer.id,effort:'high',cost};
+  const local={...selected,id:'local-teste'};
+  const p=await panel(t,{
+    configCatalog:({op})=>({...source,op,models:[offer],model:offer,choices:[],total:op==='detail'?0:1}),
+    configLocalTargets:({op,patch})=>op==='prepare' ? {op,sessionId:'a',revision:'r',canGrant:true,
+      rows:[{model:offer.id,provider:'p',mode:'test',effort:'high',reservations:[]}]} :
+      {...saved,op,patch,revision:'r2',previewId:'revisao'},
+    configGrant:({op})=>({op,sessionId:'a',expiresAt:'2099-01-01T12:00:00.000Z',
+      ...(op==='preview'?{revision:'r',target:selected,previewId:'permissao'}:{revision:'r2',target:local})}),
+  });
+  await p.tap('Aumentar Vagas iniciais');
+  await p.tap('Atividades e risco');
+  await p.tap('Baixo risco · Implementação GREEN · Não informado');
+  await p.tap('Trocar provedor, modelo ou esforço');
+  await p.tap('Nuvem');
+  assert.equal(p.calls.at(-1).input.provider,'p-ref');
+  await p.tap('Escolher p · Novo');
+  await p.tap('high');
+  assert.ok(p.button('Revisar autorização').props.disabled);
+  await p.tap('Ajuda sobre Qualidade declarada');
+  assert.match(p.text(),/classe 3 é a mais alta/);
+  await p.tap('Qualidade 2');
+  await p.tap('Serviço, validade e preço');
+  await p.fill('Preço por unidade','0,01');
+  assert.ok(p.button('Revisar autorização').props.disabled);
+  await p.fill('Moeda','usd');
+  await p.fill('Unidade de cobrança','token');
+  await p.fill('Validade em dias','7');
+  await p.tap('Revisar autorização');
+  assert.deepEqual(p.calls.at(-1).input,{op:'preview',version:1,workspaceId:'A',revision:'r',generation:'g',
+    model:'m-ref',effort:'high',mode:'test',service:'a',allowedData:['internal'],qualityClass:2,days:7,cost});
+  assert.match(p.text(),/Autorizar em Projeto/);
+  await p.tap('Confirmar autorização');
+  assert.deepEqual(p.calls.filter(c=>c.name==='configGrant').at(-1).input,
+    {op:'confirm',version:1,workspaceId:'A',revision:'r',previewId:'permissao'});
+  await p.tap('Revisar 4 alterações');
+  assert.equal(p.calls.at(-1).input.revision,'r2');
+  assert.deepEqual(p.calls.at(-1).input.patch,{parallelism:{default:3},localTargets:[local],
+    profiles:{low:{preferByAssignment:{GREEN:local.id},restrictions:{allowedTargets:['d1','d2',local.id]}}}});
+  assert.ok(!p.calls.some(c=>c.input.op==='commit'||c.name==='configApply'));
+});
+
+test('Conta sem autorização recebe orientação na atividade e não pode emitir concessão',async t=>{
+  const p=await panel(t,{
+    configCatalog:({op})=>({...source,op,models:[model],model,choices:[],total:op==='detail'?0:1}),
+    configLocalTargets:({op})=>({op,sessionId:'a',revision:'r',canGrant:false,
+      rows:[{model:model.id,provider:'p',mode:'test',effort:'medium',reservations:[]}]}),
+  });
+  await p.tap('Atividades e risco');
+  await p.tap('Baixo risco · Implementação GREEN · Não informado');
+  await p.tap('Trocar provedor, modelo ou esforço');
+  await p.tap('Escolher p · M/v:1');
+  assert.match(p.text(),/Peça ao proprietário/);
+  assert.ok(!p.button('Revisar autorização'));
+  assert.ok(!p.calls.some(c=>c.name==='configGrant'));
+});
+
+test('Gerenciar autorizações exige prévia, alerta sobre uso e permite renovar sem alterar o cadastro',async t=>{
+  const local={...target,id:'local-aprovado'};
+  const patch={localTargets:[local],profiles:{low:{preferByAssignment:{GREEN:local.id}}}};
+  let active=true;
+  const revision=()=>active?'r':'r2';
+  const p=await panel(t,{
+    configRead:()=>({...saved,patch,revision:revision(),config:{...base,targets:active?[...base.targets,local]:base.targets}}),
+    configGrants:({op})=>{
+      const info={op,sessionId:'a',revision:revision()};
+      const grant={target:local,expiresAt:'2099-01-01T00:00:00.000Z'};
+      if(op==='list') return {...info,rows:[{...grant,active,...(!active&&{revokedAt:'2026-01-01T00:00:00.000Z'})}]};
+      if(op==='revoke') {
+        active=false;
+        return {...info,revision:revision(),id:local.id};
+      }
+      return {...info,...grant,previewId:op+'-ticket'};
+    },
+    configGrant:({op})=>{
+      active=true;
+      return {op,sessionId:'a',revision:revision(),target:local,expiresAt:'2099-01-01T00:00:00.000Z'};
+    },
+  });
+  await p.tap('Modelos e dados');
+  assert.ok(!p.button('Gerenciar autorizações'));
+  await p.tap('Avançado');
+  assert.ok(!p.calls.some(c=>c.name==='configGrants'));
+  await p.tap('Gerenciar autorizações');
+  await p.tap('Revisar revogação');
+  assert.match(p.text(),/pode bloquear atividades/);
+  assert.equal(active,true);
+  await p.tap('Confirmar revogação');
+  assert.deepEqual(p.calls.find(c=>c.input.op==='revoke').input,
+    {op:'revoke',previewId:'preview-ticket',revision:'r',version:1,workspaceId:'A'});
+  assert.match(p.text(),/Destino suspenso/);
+  await p.tap('Gerenciar autorizações');
+  await p.tap('Revisar renovação');
+  assert.deepEqual(p.calls.at(-1).input,{op:'renew',id:local.id,days:30,revision:'r2',version:1,workspaceId:'A'});
+  await p.tap('Confirmar renovação');
+  assert.equal(p.calls.find(c=>c.name==='configGrant').input.previewId,'renew-ticket');
+  assert.ok(active);
+  assert.doesNotMatch(p.text(),/Destino suspenso/);
+  assert.ok(!p.button('Revisar 1 alteração'));
+});
+
+test('Rascunho em edição permite consultar sem revogar',async t=>{
+  const p=await panel(t,{configGrants:({op})=>({op,sessionId:'a',revision:'r',
+    rows:[{target,expiresAt:'2099-01-01T00:00:00.000Z',active:true}]})});
+  await p.tap('Aumentar Vagas iniciais');
+  await p.tap('Modelos e dados');
+  await p.tap('Avançado');
+  await p.tap('Gerenciar autorizações');
+  assert.ok(p.button('Revisar revogação').props.disabled);
+  assert.match(p.text(),/Aplique ou descarte o rascunho/);
+});
+
+test('Um provedor herdado excluído pelo cadastro pessoal não oferece inclusão sem efeito', async t => {
+  const p = await panel(t, {
+    configRead: () => ({ ...saved, base: { ...base, restrictions: { capacity: 8, allowedProviders: ['outro'] } } }),
+    configCatalog: ({ op }) => ({ ...source, op, choices: [{ ...choices[0], reasons: ['PROJECT_RESTRICTION_DENIED'] }] }),
+  });
+  await p.tap('Atividades e risco');
+  await p.tap('Baixo risco · Implementação GREEN · Não informado');
+  assert.match(p.text(), /O cadastro pessoal não permite este provedor/);
+  assert.ok(!p.button('Verificar e incluir no perfil'));
+});
+
+test('Inclusão na lista do perfil exige revalidação do motor para a mesma atividade',async t=>{
+  const patch={profiles:{low:{restrictions:{allowedTargets:['d1']}}}};
+  let allowed=false;
+  const p=await panel(t,{
+    configRead:()=>({...saved,patch}),
+    configCatalog:({op,current})=>({...source,op,choices:[current && allowed ? choices[1] :
+      {...choices[0],id:'d2',reasons:[current?'QUALITY_OUTSIDE':'PROJECT_RESTRICTION_DENIED']}]}),
+  });
+  await p.tap('Atividades e risco');
+  await p.tap('Baixo risco · Implementação GREEN · Não informado');
+  await p.tap('Verificar e incluir no perfil');
+  assert.match(p.text(),/Não foi possível incluir. Qualidade fora dos limites/);
+  assert.ok(!p.button('Revisar 2 alterações'));
+  allowed=true;
+  await p.tap('Verificar e incluir no perfil');
+  const proposed=p.calls.at(-1).input;
+  assert.deepEqual(proposed.assignments,['GREEN']);
+  await p.tap('Revisar 2 alterações');
+  assert.deepEqual(proposed.patch,{profiles:{low:{preferByAssignment:{GREEN:'d2'},restrictions:{allowedTargets:['d1','d2']}}}});
+  assert.deepEqual(p.calls.at(-1).input.patch,proposed.patch);
 });

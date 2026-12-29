@@ -651,3 +651,41 @@ test('Catálogo C27 · abre uma amostra leve e revela a página inteira sem outr
   assert.match(p.text(), /Modelo 8/);
   assert.equal(reads,initial);
 });
+
+test('Comparar padrão diferencia apelidos de destinos com modelo', async t => {
+  const aliases = { id: 't-high', model: 't-medium' };
+  const p = await render(t, { configRead: () => fixture('Aurora', 'r1', { aliases }) });
+  await p.tap('Seções');
+  await p.tap('Comparar padrão');
+  assert.match(p.text(), /t-high.*t-medium/);
+});
+
+for (const native of [false, true]) test('Foco após revogar e renovar autorização, modal nativo ' + native, async t => {
+  let active = true;
+  const grant = { target: { ...fixture('Aurora').base.targets[0], id: 'local-1' }, expiresAt: '2099-01-01T00:00:00.000Z' };
+  const p = await render(t, {
+    configRead: () => fixture('Aurora', active ? 'r1' : 'r2'),
+    configCatalog: ({ op }) => ({ op, generation: 'g', state: 'ready', providers: [], choices: [], total: 0 }),
+    configGrants: ({ op }) => {
+      if (op === 'revoke') active = false;
+      return { op, revision: active ? 'r1' : 'r2', previewId: 'test', rows: [{ ...grant, active }], ...grant };
+    },
+    configGrant: ({ op }) => {
+      active = true;
+      return { op, revision: 'r1', ...grant };
+    },
+  }, native);
+  await p.tap('Seções');
+  await p.tap('Modelos e dados');
+  await p.tap('Avançado');
+  for (const action of ['revogação', 'renovação']) {
+    await p.tap('Gerenciar autorizações');
+    await p.tap('Revisar ' + action);
+    p.control.focused = undefined;
+    p.control.readerFocus = undefined;
+    await p.tap('Confirmar ' + action);
+    await new Promise(resolve => setTimeout(resolve, 210));
+    assert.equal(p.control.focused, 'Gerenciar autorizações');
+    if (native) assert.equal(p.control.readerFocus, 'Gerenciar autorizações');
+  }
+});

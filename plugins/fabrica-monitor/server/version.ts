@@ -1,1 +1,1 @@
-export default { name: "fabrica-monitor", version: "0.15.0" } as const
+export default { name: "fabrica-monitor", version: "0.16.0" } as const
