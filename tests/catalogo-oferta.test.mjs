@@ -349,6 +349,28 @@ test('C25 · um detalhe lento não oculta o outro nem permite uma terceira chama
   }
 });
 
+test('C25 · duas vagas ocupadas distinguem detalhe pendente de provedor ainda na fila',async t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:Date.now()});
+  const s=laboratory(t);
+  const wait=Promise.withResolvers();
+  const calls=[];
+  s.entries=['Q','S','P'].map(id=>({...entry(id),models:undefined}));
+  s.providers.listModels=async id=>{calls.push(id);await wait.promise;return entry(id)};
+  const first=s.browse();
+  await new Promise(setImmediate);
+  t.mock.timers.tick(6501);
+  const issues=page=>Object.fromEntries(page.providers.map(p=>[p.id,p.issue]));
+  const expected={Q:'CATALOG_TIMEOUT',S:'CATALOG_TIMEOUT',P:'CATALOG_BUSY'};
+  assert.deepEqual(issues(await first),expected);
+  t.mock.timers.tick(31000);
+  assert.deepEqual(issues(await s.browse()),expected);
+  assert.deepEqual(calls,['Q','S']);
+  wait.resolve();
+  await new Promise(setImmediate);
+  t.mock.timers.tick(31000);
+  assert.deepEqual(issues(await s.browse()),{Q:null,S:null,P:null});
+});
+
 test('C25 · duas atualizações dirigidas não desfazem uma à outra',async t=>{
   const s=laboratory(t);
   s.entries=[entry('P'),entry('Q')];

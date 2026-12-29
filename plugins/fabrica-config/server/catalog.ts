@@ -74,7 +74,8 @@ export function createCatalog(engine:Engine) {
   function detail<T>(scope:Scope,id:string,call:()=>Promise<T>) {
     const key=scope.sessionId
     const pending=details.get(key)??new Set<string>()
-    if(pending.has(id)||pending.size>=2) throw Error('CATALOG_TIMEOUT')
+    if(pending.has(id)) throw Error('CATALOG_TIMEOUT')
+    if(pending.size>=2||Date.now()>=scope.deadline-1500) throw Error('CATALOG_BUSY')
     return request(scope,async()=>{
       pending.add(id)
       details.set(key,pending)
@@ -142,7 +143,7 @@ export function createCatalog(engine:Engine) {
         timestamps.push(date(more.fetchedAt))
       }
     } catch(e) {
-      if(e instanceof Error && ['CATALOG_TIMEOUT','CATALOG_UNAVAILABLE'].includes(e.message)) return invalid(e.message)
+      if(e instanceof Error && ['CATALOG_TIMEOUT','CATALOG_BUSY','CATALOG_UNAVAILABLE'].includes(e.message)) return invalid(e.message)
       throw e
     }
     provider.fetchedAt=timestamps.includes(null)?null:timestamps.sort()[0]
