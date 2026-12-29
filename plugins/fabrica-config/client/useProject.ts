@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useRpc } from '@getpaseo/plugin/client'
 import {
-  configRead, configPreview, configApply, configLocalTargets, configStatus, configHistory, configRebind, configDetach,
+  configRead, configPreview, configApply, configLocalTargets, configStatus, configHistory, configRebind, configDetach, configGrant,
 } from '../shared/contract'
-import { changes, reapply, type HistoryItem, type Patch, type Recovery, type Simulation, type Snapshot } from './model'
+import { changes, reapply, grantDraft, type GrantSelection, type Target, type HistoryItem, type Patch, type Recovery, type Simulation, type Snapshot } from './model'
 
 type State = {
   snapshot?: Snapshot, draft: Patch, conflict?: Snapshot, review?: Snapshot, example?: Snapshot,
@@ -14,7 +14,11 @@ type State = {
 const empty = (): State => ({ draft: {} })
 const loaded = (snapshot: Snapshot): State => ({ snapshot, draft: snapshot.patch })
 const messages: Record<string, string> = {
-  PROJECT_GRANT_REQUIRED: 'Concessão ausente ou vencida. Retire o destino local e suas referências ou peça renovação ao operador.',
+  PROJECT_GRANT_REQUIRED: 'A autorização venceu ou foi retirada. Abra Modelos e dados para revisar o acesso.',
+  PROJECT_GRANT_RESTRICTED: 'Uma regra obrigatória impede esta combinação. Confira os limites de dados, custo e qualidade.',
+  PROJECT_GRANT_CONFLICT: 'A autorização mudou. Consulte as opções novamente antes de confirmar.',
+  PROJECT_GRANT_INVALID: 'Confira o serviço, a qualidade, os dados permitidos e a validade.',
+  PROJECT_TARGET_EXISTS: 'Esta combinação já está cadastrada. Selecione o modelo na lista do projeto.',
   PROJECT_GRANT_LIMIT: 'Escolha até 50 combinações por revisão.',
   CATALOG_CHANGED: 'A oferta mudou. Mantivemos o rascunho. Confira os destinos e revise novamente.',
   CATALOG_TIMEOUT: 'A consulta não terminou no prazo de até oito segundos. Tente atualizar novamente.',
@@ -71,11 +75,13 @@ export function useProject(workspaceId: string, visible: boolean) {
   const [state, render] = useState<State>(empty)
   const current = useRef(state)
   const guard = useRef({ active: false, request: 0, reading: false })
+  const grantNotice = useRef<{ revision: string, message: string } | undefined>(undefined)
   const read = useRpc(configRead)
   const preview = useRpc(configPreview)
   const apply = useRpc(configApply)
   const history = useRpc(configHistory)
   const local = useRpc(configLocalTargets)
+  const grant = useRpc(configGrant)
   const status = useRpc(configStatus)
   const rebind = useRpc(configRebind)
   const detach = useRpc(configDetach)
@@ -126,7 +132,11 @@ export function useProject(workspaceId: string, visible: boolean) {
         update({ offline: false, error: latest.offline ? undefined : latest.error })
       } else if (changes(latest.snapshot.patch, latest.draft).length) {
         update({ conflict: data, review: undefined, recovery: undefined, example: undefined, offline: false, error: undefined })
-      } else set({ ...loaded(data), notice: 'Configuração atualizada pelo host.' })
+      } else {
+        const notice = grantNotice.current
+        grantNotice.current = undefined
+        set({ ...loaded(data), notice: notice?.revision === data.revision ? notice.message : 'Configuração atualizada pelo host.' })
+      }
     } catch (reason) {
       if (valid()) fail(failure(reason))
     } finally { session.reading = false }
@@ -175,6 +185,37 @@ export function useProject(workspaceId: string, visible: boolean) {
       notice: undefined, error: state.offline ? 'OFFLINE' : undefined })
   }
   const revision = state.snapshot?.revision
+  function granted(target: Target, nextRevision: string, selection?: GrantSelection) {
+    const latest = current.current
+    if (!guard.current.active || !latest.snapshot || latest.snapshot !== state.snapshot ||
+        latest.conflict || latest.pending || latest.busy || latest.offline) return false
+    const draft = grantDraft(latest.snapshot, latest.draft, target, selection)
+    const batch = selection && !selection.assignment && ['fixed','prefer'].includes(selection.field)
+    update({ snapshot: { ...latest.snapshot, revision: nextRevision }, draft, review: undefined, comparison: undefined,
+      invalidTarget: undefined, example: undefined, error: undefined,
+      notice: batch ? 'Modelo incluído. Escolha as atividades no lote antes de revisar.' :
+        'Escolha no rascunho. Revise as alterações para aplicá-las ao projeto.' })
+    return true
+  }
+  function grantChanged(revision: string, message: string) {
+    if (current.current.snapshot?.sessionId !== state.snapshot?.sessionId) return
+    if (current.current.snapshot?.revision === revision) return update({ notice: message })
+    grantNotice.current = { revision, message }
+    void refresh()
+  }
+  async function confirmGrant(previewId: string, selection?: GrantSelection, renew = false) {
+    if (!revision || state.offline || state.pending || state.conflict) return false
+    if (renew && state.snapshot && changes(state.snapshot.patch, state.draft).length) return false
+    let accepted = false
+    await run<{ target: Target, revision: string }>(() => grant({ op: 'confirm', version: 1,
+      workspaceId, revision, previewId }), data => {
+      if (renew) {
+        accepted = true
+        grantChanged(data.revision, 'Autorização renovada neste projeto.')
+      } else accepted = granted(data.target, data.revision, selection)
+    })
+    return accepted
+  }
   const registration = state.snapshot && changes(state.snapshot.patch, state.draft).includes('localTargets')
   function proposal(revision: string, simulation?: Simulation) {
     const input = { workspaceId, revision, patch: state.draft, ...(simulation ? { simulation } : {}) }
@@ -243,7 +284,8 @@ export function useProject(workspaceId: string, visible: boolean) {
     })
   }
   return {
-    ...state, refresh, edit, reviewChanges: review, confirm, workspaceId, check,
+    ...state, refresh, edit, reviewChanges: review, confirm, workspaceId, check, granted, confirmGrant,
+    revoked: (revision: string) => grantChanged(revision, 'Autorização revogada neste projeto.'),
     deny: () => {
       if (current.current.snapshot !== state.snapshot) return
       ++guard.current.request

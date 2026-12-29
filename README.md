@@ -14,7 +14,7 @@ A Fábrica coordena agentes de código no Paseo. Você define o pedido, os arqui
 
 Abra **Configurar Fábrica neste projeto** no computador ou Android. Confira o projeto e os valores herdados, edite e revise o impacto antes de aplicar. A [configuração por projeto](docs/configuracoes.md) requer Paseo 0.23.0 ou superior. O instalador prepara o editor no modo interativo e com `--paseo` em automação.
 
-Em **Modelos e dados**, use **Explorar Paseo** para consultar a oferta da pasta aberta. **Disponíveis para este projeto** mostra quais destinos o rascunho permite usar. Para cadastrar uma combinação nova, o operador precisa [reservá-la no host](docs/cli.md#reservar-destinos-no-projeto) para uma conta proprietária. Confira a [compatibilidade antes de voltar à versão anterior](docs/recovery.md#retornar-ao-formato-anterior-do-projeto).
+Em **Atividades e risco**, selecione a atividade e toque em **Trocar provedor, modelo ou esforço**. O proprietário pode [autorizar a combinação no próprio editor](docs/configuracoes.md#cadastrar-uma-combinação-no-projeto) só para o projeto atual. Para consultar a oferta da pasta, use **Modelos e dados → Explorar Paseo**. Confira a [compatibilidade antes de voltar à versão anterior](docs/recovery.md#retornar-ao-formato-anterior-do-projeto).
 
 ## Instalação
 

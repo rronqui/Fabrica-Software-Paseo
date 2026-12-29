@@ -7,7 +7,7 @@ import { history } from './factory-optimization.mjs';
 import { worktreeSupported } from './factory-worktree.mjs';
 import { loadProject, materialize, normalizer, readSource } from './routing-config.mjs';
 import { extendedSelector, extendedTarget, fields, id, list, parseRoutingJson, restrictionRules, restrictions, selector } from './routing-schema.mjs';
-import { authorized, grantState } from './project-grants.mjs';
+import { authorized, grantState, ownerAuthorized } from './project-grants.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { assignments } from './routing-policy.mjs';
 import { isPortableRunId, listRunIds, openRun, readMovedDelivery } from './store.mjs';
@@ -132,7 +132,8 @@ function compose(root,registry,patch,saved,doc,actor) {
   const suspended=new Set();
   for(const target of localTargets) {
     const author=added.includes(target) ? actor : undefined;
-    if(!authorized(grants,target,author)) {
+    const exception=base.restrictions.allowedProviders && !base.restrictions.allowedProviders.includes(target.provider);
+    if(!authorized(grants,target,author) || (exception && !ownerAuthorized(grants,target,author))) {
       ensure(saved,'PROJECT_GRANT_REQUIRED');
       suspended.add(target.id);
     }
@@ -157,7 +158,22 @@ function compose(root,registry,patch,saved,doc,actor) {
       !grants.rows.some(g=>g.target.id===alias),'ROUTING_REFERENCE_INVALID');
   if (Object.keys(aliases??{}).length) config.aliases={...base.aliases,...aliases};
   const normalize=normalizer(config);
-  config.restrictions=intersect(normalize.restrictions(base.restrictions),normalize.restrictions(local),context.strict);
+  const personalRules=normalize.restrictions(base.restrictions);
+  // Uma exceção por combinação nunca habilita os demais modelos do mesmo provedor.
+  if (personalRules.allowedProviders && localTargets.length) {
+    const allowed=new Set(personalRules.allowedProviders);
+    // Na leitura, resolva primeiro as referências antigas. Os suspensos são
+    // excluídos abaixo antes de entregar qualquer opção ao motor.
+    const extra=localTargets.filter(t=>!allowed.has(t.provider));
+    if (extra.length) {
+      const ids=new Set(extra.map(t=>t.id));
+      personalRules.allowedTargets=config.targets.filter(t=>
+        (!personalRules.allowedTargets || personalRules.allowedTargets.includes(t.id)) &&
+        (allowed.has(t.provider)||ids.has(t.id))).map(t=>t.id);
+      personalRules.allowedProviders=[...new Set([...allowed,...extra.map(t=>t.provider)])];
+    }
+  }
+  config.restrictions=intersect(personalRules,normalize.restrictions(local),context.strict);
   const rootRules=normalize.restrictions(project?.restrictions);
   if (context.strict && rootRules) intersect(rootRules,normalize.restrictions(local),true);
   const limits=intersect(config.restrictions,rootRules);
@@ -218,7 +234,8 @@ function compose(root,registry,patch,saved,doc,actor) {
     function restrict(rule) {
       if(rule.allowedTargets) rule.allowedTargets=rule.allowedTargets.filter(usable);
       if(rule.allowedData) rule.allowedData=rule.allowedData.filter(d=>config.targets.some(t=>t.allowedData.includes(d)));
-      if(rule.allowedProviders) rule.allowedProviders=rule.allowedProviders.filter(p=>config.targets.some(t=>t.provider===p));
+      if(rule.allowedProviders) rule.allowedProviders=rule.allowedProviders.filter(p=>config.targets.some(t=>
+        t.provider===p && (!rule.allowedTargets || rule.allowedTargets.includes(t.id))));
     }
     restrict(config.restrictions);
     for(const risk of risks) {

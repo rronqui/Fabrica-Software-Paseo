@@ -1,8 +1,8 @@
 import { useContext, useState } from 'react'
 import { View } from 'react-native'
-import { Box, Button, Copy, Input, NumberField, Select, Sheet, Theme, between, row } from './ui'
+import { Box, Button, Copy, HelpLabel, Input, NumberField, Select, Sheet, Theme, between, row } from './ui'
 import {
-  activities, changes, draftTargets, field, format, issue, origin, paths, presets, put, risks, title, value,
+  activities, changes, displayChoice, draftTargets, field, format, issue, origin, paths, presets, put, risks, title, value,
   type Hypothesis, type Patch, type Risk, type Simulation, type Tier,
 } from './model'
 import { type Form } from './fields'
@@ -39,7 +39,8 @@ export function Overview({ form, customize }: { form: Form, customize: () => voi
       </View>
       <View style={between}>
         <View style={{ flexGrow: 1, gap: 4 }}>
-          <Copy kind="bold" live>Vagas iniciais · {Number.isFinite(requested) ? requested : '—'} de {capacity}</Copy>
+          <HelpLabel name={'Vagas iniciais · ' + (Number.isFinite(requested) ? requested : '—') + ' de ' + capacity}
+            context="Vagas iniciais" hint="Quantas tarefas podem começar ao mesmo tempo." />
           <Copy kind="muted">{origin(saved, draft, start)}</Copy>
         </View>
         <View style={{ flexBasis: 264, flexGrow: 1, flexShrink: 1, maxWidth: '100%' }}>
@@ -83,7 +84,7 @@ export function Assignments({ form, risk }: { form: Form, risk: Risk }) {
     {current && <>
       <Copy kind="bold">{keys.length} atividades incluídas</Copy>
       {Object.entries(activities).map(([key,name]) => <Copy key={key}>
-        {name} · {keys.includes(key) ? format(value(saved,draft,field + key)) + ' → ' + current.id :
+          {name} · {keys.includes(key) ? displayChoice(saved,draft,value(saved,draft,field + key)) + ' → ' + displayChoice(saved,draft,current.id) :
           'Excluída · ' + reason(current.exclusions?.[key] ?? 'PROJECT_RESTRICTION_DENIED')}
       </Copy>)}
     </>}
@@ -95,6 +96,7 @@ export function Simulator({ form, project }: { form: Form, project: Project }) {
   const { colors } = useContext(Theme)
   const { saved, draft } = form
   const classes = [...new Set(draftTargets(saved,draft).flatMap(t => t.allowedData))]
+  const showTarget = (item: unknown) => displayChoice(saved, draft, item)
   const [input, set] = useState<Hypothesis>({ slices: 10, route: 'full', risk: 'low',
     dataClass: saved.risks.low.dataClass ?? classes[0] })
   const [selected, select] = useState('')
@@ -113,12 +115,11 @@ export function Simulator({ form, project }: { form: Form, project: Project }) {
   const valid = !!runId || Number.isSafeInteger(slices) && slices > 0 && slices <= 512
   const error = issue(saved, draft)
   return <>
-    <Copy kind="heading">Simulador</Copy>
+    <HelpLabel name="Simulador" hint="Escolha um plano ou simule uma demanda. A rota define as etapas, o risco escolhe o perfil e o tipo de dados filtra os modelos permitidos. Nenhuma tarefa será enviada." />
     {!!plans.length && <Select name="Plano local" value={runId || 'Sem plano'} options={['Sem plano', ...plans]}
       choose={id => select(String(id))} />}
     {runId ? <Copy kind="muted">Simula o plano registrado nesta demanda com os ajustes do rascunho. Nenhum trabalho será enviado.</Copy> : <>
-    <Copy kind="muted">Hipótese estrutural, sem plano ou envio. A primeira onda depende das tarefas reais.</Copy>
-    <Copy kind="bold">Fatias de trabalho</Copy>
+    <HelpLabel name="Fatias de trabalho" hint="Quantidade de partes da demanda usada para estimar o trabalho. A simulação não altera o projeto." />
     <NumberField name="Fatias de trabalho" value={slices} change={n => set({ ...input, slices: n })} max={512} />
     <Select name="Rota" value={route} options={['full', 'short']} names={{ full: 'Rota completa', short: 'Rota curta' }}
       choose={id => set({ ...input, route: id as Hypothesis['route'] })} />
@@ -154,13 +155,13 @@ export function Simulator({ form, project }: { form: Form, project: Project }) {
       </>}
       {result.eligibility?.map(item => <View key={item.assignment + '/' + (item.sliceId ?? '')} style={{ gap: 4 }}>
         <Copy>{activities[item.assignment]}{item.sliceId ? ' · ' + item.sliceId : ''}</Copy>
-        <Copy kind="muted">Elegíveis · {format(item.targets)}{item.preferred ? ' · Prefere ' + item.preferred : ''}</Copy>
+        <Copy kind="muted">Elegíveis · {showTarget(item.targets)}{item.preferred ? ' · Prefere ' + showTarget(item.preferred) : ''}</Copy>
         {item.selected !== undefined && <>
-          {result.previous && <Copy>Salvo · {result.previous.find(row => row.assignment === item.assignment && row.sliceId === item.sliceId)?.selected ?? result.previousError ?? 'Sem escolha comprovada'}</Copy>}
-          <Copy>Previsão · {item.selected ?? 'Sem escolha comprovada'}{item.reason ? ' · ' + forecastReason(item.reason) : ''}</Copy>
+          {result.previous && <Copy>Salvo · {showTarget(result.previous.find(row => row.assignment === item.assignment && row.sliceId === item.sliceId)?.selected ?? result.previousError ?? 'Sem escolha comprovada')}</Copy>}
+          <Copy>Previsão · {showTarget(item.selected ?? 'Sem escolha comprovada')}{item.reason ? ' · ' + forecastReason(item.reason) : ''}</Copy>
           {item.cost && <Copy>Custo declarado · {item.cost.amount} {item.cost.currency} / {item.cost.unit}</Copy>}
           {item.blockers?.map(row => <Copy kind="muted" key={row}>Impedimento · {row}</Copy>)}
-          <Copy kind="muted">Alternativas · {format(item.alternatives ?? [])}</Copy>
+          <Copy kind="muted">Alternativas · {showTarget(item.alternatives ?? [])}</Copy>
         </>}
       </View>)}
     </>}

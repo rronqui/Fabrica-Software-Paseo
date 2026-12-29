@@ -21,6 +21,32 @@ function verify() {
 }
 
 type Pending={sessionId:string,local:boolean,until:number,revision:string,patch:Record<string,unknown>,previewId:string,proof:string}
+type Grant={expiresAt:string,target:Omit<contracts.CatalogTarget,'id'>}
+type GrantTicket={sessionId:string,until:number,revision:string,action:Grant|{id:string}}
+
+function expiration(days:number) {
+  const expiry=new Date(Date.now()+days*86400000)
+  if(!Number.isFinite(expiry.getTime())) throw Error('PROJECT_GRANT_INVALID')
+  return expiry.toISOString()
+}
+
+async function canGrant(ctx:PluginHandlerContext,deadline:number,explainRole=false) {
+  // Mesmo papel de classifyHumanAccountRole do protocolo 0.23. O host só expõe o SDK ao plugin.
+  function owner(account:Pick<PluginHandlerContext['account'],'id'|'service'|'permissions'>) {
+    return account.service===false && Array.isArray(account.permissions) &&
+      account.permissions.includes('daemon.manage') && account.permissions.includes('workspace.read') &&
+      (account.id==='owner'||account.permissions.includes('access.manage'))
+  }
+  if(!owner(ctx.account)) {
+    if(explainRole && ctx.account.service===false && ctx.account.permissions?.includes('daemon.manage') &&
+      ctx.account.permissions.includes('workspace.read')) throw Error('PROJECT_OWNER_REQUIRED')
+    return false
+  }
+  try {
+    const {currentAccount}=await bounded(deadline,()=>ctx.paseo.access.status())
+    return currentAccount.id===ctx.account.id && owner(currentAccount)
+  } catch {return false}
+}
 
 function identity(path:string) {
   const {dev,ino}=statSync(path,{bigint:true})
@@ -32,8 +58,9 @@ const denied=():never=>{throw Error('DENIED')}
 const start:PluginServerContribution=server=>{
   verify()
   const pending=new Map<string,Pending>()
+  const grants=new Map<string,GrantTicket>()
   const offers=createCatalog(engine)
-  const {configCatalog,configLocalTargets,...legacy}=contracts
+  const {configCatalog,configLocalTargets,configGrant,configGrants,...legacy}=contracts
   let active=true
 
   async function connect(ctx:PluginHandlerContext,workspaceId:string,live:boolean,owner:string) {
@@ -54,7 +81,7 @@ const start:PluginServerContribution=server=>{
     }
     function session() {
       const primary=engine.projectRoot(root)
-      return hash(JSON.stringify([actor,workspaceId,authority,[...ctx.account.permissions].sort(),
+      return hash(JSON.stringify([actor,workspaceId,authority,ctx.origin?.sessionId,[...ctx.account.permissions].sort(),
         identity(root),primary!==root?identity(primary):null]))
     }
     const sessionId=session()
@@ -68,7 +95,7 @@ const start:PluginServerContribution=server=>{
   }
   type Scope=Awaited<ReturnType<typeof connect>>
   async function respond<T>(ctx:PluginHandlerContext,workspaceId:string,live:boolean,handler:(scope:Scope)=>Promise<T>) {
-    const owner=hash(JSON.stringify([workspaceId,ctx.account?.id]))
+    const owner=hash(JSON.stringify([workspaceId,ctx.account?.id,ctx.origin?.sessionId]))
     try {
       const scope=await connect(ctx,workspaceId,live,owner)
       const data=await handler(scope)
@@ -145,19 +172,85 @@ const start:PluginServerContribution=server=>{
   server.handle(configLocalTargets,(input,ctx)=>respond(ctx,input.workspaceId,true,async scope=>{
     if(input.op==='prepare') {
       const data=await offers.prepare(scope,input)
+      const allowed=await canGrant(ctx,scope.deadline-1500)
       await scope.check()
       revision(scope,input.revision)
-      return data
+      return {...data,canGrant:allowed}
     }
     const {op,version,workspaceId,...request}=input
     const data=await edit(scope,op==='review'?'preview':'apply',request,true)
     return {op,...data,revision:data.revision,patch:data.patch}
+  }))
+  function rememberGrant(sessionId:string,revision:string,action:GrantTicket['action']) {
+    for(const [key,value] of grants) if(value.until<=Date.now()) grants.delete(key)
+    if(grants.size>=128) grants.delete(grants.keys().next().value!)
+    const previewId=randomUUID()
+    grants.set(previewId,{sessionId,revision,action,until:Date.now()+300000})
+    return previewId
+  }
+  function consumeGrant(sessionId:string,revision:string,previewId:string) {
+    const ticket=grants.get(previewId)
+    if(!ticket||ticket.sessionId!==sessionId||ticket.revision!==revision||ticket.until<=Date.now()) return conflict()
+    // Retirar ao ler para impedir confirmações concorrentes durante a consulta da oferta.
+    grants.delete(previewId)
+    return ticket
+  }
+  async function verifyGrant(ctx:PluginHandlerContext,scope:Scope,target:Grant['target']) {
+    await offers.verifyGrant(scope,target)
+    if(!await canGrant(ctx,scope.deadline)) return denied()
+    await scope.check()
+  }
+  async function previewGrant(ctx:PluginHandlerContext,scope:Scope,revision:string,target:Grant['target'],days:number) {
+    const expiresAt=expiration(days)
+    await verifyGrant(ctx,scope,target)
+    engine.grantProjectTarget(scope.root,{actor:scope.actor,revision,target,expiresAt,dryRun:true})
+    const previewId=rememberGrant(scope.sessionId,revision,{target,expiresAt})
+    return {sessionId:scope.sessionId,revision,expiresAt,previewId}
+  }
+  server.handle(configGrant,(input,ctx)=>respond<contracts.GrantData>(ctx,input.workspaceId,true,async scope=>{
+    const {sessionId,actor,root,deadline}=scope
+    const {revision:expected,op}=input
+    if(!await canGrant(ctx,deadline)) return denied()
+    revision(scope,expected)
+    if(op==='confirm') {
+      const {action,until}=consumeGrant(sessionId,expected,input.previewId)
+      if(!('target' in action)) return conflict()
+      await verifyGrant(ctx,scope,action.target)
+      if(until<=Date.now()) return conflict()
+      const result=engine.grantProjectTarget(root,{actor,revision:expected,...action})
+      return {op,sessionId,expiresAt:action.expiresAt,...result}
+    }
+    const target=await offers.grantTarget(scope,input)
+    return {op,target,...await previewGrant(ctx,scope,expected,target,input.days)}
+  }))
+  server.handle(configGrants,(input,ctx)=>respond<contracts.GrantsData>(ctx,input.workspaceId,true,async scope=>{
+    const {sessionId,actor,root,deadline,authority}=scope
+    const {revision,op}=input
+    if(!await canGrant(ctx,deadline,op==='list')) return denied()
+    await scope.check()
+    // Consultar e retirar autorizações independe da disponibilidade do provedor.
+    const rows=engine.listProjectGrants(root,{actor,revision}).grants.filter(row=>row.target.authority===authority)
+    if(op==='list') return {op,sessionId,revision,rows}
+    if(op==='revoke') {
+      const {action}=consumeGrant(sessionId,revision,input.previewId)
+      if(!('id' in action)||!rows.some(r=>r.active&&r.target.id===action.id)) return conflict()
+      const result=engine.revokeProjectGrant(root,{actor,revision,id:action.id})
+      return {op,sessionId,id:action.id,revision:result.revision}
+    }
+    const row=rows.find(r=>r.target.id===input.id)
+    if(!row||row.active!==(op==='preview')) throw Error('PROJECT_GRANT_REQUIRED')
+    if(op==='renew') {
+      const {id,...target}=row.target
+      return {op,target:row.target,...await previewGrant(ctx,scope,revision,target,input.days)}
+    }
+    const previewId=rememberGrant(sessionId,revision,{id:row.target.id})
+    return {op,sessionId,revision,previewId,target:row.target,expiresAt:row.expiresAt}
   }))
   for(const contract of Object.values(legacy)) {
     const action=contract.name.slice('config.'.length)
     server.handle(contract,({workspaceId,...request},ctx)=>
       respond(ctx,workspaceId,action==='preview'||action==='apply',scope=>edit(scope,action,request,false)))
   }
-  return ()=>{active=false;pending.clear();offers.discard()}
+  return ()=>{active=false;pending.clear();grants.clear();offers.discard()}
 }
 export default start

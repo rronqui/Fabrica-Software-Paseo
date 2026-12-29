@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 import type { PluginHandlerContext } from '@getpaseo/plugin/server'
-import type { CatalogRequest, CatalogTarget, CatalogData, CatalogModel, CatalogProvider, LocalRequest } from '../shared/contract'
+import type { CatalogRequest, CatalogTarget, CatalogData, CatalogModel, CatalogProvider, GrantRequest, LocalRequest } from '../shared/contract'
 
 type Providers=PluginHandlerContext['paseo']['providers']
 type Entry=Awaited<ReturnType<Providers['snapshot']>>['entries'][number]
@@ -51,7 +51,7 @@ async function request<T>(scope:Scope,call:()=>Promise<T>):Promise<T> {
   }
 }
 
-function blocked(target:CatalogTarget,authority:string,providers:Provider[],expired=false) {
+function blocked(target:Omit<CatalogTarget,'id'>,authority:string,providers:Provider[],expired=false) {
   if(target.adapter!=='paseo'||target.authority!==authority) return 'CATALOG_AUTHORITY'
   const p=providers.find(item=>item.id===target.provider)
   if(!p||p.status!=='ready') return p?.issue??'CATALOG_UNAVAILABLE'
@@ -367,6 +367,18 @@ export function createCatalog(engine:Engine) {
     })
     return {op:'prepare' as const,sessionId,revision,rows}
   }
+
+  async function grantTarget(scope:Scope,input:Extract<GrantRequest,{op:'preview'}>) {
+    const {generation,model,effort,mode,service,qualityClass,allowedData}=input
+    const {rows}=await prepare(scope,{...input,op:'prepare',generation,rows:[{model,effort,mode,service}]})
+    return {adapter:'paseo' as const,authority:scope.authority,provider:rows[0].provider,model:rows[0].model,
+      effort,mode,service,qualityClass,allowedData,...(input.cost&&{cost:input.cost})}
+  }
+
+  async function verifyGrant(scope:Scope,target:Omit<CatalogTarget,'id'>) {
+    const snap=await collect(scope,new Set([target.provider]))
+    if(blocked(target,scope.authority,snap.providers)) return changed()
+  }
   function incompatible(snap:Snapshot,id:string,local:unknown) {
     return !(Array.isArray(local)&&local.length)&&snap.providers.find(p=>p.id===id)?.models.some(m=>!engine.catalogModelId(m.id))
   }
@@ -400,5 +412,5 @@ export function createCatalog(engine:Engine) {
       throw Object.assign(Error('CATALOG_CHANGED'),{invalidTarget:(Array.isArray(failure)?failure[0]:failure).id})
     }
   }
-  return {catalog,prepare,verify,discard,forecast}
+  return {catalog,prepare,verify,grantTarget,verifyGrant,discard,forecast}
 }

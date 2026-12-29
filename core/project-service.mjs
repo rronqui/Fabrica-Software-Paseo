@@ -1,10 +1,10 @@
 import { basename } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { digest, ensure } from './factory-config.mjs';
-import { archivedPolicy, grantState } from './project-grants.mjs';
+import { digest, ensure, loadConfig } from './factory-config.mjs';
+import { account, archivedPolicy, grantState, grantTargets, ownerAuthorized, revokeTargets } from './project-grants.mjs';
 import { materialize, normalizer } from './routing-config.mjs';
-import { buildProjectView, projectSourceDigest, revisionFor } from './project-config.mjs';
+import { buildProjectView, projectSourceDigest, resolveProjectConfig, revisionFor } from './project-config.mjs';
 import { openingStamp, readProject, withProjectLock, writeProject, detachProject, rebindProject,
   bindingInfo, diagnoseProjects, orphanPreview, orphanReceipt, retireOrphan,
   hasExtendedRuns, readProjectRecord, writeProjectRecord } from './project-store.mjs';
@@ -36,25 +36,95 @@ function review(root,doc,request,actor,runtime) {
   return {...result,previewId};
 }
 
-function prepare(root,doc,request,actor) {
-  ensure(id(request.authority) && actor.startsWith('paseo:'),'DENIED');
-  const grants=grantState(doc);
-  const {revision,grantRevision,config,rootRestrictions}=view(root,doc);
-  ensure(request.revision===revision && grants.revision===(grantRevision??null),'CONFLICT');
-  const normalize=normalizer(config);
-  const origins={demand:{},personalGlobal:{restrictions:normalize.restrictions(config.restrictions)},
+// No cadastro, o projeto ainda pode editar suas próprias restrições. As da
+// pasta e os limites pessoais continuam obrigatórios. Só a combinação que
+// o proprietário atestou pode vir de fora da lista pessoal de provedores.
+function reservationCheck({base,config,patch,rootRestrictions},grants) {
+  const {allowedProviders,...limits}=base.restrictions;
+  // O pedido salvo pode dar nome a um destino suspenso pela revogação.
+  // Resolva as referências no pedido, mas use só os candidatos em vigor.
+  const normalize=normalizer({targets:[...base.targets,...patch.localTargets??[]],
+    aliases:{...base.aliases,...patch.aliases}});
+  const origins={demand:{},personalGlobal:{restrictions:normalize.restrictions(limits)},
     projectRestrictions:{restrictions:normalize.restrictions(rootRestrictions)}};
-  const reservations=[];
-  for(const row of grants.rows) {
-    if(!row.active || actor!=='paseo:'+row.accountId || row.target.authority!==request.authority) continue;
+  const eligible=t=>!allowedProviders || allowedProviders.includes(t.provider);
+  const candidates=config.targets.filter(t=>eligible(t) || ownerAuthorized(grants,t));
+  return ({target,owner})=>{
+    if(!owner && !eligible(target)) return;
+    const others=candidates.filter(t=>t.id!==target.id);
     try {
-      const others=config.targets.filter(t=>t.id!==row.target.id);
-      const {targets}=materialize([...others,row.target],origins);
-      const option=targets.find(t=>t.id===row.target.id);
-      if(option) reservations.push(option);
+      return materialize([...others,target],origins).targets.find(t=>t.id===target.id);
     } catch(error) {
       if(!['ROUTING_POLICY_EMPTY','ROUTING_COST_BASIS'].includes(error.message)) throw error;
     }
+  };
+}
+
+function ownerAccount(actor) {
+  ensure(typeof actor==='string' && actor.startsWith('paseo:') && account(actor.slice(6)),'DENIED');
+  return actor.slice(6);
+}
+
+function grantConfig(root,doc,state,revision,registry=loadConfig(root)) {
+  const current=resolveProjectConfig(root,registry,undefined,doc);
+  ensure(revisionFor(doc,current.sourceDigest)===revision && current.grantRevision===state.revision,'CONFLICT');
+  return current;
+}
+
+export function listProjectGrants(path,{actor,revision}) {
+  const accountId=ownerAccount(actor);
+  const root=realpathSync.native(path), doc=readProject(root), state=grantState(doc);
+  grantConfig(root,doc,state,revision);
+  const grants=state.rows.filter(g=>g.owner && g.accountId===accountId)
+    .map(({target,expiresAt,active,revokedAt})=>({target,expiresAt,active,...(revokedAt && {revokedAt})}));
+  return {revision,grants};
+}
+
+export function revokeProjectGrant(path,{actor,revision,id}) {
+  const accountId=ownerAccount(actor);
+  const root=realpathSync.native(path);
+  let savedRevision;
+  revokeTargets(root,[id],{
+    accountId,
+    checkRevision(doc,state) { grantConfig(root,doc,state,revision); },
+    onSaved(doc) { savedRevision=revisionFor(doc,projectSourceDigest(root)); },
+  });
+  return {revision:savedRevision};
+}
+
+// O servidor verifica a propriedade da conta, a autoridade e a oferta antes
+// de confirmar. A prévia não cria a trava nem publica a reserva.
+export function grantProjectTarget(path,{actor,revision,target,expiresAt,dryRun=false}) {
+  const accountId=ownerAccount(actor);
+  ensure(typeof dryRun==='boolean','PROJECT_GRANT_INVALID');
+  const root=realpathSync.native(path);
+  let savedRevision;
+  const [reserved]=grantTargets(root,{accountId,targets:[target],expiresAt},{
+    dryRun,
+    checkOwner(doc,registry,state,row) {
+      const current=grantConfig(root,doc,state,revision,registry);
+      const check=reservationCheck({base:current.personal,config:current.config,
+        patch:doc.patch,rootRestrictions:current.project?.restrictions},state);
+      const option=check({target:row,owner:true});
+      ensure(option && option.allowedData.length===row.allowedData.length,'PROJECT_GRANT_RESTRICTED');
+    },
+    onSaved(doc) { savedRevision=revisionFor(doc,projectSourceDigest(root)); },
+  });
+  if(!dryRun) return {revision:savedRevision,target:reserved};
+}
+
+function prepare(root,doc,request,actor) {
+  ensure(id(request.authority) && actor.startsWith('paseo:'),'DENIED');
+  const grants=grantState(doc);
+  const current=view(root,doc);
+  const {revision,grantRevision}=current;
+  ensure(request.revision===revision && grants.revision===(grantRevision??null),'CONFLICT');
+  const check=reservationCheck(current,grants);
+  const reservations=[];
+  for(const row of grants.rows) {
+    if(!row.active || actor!=='paseo:'+row.accountId || row.target.authority!==request.authority) continue;
+    const option=check(row);
+    if(option) reservations.push(option);
   }
   return {revision,reservations};
 }

@@ -3696,6 +3696,7 @@ var init_factory_plan = __esm({
 });
 
 // core/project-grants.mjs
+import { randomUUID as randomUUID2 } from "node:crypto";
 import { isDeepStrictEqual as isDeepStrictEqual5 } from "node:util";
 function grantState(doc) {
   if (!doc.root) return { rows: [], revision: null };
@@ -3718,10 +3719,75 @@ function grantState(doc) {
     throw Error("PROJECT_GRANT_INVALID");
   }
 }
-function authorized(grants, target2, actor) {
-  return grants.rows.some(({ active: active2, accountId, target: bound2 }) => active2 && (actor === void 0 || actor === archivedPolicy || actor === "paseo:" + accountId) && bound2.id === target2.id && identity4(bound2) === identity4(target2) && bound2.qualityClass === target2.qualityClass && target2.allowedData.every((item) => bound2.allowedData.includes(item)) && (!target2.cost || isDeepStrictEqual5(target2.cost, bound2.cost)));
+function save(doc, grants) {
+  const { root, physical, binding } = doc;
+  ensure(grants.length <= 512, "PROJECT_GRANT_LIMIT");
+  writeProjectRecord(doc, "grants", { version: 1, root, physical, binding, generation: randomUUID2(), grants });
 }
-var identity4, account, instant, entry, archivedPolicy;
+function grantTargets(root, { accountId, expiresAt, targets }, { checkOwner: checkOwner2, dryRun = false, onSaved } = {}) {
+  ensure(account(accountId) && instant(expiresAt) && Date.parse(expiresAt) > Date.now(), "PROJECT_GRANT_INVALID");
+  ensure(Array.isArray(targets) && targets.length > 0 && targets.length <= 50, "PROJECT_GRANT_LIMIT");
+  const reserve2 = () => {
+    const doc = readProject(root);
+    const registry = loadConfig(root), { config } = registry;
+    const state = grantState(doc);
+    const grants = state.rows.map(({ active: active2, ...row }) => row);
+    const aliases = /* @__PURE__ */ new Set([...Object.keys(config.aliases ?? {}), ...Object.keys(doc.patch.aliases ?? {})]);
+    const registered = [...config.targets, ...doc.patch.localTargets ?? [], ...grants.map((g) => g.target)];
+    const batch = /* @__PURE__ */ new Map();
+    for (const target2 of targets) {
+      ensure(target2 && !Object.hasOwn(target2, "id"), "PROJECT_GRANT_INVALID");
+      const key = identity4(target2), previous = batch.get(key);
+      if (previous) {
+        ensure(isDeepStrictEqual5(previous, { ...target2, id: previous.id }), "PROJECT_GRANT_CONFLICT");
+        continue;
+      }
+      ensure(!config.targets.some((t) => identity4(t) === key), "PROJECT_TARGET_EXISTS");
+      const reserved = registered.find((t) => identity4(t) === key)?.id ?? "local-" + randomUUID2();
+      const row = { ...target2, id: reserved };
+      try {
+        extendedTarget(row);
+      } catch {
+        throw Error("PROJECT_GRANT_INVALID");
+      }
+      ensure(!aliases.has(reserved) && registered.every((t) => t.id !== reserved || identity4(t) === key), "PROJECT_GRANT_CONFLICT");
+      const index = grants.findIndex((g) => g.target.id === reserved && g.accountId === accountId);
+      ensure(checkOwner2 || !state.rows[index]?.active || !state.rows[index].owner, "PROJECT_GRANT_CONFLICT");
+      if (checkOwner2) {
+        checkOwner2(doc, registry, state, row);
+        ensure(!state.rows[index]?.active, "PROJECT_GRANT_CONFLICT");
+      }
+      grants[index < 0 ? grants.length : index] = { accountId, expiresAt, target: row, ...checkOwner2 && { owner: true } };
+      batch.set(key, row);
+      registered.push(row);
+    }
+    if (dryRun) ensure(grants.length <= 512, "PROJECT_GRANT_LIMIT");
+    else {
+      save(doc, grants);
+      onSaved?.(doc);
+    }
+    return [...batch.values()];
+  };
+  return dryRun ? reserve2() : withProjectLock(root, reserve2);
+}
+function revokeTargets(root, ids2, { accountId, checkRevision, onSaved } = {}) {
+  ensure(list(id)(ids2), "PROJECT_GRANT_INVALID");
+  return withProjectLock(root, () => {
+    const doc = readProject(root), state = grantState(doc);
+    checkRevision?.(doc, state);
+    const selected = state.rows.filter((g) => g.active && ids2.includes(g.target.id) && (accountId === void 0 || g.owner && g.accountId === accountId));
+    ensure(ids2.every((value) => selected.some((g) => g.target.id === value)), "PROJECT_GRANT_REQUIRED");
+    const revokedAt = (/* @__PURE__ */ new Date()).toISOString();
+    for (const row of selected) row.revokedAt = revokedAt;
+    save(doc, state.rows.map(({ active: active2, ...row }) => row));
+    onSaved?.(doc);
+    return ids2.length;
+  });
+}
+function authorized(grants, target2, actor, ownerOnly = false) {
+  return grants.rows.some(({ active: active2, accountId, target: bound2, owner }) => active2 && (!ownerOnly || owner) && (actor === void 0 || actor === archivedPolicy || actor === "paseo:" + accountId) && bound2.id === target2.id && identity4(bound2) === identity4(target2) && bound2.qualityClass === target2.qualityClass && target2.allowedData.every((item) => bound2.allowedData.includes(item)) && (!target2.cost || isDeepStrictEqual5(target2.cost, bound2.cost)));
+}
+var identity4, account, instant, entry, archivedPolicy, ownerAuthorized;
 var init_project_grants = __esm({
   "core/project-grants.mjs"() {
     init_factory_config();
@@ -3730,8 +3796,9 @@ var init_project_grants = __esm({
     identity4 = (t) => JSON.stringify(Object.keys(identityFields).map((key) => t[key]));
     account = (s) => typeof s === "string" && s.length > 0 && s.length <= 512 && !/[\u0000-\u001f\u007f]/u.test(s);
     instant = (s) => typeof s === "string" && Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s;
-    entry = (v) => fields(v, { accountId: account, expiresAt: instant, target: extendedTarget }, { revokedAt: instant });
+    entry = (v) => fields(v, { accountId: account, expiresAt: instant, target: extendedTarget }, { revokedAt: instant, owner: (v2) => v2 === true });
     archivedPolicy = /* @__PURE__ */ Symbol("archivedPolicy");
+    ownerAuthorized = (grants, target2, actor) => authorized(grants, target2, actor, true);
   }
 });
 
@@ -3848,7 +3915,8 @@ function compose(root, registry, patch, saved, doc, actor) {
   const suspended = /* @__PURE__ */ new Set();
   for (const target2 of localTargets) {
     const author = added.includes(target2) ? actor : void 0;
-    if (!authorized(grants, target2, author)) {
+    const exception = base.restrictions.allowedProviders && !base.restrictions.allowedProviders.includes(target2.provider);
+    if (!authorized(grants, target2, author) || exception && !ownerAuthorized(grants, target2, author)) {
       ensure(saved, "PROJECT_GRANT_REQUIRED");
       suspended.add(target2.id);
     }
@@ -3880,7 +3948,17 @@ function compose(root, registry, patch, saved, doc, actor) {
     ensure(!Object.hasOwn(base.aliases ?? {}, alias) && !config.targets.some((t) => t.id === alias) && !grants.rows.some((g) => g.target.id === alias), "ROUTING_REFERENCE_INVALID");
   if (Object.keys(aliases ?? {}).length) config.aliases = { ...base.aliases, ...aliases };
   const normalize2 = normalizer(config);
-  config.restrictions = intersect(normalize2.restrictions(base.restrictions), normalize2.restrictions(local), context3.strict);
+  const personalRules = normalize2.restrictions(base.restrictions);
+  if (personalRules.allowedProviders && localTargets.length) {
+    const allowed = new Set(personalRules.allowedProviders);
+    const extra = localTargets.filter((t) => !allowed.has(t.provider));
+    if (extra.length) {
+      const ids2 = new Set(extra.map((t) => t.id));
+      personalRules.allowedTargets = config.targets.filter((t) => (!personalRules.allowedTargets || personalRules.allowedTargets.includes(t.id)) && (allowed.has(t.provider) || ids2.has(t.id))).map((t) => t.id);
+      personalRules.allowedProviders = [.../* @__PURE__ */ new Set([...allowed, ...extra.map((t) => t.provider)])];
+    }
+  }
+  config.restrictions = intersect(personalRules, normalize2.restrictions(local), context3.strict);
   const rootRules = normalize2.restrictions(project?.restrictions);
   if (context3.strict && rootRules) intersect(rootRules, normalize2.restrictions(local), true);
   const limits = intersect(config.restrictions, rootRules);
@@ -3934,7 +4012,7 @@ function compose(root, registry, patch, saved, doc, actor) {
     let restrict = function(rule) {
       if (rule.allowedTargets) rule.allowedTargets = rule.allowedTargets.filter(usable);
       if (rule.allowedData) rule.allowedData = rule.allowedData.filter((d) => config.targets.some((t) => t.allowedData.includes(d)));
-      if (rule.allowedProviders) rule.allowedProviders = rule.allowedProviders.filter((p) => config.targets.some((t) => t.provider === p));
+      if (rule.allowedProviders) rule.allowedProviders = rule.allowedProviders.filter((p) => config.targets.some((t) => t.provider === p && (!rule.allowedTargets || rule.allowedTargets.includes(t.id))));
     };
     context3.warnings.push("PROJECT_GRANT_REQUIRED");
     config.targets = config.targets.filter((t) => !suspended.has(t.id));
@@ -5013,7 +5091,7 @@ function openRun(root, runId, options2 = void 0) {
     const entries = location ? fs10.readdirSync(location.directory) : [];
     if (!fs10.readdirSync(folder.directory).every((name) => name === "checkpoints") || !isDeepStrictEqual7(entries, staging ? [path8.basename(staging)] : [])) throw Error("RECOVERY_REQUIRED");
   }
-  function save(value, expectedVersion, { facts: facts2 = [], beforePublish } = {}) {
+  function save2(value, expectedVersion, { facts: facts2 = [], beforePublish } = {}) {
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || expectedVersion === Number.MAX_SAFE_INTEGER) {
       throw Error("invalid expected checkpoint version");
     }
@@ -5144,7 +5222,7 @@ function openRun(root, runId, options2 = void 0) {
       throw Error("checkpoint changed during confirmation");
   }
   checkpointDirectory();
-  return Object.defineProperties({ read: read2, save, confirm: confirm2, transitions }, {
+  return Object.defineProperties({ read: read2, save: save2, confirm: confirm2, transitions }, {
     checkOpening: { value: checkOpening },
     projectRoot: { value: projectRoot2 },
     runId: { value: runId }
@@ -6561,28 +6639,96 @@ function review(root, doc, request, actor, runtime) {
   const previewId = digest2([scope(root, actor), openingStamp(root), revision, patch, result.impacts, result.authorizationsDigest]);
   return { ...result, previewId };
 }
-function prepare(root, doc, request, actor) {
-  ensure(id(request.authority) && actor.startsWith("paseo:"), "DENIED");
-  const grants = grantState(doc);
-  const { revision, grantRevision, config, rootRestrictions } = view2(root, doc);
-  ensure(request.revision === revision && grants.revision === (grantRevision ?? null), "CONFLICT");
-  const normalize2 = normalizer(config);
+function reservationCheck({ base, config, patch, rootRestrictions }, grants) {
+  const { allowedProviders, ...limits } = base.restrictions;
+  const normalize2 = normalizer({
+    targets: [...base.targets, ...patch.localTargets ?? []],
+    aliases: { ...base.aliases, ...patch.aliases }
+  });
   const origins = {
     demand: {},
-    personalGlobal: { restrictions: normalize2.restrictions(config.restrictions) },
+    personalGlobal: { restrictions: normalize2.restrictions(limits) },
     projectRestrictions: { restrictions: normalize2.restrictions(rootRestrictions) }
   };
-  const reservations = [];
-  for (const row of grants.rows) {
-    if (!row.active || actor !== "paseo:" + row.accountId || row.target.authority !== request.authority) continue;
+  const eligible2 = (t) => !allowedProviders || allowedProviders.includes(t.provider);
+  const candidates = config.targets.filter((t) => eligible2(t) || ownerAuthorized(grants, t));
+  return ({ target: target2, owner }) => {
+    if (!owner && !eligible2(target2)) return;
+    const others = candidates.filter((t) => t.id !== target2.id);
     try {
-      const others = config.targets.filter((t) => t.id !== row.target.id);
-      const { targets } = materialize([...others, row.target], origins);
-      const option = targets.find((t) => t.id === row.target.id);
-      if (option) reservations.push(option);
+      return materialize([...others, target2], origins).targets.find((t) => t.id === target2.id);
     } catch (error) {
       if (!["ROUTING_POLICY_EMPTY", "ROUTING_COST_BASIS"].includes(error.message)) throw error;
     }
+  };
+}
+function ownerAccount(actor) {
+  ensure(typeof actor === "string" && actor.startsWith("paseo:") && account(actor.slice(6)), "DENIED");
+  return actor.slice(6);
+}
+function grantConfig(root, doc, state, revision, registry = loadConfig(root)) {
+  const current = resolveProjectConfig(root, registry, void 0, doc);
+  ensure(revisionFor(doc, current.sourceDigest) === revision && current.grantRevision === state.revision, "CONFLICT");
+  return current;
+}
+function listProjectGrants(path12, { actor, revision }) {
+  const accountId = ownerAccount(actor);
+  const root = realpathSync2.native(path12), doc = readProject(root), state = grantState(doc);
+  grantConfig(root, doc, state, revision);
+  const grants = state.rows.filter((g) => g.owner && g.accountId === accountId).map(({ target: target2, expiresAt, active: active2, revokedAt }) => ({ target: target2, expiresAt, active: active2, ...revokedAt && { revokedAt } }));
+  return { revision, grants };
+}
+function revokeProjectGrant(path12, { actor, revision, id: id3 }) {
+  const accountId = ownerAccount(actor);
+  const root = realpathSync2.native(path12);
+  let savedRevision;
+  revokeTargets(root, [id3], {
+    accountId,
+    checkRevision(doc, state) {
+      grantConfig(root, doc, state, revision);
+    },
+    onSaved(doc) {
+      savedRevision = revisionFor(doc, projectSourceDigest(root));
+    }
+  });
+  return { revision: savedRevision };
+}
+function grantProjectTarget(path12, { actor, revision, target: target2, expiresAt, dryRun = false }) {
+  const accountId = ownerAccount(actor);
+  ensure(typeof dryRun === "boolean", "PROJECT_GRANT_INVALID");
+  const root = realpathSync2.native(path12);
+  let savedRevision;
+  const [reserved] = grantTargets(root, { accountId, targets: [target2], expiresAt }, {
+    dryRun,
+    checkOwner(doc, registry, state, row) {
+      const current = grantConfig(root, doc, state, revision, registry);
+      const check5 = reservationCheck({
+        base: current.personal,
+        config: current.config,
+        patch: doc.patch,
+        rootRestrictions: current.project?.restrictions
+      }, state);
+      const option = check5({ target: row, owner: true });
+      ensure(option && option.allowedData.length === row.allowedData.length, "PROJECT_GRANT_RESTRICTED");
+    },
+    onSaved(doc) {
+      savedRevision = revisionFor(doc, projectSourceDigest(root));
+    }
+  });
+  if (!dryRun) return { revision: savedRevision, target: reserved };
+}
+function prepare(root, doc, request, actor) {
+  ensure(id(request.authority) && actor.startsWith("paseo:"), "DENIED");
+  const grants = grantState(doc);
+  const current = view2(root, doc);
+  const { revision, grantRevision } = current;
+  ensure(request.revision === revision && grants.revision === (grantRevision ?? null), "CONFLICT");
+  const check5 = reservationCheck(current, grants);
+  const reservations = [];
+  for (const row of grants.rows) {
+    if (!row.active || actor !== "paseo:" + row.accountId || row.target.authority !== request.authority) continue;
+    const option = check5(row);
+    if (option) reservations.push(option);
   }
   return { revision, reservations };
 }
@@ -6933,15 +7079,18 @@ async function authorize(context3, workspaceId) {
 }
 
 // editor.mjs
-var version2 = "0.15.0";
+var version2 = "0.16.0";
 export {
   authorize,
   catalogChoices,
   catalogModelId,
   catalogProof,
   externalModelId,
+  grantProjectTarget,
   id,
+  listProjectGrants,
   projectCommand,
   projectRoot,
+  revokeProjectGrant,
   version2 as version
 };

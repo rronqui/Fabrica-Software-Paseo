@@ -1,30 +1,50 @@
 import { useState, type ReactNode } from 'react'
 import { View } from 'react-native'
-import { Box, Button, Copy, Input, NumberField, Select, between, row } from './ui'
+import { Box, Button, Copy, HelpLabel, Input, NumberField, Select, between, row } from './ui'
 import { TargetPicker } from './Catalog'
 import {
-  activities, draftTargets, field, format, issue, label, limits, norm, origin, put, record, reset, riskOf, selectors,
-  title, value, type Aliases, type Patch, type Snapshot, type Target, type Tier,
+  activities, displayChoice, draftTargets, field, format, issue, label, limits, norm, origin, put, record, reset, riskOf, selectors,
+  title, value, type Aliases, type Patch, type Snapshot, type Target, type Tier, type GrantSelection,
 } from './model'
 
 export type Form = {
+  granted?: (target: Target, revision: string, selection?: GrantSelection) => void,
+  confirmGrant?: (previewId: string, selection?: GrantSelection, renew?: boolean) => Promise<boolean>,
+  revoked?: (revision: string) => void,
+  grantError?: string,
   workspaceId: string, deny: () => void,
   saved: Snapshot, draft: Patch, edit: (draft: Patch) => void, advanced: boolean, focus?: string,
 }
 const help: Record<string, string> = {
-  autonomy: 'Manual espera sua decisão. Avançar segue etapas autorizadas. Recuperar também permite correções autorizadas. Publicar exige autorização própria.',
-  'parallelism.default': 'Vagas disponíveis no início. Dependências podem reduzir os agentes simultâneos.',
-  'parallelism.workspace': 'A worktree separa arquivos por tarefa e requer suporte Git.',
-  'parallelism.mode': 'Estático mantém a capacidade e desliga a otimização. Adaptativo reage às integrações.',
-  'parallelism.increaseAfter': 'Integrações elegíveis consecutivas para ganhar uma vaga.',
-  'parallelism.decreaseFactor': 'Na saturação, 0,5 reduz as vagas à metade, com mínimo de uma.',
-  'optimization.mode': 'Observar coleta histórico. Aplicar depende de cinco amostras comparáveis e das salvaguardas do motor.',
-  prefer: 'A demanda e a preferência da atividade têm prioridade. Esta escolha vale nas worktrees vinculadas.',
-  aliases: 'Escolha um nome local para um destino existente. O apelido não concede acesso nem cria vagas.',
-  'sizing.tiers': 'O intervalo começa na fatia seguinte ao anterior. O orçamento inclui as etapas gerais.',
-  maxCost: 'Filtra o preço declarado por destino. Não limita o faturamento mensal.',
-  strategy: 'Equilibrada prioriza opções elegíveis. Fixa exige destino para cada atividade e rejeita planos com preferência.',
-  defaultTarget: 'Vale para atividades sem exceção. A revisão continua independente.',
+  autonomy: 'Manual espera sua decisão. Avançar segue etapas autorizadas. Recuperar também permite corrigir falhas.',
+  'parallelism.default': 'Quantas tarefas podem começar ao mesmo tempo.',
+  'parallelism.workspace': 'Escolha se as tarefas usam a mesma pasta ou cópias de trabalho separadas pelo Git.',
+  'parallelism.mode': 'Adaptativo ajusta as vagas conforme o trabalho avança. Estático mantém as vagas e desliga a otimização.',
+  'parallelism.increaseAfter': 'Quantas integrações seguidas precisam dar certo para liberar mais uma vaga.',
+  'parallelism.decreaseFactor': 'Quanto das vagas manter em caso de sobrecarga. Com 0,5 ficam disponíveis metade das vagas.',
+  'optimization.mode': 'Observar guarda o histórico. A aplicação automática ajusta as vagas após pelo menos cinco casos comparáveis.',
+  prefer: 'Modelo preferido quando a demanda e a atividade não tiverem uma escolha própria.',
+  aliases: 'Dê um nome curto a um modelo já cadastrado para facilitar sua identificação.',
+  'sizing.tiers': 'Para cada tamanho de demanda, defina até quantas partes ela pode ter e quantas tarefas podem ser atribuídas.',
+  maxCost: 'Exclui modelos sem preço conhecido ou acima do valor informado. A cobrança total pode ser maior.',
+  strategy: 'Equilibrada permite alternativas. Fixa exige o modelo definido para cada atividade e rejeita planos com preferência própria.',
+  defaultTarget: 'Modelo usado nas atividades sem uma escolha própria.',
+  capacity: 'Máximo de tarefas que podem trabalhar ao mesmo tempo.',
+  limit: 'Total de atribuições permitido na demanda, incluindo novas tentativas.',
+  allowedProviders: 'Só os provedores selecionados podem receber tarefas.',
+  allowedTargets: 'Escolha quais combinações de modelo e esforço podem receber tarefas.',
+  allowedData: 'Limita os tipos de informação que podem ser enviados aos modelos.',
+  minQualityClass: 'Exclui modelos classificados abaixo deste nível. O nível 3 é o mais alto.',
+  maxQualityClass: 'Exclui modelos classificados acima deste nível.',
+  localTargets: 'Combinações cadastradas apenas neste projeto.',
+  provider: 'Quem fornece o modelo usado na tarefa.',
+  model: 'Qual modelo deve executar o trabalho.',
+  service: 'Distingue contratos diferentes para o mesmo modelo.',
+  effort: 'Quanto esforço o modelo dedica à resposta. Um esforço maior pode aumentar o tempo e o custo.',
+  mode: 'Como o agente pode agir durante a tarefa.',
+  qualityClass: 'Nível de qualidade declarado para a combinação, de 1 a 3.',
+  authority: 'Host do Paseo responsável por executar a tarefa.',
+  adapter: 'Integração usada para enviar a tarefa ao provedor.',
 }
 const modes: Record<string, string[]> = {
   autonomy: ['manual', 'advance', 'recover'], 'parallelism.workspace': ['shared', 'worktree'],
@@ -51,10 +71,11 @@ export function fields(form: Form, page: number, risk: string, all = false) {
 }
 export function search(form: Form, query: string) {
   return [1, 2, 3, 4].flatMap(page => (page === 2 ? ['low', 'high'] : ['low'])
-    .flatMap(risk => fields(form, page, risk, true))).filter(path =>
+    .flatMap(risk => fields(form, page, risk, true))).concat('localTargets').filter(path =>
       norm([path, title(path), help[path] ?? help[path.split('.').at(-1)!],
         path === 'parallelism.default' ? 'paralelismo capacidade' : '',
-        path === 'aliases' ? 'alias' : '', path === 'prefer' ? Object.values(selectors).join(' ') : ''].join(' '))
+        path === 'parallelism.decreaseFactor' ? 'saturação' : '',
+        path === 'aliases' ? 'alias' : '', path === 'prefer' || path.includes('ByAssignment.') ? 'provedor modelo esforço' : ''].join(' '))
         .includes(norm(query)))
 }
 function Tiers({ tiers, change, autoFocus }: { tiers: Tier[], autoFocus: boolean, change: (tiers: Tier[]) => void }) {
@@ -115,7 +136,7 @@ function Preference({ current, targets, change, form, autoFocus }: {
           current[k] == null || t[k as keyof Target] === current[k]))
         const options = [...new Set(candidates.filter(t => t[key as keyof Target] != null).map(t => String(t[key as keyof Target])))]
         return <View key={key} style={{ gap: 6 }}>
-          <Copy>{selectors[key]}</Copy>
+          <HelpLabel name={selectors[key]} hint={help[key]} />
           <Select name={selectors[key]} options={['', ...options]} names={{ '': 'Qualquer' }} value={current[key] ?? ''}
             choose={choice => {
               const next = Object.fromEntries(keys.slice(0, i).filter(k => current[k] != null).map(k => [k, current[k]]))
@@ -173,6 +194,7 @@ export function Setting({ form, path }: { form: Form, path: string }) {
       key === 'allowedData' ? [...new Set(targets.flatMap(t => t.allowedData))] :
         ids
     control = <Select name={name} options={[...new Set([...options,...(Array.isArray(current) ? current : [])])]} multi
+      names={key === 'allowedTargets' ? Object.fromEntries(ids.map(id => [id, displayChoice(saved, draft, id)])) : undefined}
       autoFocus={autoFocus} value={current} choose={change} />
   } else if (modes[path] || modes[key]) {
     const disabled: Record<string, string> = {}
@@ -189,15 +211,12 @@ export function Setting({ form, path }: { form: Form, path: string }) {
         key === 'capacity' ? saved.base.restrictions.capacity : undefined} />
   }
   return <Box tone={error?.path === path ? 'statusDanger' : chosen !== undefined ? 'accent' : undefined}>
-    <View style={between}>
-      <Copy kind="bold">{label(path)}</Copy>
-      <Copy kind="muted">{origin(saved, draft, path)}</Copy>
-    </View>
-    {(help[path] || help[key]) && <Copy kind="muted">{help[path] ?? help[key]}</Copy>}
+    <HelpLabel name={label(path)} context={name} trailing={origin(saved, draft, path)}
+      hint={activity ? (path.includes('fixedByAssignment') ? 'Esta atividade exige o modelo escolhido. Sem uma escolha, vale o modelo fixo padrão.' :
+        'Esta atividade prioriza o modelo escolhido. Se ele não puder ser usado, o motor procura uma alternativa permitida.') : help[path] ?? help[key]} />
     {control}
     {error?.path === path && <Copy live>{error.message}</Copy>}
-    {assignment && <Copy kind="muted">Elegíveis na leitura · {format(assignment.targets)}{assignment.preferred
-      ? ' · Preferido ' + assignment.preferred : ''}</Copy>}
+    {assignment && form.advanced && <Copy kind="muted">Opções na última leitura · {displayChoice(saved, draft, assignment.targets)}</Copy>}
     {path.includes('restrictions.') && (rule !== undefined || root !== undefined) &&
       <Copy kind="muted">{[rule !== undefined && 'Limite pessoal · ' + format(rule),
         root !== undefined && 'Regra da raiz · ' + format(root)].filter(Boolean).join('  /  ')}</Copy>}
@@ -209,7 +228,7 @@ export function Setting({ form, path }: { form: Form, path: string }) {
       {path === 'prefer' && saved.legacyPrefer && chosen !== undefined &&
         <Button plain text="Voltar à preferência anterior" onPress={() => change(undefined)} />}
     </View>}
-    {optional && current !== undefined && <Button plain text="Sem regra" name={'Remover regra de ' + name}
+    {optional && current !== undefined && (!activity || form.advanced) && <Button plain text={activity ? 'Remover escolha' : 'Sem regra'} name={'Remover regra de ' + name}
       onPress={() => change(null)} />}
   </Box>
 }

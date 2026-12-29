@@ -20,7 +20,7 @@ O plugin consulta a API do Paseo com a conta do chamador e a pasta aberta. `serv
 
 `core/project-catalog.mjs` reutiliza a política do roteamento para projetar atividades elegíveis no rascunho e comparar as configurações salva e proposta. A projeção representa uma hipótese estrutural, sem criar demanda. Para revisar e aplicar mudanças que requerem novos destinos, o servidor consulta a oferta fora da trava e o núcleo confere novamente a revisão e a prévia durante a escrita. O despacho continua responsável por verificar a oferta no contexto real.
 
-`core/project-grants.mjs` lê reservas privadas por projeto. A CLI local confere a conta proprietária, o host, a pasta e o escopo exato antes de reservar o ID. A autorização para cadastrar pertence à conta. O destino confirmado passa a integrar a política compartilhada. A revogação altera a revisão efetiva e pode vetar efeitos futuros. O [contrato](../contracts/interface-contract.md#editor-do-projeto) descreve as operações e a [recuperação](recovery.md#retornar-ao-formato-anterior-do-projeto) trata formatos anteriores.
+`core/project-grants.mjs` lê reservas privadas por projeto. O editor verifica a conta proprietária pelo SDK do Paseo e confirma a oferta do host e da pasta. O núcleo valida a combinação na revisão vigente e reserva o ID. A CLI local continua disponível para o operador. A autorização para cadastrar pertence à conta. O destino confirmado passa a integrar a política compartilhada. A revogação altera a revisão efetiva e pode vetar efeitos futuros. O [contrato](../contracts/interface-contract.md#editor-do-projeto) descreve as operações e a [recuperação](recovery.md#retornar-ao-formato-anterior-do-projeto) trata formatos anteriores.
 
 ## Estado local e fronteira do Monitor
 

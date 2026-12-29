@@ -150,6 +150,8 @@ Suspenda novos envios e a promoção antes da troca de distribuição. Preserve 
 
 ### Retornar ao formato anterior do projeto
 
+**Antes de voltar à 0.16.0**, verifique se algum proprietário confirmou uma autorização na tela. Enquanto houver registros com `owner: true` na área privada de concessões, mantenha uma distribuição que os reconheça. A 0.16.0 recusa esses registros com `PROJECT_GRANT_INVALID`, inclusive se a autorização venceu, foi revogada ou o rascunho foi descartado. A conversão abaixo só trata o documento de configuração. Não apague nem edite o histórico de concessões. Se a versão antiga já estiver instalada e recusar a leitura, reinstale a distribuição compatível com esses registros.
+
 Escolhas entre destinos pessoais podem continuar no documento v1. O primeiro cadastro local cria o documento v2. Retirar a última linha local ainda preserva o formato e o histórico estendidos. Antes de instalar uma versão antiga, confira todos os projetos e suas árvores vinculadas, inclusive as demandas encerradas que precisam continuar legíveis pelo Monitor. Preserve o perfil privado completo e os checkpoints originais.
 
 1. Na versão que lê os dois formatos, suspenda novas demandas e reconcilie as abertas. Em um terminal local interativo, execute `node bin/factory.mjs config downgrade ALVO`. Com `PROJECT_DOWNGRADE_BLOCKED`, mantenha a distribuição compatível. Uma demanda com roteamento congelado v4 pode impedir o retorno mesmo depois de encerrada. Preserve o histórico.

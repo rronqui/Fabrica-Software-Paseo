@@ -198,6 +198,8 @@
     "plugins/fabrica-config/client/Compare.tsx",
     "plugins/fabrica-config/client/Editor.tsx",
     "plugins/fabrica-config/client/Enrollment.tsx",
+    "plugins/fabrica-config/client/Grant.tsx",
+    "plugins/fabrica-config/client/ManageGrants.tsx",
     "plugins/fabrica-config/client/fields.tsx",
     "plugins/fabrica-config/client/model.ts",
     "plugins/fabrica-config/client/sections.tsx",

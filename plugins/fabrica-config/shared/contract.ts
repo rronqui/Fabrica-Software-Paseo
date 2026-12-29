@@ -71,14 +71,49 @@ const localInput=z.discriminatedUnion('op',[
 ])
 const reservation=z.strictObject({id:token,adapter:z.literal('paseo'),authority:token,provider:token,
   model:z.string(),effort:token.nullable(),mode:token,service:token,qualityClass:z.int().min(1).max(3),
-  allowedData:z.array(token),cost:z.strictObject({amount:z.number(),unit:token,currency:token}).optional()})
-const prepared=z.strictObject({op:z.literal('prepare'),sessionId:token,revision:token,
+  allowedData:z.array(token),cost:z.strictObject({amount:z.number().nonnegative(),unit:token,currency:z.string().regex(/^[A-Z]{3}$/)}).optional()})
+const prepared=z.strictObject({op:z.literal('prepare'),sessionId:token,revision:token,canGrant:z.boolean(),
   rows:z.array(z.strictObject({...combination,model:z.string(),provider:token,reservations:z.array(reservation)})).max(50)})
 // review e commit compartilham a resposta de preview/apply, inclusive impactos e recibo.
 const reviewed=z.object({op:z.enum(['review','commit']),sessionId:token,revision:token,patch:context.patch}).catchall(z.unknown())
 // O SDK 0.23.0 exige letras minúsculas nos nomes de RPC.
 export const configLocalTargets=defineRpc({name:'config.local-targets',permissions:['daemon.manage'],input:localInput,
   output:z.discriminatedUnion('ok',[z.strictObject({ok:z.literal(true),data:z.union([prepared,reviewed])}),failure])})
+
+const grantInput=z.discriminatedUnion('op',[
+  z.strictObject({...scope,op:z.literal('preview'),generation:token,...combination,service:token,
+    qualityClass:reservation.shape.qualityClass,allowedData:z.array(token).min(1).max(512),days:z.int().positive(),
+    cost:reservation.shape.cost}),
+  z.strictObject({...scope,op:z.literal('confirm'),previewId:token}),
+])
+const grantReceipt={sessionId:token,revision:token,expiresAt:token}
+const grantData=z.discriminatedUnion('op',[
+  z.strictObject({...grantReceipt,op:z.literal('preview'),previewId:token,target:reservation.omit({id:true})}),
+  z.strictObject({...grantReceipt,op:z.literal('confirm'),target:reservation}),
+])
+export const configGrant=defineRpc({name:'config.grant',permissions:['daemon.manage'],input:grantInput,
+  output:z.discriminatedUnion('ok',[z.strictObject({ok:z.literal(true),data:grantData}),failure])})
+
+const grantsInput=z.discriminatedUnion('op',[
+  z.strictObject({...scope,op:z.literal('list')}),
+  z.strictObject({...scope,op:z.literal('preview'),id:token}),
+  z.strictObject({...scope,op:z.literal('renew'),id:token,days:z.int().positive()}),
+  z.strictObject({...scope,op:z.literal('revoke'),previewId:token}),
+])
+const grantsData=z.discriminatedUnion('op',[
+  z.strictObject({op:z.literal('list'),sessionId:token,revision:token,rows:z.array(z.strictObject({
+    target:reservation,expiresAt:token,active:z.boolean(),revokedAt:token.optional(),
+  })).max(512)}),
+  z.strictObject({...grantReceipt,op:z.literal('preview'),previewId:token,target:reservation}),
+  z.strictObject({...grantReceipt,op:z.literal('renew'),previewId:token,target:reservation}),
+  z.strictObject({op:z.literal('revoke'),sessionId:token,revision:token,id:token}),
+])
+export const configGrants=defineRpc({name:'config.grants',permissions:['daemon.manage'],input:grantsInput,
+  output:z.discriminatedUnion('ok',[z.strictObject({ok:z.literal(true),data:grantsData}),failure])})
+export type GrantsRequest=z.infer<typeof grantsInput>
+export type GrantsData=z.infer<typeof grantsData>
+export type GrantRequest=z.infer<typeof grantInput>
+export type GrantData=z.infer<typeof grantData>
 export type CatalogRequest=z.infer<typeof catalogInput>
 export type CatalogData=z.infer<typeof catalogData>
 export type CatalogModel=z.infer<typeof model>

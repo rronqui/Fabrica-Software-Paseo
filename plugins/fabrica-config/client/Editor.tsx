@@ -5,7 +5,7 @@ import { Icon } from '@getpaseo/plugin/client/ui'
 import { AndroidPanel, Box, Button, Copy, Input, Sheet, Theme, between, row } from './ui'
 import { Capacity, Confirmation, Differences, Pending, Warnings } from './Compare'
 import { fields, search, Setting } from './fields'
-import { changes, format, issue, localTargets, paths, put, record, reset, riskOf, risks, section, sectionIcons,
+import { changes, displayChoice, format, issue, localTargets, paths, put, record, reset, riskOf, risks, section, sectionIcons,
   sections, title, value, type Aliases, type Patch, type Risk, type Snapshot } from './model'
 import { Assignments, History, Overview, Simulator } from './sections'
 import { Catalog } from './Catalog'
@@ -102,12 +102,15 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
     <Confirmation project={project} />
   </ScrollView>
 
-  const form = { saved, draft, edit, advanced, focus, workspaceId, deny: project.deny }
+  const form = { saved, draft, edit, advanced, focus, workspaceId, deny: project.deny,
+    granted: project.granted, confirmGrant: project.confirmGrant, revoked: project.revoked,
+    grantError: error ? diagnostic(error) : undefined }
   const problem = issue(saved, draft)
   function go(next: number, path?: string) {
     setPage(next)
     show(undefined)
     filter('')
+    onlyPersonal(false)
     highlight(path)
     if (path) {
       expand(true)
@@ -135,6 +138,8 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
     count ? 'Rascunho · ' + count + (count === 1 ? ' alteração' : ' alterações') : 'Atualizado'
   const editorFields = fields(form, page, risk)
   const selectedFields = editorFields.filter(path => path !== focus)
+  if (page === 2 && !advanced) selectedFields.sort((a,b) =>
+    Number(b.includes('ByAssignment.')) - Number(a.includes('ByAssignment.')))
   const restore = personalized.filter(path => section(path) === page && (page !== 2 || riskOf(path) === risk))
   const suspended = saved.warnings.includes('PROJECT_REVIEW_REQUIRED')
   const actions = (!!count || suspended) && !conflict && !pending && <View style={{ ...row, justifyContent: 'flex-end', padding: 10,
@@ -203,7 +208,7 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
             <View style={row}>{(['low', 'high'] as const).map(key =>
               <Button key={key} text={risks[key]} selected={key === risk}
                 onPress={() => { selectRisk(key); highlight(undefined) }} />)}</View>
-            <Copy kind="muted">A revisão independente continua obrigatória. A rota curta omite elaboração, requisitos e arquitetura.</Copy>
+            <Copy kind="muted">Escolha uma atividade para trocar provedor, modelo ou esforço.</Copy>
           </>}
           {selectedFields.map(path => <Setting key={path} form={form} path={path} />)}
           {page === 2 && <Assignments key={risk} form={form} risk={risk} />}
@@ -221,7 +226,7 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
           </Box>}
           {page === 4 && <Box>
             <Copy kind="heading">Preços declarados</Copy>
-            {saved.config.targets.map(t => <Copy key={t.id}>{t.id} · {t.cost ?
+            {saved.config.targets.map(t => <Copy key={t.id}>{displayChoice(saved,draft,t.id)} · {t.cost ?
               format(t.cost.amount) + ' ' + t.cost.currency + ' / ' + t.cost.unit : 'Não informado'}</Copy>)}
           </Box>}
           {page === 5 && <>

@@ -32,6 +32,21 @@ const change={...base,patch:{preferred:'D1'}};
 function laboratory(t) {
   const s={entries:[entry()],host:'lab',snapshots:0,writes:0,details:[],refreshes:[],reservations:[],targets:[target]};
   const engine={version,catalogModelId,authorize,projectRoot,id:schema.id,externalModelId:schema.externalModelId,
+    grantProjectTarget(directory,input) {
+      s.grant={directory,...input};
+      if(input.dryRun) return;
+      s.writes++;
+      return {revision:'r2',target:{...input.target,id:'local-1'}};
+    },
+    listProjectGrants(_,request) {
+      s.list=request;
+      return {revision:request.revision,grants:s.grants};
+    },
+    revokeProjectGrant(_,request) {
+      s.revoke=request;
+      s.writes++;
+      return {revision:'r2'};
+    },
     catalogProof:(_,next)=>s.proof??(next.patch.preferred?s.targets:next.patch.localTargets??[]),
     catalogChoices:()=>s.targets.map(target=>({target,id:target.id,assignments:['GREEN'],reasons:[]})),
     projectCommand(action,_,input) {
@@ -57,6 +72,7 @@ function laboratory(t) {
     },refresh:async opts=>{s.refreshes.push(opts);return {acknowledged:true}},
     listModels:async id=>{s.details.push(id);return entry(id)},
     listModes:async id=>{s.details.push(id);return entry(id)}}}};
+  s.ctx=ctx;
   s.providers=ctx.paseo.providers;
   s.call=async (name,input)=>{
     const handler=handlers.get('config.'+name);
@@ -74,6 +90,141 @@ function laboratory(t) {
   };
   return s;
 }
+
+async function ownerLab(t,id='owner',permissions=[]) {
+  const s=laboratory(t);
+  s.ctx.account.id=id;
+  s.ctx.account.permissions.push(...permissions);
+  s.ctx.origin={sessionId:'laboratorio'};
+  s.live=structuredClone(s.ctx.account);
+  s.ctx.paseo.access={status:async()=>({currentAccount:s.live})};
+  const {generation,models}=await s.browse();
+  const row={model:models[0].ref,effort:target.effort,mode:target.mode,service:target.service};
+  s.prepare=()=>s.local('prepare',{generation,rows:[row]});
+  s.preview=(changes={})=>s.call('grant',{...base,version:1,op:'preview',generation,...row,
+    qualityClass:target.qualityClass,allowedData:target.allowedData,days:30,...changes});
+  s.confirm=(previewId,changes={})=>s.call('grant',{...base,version:1,op:'confirm',previewId,...changes});
+  s.manage=(op,changes={})=>s.call('grants',{...base,version:1,op,...changes});
+  return s;
+}
+
+test('Concessão · somente proprietário humano confirmado pelo Paseo pode emitir a prévia',async t=>{
+  const {classifyHumanAccountRole}=req('@getpaseo/protocol/access');
+  for(const [id,permissions] of [['owner',[]],['A',[]],['B',['access.manage']]]) {
+    const s=await ownerLab(t,id,permissions);
+    const owner=classifyHumanAccountRole(s.ctx.account)==='owner';
+    assert.equal((await s.prepare()).data.canGrant,owner);
+    assert.equal((await s.preview()).ok,owner);
+    if(!owner) {
+      assert.equal(s.grant,undefined);
+      assert.equal((await s.manage('list')).error,'PROJECT_OWNER_REQUIRED');
+    }
+  }
+  for(const change of [{id:'outra'}, {service:true}, {permissions:['workspace.read']}]) {
+    const s=await ownerLab(t);
+    Object.assign(s.live,change);
+    assert.equal((await s.prepare()).data.canGrant,false);
+    assert.equal((await s.preview()).error,'DENIED');
+  }
+  const s=await ownerLab(t);
+  delete s.ctx.paseo.access;
+  assert.equal((await s.prepare()).data.canGrant,false);
+  assert.equal((await s.preview()).error,'DENIED');
+});
+
+test('Concessão · a confirmação única só aceita a proposta exata da sessão e revisão',async t=>{
+  const s=await ownerLab(t);
+  await assert.rejects(s.preview({authority:'lab'}));
+  await assert.rejects(s.preview({id:'local-1'}));
+  assert.equal((await s.preview({model:target.model})).error,'CATALOG_CHANGED');
+  const cost={amount:0.25,currency:'BRL',unit:'request'};
+  await assert.rejects(s.preview({cost:{...cost,amount:-1}}));
+  const {data}=await s.preview({cost});
+  const {id,...expected}={...target,cost};
+  assert.deepEqual(data.target,expected);
+  assert.equal(s.writes,0);
+  assert.deepEqual(s.grant,{directory:root,revision:'r1',actor:'paseo:owner',target:expected,
+    dryRun:true,expiresAt:data.expiresAt});
+  await assert.rejects(s.confirm(data.previewId,{service:'outro'}));
+  assert.equal((await s.confirm(data.previewId,{revision:'r0'})).error,'CONFLICT');
+  s.ctx.origin.sessionId='outra';
+  assert.equal((await s.confirm(data.previewId)).error,'CONFLICT');
+  s.ctx.origin.sessionId='laboratorio';
+  const replies=await Promise.all([s.confirm(data.previewId),s.confirm(data.previewId)]);
+  assert.equal(replies.find(r=>!r.ok).error,'CONFLICT');
+  const receipt=replies.find(r=>r.ok).data;
+  assert.equal(receipt.revision,'r2');
+  assert.equal(receipt.expiresAt,data.expiresAt);
+  assert.deepEqual(receipt.target,{...expected,id:'local-1'});
+  assert.equal(s.writes,1);
+});
+
+test('Concessão · listar e retirar só no host e na conta proprietária sem depender do provedor',async t=>{
+  const s=await ownerLab(t);
+  const row={target,active:true,expiresAt:new Date(Date.now()+86400000).toISOString()};
+  s.grants=[row,{...row,target:{...target,id:'D2',authority:'outra'}}];
+  s.fail=true;
+  assert.deepEqual((await s.manage('list')).data.rows,[row]);
+  assert.deepEqual(s.list,{actor:'paseo:owner',revision:'r1'});
+  assert.equal((await s.manage('preview',{id:'D2'})).error,'PROJECT_GRANT_REQUIRED');
+  const {previewId}= (await s.manage('preview',{id:target.id})).data;
+  assert.equal(s.writes,0);
+  assert.equal((await s.confirm(previewId)).error,'CONFLICT');
+  const ticket=(await s.manage('preview',{id:target.id})).data;
+  const revoke=()=>s.manage('revoke',{previewId:ticket.previewId});
+  s.live.service=true;
+  assert.equal((await s.manage('list')).error,'DENIED');
+  assert.equal((await revoke()).error,'DENIED');
+  assert.equal(s.writes,0);
+  s.live.service=false;
+  assert.equal((await revoke()).data.revision,'r2');
+  assert.deepEqual(s.revoke,{actor:'paseo:owner',revision:'r1',id:target.id});
+  assert.equal((await revoke()).error,'CONFLICT');
+  assert.equal(s.writes,1);
+  assert.equal(s.snapshots,1);
+});
+
+test('Concessão · renovar exige oferta atual e preserva exatamente a combinação suspensa',async t=>{
+  const s=await ownerLab(t);
+  const suspended={...target,id:'local-1',cost:{amount:2,currency:'USD',unit:'request'}};
+  const now=new Date().toISOString();
+  s.grants=[{target:suspended,active:false,expiresAt:now,revokedAt:now}];
+  const renew=()=>s.manage('renew',{id:suspended.id,days:7});
+  assert.equal((await s.manage('preview',{id:suspended.id})).error,'PROJECT_GRANT_REQUIRED');
+  const {data}=await renew();
+  assert.deepEqual(data.target,suspended);
+  assert.equal(s.writes,0);
+  s.entries[0].models[0].thinkingOptions=[];
+  assert.equal((await s.confirm(data.previewId)).error,'CATALOG_CHANGED');
+  assert.equal((await renew()).error,'CATALOG_CHANGED');
+  s.entries=[entry()];
+  const preview=(await renew()).data;
+  const confirmed=await s.confirm(preview.previewId);
+  assert.deepEqual(confirmed.data.target,suspended);
+  assert.equal(confirmed.data.expiresAt,preview.expiresAt);
+  assert.equal(s.writes,1);
+});
+
+test('Concessão · revalidar oferta, conta e prazo após a prévia antes da gravação',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  for(const change of [{defaultModeId:'plan'},{models:[]},{fetchedAt:new Date(0).toISOString()}]) {
+    const s=await ownerLab(t);
+    const {data}=await s.preview();
+    Object.assign(s.entries[0],change);
+    assert.equal((await s.confirm(data.previewId)).error,'CATALOG_CHANGED');
+    assert.equal(s.writes,0);
+  }
+  const s=await ownerLab(t);
+  const {data}=await s.preview();
+  s.onRead=()=>{s.live.service=true};
+  assert.equal((await s.confirm(data.previewId)).error,'DENIED');
+  assert.equal(s.writes,0);
+  const expired=await ownerLab(t);
+  const ticket=await expired.preview();
+  t.mock.timers.tick(300001);
+  assert.equal((await expired.confirm(ticket.data.previewId)).error,'CONFLICT');
+  assert.equal(expired.writes,0);
+});
 
 test('C15/16/18 · prévia e confirmação exigem oferta atual somente para escolhas afetadas',async t=>{
   const s=laboratory(t);

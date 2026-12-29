@@ -10,6 +10,55 @@ export type Target = {
 export type Config = Patch & { targets: Target[], aliases?: Aliases, restrictions: { capacity: number } }
 export const localTargets = (draft: Patch) => (draft.localTargets ?? []) as Target[]
 export const draftTargets = (saved: Snapshot, draft: Patch) => [...saved.base.targets, ...localTargets(draft)]
+export const targetName = (t: Target) => [t.provider, t.model, t.effort, t.service].filter(Boolean).join(' · ')
+export function displayChoice(saved: Snapshot, draft: Patch, item: unknown): string {
+  if (Array.isArray(item)) return item.map(entry => displayChoice(saved, draft, entry)).join(', ') || 'Nenhum'
+  if (record(item) && typeof item.model === 'string' && typeof item.id === 'string' && Array.isArray(item.allowedData)) {
+    const target = item as Target
+    return [targetName(target), 'Qualidade ' + target.qualityClass, target.allowedData.join(', '),
+      target.cost && format(target.cost.amount) + ' ' + target.cost.currency + ' / ' + target.cost.unit].filter(Boolean).join(' · ')
+  }
+  const key = record(item) ? item.target : item
+  if (typeof key === 'string' && key.startsWith('local-')) {
+    const t = [...localTargets(draft), ...localTargets(saved.patch)].find(t => t.id === key)
+    if (t) return targetName(t)
+  }
+  return format(item)
+}
+export type GrantSelection = {
+  risk?: Risk, field: 'general'|'default'|'fixed'|'prefer'|'restriction', assignment?: string, dataClass: string,
+}
+
+// A proposta é revisada em conjunto. Não modificar o documento pessoal nem os limites da pasta.
+export function grantDraft(saved: Snapshot, draft: Patch, target: Target, selection?: GrantSelection): Patch {
+  const { id, provider } = target
+  const inherited = saved.base.targets.some(t => t.id === id)
+  let next = draft
+  if (!inherited) {
+    const local = localTargets(draft)
+    next = put(next, 'localTargets', [...local.filter(t => t.id !== id), target])
+  }
+  if (!selection) return next
+  const { risk, field: kind, assignment } = selection
+  const include = (key: string, entry: string) => {
+    const list = value(saved, next, key)
+    if (Array.isArray(list) && !list.includes(entry)) next = put(next, key, [...list, entry])
+  }
+  // A lista pessoal de provedores é ampliada pelo motor só para este ID autorizado.
+  for (const key of ['allowedProviders', 'allowedTargets']) {
+    const path = 'restrictions.' + key
+    if (field(next, path) !== undefined) include(path, key === 'allowedProviders' ? provider : id)
+  }
+  if (kind === 'general') next = put(next, 'prefer', { target: id })
+  if (!risk) return next
+  const prefix = 'profiles.' + risk + '.'
+  include(prefix + 'restrictions.allowedTargets', id)
+  include(prefix + 'restrictions.allowedProviders', provider)
+  if (kind === 'default') return put(next, prefix + 'defaultTarget', id)
+  if (assignment && (kind === 'fixed' || kind === 'prefer'))
+    return put(next, prefix + kind + 'ByAssignment.' + assignment, id)
+  return next
+}
 type Eligibility = { assignment: string, sliceId?: string, targets: string[], preferred?: string,
   selected?: string | null, reason?: string, alternatives?: string[], blockers?: string[], cost?: Target["cost"] }
 type Projection = {
