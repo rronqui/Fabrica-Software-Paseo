@@ -91,3 +91,5 @@
 - 2026-12-27 [P1] Navegação global: cancele a continuação do catálogo ao escolher uma demanda e teste a chegada de outro lote durante a abertura. (arquivo: plugins/fabrica-monitor/client/Monitor.tsx)
 - 2026-12-27 [P1] Retorno ao painel: preserve a origem, a busca, o foco e a rolagem também quando a escolha ocorrer antes da última página. (arquivo: plugins/fabrica-monitor/client/Monitor.tsx)
 - 2026-12-28 [P1] Visibilidade na reserva: reconferir a demanda e o workspace original a cada novo envio, inclusive depois de uma coleta automática ou de uma correção manual. (arquivo: core/factory-dispatch.mjs)
+- 2026-12-29 [P1] Retorno de autorizações: confira se a versão anterior lê uma autorização criada no editor mesmo após revogação ou descarte do rascunho. (arquivo: core/project-grants.mjs)
+- 2026-12-29 [P1] Foco após confirmação: preserve o botão de origem ao renovar ou revogar uma autorização e testar a releitura da revisão. (arquivo: plugins/fabrica-config/client/Catalog.tsx)
