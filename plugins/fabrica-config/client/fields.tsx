@@ -1,12 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { View } from 'react-native'
 import { Box, Button, Copy, Input, NumberField, Select, between, row } from './ui'
+import { TargetPicker } from './Catalog'
 import {
-  activities, field, format, issue, label, limits, norm, origin, put, record, reset, riskOf, selectors,
+  activities, draftTargets, field, format, issue, label, limits, norm, origin, put, record, reset, riskOf, selectors,
   title, value, type Aliases, type Patch, type Snapshot, type Target, type Tier,
 } from './model'
 
 export type Form = {
+  workspaceId: string, deny: () => void,
   saved: Snapshot, draft: Patch, edit: (draft: Patch) => void, advanced: boolean, focus?: string,
 }
 const help: Record<string, string> = {
@@ -75,12 +77,11 @@ function Tiers({ tiers, change, autoFocus }: { tiers: Tier[], autoFocus: boolean
       change([...tiers, { upTo: (last?.upTo ?? 0) + 1, limit: last?.limit ?? 1 }])} />
   </>
 }
-function AliasEditor({ saved, aliases, change, autoFocus }: {
-  saved: Snapshot, autoFocus: boolean, aliases: Aliases, change: (aliases: Aliases) => void,
+function AliasEditor({ saved, aliases, change, autoFocus, ids }: {
+  saved: Snapshot, autoFocus: boolean, aliases: Aliases, change: (aliases: Aliases) => void, ids: string[],
 }) {
   const [name, setName] = useState('')
   const [target, setTarget] = useState('')
-  const ids = saved.base.targets.map(t => t.id)
   const invalid = !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}$/.test(name) ||
     ['constructor', 'prototype', ...ids].includes(name) || Object.hasOwn(saved.base.aliases ?? {}, name)
   return <>
@@ -99,19 +100,20 @@ function AliasEditor({ saved, aliases, change, autoFocus }: {
       onPress={() => { change({ ...aliases, [name]: target }); setName(''); setTarget('') }} />
   </>
 }
-function Preference({ current, targets, change, advanced, ids, autoFocus }: {
-  current: Patch, autoFocus: boolean, targets: Target[], change: (selected?: Patch) => void, advanced: boolean, ids: string[],
+function Preference({ current, targets, change, form, autoFocus }: {
+  current: Patch, autoFocus: boolean, targets: Target[], change: (selected?: Patch) => void, form: Form,
 }) {
   const keys = Object.keys(selectors).filter(key => key !== 'target')
   return <>
-    <Select name="Destino preferido" autoFocus={autoFocus} options={ids} value={current.target}
+    <TargetPicker name="Destino preferido" autoFocus={autoFocus} form={form} field="general"
+      current={current.target ?? (Object.keys(current).length ? current : undefined)}
       choose={target => change({ target })} />
-    {advanced && <>
+    {form.advanced && <>
       <Copy kind="muted">Ou escolha critérios. A lista seguinte depende das escolhas anteriores.</Copy>
       {keys.map((key, i) => {
         const candidates = targets.filter(t => keys.slice(0, i).every(k =>
           current[k] == null || t[k as keyof Target] === current[k]))
-        const options = [...new Set(candidates.map(t => String(t[key as keyof Target])))]
+        const options = [...new Set(candidates.filter(t => t[key as keyof Target] != null).map(t => String(t[key as keyof Target])))]
         return <View key={key} style={{ gap: 6 }}>
           <Copy>{selectors[key]}</Copy>
           <Select name={selectors[key]} options={['', ...options]} names={{ '': 'Qualquer' }} value={current[key] ?? ''}
@@ -133,10 +135,9 @@ export function Setting({ form, path }: { form: Form, path: string }) {
   const initial = field(saved.base, path)
   const chosen = field(draft, path)
   const current = value(saved, draft, path)
-  const targets = saved.base.targets
+  const targets = draftTargets(saved,draft)
   const local = draft.aliases as Aliases ?? {}
   const ids = targets.map(t => t.id)
-  const aliases = { ...saved.base.aliases, ...local }
   const rule = field(saved.base, 'restrictions.' + key)
   const root = field(saved.rootRestrictions, key)
   const autoFocus = form.focus === path
@@ -161,14 +162,17 @@ export function Setting({ form, path }: { form: Form, path: string }) {
     || key === 'increaseAfter' || key === 'decreaseFactor'
   let control: ReactNode
   if (path === 'sizing.tiers') control = <Tiers autoFocus={autoFocus} tiers={current as Tier[]} change={change} />
-  else if (path === 'aliases') control = <AliasEditor autoFocus={autoFocus} saved={saved} aliases={local} change={change} />
+  else if (path === 'aliases') control = <AliasEditor autoFocus={autoFocus} saved={saved} aliases={local} change={change} ids={ids} />
   else if (path === 'prefer') control = <Preference autoFocus={autoFocus} targets={targets} current={record(current) ? current : {}}
-    advanced={form.advanced} ids={[...ids, ...Object.keys(aliases)]} change={change} />
-  else if (activity || key === 'defaultTarget' || key.startsWith('allowed')) {
+    form={form} change={change} />
+  else if (activity || key === 'defaultTarget') control = <TargetPicker form={form} risk={risk}
+    name={name} current={current} autoFocus={autoFocus} choose={change} assignment={activity ? key : undefined}
+    field={activity ? path.includes('fixedByAssignment') ? 'fixed' : 'prefer' : 'default'} />
+  else if (key.startsWith('allowed')) {
     const options = key === 'allowedProviders' ? [...new Set(targets.map(t => t.provider))] :
       key === 'allowedData' ? [...new Set(targets.flatMap(t => t.allowedData))] :
-        key === 'allowedTargets' ? ids : [...ids, ...Object.keys(aliases)]
-    control = <Select name={name} options={options} multi={key.startsWith('allowed')}
+        ids
+    control = <Select name={name} options={[...new Set([...options,...(Array.isArray(current) ? current : [])])]} multi
       autoFocus={autoFocus} value={current} choose={change} />
   } else if (modes[path] || modes[key]) {
     const disabled: Record<string, string> = {}

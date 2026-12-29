@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { BackHandler, Modal as NativeModal, Pressable, ScrollView, StatusBar, Text, TextInput, View, type ViewStyle } from 'react-native'
+import { AccessibilityInfo, BackHandler, Modal as NativeModal, Pressable, ScrollView, StatusBar, Text, TextInput, View, type ViewStyle } from 'react-native'
 import type { PluginTheme } from '@getpaseo/plugin'
 import { Icon, Modal } from '@getpaseo/plugin/client/ui'
 import { format, norm } from './model'
@@ -42,15 +42,22 @@ export function Button({ text, name, icon, onPress, disabled, selected, primary,
   const { colors } = useContext(Theme)
   const [focus, setFocus] = useState(false)
   const ref = useRef<View>(null)
+  const android = useContext(AndroidSheet)
   const wasOpen = useRef(expanded)
   useEffect(() => {
     const restore = wasOpen.current && expanded === false
     wasOpen.current = expanded
     if (!restore || disabled) return
-    // Aguarde a remoção da folha pelo host. Um novo diálogo ou a desmontagem cancela o retorno.
-    const timer = setTimeout(() => ref.current?.focus(), 0)
+    // O TalkBack restaura a janela anterior ao fechar o Modal. Aguarde essa troca
+    // e indique o botão na exploração por toque, independente do foco do teclado.
+    const timer = setTimeout(() => {
+      const button = ref.current
+      if (!button) return
+      button.focus()
+      if (android) AccessibilityInfo?.sendAccessibilityEvent?.(button, 'viewHoverEnter')
+    }, android && NativeModal ? 160 : 0)
     return () => clearTimeout(timer)
-  }, [expanded, disabled])
+  }, [expanded, disabled, android])
   useEffect(() => { if (autoFocus) ref.current?.focus() }, [autoFocus])
   const strong = primary && !disabled
   const color = strong ? colors.accentForeground : disabled ? colors.foregroundMuted : colors.foreground

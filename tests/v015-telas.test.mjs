@@ -67,7 +67,13 @@ async function render(t, overrides = {}, nativeModal = false) {
     AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 360, height: 720, fontScale: 1 }),
     View: 'View', ScrollView: 'ScrollView', Pressable: 'Pressable', Text: 'Text', TextInput: 'TextInput',
-    KeyboardAvoidingView: 'KeyboardAvoidingView', AccessibilityInfo: {}, Keyboard: { dismiss() {} },
+    KeyboardAvoidingView: 'KeyboardAvoidingView', Keyboard: { dismiss() {} },
+    AccessibilityInfo: nativeModal ? {
+      sendAccessibilityEvent(node, event) {
+        assert.equal(event, 'viewHoverEnter');
+        control.readerFocus = node.label;
+      },
+    } : undefined,
   };
   // No Android a raiz da folha não herda o contexto React do painel.
   function Portal({ children }) {
@@ -82,7 +88,8 @@ async function render(t, overrides = {}, nativeModal = false) {
     jsx: 'automatic', external: ['react', 'react-native', '@getpaseo/plugin', '*shared/contract'],
   });
   const module = { exports: {} };
-  new Function('module', 'exports', 'require', 'setInterval', 'clearInterval', outputFiles[0].text)(
+  const deadlines = new Map();
+  new Function('module', 'exports', 'require', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', outputFiles[0].text)(
     module, module.exports, key => {
       if (key.endsWith('shared/contract')) return new Proxy({}, { get: (_, name) => name });
       if (key === '@getpaseo/plugin/client') return api;
@@ -90,7 +97,12 @@ async function render(t, overrides = {}, nativeModal = false) {
       if (key === 'react-native') return native;
       assert.match(key, /^react(\/|$)/);
       return fromPlugin(key);
-    }, (fn, delay) => { assert.equal(delay, 2000); timers.add(fn); return fn; }, fn => timers.delete(fn));
+    }, (fn, delay) => { assert.equal(delay, 2000); timers.add(fn); return fn; }, fn => timers.delete(fn),
+    (fn, delay) => {
+      if (delay < 8000) return setTimeout(fn, delay);
+      deadlines.set(fn, delay);
+      return fn;
+    }, id => { if (!deadlines.delete(id)) clearTimeout(id); });
   const workspaceLayout = id => ({ open(request) { opened.push([id, request.panelId]); } });
   const stop = module.exports.default({
     workspaceLayout, paseo: { workspaces: { list: async () => ({
@@ -112,6 +124,7 @@ async function render(t, overrides = {}, nativeModal = false) {
     if (tree) tree.update(element);
     else tree = Renderer.create(element, { createNodeMock({ type, props }) {
       if (type === 'Pressable' || type === 'TextInput') return {
+        label: props.accessibilityLabel,
         focus() { control.focused = props.accessibilityLabel; },
       };
       return null;
@@ -123,6 +136,7 @@ async function render(t, overrides = {}, nativeModal = false) {
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
     delete globalThis.IS_REACT_NATIVE_TEST_ENVIRONMENT;
     assert.equal(timers.size, 0);
+    assert.equal(deadlines.size, 0);
     assert.equal(backHandlers.size, 0);
   });
   await update({});
@@ -143,6 +157,13 @@ async function render(t, overrides = {}, nativeModal = false) {
   const press = label => get('Pressable', label).onPress;
   return { calls, control, activeWindow, opened, buttons, workspaceLayout, timers, update, find: (type, name) => find(type, name)?.props.accessibilityLabel, get, press,
     tick: () => act(async () => { for (const fn of timers) await fn(); }),
+    deadlines,
+    elapse: delay => act(async () => {
+      const entry = [...deadlines].find(([,ms]) => ms === delay);
+      assert.ok(entry, 'Falta temporizador de ' + delay + ' ms');
+      deadlines.delete(entry[0]);
+      entry[0]();
+    }),
     back: () => act(async () => {
       if (nativeModal) activeWindow().props.onRequestClose();
       else assert.equal([...backHandlers].at(-1)?.(), true);
@@ -372,8 +393,9 @@ for (const nativeModal of [true, false]) test(
     assert.equal(p.find('TextInput', 'Vagas iniciais'), undefined);
     assert.equal(p.find('Pressable', 'Descartar'), undefined);
     await p.back();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise(resolve => setTimeout(resolve, nativeModal ? 200 : 0));
     assert.equal(p.control.focused, 'Revisar 1 alteração');
+    if (nativeModal) assert.equal(p.control.readerFocus, 'Revisar 1 alteração');
     assert.equal(p.get('TextInput', 'Vagas iniciais').value, '2');
     await p.tap('Simular');
     await p.change('Fatias de trabalho', '7');
@@ -510,4 +532,122 @@ test('C17/C37 após revincular sem resposta, nova leitura não substitui consult
   assert.equal(calls[1].input.operationId, 'retomar-operacao');
   assert.equal(p.calls.find(c => c.name === 'configStatus').input.operationId, calls[1].input.operationId);
   assert.match(p.text(), /Boreal/);
+});
+
+test('Catálogo C15 · falha ao confirmar aponta a preferência da atividade e mantém o rascunho', async t => {
+  const patch = { profiles: { high: { preferByAssignment: { RED: 't-medium', GREEN: 't-high' } } } };
+  const p = await render(t, {
+    configHistory: ({ restore }) => restore === 3 ? { patch } : { history: [{ revision: 3, at: '2026-12-28', fields: ['profiles'] }] },
+    configPreview: () => ({ ...fixture('Aurora'), patch, previewId: 'preview' }),
+    configApply: () => ({ ok: false, error: 'CATALOG_CHANGED', invalidTarget: 't-high' }),
+  });
+  await p.tap('Seções');
+  await p.tap('Histórico');
+  await p.tap('Restaurar revisão 3');
+  await p.tap('Revisar 2 alterações');
+  await p.tap('Aplicar ao projeto Aurora');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(p.control.focused, 'Alto risco · Implementação GREEN · t-high');
+  assert.match(p.text(), /oferta mudou.*t-high/);
+  await p.tap('Revisar 2 alterações');
+  assert.deepEqual(p.calls.at(-1).input.patch, patch);
+});
+
+test('Catálogo C18 · comprovante expurgado exige leitura e histórico antes de liberar o rascunho', async t => {
+  let requestHistory = 0;
+  const p = await render(t, {
+    configApply: (_, control) => {
+      control.current = { ...fixture('Aurora', 'r5', { autonomy: 'advance' }), sessionId: 'conta-1' };
+      throw Error('offline');
+    },
+    configStatus: () => ({ applied: false, revision: null }),
+    configHistory: () => {
+      if (++requestHistory === 1) throw Error('offline');
+      return { history: [{ revision: 4, at: '2026-12-28', fields: ['autonomy'] }] };
+    },
+  });
+  await p.tap('Diminuir Vagas iniciais');
+  await p.tap('Revisar 1 alteração');
+  await p.tap('Aplicar ao projeto Aurora');
+  await p.tap('Consultar operação');
+  assert.equal(requestHistory, 1);
+  assert.equal(p.find('Pressable', 'Revisar 1 alteração'), undefined);
+  await p.tap('Consultar operação');
+  assert.equal(requestHistory, 2);
+  assert.match(p.text(), /Sem comprovante.*r5.*4/);
+  assert.match(p.text(), /Conflito de edição/);
+  assert.equal(p.calls.filter(c => c.name === 'configApply').length, 1);
+  assert.equal(new Set(p.calls.filter(c => ['configStatus','configApply'].includes(c.name)).map(c => c.input.operationId)).size, 1);
+});
+
+function offer(op, generation = 'g') {
+  return { op, generation, total: 0, choices: [], models: [], state: 'ready', nextCursor: null,
+    consultedAt: new Date().toISOString(), providers: [{ id: 'p', ref: 'p', label: 'Nuvem', status: 'ready', count: 0 }] };
+}
+
+test('Catálogo C36 · geração nova e recuperação reiniciam o intervalo após falhas sucessivas', async t => {
+  let generation = 'g';
+  let failed = false;
+  const p = await render(t, { configCatalog: ({ op }) => failed ?
+    { ok: false, error: 'CATALOG_UNAVAILABLE' } : offer(op,generation) });
+  await p.tap('Modelos e dados');
+  await p.elapse(30000);
+  generation = 'esforço novo';
+  await p.elapse(60000);
+  failed = true;
+  for (const ms of [30000,30000,60000]) await p.elapse(ms);
+  failed = false;
+  await p.elapse(120000);
+  await p.elapse(30000);
+});
+
+test('Catálogo C27 · atualização e releitura dividem oito segundos e descartam resposta tardia', async t => {
+  let complete, release, refreshing = false;
+  const p = await render(t, { configCatalog: ({ op }) => {
+    if (op === 'refresh') {
+      refreshing = true;
+      return new Promise(resolve => { release = () => resolve({ ...offer(op), refreshed: true }); });
+    }
+    if (refreshing) return new Promise(resolve => { complete = resolve; });
+    return offer(op);
+  } });
+  await p.tap('Modelos e dados');
+  await p.tap('Explorar Paseo');
+  await p.tap('Provedores · 1 de 1');
+  await p.tap('Atualizar Nuvem');
+  const timeout = [...p.deadlines].find(([,ms]) => ms === 8000);
+  assert.ok(timeout, 'o prazo começa antes da atualização');
+  await fromPlugin('react').act(async () => release());
+  assert.ok(p.deadlines.has(timeout[0]), 'a releitura usa o mesmo prazo');
+  assert.equal(typeof complete, 'function');
+  await p.elapse(8000);
+  assert.ok(p.find('Pressable', 'Atualizar'));
+  assert.match(p.text(), /oito segundos/);
+  const calls = p.calls.length;
+  await p.tap('Atualizar');
+  assert.equal(p.calls.length, calls, 'não consultar novamente enquanto o transporte anterior está em curso');
+  await fromPlugin('react').act(async () => {
+    refreshing = false;
+    complete({ ...offer('browse'), total: 77 });
+  });
+  assert.doesNotMatch(p.text(), /77 resultados/);
+  assert.equal(p.calls.length, calls + 1);
+});
+
+test('Catálogo C27 · abre uma amostra leve e revela a página inteira sem outra consulta', async t => {
+  let reads = 0;
+  const models = Array.from({ length: 9 }, (_,i) => ({ ref: String(i), id: 'm'+i,
+    label: 'Modelo '+i, provider:'p', efforts: ['low'], modes: ['auto'] }));
+  const p = await render(t, { configCatalog: ({ op }) => {
+    reads++;
+    return { ...offer(op), total: 9, models };
+  } });
+  await p.tap('Modelos e dados');
+  await p.tap('Explorar Paseo');
+  const initial = reads;
+  assert.match(p.text(), /Modelo 0/);
+  assert.doesNotMatch(p.text(), /Modelo 8/);
+  await p.tap('Mostrar mais 4 modelos');
+  assert.match(p.text(), /Modelo 8/);
+  assert.equal(reads,initial);
 });

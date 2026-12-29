@@ -5,8 +5,10 @@ import { Icon } from '@getpaseo/plugin/client/ui'
 import { AndroidPanel, Box, Button, Copy, Input, Sheet, Theme, between, row } from './ui'
 import { Capacity, Confirmation, Differences, Pending, Warnings } from './Compare'
 import { fields, search, Setting } from './fields'
-import { changes, format, issue, paths, reset, riskOf, risks, section, sectionIcons, sections, title, type Risk } from './model'
-import { Assignments, Catalog, History, Overview, Simulator } from './sections'
+import { changes, format, issue, localTargets, paths, put, record, reset, riskOf, risks, section, sectionIcons,
+  sections, title, value, type Aliases, type Patch, type Risk, type Snapshot } from './model'
+import { Assignments, History, Overview, Simulator } from './sections'
+import { Catalog } from './Catalog'
 import { diagnostic, useProject } from './useProject'
 
 type Props = PluginWorkspacePanelProps & {
@@ -29,6 +31,29 @@ export function Editor(props: Props) {
   </Theme.Provider>
 }
 
+function affectedField(saved: Snapshot, draft: Patch, id: string) {
+  const aliases = { ...saved.base.aliases, ...draft.aliases as Aliases }
+  const matches = (target: unknown) => {
+    if (typeof target !== 'string') return false
+    let name = target
+    for (let i = 0; i < 32 && Object.hasOwn(aliases, name); i++) name = aliases[name]
+    return name === id
+  }
+  const changed = changes(saved.patch, draft)
+  const direct = changed.find(path => {
+    const choice = value(saved,draft,path)
+    if (path === 'prefer' && record(choice)) return matches(choice.target)
+    return /ByAssignment\.|\.defaultTarget$/.test(path) && matches(choice)
+  })
+  if (direct) return direct
+  if (changed.includes('localTargets') && localTargets(draft).some(t => t.id === id)) return 'localTargets'
+  if (changed.includes('aliases') && Object.values(aliases).some(matches)) return 'aliases'
+  return changed.find(path => {
+    const list = value(saved,draft,path)
+    return path.endsWith('.allowedTargets') && Array.isArray(list) && list.some(matches)
+  }) ?? changed.find(path => path === 'prefer' || path.includes('restrictions.') || path.endsWith('.strategy')) ?? 'prefer'
+}
+
 function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: boolean }) {
   const project = useProject(workspaceId, visible)
   const { snapshot: saved, draft, edit, error, offline, busy, conflict, pending, notice } = project
@@ -48,6 +73,17 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
   const [focus, highlight] = useState<string>()
   const scroll = useRef<ScrollView>(null)
   const count = saved ? changes(saved.patch, draft).length : 0
+  const invalid = error === 'CATALOG_CHANGED' ? project.invalidTarget : undefined
+  const affected = saved && invalid ? affectedField(saved,draft,invalid) : undefined
+  useEffect(() => {
+    if (!affected) return
+    setPage(section(affected))
+    highlight(affected)
+    expand(true)
+    const targetRisk = riskOf(affected)
+    if (targetRisk) selectRisk(targetRisk)
+    show(undefined)
+  }, [affected,invalid])
   useEffect(() => {
     tab.setModified?.(!!count)
     return () => tab.setModified?.(false)
@@ -66,7 +102,7 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
     <Confirmation project={project} />
   </ScrollView>
 
-  const form = { saved, draft, edit, advanced, focus }
+  const form = { saved, draft, edit, advanced, focus, workspaceId, deny: project.deny }
   const problem = issue(saved, draft)
   function go(next: number, path?: string) {
     setPage(next)
@@ -77,7 +113,6 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
       expand(true)
       if (riskOf(path)) selectRisk(riskOf(path)!)
     }
-    if (next === 1) void project.loadOptions()
     if (next === 5 && count && !problem && !project.comparison) void project.compare()
     if (next === 6) void project.loadHistory()
   }
@@ -106,7 +141,7 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
     borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.surface1 }}>
     {!!count && <Button text="Descartar" expanded={modal === 'discard'} disabled={busy} onPress={() => show('discard')} plain />}
     <Button text={problem ? 'Ver impedimentos' : !count ? 'Revisar ampliação suspensa' : 'Revisar ' + count + (count === 1 ? ' alteração' : ' alterações')}
-      primary expanded={!!project.review} disabled={busy || offline}
+      primary expanded={invalid ? undefined : !!project.review} disabled={busy || offline}
       onPress={() => problem ? jump(problem.path) : project.reviewChanges()} />
   </View>
 
@@ -134,15 +169,20 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
         contentContainerStyle={{ maxWidth: 820, width: '100%', alignSelf: 'center', padding: compact ? 12 : 22, gap: 16 }}>
         {short && <Copy kind="muted" live>{status}</Copy>}
         {error && <Box tone="statusDanger"><Copy live>{diagnostic(error)}</Copy>
+          {affected && <Copy live>{title(affected)} · {invalid}</Copy>}
+          {affected === 'localTargets' && <Button autoFocus text={'Retirar do rascunho · ' + invalid} onPress={() => {
+            const remaining = localTargets(draft).filter(t => t.id !== invalid)
+            edit(put(draft,'localTargets',remaining.length ? remaining : undefined))
+          }} />}
           {offline && <Button text="Reconectar" onPress={project.refresh} />}</Box>}
-        {notice && <Box tone="statusSuccess"><Copy live>{notice}</Copy></Box>}
+        {notice && <Box tone={project.unconfirmed ? 'statusWarning' : 'statusSuccess'}><Copy live>{notice}</Copy></Box>}
         <Pending project={project} />
         {conflict && !pending && <Confirmation project={project} />}
         {!conflict && !pending && <>
           {!wide && <View style={between}>
             {compact && <Button text="Seções" icon="Menu" plain
               expanded={modal === 'navigation' ? true : focus ? undefined : false} onPress={() => { highlight(undefined); show('navigation') }} />}
-            <Button text="Simular" icon="ChartColumn" plain expanded={modal === 'simulation'} onPress={() => show('simulation')} />
+            <Button text="Simular" icon="ChartColumn" plain expanded={invalid ? undefined : modal === 'simulation'} onPress={() => show('simulation')} />
           </View>}
           <View style={between}>
             <Copy kind="title">{page ? sections[page] : 'Configurar projeto'}</Copy>
@@ -156,9 +196,9 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
             <Copy>{problem.message}</Copy>
             <Button text="Corrigir ajuste" onPress={() => jump(problem.path)} />
           </Box>}
-          {focus && editorFields.includes(focus) && <Setting key={focus} form={form} path={focus} />}
+          {focus && editorFields.includes(focus) && <Setting key={invalid ? 'correction-' + focus : focus} form={form} path={focus} />}
           {page === 0 && <Overview form={form} customize={() => { expand(true); go(3) }} />}
-          {page === 1 && <Catalog form={form} project={project} />}
+          {page === 1 && <Catalog key={saved.sessionId} form={form} />}
           {page === 2 && <>
             <View style={row}>{(['low', 'high'] as const).map(key =>
               <Button key={key} text={risks[key]} selected={key === risk}
@@ -181,7 +221,7 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
           </Box>}
           {page === 4 && <Box>
             <Copy kind="heading">Preços declarados</Copy>
-            {saved.base.targets.map(t => <Copy key={t.id}>{t.id} · {t.cost ?
+            {saved.config.targets.map(t => <Copy key={t.id}>{t.id} · {t.cost ?
               format(t.cost.amount) + ' ' + t.cost.currency + ' / ' + t.cost.unit : 'Não informado'}</Copy>)}
           </Box>}
           {page === 5 && <>

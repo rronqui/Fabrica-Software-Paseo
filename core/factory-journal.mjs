@@ -411,7 +411,7 @@ function verifyRefutation(prior,state,{initial,original,evidence}) {
 // Lock the physical root across runs. A surviving owner record is never expired by age.
 export async function exclusive(run,action,resuming=false,snapshot=run.read()) {
   const initial = snapshot.value;
-  ensure(initial?.routing?.version===3 && initial.root===run.projectRoot && initial.runId===run.runId,'ROUTING_RUN_INELIGIBLE');
+  ensure([3,4].includes(initial?.routing?.version) && initial.root===run.projectRoot && initial.runId===run.runId,'ROUTING_RUN_INELIGIBLE');
   const root = run.projectRoot;
   const lock = path.join(root,'.factory','runs','.integrator');
   const owner = {runId:run.runId,host:hostname(),pid:process.pid,generation:snapshot.version,batch:randomUUID()};

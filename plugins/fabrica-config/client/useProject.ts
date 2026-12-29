@@ -1,18 +1,35 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useRpc } from '@getpaseo/plugin/client'
 import {
-  configRead, configPreview, configApply, configOptions, configStatus, configHistory, configRebind, configDetach,
+  configRead, configPreview, configApply, configLocalTargets, configStatus, configHistory, configRebind, configDetach,
 } from '../shared/contract'
-import { changes, reapply, type HistoryItem, type Patch, type Recovery, type Simulation, type Snapshot, type Target } from './model'
+import { changes, reapply, type HistoryItem, type Patch, type Recovery, type Simulation, type Snapshot } from './model'
 
 type State = {
   snapshot?: Snapshot, draft: Patch, conflict?: Snapshot, review?: Snapshot, example?: Snapshot,
-  comparison?: Snapshot, history?: HistoryItem[], catalog?: Target[], recovery?: Recovery & { kind: 'rebind' | 'detach' },
-  error?: string, notice?: string, busy?: boolean, offline?: boolean, pending?: string, pendingSession?: string,
+  comparison?: Snapshot, history?: HistoryItem[], recovery?: Recovery & { kind: 'rebind' | 'detach' },
+  error?: string, invalidTarget?: string, notice?: string, unconfirmed?: boolean,
+  busy?: boolean, offline?: boolean, pending?: string, pendingSession?: string,
 }
 const empty = (): State => ({ draft: {} })
 const loaded = (snapshot: Snapshot): State => ({ snapshot, draft: snapshot.patch })
 const messages: Record<string, string> = {
+  PROJECT_GRANT_REQUIRED: 'Concessão ausente ou vencida. Retire o destino local e suas referências ou peça renovação ao operador.',
+  PROJECT_GRANT_LIMIT: 'Escolha até 50 combinações por revisão.',
+  CATALOG_CHANGED: 'A oferta mudou. Mantivemos o rascunho. Confira os destinos e revise novamente.',
+  CATALOG_TIMEOUT: 'A consulta não terminou no prazo de até oito segundos. Tente atualizar novamente.',
+  CATALOG_BUSY: 'Não houve tempo ou vaga para consultar estes detalhes. Tente atualizar novamente.',
+  CATALOG_RATE_LIMIT: 'Espere dez segundos antes de atualizar o mesmo provedor.',
+  CATALOG_TOO_LARGE: 'A oferta excede o limite de leitura. Refine a busca ou consulte o operador.',
+  CATALOG_STALE: 'A coleta do provedor está antiga. Solicite atualização.',
+  CATALOG_EFFORT: 'O provedor não confirmou como controla o esforço.',
+  CATALOG_MODE: 'O modo não foi comprovado no despacho.',
+  CATALOG_MODEL: 'Modelo não comprovado para execução.',
+  CATALOG_UNSELECTABLE: 'O provedor não permite selecionar este modelo.',
+  CATALOG_DUPLICATE: 'A oferta é ambígua. Peça ao operador para verificar as duplicatas.',
+  CATALOG_AUTHORITY: 'O destino pertence a outro host.',
+  CATALOG_INVALID: 'O provedor devolveu dados incompatíveis.',
+  ROUTING_COST_BASIS: 'Preços ausentes ou unidades incompatíveis com o teto.',
   ACTIVE_CONFLICT: 'Uma demanda aberta ainda depende destas regras. Confira os bloqueios antes de continuar.',
   INCOMPATIBLE: 'Instalação incompatível. Confira o perfil e a versão da Fábrica neste host.',
   PROJECT_RESTRICTION_DENIED: 'A escolha supera uma regra do cadastro pessoal ou da raiz. Reduza o limite ou a seleção.',
@@ -58,7 +75,7 @@ export function useProject(workspaceId: string, visible: boolean) {
   const preview = useRpc(configPreview)
   const apply = useRpc(configApply)
   const history = useRpc(configHistory)
-  const options = useRpc(configOptions)
+  const local = useRpc(configLocalTargets)
   const status = useRpc(configStatus)
   const rebind = useRpc(configRebind)
   const detach = useRpc(configDetach)
@@ -126,13 +143,13 @@ export function useProject(workspaceId: string, visible: boolean) {
   }, [visible, workspaceId])
 
   // Uma ação usa a montagem e a revisão que a originaram. A trava é síncrona inclusive no duplo toque.
-  async function run<T extends Patch>(task: () => ReturnType<typeof read>,
+  async function run<T extends Patch>(task: () => Promise<{ok:true,data:Patch}|{ok:false,error:string,invalidTarget?:string}>,
     done: (data: T) => void, operation?: string) {
     const session = guard.current
     if (!session.active || current.current !== state || state.busy) return
     const request = ++session.request
     const valid = () => session.active && session.request === request
-    update({ busy: true, error: undefined, notice: undefined, pending: operation ?? state.pending,
+    update({ busy: true, error: undefined, invalidTarget: undefined, notice: undefined, unconfirmed: false, pending: operation ?? state.pending,
       pendingSession: operation ? state.snapshot?.sessionId ?? state.recovery?.sessionId : state.pendingSession })
     try {
       const result = await task()
@@ -144,6 +161,7 @@ export function useProject(workspaceId: string, visible: boolean) {
       } else if (result.ok) done(result.data as T)
       else {
         fail(result.error)
+        if (result.error === 'CATALOG_CHANGED' && result.invalidTarget) update({ invalidTarget: result.invalidTarget })
         if (/CONFLICT|STALE/.test(result.error)) void refresh()
       }
     } catch (reason) {
@@ -153,15 +171,22 @@ export function useProject(workspaceId: string, visible: boolean) {
   function edit(draft: Patch) {
     if (!guard.current.active || current.current.busy || current.current.pending) return
     if (current.current.snapshot !== state.snapshot || current.current.conflict) return
-    update({ draft, review: undefined, comparison: undefined, example: undefined, notice: undefined, error: state.offline ? 'OFFLINE' : undefined })
+    update({ draft, review: undefined, comparison: undefined, example: undefined, invalidTarget: undefined,
+      notice: undefined, error: state.offline ? 'OFFLINE' : undefined })
   }
   const revision = state.snapshot?.revision
+  const registration = state.snapshot && changes(state.snapshot.patch, state.draft).includes('localTargets')
+  function proposal(revision: string, simulation?: Simulation) {
+    const input = { workspaceId, revision, patch: state.draft, ...(simulation ? { simulation } : {}) }
+    return registration ? local({ ...input, version: 1, op: 'review' }) : preview(input)
+  }
   function review(simulation?: Simulation, restore?: number) {
     if (!revision || state.offline || state.pending || state.conflict) return
-    return run<Snapshot>(() => preview({ workspaceId, revision, ...(restore === undefined ? { patch: state.draft } : { restore }),
-      ...(simulation ? { simulation } : {}) }), data => {
+    if (restore !== undefined) return run<{patch: Patch}>(() => history({ workspaceId, revision, restore }),
+      data => update({ draft: data.patch, comparison: undefined, example: undefined, review: undefined,
+        notice: 'Revisão carregada no rascunho. Confira os destinos e as concessões antes de aplicar.' }))
+    return run<Snapshot>(() => proposal(revision, simulation), data => {
       if (simulation) update({ example: data })
-      else if (restore !== undefined) update({ draft: data.patch, comparison: data, example: undefined, notice: 'Revisão carregada no rascunho.' })
       else update({ review: data, comparison: data })
     })
   }
@@ -176,14 +201,57 @@ export function useProject(workspaceId: string, visible: boolean) {
     }
     const previewId = state.review?.previewId
     if (!revision || !previewId) return
-    return run<Snapshot>(() => apply({ workspaceId, revision, previewId, operationId: id }),
+    const input = { workspaceId, revision, previewId, operationId: id }
+    return run<Snapshot>(() => registration ? local({ ...input, version: 1, op: 'commit' }) : apply(input),
       data => set({ ...loaded(data), notice: 'Alterações aplicadas ao projeto.' }), id)
   }
+  function check() {
+    if (!state.pending) return
+    const session = guard.current
+    const valid = (id: string) => session.active && id === state.pendingSession && current.current.pending === state.pending
+    const denied = { ok: false as const, error: 'DENIED' }
+    return run<{applied: boolean, latest: Snapshot, entries: HistoryItem[]}>(async () => {
+      const receipt = await status({ workspaceId, operationId: state.pending })
+      if (!receipt.ok) return receipt
+      if (!valid(receipt.data.sessionId)) return denied
+      if (receipt.data.applied === true) return receipt
+      // Um comprovante ausente não demonstra que a gravação falhou. Manter o
+      // bloqueio até conferir o histórico e a política da mesma sessão.
+      const log = await history({ workspaceId })
+      if (!log.ok) return log
+      if (!valid(log.data.sessionId)) return denied
+      if (!Array.isArray(log.data.history)) return { ok: false, error: 'RECOVERY_REQUIRED' }
+      const latest = await read({ workspaceId })
+      if (!latest.ok) return latest
+      if (!valid(latest.data.sessionId)) return denied
+      if (!latest.data.revision || !latest.data.patch) return { ok: false, error: 'RECOVERY_REQUIRED' }
+      return { ok: true, data: { sessionId: latest.data.sessionId, latest: latest.data, entries: log.data.history } }
+    }, ({applied, latest, entries}) => {
+      if (applied) {
+        set(empty())
+        void refresh()
+        return
+      }
+      const matches = !changes(latest.patch, state.draft).length
+      const notice = 'Sem comprovante da operação. Revisão atual ' + latest.revision.slice(0,8) +
+        (entries.length ? ' · Última revisão no histórico ' + entries[0].revision : ' · Histórico vazio') +
+        (matches ? '. Os valores salvos coincidem com o rascunho.' : '. Compare os valores antes de revisar novamente.')
+      if (!state.snapshot || matches) set({ ...loaded(latest), notice, unconfirmed: true, history: entries })
+      else update({ pending: undefined, pendingSession: undefined, offline: false, history: entries, notice, unconfirmed: true,
+        review: undefined, comparison: undefined, example: undefined,
+        conflict: revision === latest.revision ? undefined : latest })
+    })
+  }
   return {
-    ...state, refresh, edit, reviewChanges: review, confirm,
+    ...state, refresh, edit, reviewChanges: review, confirm, workspaceId, check,
+    deny: () => {
+      if (current.current.snapshot !== state.snapshot) return
+      ++guard.current.request
+      fail('DENIED')
+    },
     compare: () => {
       if (!revision || state.offline || state.pending || state.conflict) return
-      return run<Snapshot>(() => preview({ workspaceId, revision, patch: state.draft }),
+      return run<Snapshot>(() => proposal(revision),
         data => update({ comparison: data }))
     },
     cancel: () => { if (!state.busy) update({ review: undefined, recovery: undefined }) },
@@ -193,14 +261,8 @@ export function useProject(workspaceId: string, visible: boolean) {
         ? reapply(state.snapshot.patch, state.draft, state.conflict.patch) : state.conflict.patch })
     },
     loadHistory: () => run<{ history: HistoryItem[] }>(() => history({ workspaceId }), data => update({ history: data.history })),
-    loadOptions: () => run<{ targets: Target[] }>(() => options({ workspaceId }), data => update({ catalog: data.targets })),
     recover: (kind: 'rebind' | 'detach') => run<Recovery>(() => (kind === 'rebind' ? rebind : detach)({ workspaceId }),
       data => update({ recovery: { ...data, kind } })),
-    check: () => run<{ applied: boolean }>(() => status({ workspaceId, operationId: state.pending }), data => {
-      if (data.applied) set(empty())
-      else update({ pending: undefined, notice: 'Sem confirmação. Confira a leitura e revise outra vez.' })
-      void refresh()
-    }),
   }
 }
 export type Project = ReturnType<typeof useProject>

@@ -6,7 +6,9 @@ import { openingStatus } from './factory-journal.mjs';
 import { history } from './factory-optimization.mjs';
 import { worktreeSupported } from './factory-worktree.mjs';
 import { loadProject, materialize, normalizer, readSource } from './routing-config.mjs';
-import { fields, id, parseRoutingJson, restrictionRules, restrictions, selector } from './routing-schema.mjs';
+import { extendedSelector, extendedTarget, fields, id, list, parseRoutingJson, restrictionRules, restrictions, selector } from './routing-schema.mjs';
+import { authorized, grantState } from './project-grants.mjs';
+import { isDeepStrictEqual } from 'node:util';
 import { assignments } from './routing-policy.mjs';
 import { isPortableRunId, listRunIds, openRun, readMovedDelivery } from './store.mjs';
 import { reportView } from './factory-wave.mjs';
@@ -26,7 +28,8 @@ const profileFields = {
 
 function validatePatch(patch) {
   fields(patch,{},{
-    prefer: optional(selector), restrictions,
+    localTargets: list(extendedTarget,false,t=>t.id),
+    prefer: optional(patch.localTargets ? extendedSelector : selector), restrictions,
     aliases: map => object(map) && Object.entries(map).every(([name,target]) => id(name) && id(target)),
     profiles: v => fields(v,{},keys(risks,p=>fields(p,{},profileFields))),
     parallelism: v => fields(v,{},{
@@ -115,35 +118,53 @@ function resolveProfile(risk,registry,patch,normalize,context) {
 }
 
 export function revisionFor(doc,sourceDigest) {
-  return digest([doc.version??1,doc.binding,doc.revision,doc.patch??null,doc.authorizationsDigest??null,sourceDigest]);
+  return digest([doc.version??1,doc.binding,doc.revision,doc.patch??null,doc.authorizationsDigest??null,sourceDigest,
+    ...(doc.version===2 ? [doc.grantRevision] : [])]);
 }
 
-function compose(root,registry,patch,saved) {
+function compose(root,registry,patch,saved,doc,actor) {
   validatePatch(patch);
   const {config:base,defaults}=registry;
+  const grants=grantState(doc);
+  const {localTargets=[],prefer,aliases,restrictions:local,profiles:overrides,...operational}=patch;
+  const added=localTargets.filter(t=>!doc.patch?.localTargets?.some(previous=>isDeepStrictEqual(t,previous)));
+  ensure(added.length<=50,'PROJECT_GRANT_LIMIT');
+  const suspended=new Set();
+  for(const target of localTargets) {
+    const author=added.includes(target) ? actor : undefined;
+    if(!authorized(grants,target,author)) {
+      ensure(saved,'PROJECT_GRANT_REQUIRED');
+      suspended.add(target.id);
+    }
+  }
   const project=loadProject(root);
   const {projects,...personal}=base;
   const canonical=fs.realpathSync.native(root);
   const legacyPrefer=projects?.[canonical]?.prefer ?? null;
   const authorizationsDigest=digest({
     targets:base.targets,aliases:base.aliases??{},restrictions:base.restrictions,
+    ...(localTargets.length && {localTargets}),
     profiles:risks.map(risk=>[registry.profiles[risk].restrictions,registry.profiles[risk].fixed]),
     floors:defaults.floors,root:project?.hash??null,
   });
-  const sourceDigest=digest({personal,legacyPrefer,defaults,root:project?.hash??null});
+  const sourceDigest=digest({personal,legacyPrefer,defaults,root:project?.hash??null,
+    ...(grants.revision && {grants:grants.revision})});
   const context={warnings:[],expansions:[],strict:!saved,suspend:!!saved && saved.authorizationsDigest!==authorizationsDigest};
-  const {prefer,aliases,restrictions:local,profiles:overrides,...operational}=patch;
   const config=overlay({...personal,parallelism:{...base.parallelism}},operational);
+  config.targets=[...base.targets,...localTargets];
   for (const alias of Object.keys(aliases??{}))
-    ensure(!Object.hasOwn(base.aliases??{},alias) && !base.targets.some(t=>t.id===alias),'ROUTING_REFERENCE_INVALID');
+    ensure(!Object.hasOwn(base.aliases??{},alias) && !config.targets.some(t=>t.id===alias) &&
+      !grants.rows.some(g=>g.target.id===alias),'ROUTING_REFERENCE_INVALID');
   if (Object.keys(aliases??{}).length) config.aliases={...base.aliases,...aliases};
   const normalize=normalizer(config);
   config.restrictions=intersect(normalize.restrictions(base.restrictions),normalize.restrictions(local),context.strict);
   const rootRules=normalize.restrictions(project?.restrictions);
   if (context.strict && rootRules) intersect(rootRules,normalize.restrictions(local),true);
   const limits=intersect(config.restrictions,rootRules);
-  if (context.strict && (local?.allowedTargets || risks.some(r=>overrides?.[r]?.restrictions?.allowedTargets))) {
+  if (context.strict && (added.length || local?.allowedTargets || risks.some(r=>overrides?.[r]?.restrictions?.allowedTargets))) {
     const granted=materialize(config.targets,{demand:{},personalGlobal:{restrictions:limits}}).effective.allowedTargets;
+    ensure(added.every(t=>granted.includes(t.id) && t.allowedData.every(d=>!limits.allowedData || limits.allowedData.includes(d))),
+      'PROJECT_RESTRICTION_DENIED');
     for (const rule of [local,...risks.map(r=>overrides?.[r]?.restrictions)]) {
       if (!rule?.allowedTargets) continue;
       const ids=normalize.restrictions({allowedTargets:rule.allowedTargets}).allowedTargets;
@@ -182,15 +203,49 @@ function compose(root,registry,patch,saved) {
     }
     config.profiles[risk]=resolveProfile(risk,registry,change,normalize,context);
   }
-  const profiles=validateConfig(config);
+  const profiles=validateConfig(config,localTargets.length>0);
+  if(suspended.size) {
+    context.warnings.push('PROJECT_GRANT_REQUIRED');
+    // Manter o pedido original no rascunho e no histórico. Nenhuma combinação
+    // suspensa pode entrar no universo de execução, nem por meio de alias.
+    config.targets=config.targets.filter(t=>!suspended.has(t.id));
+    const usable=target=>!suspended.has(normalize.selector({target}).target);
+    if(config.aliases) config.aliases=Object.fromEntries(Object.entries(config.aliases).filter(([target])=>usable(target)));
+    if(config.projects) {
+      try { normalizer(config).selector(selected); }
+      catch { delete config.projects; }
+    }
+    function restrict(rule) {
+      if(rule.allowedTargets) rule.allowedTargets=rule.allowedTargets.filter(usable);
+      if(rule.allowedData) rule.allowedData=rule.allowedData.filter(d=>config.targets.some(t=>t.allowedData.includes(d)));
+      if(rule.allowedProviders) rule.allowedProviders=rule.allowedProviders.filter(p=>config.targets.some(t=>t.provider===p));
+    }
+    restrict(config.restrictions);
+    for(const risk of risks) {
+      const profile=config.profiles[risk];
+      restrict(profiles[risk].restrictions);
+      profile.restrictions=profiles[risk].restrictions;
+      if(profile.preferByAssignment) {
+        profile.preferByAssignment=Object.fromEntries(Object.entries(profile.preferByAssignment).filter(([,name])=>usable(name)));
+        profiles[risk].preferences=Object.fromEntries(Object.entries(profiles[risk].preferences).filter(([,name])=>usable(name)));
+      }
+      // Manter os fixos resolvidos no motor para que uma obrigação suspensa
+      // bloqueie a atividade em vez de escolher automaticamente um substituto.
+      if(profile.strategy==='fixed') {
+        delete profile.defaultTarget;
+        profile.fixedByAssignment=Object.fromEntries(Object.entries(profiles[risk].fixed).filter(([,name])=>usable(name)));
+      }
+    }
+  }
   const projectRevision=saved?.revision ? revisionFor(saved,sourceDigest) : null;
   return {config,profiles,defaults,project,personal,legacyPrefer,requestedDefault,projectRevision,
-    sourceDigest,authorizationsDigest,patch,expansions:context.expansions,warnings:context.warnings};
+    sourceDigest,grantRevision:grants.revision,authorizationsDigest,patch,expansions:context.expansions,warnings:context.warnings};
 }
 
-export function resolveProjectConfig(root,registry,patch,document) {
-  const saved=patch===undefined ? document??readProject(root) : null;
-  try { return compose(root,registry,patch??saved?.patch,saved); }
+export function resolveProjectConfig(root,registry,patch,document,actor='cli') {
+  const doc=document??readProject(root);
+  const saved=patch===undefined ? doc : null;
+  try { return compose(root,registry,patch??saved?.patch,saved,doc,actor); }
   catch (error) {
     if (/^(CONFIG|PROJECT|ROUTING)_[A-Z_]+$/.test(error.message)) throw error;
     throw Error('CONFIG_INVALID');
@@ -211,16 +266,16 @@ function legacyField(patch) {
 export function checkLegacyProject(root,route) {
   const saved=readProject(root);
   if (!saved.revision || !Object.keys(saved.patch).length) return [];
-  const {patch}=compose(root,loadConfig(root),saved.patch,saved);
+  const {patch}=resolveProjectConfig(root,loadConfig(root),undefined,saved);
   const field=legacyField(patch);
   if (field) throw Error('PROJECT_LEGACY_BLOCKED '+route+' '+field);
   return Object.keys(patch);
 }
 
 function impactOf(state,version,registry) {
-  const route=state.routing?.version===3 ? 'v3' : state.routing ? 'v1/v2' : 'options';
+  const route=state.routing?.version===4 ? 'v4' : state.routing?.version===3 ? 'v3' : state.routing ? 'v1/v2' : 'options';
   const result={runId:state.runId,version,route,veto:false};
-  if (route!=='v3') {
+  if (route!=='v3' && route!=='v4') {
     const field=legacyField(registry.patch);
     return field ? {...result,veto:true,reason:field} : {...result,ignored:Object.keys(registry.patch)};
   }
@@ -252,7 +307,7 @@ function activeImpacts(root,registry,plans) {
       }
       const {value:state,version}=snapshot;
       ensure(state?.runId===runId && state.root===root,'RECOVERY_REQUIRED');
-      if (state.routing?.version===3 && state.routing.plan) plans.set(runId,state.routing.plan);
+      if ([3,4].includes(state.routing?.version) && state.routing.plan) plans.set(runId,state.routing.plan);
       if (state.kind==='legacy-handoff' || state.delivery || state.finished) return [];
       return [impactOf(state,version,registry)];
     });
@@ -275,7 +330,7 @@ function simulation(root,registry,input,records) {
   try {
     if (Object.hasOwn(input,'plan')) {
       fields(input,{plan:object});
-      return preview(root,input.plan,registry);
+      return preview(root,input.plan,registry,true);
     }
     fields(input,{},{
       slices:n=>positive(n) && n<=512,route:r=>['short','full'].includes(r),risk:r=>risks.includes(r),dataClass:id,
@@ -291,9 +346,10 @@ export function projectSourceDigest(root) {
   return resolveProjectConfig(root,loadConfig(root)).sourceDigest;
 }
 
-export function buildProjectView(root,patch,input={},document) {
+export function buildProjectView(root,patch,input={},document,actor,runtime) {
   root=fs.realpathSync.native(root);
-  const registry=resolveProjectConfig(root,loadConfig(root),patch,document);
+  const registry=resolveProjectConfig(root,loadConfig(root),patch,document,actor);
+  if(runtime) registry.runtime=runtime;
   const {personal,legacyPrefer,project,requestedDefault,expansions,warnings,sourceDigest,authorizationsDigest}=registry;
   const {projects,...effective}=registry.config;
   effective.projectPrefer=projects?.[fs.realpathSync.native(root)]?.prefer ?? null;
@@ -322,5 +378,5 @@ export function buildProjectView(root,patch,input={},document) {
   }
   return {plans:[...plans.keys()],personal,effective,requestedDefault,legacyPrefer,rootRestrictions:project?.restrictions??{},risks:byRisk,
     simulation:simulation(root,registry,input,records),impacts,warnings:[...new Set(warnings)],sourceDigest,
-    authorizationsDigest,expansions,worktree};
+    ...(registry.grantRevision && {grantRevision:registry.grantRevision}),authorizationsDigest,expansions,worktree};
 }

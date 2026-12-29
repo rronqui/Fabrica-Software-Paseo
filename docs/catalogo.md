@@ -10,6 +10,8 @@ Uma **capacidade** descreve o que a Fábrica precisa conseguir fazer. Uma **skil
 
 O [editor de projeto](configuracoes.md) integra o instalador, o motor e a CLI. Permite simular, revisar, confirmar e recuperar ajustes do projeto ativo no computador e no Android. O [roteiro de ensaio](configuracoes-ensaio.md) cobre instalação, acesso e interação entre dispositivos.
 
+O editor consulta provedores, modelos, esforços e modos na pasta aberta. A seleção por atividade ou lote cruza essa oferta com os destinos cadastrados e as restrições propostas. O operador pode [reservar combinações exatas](cli.md#reservar-destinos-no-projeto) para cadastro no projeto. O despacho confere novamente a oferta antes de iniciar uma execução.
+
 ## Acompanhamento opcional no Paseo
 
 O [Monitor da Fábrica](monitor.md) reúne demandas do host autorizado, destaca decisões e bloqueios e permite rever uma entrega por geração. Na [coordenação externa](cli.md#registro-da-demanda), cada evento informa etapa, papel e resultado na mesma demanda. A consulta local funciona mesmo offline. A leitura não envia mensagens, inicia agentes ou consome créditos de modelo. Decisões e promoção continuam no fluxo da demanda. A adesão ocorre por host e o Android tem uma permissão local. A [validação nos dois clientes](monitor-ensaio.md) está pendente.

@@ -61,9 +61,9 @@ async function main() {
     const opening=begin(run,root,plan);
     if (opening.ignored) console.error('PROJECT_V3_ONLY '+opening.ignored.join(', '));
     const {alignment,routing}=opening.value;
-    if (routing?.version===3 && routing.rule===2 && progress?.version===2)
+    if ([3,4].includes(routing?.version) && routing.rule===2 && progress?.version===2)
       await progressObserver(open(),progress,{opening})?.publish();
-    return routing?.version===3 ? {version:2,runId,alignment,policyDigest:routing.digest} : alignment;
+    return [3,4].includes(routing?.version) ? {version:2,runId,alignment,policyDigest:routing.digest} : alignment;
   }
   const snapshot=run.read();
   const {value}=snapshot;
@@ -74,7 +74,7 @@ async function main() {
     return {...value,current:{status:value.revision===inventory(root).digest?'HANDOFF':'STALE'}};
   }
   const routed=isRouted(value);
-  if (value.routing?.version===3) {
+  if ([3,4].includes(value.routing?.version)) {
     publicErrors='factory';
     const result=await factoryOperation(run,command,arg===undefined?[]:[arg,...extra],snapshot,progress);
     if (command==='collect' && result.error) {

@@ -220,8 +220,14 @@ function prepareReturn(root) {
   }
   const version = JSON.parse(desired.get('package.json').bytes).version;
   const service = desired.get('core/project-service.mjs').hash;
+  // Impressão da tag v0.15.0. O manifesto e os bytes de cada módulo já
+  // foram conferidos acima. Reconhecer CRLF e LF sem executar o backup.
+  const engine = [...desired.keys()].filter(name => /^(bin|core|config|adapters)\//.test(name)).sort();
+  const reader = version === '0.15.0' && sha256(JSON.stringify(engine.map(name =>
+    [name, sha256(desired.get(name).bytes.toString('utf8').replaceAll('\r\n', '\n'))]))) ===
+    'a436102d5d2594ca9f6d17a249601829ca201fa3c7e86baccf30a112d6fb0409' ? version : undefined;
   return {
-    version, service,
+    version, service, reader,
     publish() {
       const { changed } = install(root, root, desired, live, current, true, target);
       const removed = changed.filter(file => !desired.has(file) && !current.files[file].original);

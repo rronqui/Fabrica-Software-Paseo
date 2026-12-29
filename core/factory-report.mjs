@@ -353,7 +353,7 @@ function remainingSample(cycle, phase, integrated) {
 export function estimateRemaining({ value: current }, cycles) {
   const r = current.routing;
   if (current.finished || current.refutation || !current.root || !r.risk || !r.parallelism?.workspace ||
-      r.version !== 3 || r.rule !== 2 || r.kind !== 'real' ||
+      ![3,4].includes(r.version) || r.rule !== 2 || r.kind !== 'real' ||
       !r.dataClass || r.dataClass === 'synthetic') return;
   const integrated = current.slices.filter(row => row.state === 'integrated').length;
   const samples = new Map();

@@ -322,7 +322,7 @@ const routeMarkers = ['routingKey', 'routingDecision', 'modeReceipt', 'workspace
 
 export function validateRoutingHistory(state) {
   try {
-    if (state.routing?.version===3) return validateState(state);
+    if ([3,4].includes(state.routing?.version)) return validateState(state);
     requireValid(Array.isArray(state.jobs) && state.jobs.every(job =>
       job && typeof job === 'object' &&
         (!routeMarkers.some(field => has(job, field)) || validArchivedReceipt(state, job))));
@@ -344,7 +344,7 @@ export function validateRoutingCheckpoint(state, root, runId) {
   try {
     requireValid(!has(state, 'options') && state.root === root && state.runId === runId);
     requireValid(!has(state, 'adapter') || state.adapter === 'paseo');
-    if (state.routing.version===3) return validateState(state);
+    if ([3,4].includes(state.routing.version)) return validateState(state);
     // v2 differs from v1 only by the frozen per-assignment map.
     const v2 = has(state.routing, 'version') && state.routing.version === 2;
     fields(state.routing, {

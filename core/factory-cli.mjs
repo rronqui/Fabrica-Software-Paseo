@@ -66,7 +66,7 @@ function compareRun(dir,runId) {
     throw Error(openingStatus(run)==='missing'?'ROUTING_RUN_INELIGIBLE':'RECOVERY_REQUIRED');
   const {value:s,version}=snapshot;
   ensure(s.root===run.projectRoot && s.runId===runId,'ROUTING_RUN_INELIGIBLE');
-  ensure(s.routing?.version===3 && Object.hasOwn(s.routing.plan,'impact'),'IMPACT_NOT_AVAILABLE');
+  ensure([3,4].includes(s.routing?.version) && Object.hasOwn(s.routing.plan,'impact'),'IMPACT_NOT_AVAILABLE');
   ensure(s.generation===version && project===s.routing.plan.impact?.project &&
     project===digest({root:s.root,rootId:s.rootId}),'IMPACT_STALE');
   const current=comparisonInventory(snapshot);
@@ -173,7 +173,7 @@ async function control(args,binding) {
       }
       Object.assign(snapshot,run.read());
     }
-    if (snapshot.value?.routing?.version!==3 || snapshot.value.routing.rule!==2)
+    if (![3,4].includes(snapshot.value?.routing?.version) || snapshot.value.routing.rule!==2)
       return response('ROUTING_RUN_INELIGIBLE',{runId,status:'blocked',nextAction:'Usar o fluxo manual da versão compatível.'});
     if (action==='report') {
       const report=factoryReport(snapshot,run.transitions(snapshot),reportView(snapshot));
@@ -237,6 +237,11 @@ export async function factoryCommand(args,binding) {
     warnings:result?.optimization?.reason==='OPTIMIZATION_BASELINE'?[...warnings,'OPTIMIZATION_BASELINE']:warnings,error,result});
   try {
     if (command==='config' && verb==='validate' && args.length===2) return response(null,validate());
+    if (command==='config' && ['grant','grants','revoke','downgrade','recover'].includes(verb)) {
+      ensure(args.length===3 && dir && !/^[\\/]{2}/.test(dir));
+      const { projectGrantCommand } = await import('./project-grant-cli.mjs');
+      return response(null,await projectGrantCommand(verb,dir));
+    }
     if (command==='config' && ['read','review','apply','watch','options','history','status','rebind','detach','diagnose'].includes(verb)) {
       ensure((args.length===3 || args.length===4) && dir && !/^[\\/]{2}/.test(dir));
       const request = arg === undefined ? {} : input(arg);
@@ -258,7 +263,7 @@ export async function factoryCommand(args,binding) {
     run=openRun(fs.realpathSync(dir),arg);
     if (verb==='status') {
       const snapshot=run.read();
-      ensure(snapshot.value?.routing?.version===3,'ROUTING_RUN_INELIGIBLE');
+      ensure([3,4].includes(snapshot.value?.routing?.version),'ROUTING_RUN_INELIGIBLE');
       return response(null,view(snapshot));
     }
     const before = run.read();
@@ -300,7 +305,7 @@ export async function factoryCommand(args,binding) {
     let result=e.budget??null;
     try {
       const snapshot=run?.read();
-      if (snapshot?.value?.routing?.version===3) {
+      if ([3,4].includes(snapshot?.value?.routing?.version)) {
         result=view(snapshot);
         if (observer?.automatic) {
           const unchanged=snapshot.version===initial;

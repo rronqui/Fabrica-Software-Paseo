@@ -274,7 +274,7 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
   const input=routingInput(state,key,dataClass);
   if (prior) input.boundTarget=prior.routingDecision.selected;
   const {candidates,rule}=routingCandidates(input);
-  const catalog=await collectCatalog(adapter,candidates,{providers:0,models:0});
+  const catalog=await collectCatalog(adapter,candidates,{providers:0,models:0},state.routing.version,cwd);
   ctx.beforeEffect?.(effect);
   const decision=decideRouting({...input,catalog});
   ensure(decision.selected,decision.error);
@@ -534,6 +534,10 @@ export async function collect(ctx,adapter,job) {
   ctx.beforeEffect?.('collect');
   evidence.endedAt=new Date().toISOString();
   const o=evidence.observation;
+  // Preserve the reservation for reconciliation. A terminal response with
+  // different settings is not proof that a new execution may be started.
+  if (state.routing.version===4 && o && !matchesExecutionSettings(o,original.choice))
+    delete evidence.observation;
   const responseDigest=o && terminal(o) && typeof o.text==='string'?sha(o.text):null;
   if (o && !responseDigest && !(['active','unknown'].includes(o.state) && matchesExecutionSettings(o,original.choice)))
     delete evidence.observation;

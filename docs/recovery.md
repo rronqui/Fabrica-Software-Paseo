@@ -148,6 +148,15 @@ Comece pela [escolha da distribuição compatível](#escolher-a-distribuição-p
 
 Suspenda novos envios e a promoção antes da troca de distribuição. Preserve o pacote aprovado, o hash de referência, a instalação compatível, `.factory-install`, os backups, a configuração pessoal e o estado original dos projetos. Faça cópias verificáveis e guarde-as fora dos destinos de instalação. Para desfazer a instalação, siga o [procedimento de reversão](installation.md#desfazer).
 
+### Retornar ao formato anterior do projeto
+
+Escolhas entre destinos pessoais podem continuar no documento v1. O primeiro cadastro local cria o documento v2. Retirar a última linha local ainda preserva o formato e o histórico estendidos. Antes de instalar uma versão antiga, confira todos os projetos e suas árvores vinculadas, inclusive as demandas encerradas que precisam continuar legíveis pelo Monitor. Preserve o perfil privado completo e os checkpoints originais.
+
+1. Na versão que lê os dois formatos, suspenda novas demandas e reconcilie as abertas. Em um terminal local interativo, execute `node bin/factory.mjs config downgrade ALVO`. Com `PROJECT_DOWNGRADE_BLOCKED`, mantenha a distribuição compatível. Uma demanda com roteamento congelado v4 pode impedir o retorno mesmo depois de encerrada. Preserve o histórico.
+2. Confira **Antes**, **Depois**, alertas e impactos. O assistente propõe o conjunto mais recente de exceções sem destinos locais ou o padrão herdado se não houver tal conjunto. Isso pode mudar outros ajustes. Cancele se a proposta não for adequada. Só digite `CONVERTER` depois de conferir o escopo. A conversão arquiva o documento anterior na área privada e grava o formato v1, com histórico compatível. Confira o resultado por `config read`.
+3. Se a distribuição anterior puder ler todo o acervo, siga a [reversão da instalação](installation.md#desfazer). Preserve a cópia arquivada. A conversão do documento não troca o pacote do editor, os arquivos do Monitor nem a chave global de plugins.
+4. Para retomar o formato estendido, reinstale a versão compatível e execute `node bin/factory.mjs config recover ALVO`. O assistente exige a mesma pasta e vínculo, a revisão imediatamente posterior à conversão e concessões válidas. Revise o conteúdo e confirme com `RECUPERAR`. Em conflito, preserve os dois estados e reconcilie as mudanças antes de qualquer nova tentativa.
+
 ### Retomar uma reversão interrompida
 
 1. Na distribuição de origem, use `node install.mjs --dest "../fabrica-local" --check` para o destino do [exemplo](installation.md). Examine `drift` antes de reinstalar. Preserve edições locais, `.factory-install/manifest.json`, `.factory-install/backups/` e as cópias do Monitor. Não tente completar transações a partir de `.omp`.

@@ -14,6 +14,14 @@ O usuário deve poder instalar e operar a Fábrica com as permissões comuns do 
 
 O [editor](configuracoes.md) roda como plugin do Paseo. O servidor valida a conta, a permissão de gestão e o workspace a cada operação. Painel e CLI usam `project-service.mjs` para prévia, confirmação e recuperação. O motor resolve o cadastro pessoal, o documento privado e as restrições do repositório em `project-config.mjs`. Uma revisão condiciona a escrita sob exclusão. A abertura de uma demanda e a gravação compartilham a trava do projeto. O Monitor continua somente para leitura.
 
+### Catálogo e concessões
+
+O plugin consulta a API do Paseo com a conta do chamador e a pasta aberta. `server/catalog.ts` separa provedores, modelos, esforços e modos, guarda apenas dados normalizados em memória e pagina a resposta. Uma worktree vinculada compartilha a política com a raiz principal. A consulta de oferta usa a própria pasta da worktree. Nenhum serviço adicional acompanha os provedores.
+
+`core/project-catalog.mjs` reutiliza a política do roteamento para projetar atividades elegíveis no rascunho e comparar as configurações salva e proposta. A projeção representa uma hipótese estrutural, sem criar demanda. Para revisar e aplicar mudanças que requerem novos destinos, o servidor consulta a oferta fora da trava e o núcleo confere novamente a revisão e a prévia durante a escrita. O despacho continua responsável por verificar a oferta no contexto real.
+
+`core/project-grants.mjs` lê reservas privadas por projeto. A CLI local confere a conta proprietária, o host, a pasta e o escopo exato antes de reservar o ID. A autorização para cadastrar pertence à conta. O destino confirmado passa a integrar a política compartilhada. A revogação altera a revisão efetiva e pode vetar efeitos futuros. O [contrato](../contracts/interface-contract.md#editor-do-projeto) descreve as operações e a [recuperação](recovery.md#retornar-ao-formato-anterior-do-projeto) trata formatos anteriores.
+
 ## Estado local e fronteira do Monitor
 
 O motor continua responsável pelas transições em `.factory/runs/<id>/` no projeto. A instalação usa `.factory-install/` no destino para manifesto, originais, transações e cópias do plugin. Os [hooks](installation.md) usam a área de transações na raiz do projeto ou, para hooks externos autorizados, no pai do diretório de hooks. Nenhum desses fluxos exige preparar ou escrever em `.omp`. O [Ship](cli.md) conserva a leitura condicional de provas antigas.

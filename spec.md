@@ -16,6 +16,14 @@ Como responsável por uma demanda, quero escolher um ambiente de execução disp
 
 O projeto herda o cadastro pessoal do host. O operador autorizado pode [simular e confirmar alterações](docs/configuracoes.md) pelo Paseo no computador e no Android. A primeira leitura posterior à confirmação deve refletir o resultado, sem modificar o padrão pessoal ou outro projeto. Uma revisão desatualizada exige nova conferência. O editor compartilha o motor da CLI e o instalador automatiza seu registro no host compatível.
 
+### Oferta do Paseo e concessão local
+
+- A pessoa deve poder pesquisar destinos e inspecionar modelos sem cadastro na pasta aberta. O editor distingue o horário da consulta da idade da coleta, informa bloqueios e preserva os provedores que responderam corretamente.
+- A escolha rápida e a guiada devem apontar para o mesmo ID. Por atividade ou lote, a projeção estrutural considera o rascunho, o risco, a rota e a classe de dados. A simulação não executa trabalho. O despacho revalida a decisão real.
+- O operador reserva combinações para uma conta proprietária em terminal local. Cada lote admite até 50 combinações explícitas. O cadastro e a escolha de uso são decisões separadas. A gravação do conjunto revisado é atômica e a revogação suspende o uso.
+- A revisão e a confirmação devem recusar opções afetadas sem comprovação atual. Mudanças que apenas restringem o acesso podem prosseguir sem o provedor. O editor deve recuperar o resultado por recibo em caso de resposta perdida.
+- A instalação deve preservar projetos e demandas anteriores. O retorno a um leitor antigo requer acervo compatível e preservação do histórico. Consulte o [contrato do editor](contracts/interface-contract.md#editor-do-projeto) e o [roteiro de ensaio](docs/configuracoes-ensaio.md).
+
 ## Limites da portabilidade
 
 - **Modelo.** Alterar modelo e esforço em tempo de execução sem editar a definição do papel. Nenhuma opção fixa de modelo ou provedor no papel.

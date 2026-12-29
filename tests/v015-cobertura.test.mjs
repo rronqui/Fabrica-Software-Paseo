@@ -145,7 +145,7 @@ test('C25 · cada campo aceito tem classificação e cada ajuste local tem contr
     for (const [key, value] of Object.entries(patch)) index(value, key);
     api.validatePatch(patch);
   }
-  verify('patch', [...local, 'prefer', 'restrictions', 'aliases']);
+  verify('patch', [...local, 'prefer', 'restrictions', 'aliases', 'localTargets']);
   common();
   for (const risk of risks) for (const mode of ['fixedByAssignment', 'preferByAssignment'])
     verify('profiles.' + risk + '.' + mode, assignments);

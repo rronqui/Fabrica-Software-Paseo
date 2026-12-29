@@ -72,6 +72,7 @@ export function Differences({ saved, after, before = saved.patch, edit, compare,
 }
 
 const warnings: Record<string, string> = {
+  PROJECT_GRANT_REQUIRED: 'Há destinos locais suspensos. Confira as referências e retire as linhas ou solicite renovação.',
   PROJECT_LINKED_SCOPE: 'O motor consultou apenas as demandas da pasta atual. O impacto nas outras worktrees vinculadas não foi verificado. A próxima ação nelas pode ser bloqueada.',
   PROJECT_MOVED: 'Mesma pasta em novo local. O vínculo manterá as restrições e as escolhas deste projeto.',
   PROJECT_RESET: 'O documento anterior ficará separado. Esta pasta usará o padrão pessoal.',
@@ -88,7 +89,7 @@ export function Warnings({ snapshot }: { snapshot: Pick<Snapshot, 'warnings' | '
     {snapshot.impacts.map(run => <Box key={run.runId} tone={run.veto ? 'statusWarning' : undefined}>
       <Copy kind="bold">{run.runId} · {run.route}</Copy>
       <Copy>{run.veto ? 'Bloqueio no próximo controle · ' + title(run.reason ?? 'Política incompatível') :
-        run.route !== 'v3' ? 'Demanda legada. Ajustes novos podem ficar sem efeito.' :
+        !['v3', 'v4'].includes(run.route) ? 'Demanda legada. Ajustes novos podem ficar sem efeito.' :
           'Sem bloqueio previsto' + (run.autonomy ? ' · ' + format(run.autonomy) : '')}</Copy>
     </Box>)}
   </>
@@ -165,6 +166,10 @@ export function Confirmation({ project }: { project: Project }) {
   return <Sheet title="Revisar alterações" close={cancel}>
     <Copy kind="heading">{saved.project} · {saved.host}</Copy>
     <Copy>Somente neste projeto e nas worktrees vinculadas. Nenhum trabalho será enviado ao aplicar.</Copy>
+    {changes(saved.patch, draft).includes('localTargets') && <Box tone="statusWarning">
+      <Copy kind="bold">Alteração no cadastro compartilhado</Copy>
+      <Copy>Os destinos ficam disponíveis para as contas com acesso ao projeto, conforme os limites do host. O cadastro não concede autonomia para executar.</Copy>
+    </Box>}
     {review.expansions.map(path => <Box key={path} tone="statusWarning">
       <Copy kind="bold">Ampliação · {title(path)}</Copy>
       <Copy>Herdado · {format(field(saved.base, path))}</Copy>

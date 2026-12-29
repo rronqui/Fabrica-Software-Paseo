@@ -32,10 +32,10 @@ function profile(p) {
     { defaultTarget: id, fixedByAssignment: v => assignmentMap(v) });
 }
 
-export function validateConfig(config) {
+export function validateConfig(config, extended = false) {
   const { profiles, sizing, parallelism, optimization, autonomy, ...registry } = config;
   ensure(!Object.hasOwn(config,'autonomy') || autonomyModes.includes(autonomy),'CONFIG_INVALID');
-  validateRegistry(registry, key => path.isAbsolute(key) && path.resolve(key) === key);
+  validateRegistry(registry, key => path.isAbsolute(key) && path.resolve(key) === key, extended);
   ensure(!registry.preferByAssignment && registry.restrictions?.capacity);
   fields(profiles, { low: profile, high: profile });
   fields(sizing, { tiers: list(t => fields(t, { upTo: positive, limit: positive })) });

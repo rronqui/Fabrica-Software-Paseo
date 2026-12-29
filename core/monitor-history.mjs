@@ -42,7 +42,7 @@ function prefix(cut, g) {
   for (let i = 0; i < g; i++) {
     const frame = cut.frames[i], s = frame?.value, t = transitions[i];
     if (frame?.version !== i + 1 || s?.generation !== i + 1 || t?.generation !== i + 1 ||
-        !Array.isArray(t.facts) || !same(s.transition, t) || s.routing?.version !== 3 ||
+        !Array.isArray(t.facts) || !same(s.transition, t) || ![3,4].includes(s.routing?.version) ||
         s.routing.rule !== 2 || s.runId !== state.runId || s.routing.digest !== state.routing.digest ||
         !same(s.rootId, state.rootId) || s.root !== state.root) fail();
   }

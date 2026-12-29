@@ -61,6 +61,8 @@ Antes de atualizar um destino, use a origem da versão ainda instalada para medi
 
 ## Configurar o editor no Paseo
 
+O catálogo usa o mesmo plugin `fabrica-config`. A instalação preserva projetos existentes e não concede destinos. Em cada cliente, confira **Modelos e dados → Explorar Paseo** em uma pasta autorizada. Compare os horários da consulta e da coleta. Se aparecer **Somente cadastro**, verifique a versão instalada no host e o acesso da conta. Use o [assistente de concessão](cli.md#reservar-destinos-no-projeto) só para reservar um destino novo. Antes de reverter o pacote, confira a [compatibilidade do acervo](recovery.md#retornar-ao-formato-anterior-do-projeto).
+
 Use a CLI e o host locais do Paseo a partir de 0.23.0, conforme o [manifesto do editor](../plugins/fabrica-config/paseo-plugin.json). O Monitor mantém seu mínimo próprio. O editor e a CLI da Fábrica precisam usar o mesmo perfil do sistema. Confira o caminho das skills e use a CLI da cópia instalada. Um binário antigo executado diretamente pode ignorar políticas por projeto. Mantenha restrições críticas também nas fontes que esses leitores reconhecem.
 
 Quando o lançador do npm no Windows for um `.cmd` ou a CLI do Desktop tiver outra versão, defina `FABRICA_PASEO_CLI` no processo de instalação com o caminho absoluto até `node_modules/@getpaseo/cli/bin/paseo` de um pacote confiável. O instalador confere o nome e a entrada declarados em `package.json` e chama o arquivo diretamente com Node. O pacote `@getpaseo/cli` 0.23.0 requer Node 22.16.0 ou posterior. Se precisar escolher o diretório do host local, use `PASEO_HOME` com caminho absoluto.

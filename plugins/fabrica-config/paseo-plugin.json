@@ -1,7 +1,7 @@
 {
   "id": "fabrica-config",
   "name": "Configurações da Fábrica",
-  "version": "0.14.2",
+  "version": "0.15.0",
   "client": "index.client.tsx",
   "server": "index.server.ts",
   "requirements": {
