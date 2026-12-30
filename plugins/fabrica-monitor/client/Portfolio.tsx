@@ -9,7 +9,7 @@ import { coordinationLabel, coordinationWarning, coverage, currentStage, duratio
 import {
   accepted, activeJobs, attention, count, deadline, demandMatch, future, groupProjects, identity, inPeriod, inQueue,
   matches, owner, phase, plan, rank, ratio, taskMatch, taskState, title, unstarted, median, blockingTask,
-  actionText, dispatchHold, dispatchable, directImpact, hasProductionFields, portfolioChanges,
+  actionText, dispatchHold, dispatchable, directImpact, hasProductionFields,
 } from './production'
 
 type Item = { id: string, render: () => ReactNode }
@@ -27,10 +27,17 @@ const states = { planned: 'Prontidão desconhecida', waiting: 'Aguardando', read
 const groups = { decision: 'Decisão', blocked: 'Bloqueio', normal: 'Em andamento', closed: 'Encerrada', unknown: 'Sem confirmação' }
 const unique = (values: string[]) => [...new Set(values)].sort()
 const join = (...values: (string | null | undefined | false)[]) => values.filter(Boolean).join(' · ')
-const status = (r: Row) => dispatchHold(r) ? groups.blocked : attention(r) ? groups[r.summary.group] :
-  r.summary.coordination ? coordinationLabel(r.summary.coordination, r.summary.next) :
-  unstarted(r) ? 'Backlog' : r.summary.outcome === 'delivered' ? 'Entregue' :
-    r.summary.outcome === 'adverse' ? 'Encerrada sem entrega' : groups[r.summary.group]
+function labelFor(r: Row, detailed = true) {
+  const { coordination, next, group, outcome } = r.summary
+  const stage = detailed && currentStage(r.summary)
+  if (coordination && !attention(r)) {
+    return join(coordinationLabel(coordination, next), stage, detailed && 'geração ' + coordination.generation)
+  }
+  const status = dispatchHold(r) ? groups.blocked : attention(r) ? groups[group] :
+    unstarted(r) ? 'Backlog' : outcome === 'delivered' ? 'Entregue' :
+      outcome === 'adverse' ? 'Encerrada sem entrega' : groups[group]
+  return join(status, stage, (!detailed || isOpen(r.summary)) && owner(r))
+}
 
 function taskStatus(r: Row, t: Task) {
   const hold = t.state === 'ready' && dispatchHold(r)
@@ -80,9 +87,9 @@ function Action({ ui, label, press, options: o, hold }: {
 
 // Concilie as páginas antes dos filtros. Só a referência física e a geração
 // confirmadas pela sucessora retiram a edição anterior das contagens.
-function currentEditions(portfolio: Portfolio, showHistory: boolean) {
+function currentEditions(portfolio: Portfolio, showHistory: boolean, changes: ReadonlySet<string> = new Set()) {
   const history = new Map<string, Row[]>()
-  if (!portfolio.rows.some(r => r.replaces)) return { ...portfolio, history }
+  if (!portfolio.rows.some(r => r.replaces)) return { ...portfolio, history, changes }
   const index = new Map(portfolio.rows.map(r => [identity(r.target), r]))
   const previous = new Map<Row, Row>()
   for (const r of portfolio.rows) {
@@ -97,7 +104,7 @@ function currentEditions(portfolio: Portfolio, showHistory: boolean) {
     for (let old = previous.get(current); old && !chain.has(old); old = previous.get(old)) chain.add(old)
     if (chain.size) history.set(identity(current.target), [...chain])
   }
-  return { ...portfolio, rows, history }
+  return { ...portfolio, rows, history, changes }
 }
 type Editions = ReturnType<typeof currentEditions>
 const sameCut = (old: Row, now?: Row) => now && identity(old.target) === identity(now.target) &&
@@ -147,7 +154,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
   const sortable = section === 'projects' || section === 'demands'
   // O último lote também troca o cabeçalho. Não mova o controle sob o dedo.
   const confirmed = !notice && !s.suspended && !ui.catalogStale
-  const incoming = useMemo(() => currentEditions(portfolio, confirmed), [portfolio, confirmed])
+  const incoming = useMemo(() => currentEditions(portfolio, confirmed, ui.changedRows), [portfolio, confirmed, ui.changedRows])
   const [held, hold] = useState<{ data: Editions, section: Section, token: symbol } | null>(null)
   const streaming = useRef(ui.streaming)
   // onPress pode chegar depois de onPressOut, inclusive para um controle
@@ -270,11 +277,8 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
     return items.sort((a, b) => (index.get(getId(a)) ?? Infinity) - (index.get(getId(b)) ?? Infinity))
   }
   let ordered: string[] = []
-  const visit = useMemo(() => portfolioChanges(ui.portfolioChanges.current, data, s.host, s.workspace),
-    [ui.portfolioChanges, data, s.host, s.workspace])
-  const changes = visit.changed
+  const { changes } = data
   useLayoutEffect(() => {
-    if (confirmed) ui.portfolioChanges.current = visit
     order.current = { key, ids: ordered }
   })
   useLayoutEffect(() => {
@@ -285,15 +289,13 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
     (!d.initialRoute || d.initialRoute === r.initialRoute) && (!d.demand || identity(r.target) === d.demand))
   const source = population.filter(r => inPeriod(r, d))
   const projectList = [...all.values()]
-  const labelFor = (r: Row) => join(status(r), currentStage(r.summary),
-    isOpen(r.summary) && owner(r))
   const details = (r: Row) => {
     const task = blockingTask(r)
     const hold = dispatchHold(r)
     const warning = coordinationWarning(r.summary)
     return <>
       {tag(labelFor(r), tone(r))}
-      {r.summary.coordination && line(join(coordinationLabel(r.summary.coordination, r.summary.next), 'geração ' + r.summary.coordination.generation))}
+      {r.summary.coordination && attention(r) && line(join(coordinationLabel(r.summary.coordination, r.summary.next), 'geração ' + r.summary.coordination.generation))}
       {warning && line(warning, c.statusWarning)}
       {(!r.summary.coordination || attention(r)) && line(actionText(r.summary.next, hold))}
       {task && line(join(task.title, task.reason))}
@@ -413,7 +415,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
           <View style={row}>
             {action(name, toggle,
               { id, expanded, plain: true, icon: expanded ? 'ChevronUp' : 'ChevronDown' })}
-            {lead && tag(join(status(lead), owner(lead)), tone(lead))}
+            {lead && tag(labelFor(lead, false), tone(lead))}
             {p.rows.some(r => changes.has(identity(r.target))) && meta('Mudou')}
           </View>
           {lead ? meta(join(title(lead), dispatchHold(lead), p.jobs.length > 0 && count(p.jobs.length, 'agente'),
@@ -434,7 +436,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
           </View>
           <View style={{ ...column, flexBasis: 280 }}>
             {lead ? <>
-              {tag(join(status(lead), owner(lead)), tone(lead))}
+              {tag(labelFor(lead, false), tone(lead))}
               {line(title(lead), c.foreground, 16, true)}
               {meta(join(currentStage(lead.summary), lead.deadline && deadline(lead, data.checkedAt),
                 dispatchHold(lead) || (attention(lead) && !lead.summary.coordination && actionText(lead.summary.next))))}

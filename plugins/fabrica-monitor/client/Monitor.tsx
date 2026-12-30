@@ -13,7 +13,7 @@ import {
 } from '../shared/contract'
 import { changes, freshness, initialState, rankRows, reduceMonitor, type Location, type State } from '../shared/model'
 import { Views, type Intent, type ViewProps } from './Views'
-import { hasProductionFields, identity, linkedJob, measure, type Measure } from './production'
+import { hasProductionFields, identity, linkedJob, measure, portfolioChanges, type Measure, type PortfolioChanges } from './production'
 
 type Surface = PluginWorkspacePanelProps | PluginScreenProps
 type Snapshot = Omit<ViewProps, 'theme' | 'compact' | 'dispatch'> & {
@@ -24,7 +24,7 @@ type Snapshot = Omit<ViewProps, 'theme' | 'compact' | 'dispatch'> & {
 }
 type Session = ReturnType<typeof createSession>
 type Position = { target: Target, generation: number, through: number, prefix?: string }
-type Saved = { state: State, selected: Target | null, positions: Position[] }
+type Saved = { state: State, selected: Target | null, positions: Position[], visit?: PortfolioChanges }
 const same = (a: Target, b: Target) =>
   a.project === b.project && a.run === b.run && a.edition === b.edition
 const valid = (id: string) => !!id?.trim() && id.length <= 512 && !/[\u0000-\u001f\u007f-\u009f]/.test(id)
@@ -37,12 +37,13 @@ const watchGrace = 7500
 const direct = (s: State) => !!s.latest?.row && s.location.view !== 'catalog'
 
 // Uma sessão por contribuição, sem estado de módulo, parâmetros de URL ou dados da aba.
-function positionOnly(origin: Saved, target: Target): Saved {
+function positionOnly(origin: Saved, target: Target | null, interrupted = false): Saved {
   const { host, workspace, origins } = origin.state
   return {
-    selected: target, positions: origin.positions.filter(p => same(p.target, target)),
+    selected: target, positions: origin.positions.filter(p => target && same(p.target, target)),
+    visit: interrupted ? origin.visit : undefined,
     state: { ...initialState(host, workspace),
-      origins: origins?.filter(o => same(o.target, target)).map(o => ({
+      origins: origins?.filter(o => target && same(o.target, target)).map(o => ({
         ...o, stack: [], location: { ...o.location, desk: undefined, returnTarget: undefined, search: '' },
       })) },
   }
@@ -83,7 +84,8 @@ export function createSession(layout?: (workspace: string) => PluginWorkspaceLay
           // Uma lista menor não identifica qual destino global perdeu acesso.
           // Só a posição opaca pode aguardar a nova carteira autorizada.
           const target = origin.selected
-          if (!target || (!ids.size && !interrupted)) saved.delete(key)
+          if (interrupted) saved.set(key, positionOnly(origin, target, true))
+          else if (!target || !ids.size) saved.delete(key)
           else saved.set(key, positionOnly(origin, target))
         }
       }
@@ -168,6 +170,9 @@ function controller(host: string | null, workspace: string | null, session: Sess
   let historyMissing = false
   let desired: Target | undefined
   let positions: Position[] = []
+  // A pilha de navegação não é a referência de leitura. A sessão guarda
+  // apenas chaves opacas e gerações desta superfície ao suspendê-la.
+  let visit: PortfolioChanges | undefined
   // Cada tela montada pode suspender em uma posição distinta no mesmo host.
   const slot = Symbol()
   let timelineFocus: Position | undefined
@@ -178,6 +183,35 @@ function controller(host: string | null, workspace: string | null, session: Sess
   const current = () => visible && session.current(host) && session.allowed(workspace) && surface.host.id === host
   const listing = () => !state.target || state.location.view === 'catalog'
   const time = () => Math.max(clock(), snapshot.now)
+
+  function rememberReading() {
+    if (!visit || !state.target || state.seen === null) return
+    const id = identity(state.target)
+    const entry = visit.readings.get(id)
+    if (!entry || (entry.seen !== undefined && entry.seen >= state.seen)) return
+    entry.seen = state.seen
+    if (visit.changed.has(id) && entry.generation <= state.seen) {
+      visit.changed = new Set(visit.changed)
+      visit.changed.delete(id)
+    }
+  }
+
+  // Uma troca de edição confirmada no panorama também invalida o painel
+  // oculto. Somente uma lista completa no escopo certo comprova remoção.
+  function reconcileOrigins(retain: (target: Target, scope?: string | null) => boolean) {
+    for (const saved of session.saved.values()) {
+      const id = saved.state.workspace
+      const keep = ({ target }: { target: Target }) => retain(target, id)
+      if (saved.selected && !retain(saved.selected, id)) saved.selected = null
+      saved.positions = saved.positions.filter(keep)
+      saved.state = { ...saved.state, origins: saved.state.origins?.filter(keep) }
+      if (saved.visit) for (const [key, entry] of saved.visit.readings) {
+        if (keep(entry)) continue
+        saved.visit.readings.delete(key)
+        saved.visit.changed.delete(key)
+      }
+    }
+  }
 
   function currentPosition() {
     const { target } = state
@@ -196,6 +230,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
   function update(patch: Partial<Snapshot> = {}) {
     const replayThrough = state.mode === 'replay' ? sequence?.through ?? currentPosition()?.through : undefined
     snapshot = { ...snapshot, ...patch, state, replayThrough, busy: pending.size > 0,
+      changedRows: visit?.changed,
       restoreTimelineFocus: timelineFocus && state.mode === 'replay' && state.shown ? claimTimelineFocus : undefined,
       historyMore: !!history?.cursor || historyMissing }
     for (const listener of listeners) listener()
@@ -278,6 +313,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
   }
 
   function revoke(code: Code | null, rescan?: Snapshot['rescan']) {
+    if (!rescan) visit = undefined
     timelineFocus = undefined
     releasePortfolio()
     reset()
@@ -414,13 +450,17 @@ function controller(host: string | null, workspace: string | null, session: Sess
       if (cursor) ids.add(cursor)
       const partial = !!cursor || page.partial || unavailable > 0
       const portfolio: Portfolio = { rows: [...rows.values()], projects: [...projects.values()], partial, cursor, checkedAt, unavailable }
-      if (cursor) {
-        if (!previous && !rescan) update({ portfolio, rows: portfolio.rows, catalogCheckedAt: checkedAt })
-        return
-      }
-      const retained = (target: Target) => {
+      const retained = (target: Target, scope = workspace) => {
         const found = rows.get(target.run + '.' + target.project)
-        return found ? same(found.target, target) : partial
+        return found ? same(found.target, target) : partial || (workspace !== null && scope !== workspace)
+      }
+      reconcileOrigins(retained)
+      if (cursor) {
+        if (!previous && !rescan) {
+          visit = portfolioChanges(visit, portfolio, retained)
+          update({ portfolio, rows: portfolio.rows, catalogCheckedAt: checkedAt })
+        }
+        return
       }
       if (rescan) {
         // As referências de projeto incluem o chamador e a raiz física. A
@@ -442,6 +482,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
       catalogTimer = setTimeout(expireCatalog, Math.max(0, catalogDeadline - clock()))
       const generations = new Map(portfolio.rows.map(r => [identity(r.target), r.generation]))
       const measures = snapshot.measures?.filter(m => generations.get(m.id) === m.generation)
+      visit = portfolioChanges(visit, portfolio, retained)
       update({ portfolio, rescan: undefined, measures, streaming, rows: portfolio.rows, catalogCheckedAt: checkedAt, catalogStale: false,
         portfolioError: undefined, ...(listing() ? { error: null } : {}) })
       if (desired && fresh && fresh.summary.coverage !== 'legacy') select(fresh.target)
@@ -608,14 +649,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
       if ((state.target && !retain(state.target)) || (desired && !retain(desired))) return fail('EXPIRED')
       positions = positions.filter(p => retain(p.target))
       if (state.origins) state = { ...state, origins: state.origins.filter(o => retain(o.target)) }
-      // O catálogo geral também pode confirmar a troca enquanto o painel está oculto.
-      for (const saved of session.saved.values()) {
-        const id = saved.state.workspace
-        const keep = ({ target }: { target: Target }) => retain(target, id)
-        if (saved.selected && !retain(saved.selected, id)) saved.selected = null
-        saved.positions = saved.positions.filter(keep)
-        saved.state = { ...saved.state, origins: saved.state.origins?.filter(keep) }
-      }
+      reconcileOrigins(retain)
       const opening = !partial && rows.length === 1 && last.initial &&
         last.initial.frame.generation === rows[0].generation && last.initial.checkedAt === last.checkedAt
         ? last.initial : undefined
@@ -684,6 +718,9 @@ function controller(host: string | null, workspace: string | null, session: Sess
     const now = time()
     const next = reduceMonitor(state, { type: 'receive', epoch: state.epoch, value: live, now })
     if (next === state) return
+    // Só o quadro reautorizado da mesma edição pode retomar o intervalo.
+    const seen = visit?.readings.get(identity(live.target))?.seen
+    if (seen !== undefined && seen <= generation && next.seen === null) next.seen = seen
     const saved = old === undefined || (reconnect && !sequence) ? currentPosition() : undefined
     // A confirmação autoriza a ponta, mas só a página histórica libera o quadro.
     if (saved) {
@@ -1165,6 +1202,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
       default: return // Eventos de transporte não são gestos da interface.
     }
     state = reduceMonitor(state, action)
+    if (action.type === 'seen') rememberReading()
     update()
     if ((action.type === 'pause' || action.type === 'stop') && historicalProduction() &&
         !snapshot.detail?.live.row && !pending.has('detail')) detail(state.location)
@@ -1188,6 +1226,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
       state = reduceMonitor(state, { type: 'disconnect' })
     openingProjects = false
     state = reduceMonitor(state, { type: 'suspend' })
+    rememberReading()
     const selected = listing() ? null : state.target
     const clean = reduceMonitor(state, { type: 'context', host, workspace, target: null })
     if (listing()) {
@@ -1195,12 +1234,13 @@ function controller(host: string | null, workspace: string | null, session: Sess
       if (production()) clean.stack = state.stack
     }
     if (session.current(host) && (interrupted || session.allowed(workspace))) {
-      const origin = { state: clean, selected: desired ?? selected, positions }
+      const origin = { state: clean, selected: desired ?? selected, positions, visit }
       if (interrupted) {
-        if (origin.selected) session.saved.set(slot, positionOnly(origin, origin.selected))
+        if (origin.selected || visit) session.saved.set(slot, positionOnly(origin, origin.selected, true))
       } else session.saved.set(slot, origin)
     }
     positions = []
+    visit = undefined
     desired = undefined
     state = { ...initialState(host, workspace), epoch: clean.epoch, suspended: true }
     update({ ...emptyCatalog, detail: null, events: [], partial: false, error: null, hint: undefined })
@@ -1220,6 +1260,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
     if (saved) {
       state = saved.state
       positions = saved.positions
+      visit = saved.visit
     } else state = reduceMonitor(state, { type: 'resume' })
     desired = session.take(workspace) ?? saved?.selected ?? undefined
     update()
@@ -1405,12 +1446,14 @@ function Content({ surface, visible, session }: { surface: Surface, visible: boo
       observePortfolio={control.observePortfolio} events={state.mode === 'replay' && shown
       ? view.events.filter(event => event.point.generation <= shown.frame.generation) : view.events} now={Math.max(view.now, clock())} theme={surface.theme} compact={surface.layout.compact}
       dispatch={action => {
-        if (action.type === 'back') {
+        if (action.type === 'back' || action.type === 'seen') {
           // Uma mesma árvore pode entregar a ativação do botão mais de uma vez.
           const current = control.get()
           if (current.state.stack !== state.stack || current.state.epoch !== state.epoch ||
               current.state.location.view !== location.view || current.state.location.detail !== location.detail ||
               current.record !== view.record) return
+          // Uma ativação tardia não confirma a geração seguinte.
+          if (action.type === 'seen' && current.state.shown?.frame.generation !== shown?.frame.generation) return
         }
         control.dispatch(action)
       }} />

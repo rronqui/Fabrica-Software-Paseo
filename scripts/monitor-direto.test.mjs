@@ -176,6 +176,7 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
     tree = create(h(Surface, { ...(lifecycle?.workspace && { workspaceId: lifecycle.workspace }), ...(lifecycle?.shared && { session: lifecycle.session }), host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
       theme: { colors: {} } }), { createNodeMock: ({ props }) => ({
       ...(lifecycle && { accessibilityLabel: props.accessibilityLabel }),
+      ...(lifecycle?.measureNow && props.accessibilityLabel === 'Voltar ao agora' && { measureInWindow: lifecycle.measureNow }),
       focus() { focused = props.accessibilityLabel; }, scrollToOffset({ offset }) { offsets.push(offset); },
     }) });
   });
@@ -1337,3 +1338,62 @@ for (const revoked of [false, true]) test('C22 · aguardar a janela do Android a
   await ui.tick(400);
   expect(events).toHaveLength(revoked ? 0 : 1);
 });
+
+for (const end of ['estável', 'navegação', 'revogação']) test('R9 C22 · foco do Histórico após montagem da janela · ' + end, async t => {
+  const { lifecycle, events, step } = appC22();
+  let rect = [0, 0, 0, 0];
+  lifecycle.measureNow = callback => callback(...rect);
+  const ui = await mount(t, { catalog: 4, os: 'android', lifecycle });
+  await ui.select();
+  await ui.tap(/^Histórico$/);
+  await ui.tap(/^Anterior$/);
+  await step('background');
+  await ui.tick(23000);
+  await step('active');
+  await ui.tick(400);
+  expect(ui.text()).toContain('3 de 4');
+  expect.soft(events, 'A janela ainda não posicionou o controle').toEqual([]);
+  rect = [154, 600, 134, 48];
+  await ui.tick(100);
+  rect = [154, 588, 134, 48];
+  expect.soft(events, 'O controle ainda está mudando de posição').toEqual([]);
+  if (end === 'navegação') await ui.tap(/^Voltar ao agora$/);
+  if (end === 'revogação') await act(async () =>
+    ui.active.get(watch).send({ version: 1, ok: false, code: 'DENIED' }));
+  await ui.tick(1300);
+  expect(events).toEqual(end === 'estável' ? [['Voltar ao agora', 'focus']] : []);
+  if (end === 'revogação') expect(ui.names()).not.toContain('Voltar ao agora');
+});
+
+for (const exit of ['histórico', 'outra aba', 'revogação']) {
+  test('R9b C22 · leitor ainda retomando com geometria válida e ' + exit, async t => {
+    const { lifecycle, events, step } = appC22();
+    const received = [];
+    let ready = false;
+    // A árvore nativa já tem coordenadas, mas o leitor ainda está ocupando o foco da janela.
+    lifecycle.measureNow = cb => cb(154, 600, 134, 48);
+    const send = lifecycle.AccessibilityInfo.sendAccessibilityEvent;
+    lifecycle.AccessibilityInfo.sendAccessibilityEvent = (node, kind) => {
+      send(node, kind);
+      if (ready) received.push(node.accessibilityLabel);
+    };
+    const ui = await mount(t, { catalog: 4, os: 'android', lifecycle });
+    await ui.select();
+    await ui.tap(/^Histórico$/);
+    await ui.tap(/^Anterior$/);
+    await step('background');
+    await ui.tick(23000);
+    await step('active');
+    await ui.tick(750);
+    expect(ui.text()).toContain('3 de 4');
+    expect.soft(events).toEqual([]);
+    if (exit === 'outra aba') await ui.tap(/^Agentes$/);
+    if (exit === 'revogação') await act(async () =>
+      ui.active.get(watch).send({ version: 1, ok: false, code: 'DENIED' }));
+    ready = true;
+    await ui.tick(3500);
+    const expected = exit === 'histórico' ? ['Voltar ao agora'] : [];
+    expect(received).toEqual(expected);
+    expect(events.map(([label]) => label)).toEqual(expected);
+  });
+}

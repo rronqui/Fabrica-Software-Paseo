@@ -76,7 +76,9 @@ No replay, o painel carrega até 50 quadros de cada vez. Avance e volte dentro d
 
 Se a atualização do Monitor interromper **Carregar mais** com aviso de vínculo expirado, atualize a lista, selecione a demanda e reabra **Histórico**. A paginação de eventos V2 recomeça na primeira página porque o novo cursor identifica também o último ponto lido. A paginação v1 permanece compatível.
 
-**Pausar a visualização** mantém o quadro em leitura e separa as novidades. O motor continua. Em **O que mudou**, abra tanto o início quanto a resolução de um impedimento. Volte ao resumo antes de **Marcar como visto**. A referência fica na memória deste cliente e desta edição. A primeira visita oferece histórico datado. Consultar a fila ou rever um corte antigo não consome novidades. Uma lacuna torna o histórico parcial.
+O filtro de papel considera quem precisa agir sobre o impedimento. A legenda da atividade identifica quem fez o último registro, que pode ter atuado em outra etapa.
+
+**Pausar a visualização** mantém o quadro em leitura e separa as novidades. O motor continua. Em **O que mudou**, abra tanto o início quanto a resolução de um impedimento. Volte ao resumo antes de **Marcar como visto**. A referência fica na memória desta superfície do cliente, vinculada à edição. Ao reabrir a demanda, o histórico de novidades começa depois da geração marcada. A confirmação retira o aviso dessa demanda até chegar uma nova geração. A primeira visita oferece histórico datado. Consultar a fila ou rever um corte antigo não consome novidades. Uma lacuna torna o histórico parcial.
 
 Em **Balanço**, confira o desfecho, as decisões, as correções e uma pergunta para retrospectiva. Só um recibo confirmado indica entrega local. Um encerramento adverso conserva as provas sem indicar sucesso. A pergunta não cria issue, mensagem ou retrospectiva.
 
@@ -88,7 +90,7 @@ Compare **Última mudança** com a última conferência. Em **Balanço**, abra o
 
 ## Conexão, acesso e retorno
 
-Cada tela suspensa conserva sua própria posição. Ao voltar, o Monitor reconfirma o acesso antes de recuperar a demanda. Uma interrupção na consulta dos projetos pode adiar a retomada. A primeira carga das páginas estabelece a referência para os avisos de mudança. Consultar uma demanda não consome os avisos das outras. Em **Qualidade**, ao voltar da inspeção de uma tarefa, aguarde a reposição da lista antes de continuar com o TalkBack.
+Cada tela suspensa conserva sua própria posição. Ao voltar, o Monitor reconfirma o acesso antes de recuperar a demanda. Uma interrupção na consulta dos projetos pode adiar a retomada. A primeira carga das páginas estabelece a referência para os avisos de mudança. Ao retornar da suspensão, confira também as mudanças ocorridas durante a pausa. Consultar uma demanda não consome os avisos das outras. No Android, o foco do Histórico aguarda o posicionamento do controle na janela. Se você iniciar outro toque, a reposição automática é cancelada. Em **Qualidade**, ao voltar da inspeção de uma tarefa, aguarde a reposição da lista antes de continuar com o TalkBack.
 
 **Última mudança** data o fato. **Conferido há** indica o tempo desde a verificação. Uma demanda longa pode continuar atual sem novos eventos. O selo depende de vínculo inequívoco e confirmação recente. Na queda, desaparece a indicação ao vivo. Após 15 segundos sem confirmação, os contadores ficam congelados e a previsão some. Ao retomar, aguarde nova leitura. No Android, ao retornar a um histórico pausado com o TalkBack, o Monitor solicita foco em **Voltar ao agora** depois de reconfirmar a mesma edição e geração. O aplicativo não informa ao Monitor o último item lido pelo TalkBack. Uma troca de edição ou perda de acesso elimina o contexto anterior.
 

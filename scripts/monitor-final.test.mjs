@@ -778,3 +778,63 @@ for (const mode of ['recuo', 'limite sem nova medição', 'arraste após recuo']
     expect(events).toEqual([['Examinar tarefa · Atividade D', 'focus']]);
   });
 }
+
+const correction = { ...next, verb: 'blocked', reason: 'correction' };
+const approved = { stage: 'implementation', role: 'developer', status: 'passed', generation: 3 };
+
+for (const [os, status, outcome] of [['web', 'failed', 'passed'], ['android', 'waiting', 'running']]) {
+  test('R9 R03 · papel da ação e autoria da etapa antes e depois da resolução · ' + os, async t => {
+    const validation = { stage: 'validation', role: 'validator', status, generation: 2 };
+    const pending = coordination => row(1, 'Extrato', [], { generation: coordination.generation,
+      summary: { coordination, group: 'blocked', impact: null, next: correction, reasons: [correction] } });
+    const rows = [pending(validation)];
+    const ui = await mount(t, rows, { os });
+    expect.soft(ui.text()).toContain('Bloqueio · Coordenador');
+    rows[0] = pending(approved);
+    await ui.tap(/^Atualizar$/);
+    expect.soft(ui.text()).toContain('Bloqueio · Coordenador');
+    await ui.tap(/^Demandas 1 · Orla$/);
+    expect.soft(ui.text()).toContain('Bloqueio · Implementação · Coordenador');
+    expect(ui.text()).toContain('Coordenação externa · Desenvolvedor · Etapa concluída');
+    expect(ui.text().match(/Coordenador · Resolver o bloqueio antes de prosseguir · Correção/g)).toHaveLength(1);
+    await ui.tap(/^Filtros$/);
+    const roles = () => ui.names().filter(n => /^(Coordenador|Desenvolvedor|Validador)$/.test(n));
+    expect.soft(roles()).toEqual(['Coordenador']);
+    rows[0] = row(1, 'Extrato', [], { generation: 4,
+      summary: { coordination: { ...validation, generation: 4, status: outcome } } });
+    await ui.tap(/^Atualizar$/);
+    expect(roles()).toEqual(['Validador']);
+    await ui.tap(/^Validador$/);
+    expect(ui.names()).toContain('Orla · D1 · Extrato');
+    expect(ui.text()).not.toMatch(/Resolver o bloqueio|Impedimento pendente/i);
+    expect.soft(ui.text().match(/Coordenação externa · Validador/g)).toHaveLength(1);
+    await ui.tap(/^Voltar$/);
+    expect(ui.text().match(/Validador/g)).toHaveLength(1);
+  });
+}
+
+test('R9 R03 · filtro de papel conserva a tarefa e a decisão prioritárias com pendência externa', async t => {
+  const proof = { ...next, verb: 'blocked', reason: 'proof' };
+  const decision = { ...next, verb: 'answer', reason: 'requirement', role: 'owner' };
+  const rows = [
+    row(1, 'Extrato', [], { generation: 3, summary: { coordination: approved, group: 'blocked',
+      next: correction, reasons: [correction] } }),
+    row(2, 'Taxa', [task('A', 'blocked', [], { role: 'Revisor', reason: 'Prova recusada' })],
+      { generation: 3, summary: { coordination: approved, group: 'blocked', next: proof, reasons: [proof, correction] } }),
+    row(3, 'Saldo', [task('B', 'blocked', [], { reason: 'Decisão pendente' })],
+      { generation: 3, summary: { coordination: approved, group: 'decision', next: decision, reasons: [decision, correction] } }),
+  ];
+  const ui = await mount(t, rows);
+  await ui.tap(/^Demandas 3 · Orla$/);
+  await ui.tap(/^Filtros$/);
+  for (const [role, label, action] of [
+    ['Revisor', 'Orla · D2 · Taxa', /Resolver o bloqueio antes de prosseguir · Prova/],
+    ['Responsável', 'Orla · D3 · Saldo', /Responsável · Responder ao requisito/],
+    ['Coordenador', 'Orla · D1 · Extrato', /Coordenador · Resolver o bloqueio antes de prosseguir · Correção/],
+  ]) {
+    await ui.tap(new RegExp('^' + role + '$'));
+    expect(ui.names().filter(n => n.startsWith('Orla · D'))).toEqual([label]);
+    expect(ui.text()).toMatch(action);
+    expect(ui.text().match(/Impedimento pendente/gi)).toHaveLength(1);
+  }
+});

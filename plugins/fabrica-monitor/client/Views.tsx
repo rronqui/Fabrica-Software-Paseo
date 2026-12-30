@@ -12,7 +12,7 @@ import { isOpen } from '../shared/contract'
 import type { Event, Location, State } from '../shared/model'
 import { flowEntries, sliceStatus, type Entry } from './Flow'
 import { Production } from './Portfolio'
-import { identity, plan, accepted, ratio, title, deadline, count, vetoReason, actionText, dispatchHold, attention, linkedJob, hasProductionFields, type Measure, type PortfolioChanges } from './production'
+import { identity, plan, accepted, ratio, title, deadline, count, vetoReason, actionText, dispatchHold, attention, linkedJob, hasProductionFields, type Measure } from './production'
 import {
   coordinationLabel, coordinationWarning, coverage, currentStage, describe, duration, elapsed, facts, kinds, layoutFor, monitorTheme, phases,
   proofs, reasons, roles, stages, stamp, status, tone,
@@ -27,6 +27,7 @@ export type ViewProps = {
   observePortfolio?: () => () => void
   restoreTimelineFocus?: () => boolean
   portfolio?: Portfolio
+  changedRows?: ReadonlySet<string>
   streaming?: boolean
   awaitingConfirmation?: boolean
   measures?: Measure[]
@@ -42,7 +43,6 @@ type KeyEvent = { key?: string, nativeEvent?: { key?: string }, preventDefault()
 type Binding = (id: string, node: View | null) => void
 export type UI = ViewProps & ReturnType<typeof monitorTheme> & {
   layout: ReturnType<typeof layoutFor>
-  portfolioChanges: React.MutableRefObject<PortfolioChanges | null>
   bind: Binding
   measureReturn?: (drag?: boolean, offset?: number) => void
   move: (patch: Partial<Location>, push?: boolean) => void
@@ -362,6 +362,11 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
       demand: section === 'tasks' ? identity(live.target) : undefined }, scroll: 0, focus: null, search: '' }, true)
   }
   const loc = s.location
+  const openReport = (view: 'changes' | 'balance') => {
+    if (view === loc.view && !loc.window) return
+    ui.move({ focus: view })
+    ui.move({ view, focus: null, scroll: 0, detail: false, ...(view === 'balance' && { window: undefined }) }, true)
+  }
   const fresh = freshness(s, ui.now)
   const current = s.mode === 'live' && fresh === 'live' && !ui.error
   const estimate = current && summary.kind === 'real' && summary.outcome === 'open' && summary.coverage === 'full'
@@ -480,11 +485,11 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
         }} />
           : loc.view !== 'time' && <Button ui={ui} label="Voltar ao agora" icon="RotateCcw" press={() => ui.dispatch({ type: 'now' })} />}
         {fresh !== 'live' && <Button ui={ui} label="Atualizar" press={() => ui.dispatch({ type: 'refresh' })} />}
-        <Button ui={ui} label="O que mudou" selected={loc.view === 'changes'}
-          press={() => ui.move({ view: 'changes', scroll: 0, detail: false }, true)} />
+        <Button ui={ui} id="changes" label="O que mudou" selected={loc.view === 'changes'}
+          press={() => openReport('changes')} />
         <Button ui={ui} label={info ? 'Ocultar dados' : 'Dados do ciclo'} expanded={info} press={() => showInfo(!info)} />
-        {closed && <Button ui={ui} label="Balanço" selected={loc.view === 'balance'}
-          press={() => ui.move({ view: 'balance', scroll: 0, detail: false, window: undefined }, true)} />}
+        {closed && <Button ui={ui} id="balance" label="Balanço" selected={loc.view === 'balance'}
+          press={() => openReport('balance')} />}
       </View>
     </Card>
     {!coordination && (ui.layout !== 'compact' || expanded) && <View style={rowStyle}>
@@ -1058,13 +1063,7 @@ export function Views(props: ViewProps): React.ReactElement {
   const loc = s.location
   const hasDetail = loc.detail || loc.view === 'impact'
   const canReturn = !!props.record || hasDetail || s.stack.length > 0
-  // A carteira desmonta enquanto o detalhe está aberto. Sem autorização,
-  // nem mesmo os identificadores opacos da consulta anterior permanecem.
-  const portfolioChanges = useRef<PortfolioChanges | null>(null)
   const inPortfolio = !!props.portfolio
-  useLayoutEffect(() => {
-    if (!inPortfolio) portfolioChanges.current = null
-  }, [inPortfolio])
   const refs = useRef(new Map<string, View>())
   const previousRecord = useRef<Fact | undefined>(undefined)
   const recordOrigin = useRef<string | null>(null)
@@ -1084,6 +1083,7 @@ export function Views(props: ViewProps): React.ReactElement {
   const reading = useRef<{ id: string, epoch: number, target: Target | null, view: Location['view'],
     detail: boolean, host: string | null, workspace: string | null } | null>(null)
   const restoredOffset = useRef(0)
+  const touches = useRef(0)
   const onBind = useRef<((id: string, measured?: boolean) => void) | null>(null)
   useLayoutEffect(() => {
     const returning = depth.current > s.stack.length
@@ -1110,16 +1110,45 @@ export function Views(props: ViewProps): React.ReactElement {
     // As provas alteram a altura dos cartões. Aguardar a estabilização da
     // lista para o leitor não anunciar o elemento que ocupava a posição anterior.
     const quality = !claim && loc.view === 'quality'
+    const touch = touches.current
+    function announce(node: View) {
+      if (!active || touch !== touches.current || !(claim ? claim() : reading.current === request)) return
+      reading.current = null
+      onBind.current = null
+      AccessibilityInfo.sendAccessibilityEvent(node, 'focus')
+    }
+    // A janela pode ganhar foco antes de posicionar o botão do Histórico.
+    // Aguarde duas medidas válidas iguais, sem repetir o anúncio.
+    let previousRect = ''
+    let waitedForReader = false
+    let attempts = 0
+    function locate(key: string) {
+      if (!active || touch !== touches.current) return
+      const node = refs.current.get(key)
+      if (!node) return
+      if (typeof node.measureInWindow !== 'function') return announce(node)
+      node.measureInWindow((x, y, width, height) => {
+        if (!active || touch !== touches.current) return
+        const rect = width > 0 && height > 0 && x >= 0 && y >= 0 && refs.current.get(key) === node
+          ? [x, y, width, height].join(',') : ''
+        if (rect && rect === previousRect) return announce(node)
+        // No Android a geometria já pode estar disponível enquanto o leitor
+        // ainda escolhe o foco inicial da janela. Espere só na primeira
+        // medida válida e reconfirme o alvo antes do único anúncio.
+        const delay = rect && !waitedForReader ? 900 : 120
+        if (rect) waitedForReader = true
+        previousRect = rect
+        if (++attempts < 15) timer = setTimeout(() => locate(key), delay)
+      })
+    }
     function schedule(key: string, measured = false) {
       if (key !== id || (timer !== undefined && !measured)) return
       clearTimeout(timer)
       timer = setTimeout(() => {
+        if (claim) return locate(key)
         timer = undefined
         const node = refs.current.get(key)
-        if (!node || !active || !(claim ? claim() : reading.current === request)) return
-        reading.current = null
-        onBind.current = null
-        AccessibilityInfo.sendAccessibilityEvent(node, 'focus')
+        if (node) announce(node)
       // A confirmação nativa de rolagem pode vir depois da primeira medição.
       // Se a lista encolheu e não alcança mais a posição, aguarde a acomodação.
       }, !quality ? 100 : restoredOffset.current >= loc.scroll ? 250 : 1000)
@@ -1202,7 +1231,7 @@ export function Views(props: ViewProps): React.ReactElement {
     move({ focus: origin ?? job ?? (slice && hasDetail ? 'relation-' + slice : slice), ...(scroll !== undefined && { scroll }) })
     dispatch({ type: 'inspect', slice, job })
   }
-  const ui: UI = { ...props, ...monitorTheme(theme), layout, move, bind, focus, trackTab, inspect, portfolioChanges,
+  const ui: UI = { ...props, ...monitorTheme(theme), layout, move, bind, focus, trackTab, inspect,
     measureReturn: loc.view === 'quality' && Platform.OS === 'android' ? (drag = false, offset?: number) => {
       if (offset !== undefined) restoredOffset.current = offset
       if (drag) reading.current = null
@@ -1286,6 +1315,6 @@ export function Views(props: ViewProps): React.ReactElement {
       </View>
     </View>
   }
-  return <View {...keyboard} onTouchStart={() => { reading.current = null }} onLayout={e => measure(e.nativeEvent.layout.width)}
+  return <View {...keyboard} onTouchStart={() => { touches.current++; reading.current = null }} onLayout={e => measure(e.nativeEvent.layout.width)}
     style={{ flex: 1, minWidth: 0, backgroundColor: ui.colors.surface0 }}>{content()}</View>
 }

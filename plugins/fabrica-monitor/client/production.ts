@@ -4,24 +4,34 @@ import { currentStage, describe, roles, stamp } from './theme'
 
 export const identity = (t: Target) => [t.project, t.run, t.edition].join('.')
 
-// Guardar somente as identidades e as gerações vistas nesta superfície.
-// Uma ausência em leitura parcial pode ser apenas a continuação do lote.
+// A geração observada na carteira não equivale à leitura do detalhe.
 export type PortfolioChanges = {
-  host: string | null, workspace: string | null, complete: boolean,
-  generations: Map<string, number>, changed: Set<string>
+  complete: boolean, changed: Set<string>
+  readings: Map<string, { target: Target, generation: number, seen?: number }>
 }
-export function portfolioChanges(previous: PortfolioChanges | null, data: Portfolio,
-  host: string | null, workspace: string | null): PortfolioChanges {
-  const prior = previous?.host === host && previous.workspace === workspace ? previous : null
-  const generations = new Map<string, number>()
-  const changed = new Set<string>()
-  for (const r of data.rows) {
-    const id = identity(r.target)
-    const before = prior?.generations.get(id)
-    generations.set(id, r.generation)
-    if (prior?.changed.has(id) || (before === undefined ? prior?.complete : before !== r.generation)) changed.add(id)
+export function portfolioChanges(prior: PortfolioChanges | undefined, data: Portfolio,
+  retained: (target: Target) => boolean): PortfolioChanges {
+  // Uma consulta parcial não comprova a ausência das outras demandas.
+  const pending = data.partial || data.cursor || data.unavailable ? prior : undefined
+  const readings = new Map(pending?.readings)
+  const changed = new Set(pending?.changed)
+  for (const [id, entry] of readings) {
+    if (retained(entry.target)) continue
+    readings.delete(id)
+    changed.delete(id)
   }
-  return { host, workspace, generations, changed, complete: !data.cursor && !data.partial && !data.unavailable }
+  for (const { target, generation } of data.rows) {
+    const id = identity(target)
+    const before = prior?.readings.get(id)
+    const seen = before?.seen
+    readings.set(id, { target, generation, seen })
+    const updated = seen !== undefined ? generation > seen :
+      before ? prior?.changed.has(id) || generation > before.generation : prior?.complete
+    if (updated) changed.add(id)
+    else changed.delete(id)
+  }
+  const complete = !!prior?.complete || (!data.cursor && !data.partial && !data.unavailable)
+  return { readings, changed, complete }
 }
 export const taskState = {
   planned: 'Prontidão desconhecida', waiting: 'Aguardando', ready: 'Prontas', reserved: 'Reservadas',
@@ -53,7 +63,9 @@ export function blockingTask(r: ProductionRow) {
 }
 export function owner(r: ProductionRow) {
   if (r.summary.group === 'decision' || dispatchHold(r)) return roles[r.summary.next.role]
-  return blockingTask(r)?.role ?? roles[(r.summary.coordination ?? r.summary.next).role]
+  // Quem registrou a última atividade pode ter atuado em outra etapa.
+  const { group, coordination, next } = r.summary
+  return blockingTask(r)?.role ?? roles[(group === 'blocked' ? next : coordination ?? next).role]
 }
 
 // A projeção manual não tem orçamento de tentativas nem vagas. Em um plano

@@ -108,7 +108,8 @@ function FlatList({ data, renderItem, keyExtractor, ListHeaderComponent, ListEmp
     : slot(ListEmptyComponent), slot(ListFooterComponent));
 }
 
-async function mount(t, os, { workspace = false, portfolio } = {}) {
+async function mount(t, os, { workspace = false, portfolio, appState, liveAt = (g = 2) => live(g),
+  target = () => payments.target } = {}) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('IS_REACT_NATIVE_TEST_ENVIRONMENT', true);
   const calls = [], problems = [], backHandlers = new Set();
@@ -116,8 +117,8 @@ async function mount(t, os, { workspace = false, portfolio } = {}) {
   const responses = {
     'monitor.catalog': () => ok({ rows: scope.rows.map(catalogRow), cursor: null, partial: false, unavailable: 0, checkedAt: at }),
     'monitor.portfolio': portfolio ?? (() => ok(scope)),
-    'monitor.read': () => ok(live(2)),
-    'monitor.detail': ({ generation }) => ok({ live: live(generation), balance: null, impact: null,
+    'monitor.read': () => ok(liveAt()),
+    'monitor.detail': ({ generation }) => ok({ live: liveAt(generation), balance: null, impact: null,
       timing: { spans: [], elapsedMs: null, unionMs: null, effortMs: null, longest: [], open: [], coverage: 'partial', gaps: ['gap'] } }),
     'monitor.events': ({ target, after, through }) => ok({ target, through, coverage: 'full', cursor: null,
       events: facts.filter(f => f.point.generation > after && f.point.generation <= through) }),
@@ -131,7 +132,7 @@ async function mount(t, os, { workspace = false, portfolio } = {}) {
       calls.push({ name: rpc.name, input });
       try {
         rpc.input.parse(input);
-        if (input.target) expect(input.target).toEqual(payments.target);
+        if (input.target) expect(input.target).toEqual(target());
         return rpc.output.parse(await responses[rpc.name](input));
       } catch (e) {
         problems.push(e);
@@ -144,7 +145,7 @@ async function mount(t, os, { workspace = false, portfolio } = {}) {
   const android = os === 'android';
   const native = { ...primitives, Platform: { OS: os },
     useWindowDimensions: () => ({ width: android ? 412 : 1440, height: 840, scale: 1, fontScale: 1 }),
-    AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    AppState: appState ?? { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     BackHandler: { addEventListener(event, fn) {
       expect(event).toBe('hardwareBackPress');
       backHandlers.add(fn);
@@ -547,4 +548,214 @@ describe.each(['web', 'android'])('R8 R22 · continuidade em %s', os => {
     expect(ui.text()).toContain('Importar');
     expect(ui.text()).not.toContain('Arquivar');
   });
+});
+
+// Mesma superfície montada durante a visita à carteira, a consulta direta e a suspensão.
+async function readingDesk(t, os, second = false) {
+  const listeners = new Set();
+  const appState = {
+    currentState: 'active',
+    addEventListener(event, fn) {
+      if (event === 'change') listeners.add(fn);
+      return { remove: () => listeners.delete(fn) };
+    },
+  };
+  const change = value => act(async () => {
+    appState.currentState = value;
+    for (const fn of listeners) fn(value);
+  });
+  const d1 = { ...payments, initialRoute: 'short' };
+  const d2 = { ...statement, target: { ...statement.target, edition: ref('S') } };
+  const desk = { denied: false, d1, d2 };
+  const ui = await mount(t, os, {
+    appState, target: () => d1.target,
+    portfolio: () => desk.denied ? error('DENIED') :
+      ok({ ...page, projects: [orla], rows: second ? [d1, d2] : [d1] }),
+    liveAt(generation = d1.generation) {
+      expect(generation).toBe(d1.generation);
+      return { ...live(2), target: d1.target, frame: { ...frame(2), generation }, row: d1 };
+    },
+  });
+  const list = () => ui.tap(second ? /^Demandas 2 · Orla$/ : /^Demandas 1 · Orla$/);
+  const openChanges = async () => {
+    await ui.tap(/^Orla · D1 · Conciliação de pagamentos$/);
+    await ui.tap(/^O que mudou$/);
+  };
+  const backToList = async () => {
+    await ui.back();
+    await ui.back();
+    ui.get(/^Orla · D1 · Conciliação de pagamentos$/);
+  };
+  const suspend = async update => {
+    await change('background');
+    expect(ui.text()).not.toContain(payments.title);
+    update();
+    const start = ui.calls.length;
+    await change('active');
+    expect(ui.calls.slice(start).some(c => c.name === 'monitor.portfolio')).toBe(true);
+  };
+  const interval = after => {
+    const through = d1.generation;
+    expect.soft(ui.calls.findLast(c => c.name === 'monitor.events')?.input)
+      .toMatchObject({ target: d1.target, after, through, production: true });
+    expect.soft(ui.text()).toContain((after ? 'Após a geração ' + after : 'Desde a abertura') + ' até ' + through);
+    expect.soft(ui.text().includes('Falhas no intervalo · 1')).toBe(after < 2);
+  };
+  return { ...ui, desk, list, openChanges, backToList, suspend, interval };
+}
+
+describe.each(['web', 'android'])('R9 R11 R22 R24 · referência por edição em %s', os => {
+  const change1 = 'Orla · D1 · Execução real · Atualizada';
+  const change2 = 'Orla · D2 · Execução real · Atualizada';
+
+  test('marcar D1 em G3 conserva a leitura ao reabrir, sem consumir D2 nem G4', async t => {
+    const ui = await readingDesk(t, os, true);
+    ui.desk.d1.generation = ui.desk.d2.generation = 3;
+    await ui.tap(/^Atualizar$/);
+    await ui.list();
+    expect(ui.text()).toContain(change1);
+    expect(ui.text()).toContain(change2);
+    await ui.openChanges();
+    ui.interval(0);
+    await ui.tap(/^Marcar como visto$/);
+    expect(ui.text()).toContain('Após a geração 3 até 3');
+    await ui.backToList();
+    await ui.tap(/^Atualizar$/);
+    expect.soft(ui.text()).not.toContain(change1);
+    expect(ui.text()).toContain(change2);
+    await ui.openChanges();
+    ui.interval(3);
+    await ui.backToList();
+    await ui.back();
+    expect(ui.text()).toContain('Mudou');
+    ui.desk.d1.generation = 4;
+    await ui.tap(/^Atualizar$/);
+    await ui.list();
+    expect(ui.text()).toContain(change1);
+    expect(ui.text()).toContain(change2);
+    await ui.openChanges();
+    ui.interval(3);
+  });
+
+  test('abrir o resumo não consome o aviso e confirmar a única leitura remove Mudou', async t => {
+    const ui = await readingDesk(t, os);
+    ui.desk.d1.generation = 3;
+    await ui.tap(/^Atualizar$/);
+    await ui.list();
+    await ui.openChanges();
+    await ui.backToList();
+    expect(ui.text()).toContain(change1);
+    await ui.openChanges();
+    ui.interval(0);
+    await ui.tap(/^Marcar como visto$/);
+    await ui.backToList();
+    await ui.back();
+    await ui.tap(/^Atualizar$/);
+    expect(ui.text()).not.toContain('Mudou');
+  });
+
+  test('suspender Projetos compara só após reconfirmar e distingue estabilidade de avanço', async t => {
+    const ui = await readingDesk(t, os);
+    await ui.suspend(() => {});
+    ui.get(/^Demandas 1 · Orla$/);
+    expect(ui.text()).not.toContain('Mudou');
+    await ui.suspend(() => {
+      ui.desk.d1.generation++;
+      ui.desk.d1.title = 'Operação revisada';
+    });
+    expect.soft(ui.text()).toContain('Mudou');
+    await ui.list();
+    ui.get(/^Orla · D1 · Operação revisada$/);
+    expect(ui.text()).toContain(change1);
+  });
+
+  test('suspender o detalhe confirmado marca G2 e preserva o aviso da G3 até a confirmação', async t => {
+    const ui = await readingDesk(t, os);
+    await ui.list();
+    await ui.openChanges();
+    ui.interval(0);
+    await ui.suspend(() => { ui.desk.d1.generation++; });
+    ui.interval(2);
+    await ui.backToList();
+    expect.soft(ui.text()).toContain(change1);
+    await ui.openChanges();
+    ui.interval(2);
+    await ui.tap(/^Marcar como visto$/);
+    await ui.backToList();
+    expect(ui.text()).not.toContain(change1);
+  });
+
+  for (const kind of ['revogação', 'outra edição']) test(kind + ' descarta a referência anterior mesmo com o mesmo alias', async t => {
+    const ui = await readingDesk(t, os);
+    await ui.list();
+    await ui.openChanges();
+    await ui.tap(/^Marcar como visto$/);
+    expect(ui.text()).toContain('Após a geração 2 até 2');
+    await ui.backToList();
+    await ui.back();
+    if (kind === 'revogação') {
+      await ui.suspend(() => { ui.desk.denied = true; });
+      expect(ui.text()).toContain('Sem autorização de leitura');
+      expect(ui.text()).not.toContain('Orla');
+      ui.desk.denied = false;
+      await ui.tap(/^Tentar novamente$/);
+    } else {
+      ui.desk.d1.target = { ...payments.target, edition: ref('Z') };
+      await ui.tap(/^Atualizar$/);
+    }
+    await ui.list();
+    await ui.openChanges();
+    ui.interval(0);
+  });
+});
+
+test('C20 · Voltar de O que mudou recupera o controle de origem na reabertura da G6 já lida', async t => {
+  const ui = await readingDesk(t, 'web');
+  const d1 = ui.desk.d1;
+  const answer = { ...next, verb: 'answer', role: 'owner', reason: 'requirement', point };
+  d1.generation = 6;
+  d1.summary = { ...d1.summary, group: 'decision', next: answer, reasons: [answer] };
+  await ui.tap(/^Atualizar$/);
+  await ui.list();
+  await ui.tap(/^Filtros$/);
+  await ui.tap(/^Responsável$/);
+  const row = /^Orla · D1 · Conciliação de pagamentos$/;
+  await ui.tap(row);
+  await ui.tap(/^Qualidade$/);
+  await ui.back();
+  expect(ui.focused()).toBe('Fluxo');
+  await ui.tap(/^O que mudou$/);
+  ui.interval(0);
+  await ui.tap(/^Marcar como visto$/);
+  expect(ui.text()).toContain('Após a geração 6 até 6');
+  await ui.back();
+  expect(ui.get(/^Fluxo$/).props['aria-selected']).toBe(true);
+  expect.soft(ui.focused(), 'após visitar Qualidade').toBe('O que mudou');
+  await ui.back();
+  expect(ui.focused()).toMatch(row);
+  expect(ui.get(/^Responsável$/).props['aria-pressed']).toBe(true);
+  await ui.tap(/^Atualizar$/);
+  await ui.openChanges();
+  ui.interval(6);
+  await ui.back();
+  expect(ui.get(/^Fluxo$/).props['aria-selected']).toBe(true);
+  expect.soft(ui.focused(), 'na reabertura direta da G6').toBe('O que mudou');
+  await ui.back();
+  expect(ui.focused()).toMatch(row);
+  expect(ui.get(/^Responsável$/).props['aria-pressed']).toBe(true);
+});
+
+test('C20 · Voltar de Balanço restaura o controle que o abriu a partir de Fluxo', async t => {
+  const closed = { ...payments, summary: { ...rows[4].summary, alias: payments.summary.alias } };
+  const ui = await mount(t, 'web', {
+    portfolio: () => ok({ ...page, projects: [orla], rows: [closed] }),
+    liveAt: () => ({ ...live(2), frame: { ...frame(2), summary: closed.summary }, row: closed }),
+  });
+  await ui.tap(/^Demandas 1 · Orla$/);
+  await ui.tap(/^Orla · D1 · Conciliação de pagamentos$/);
+  await ui.tap(/^Balanço$/);
+  expect(ui.get(/^Balanço$/).props['aria-pressed']).toBe(true);
+  await ui.back();
+  expect(ui.get(/^Fluxo$/).props['aria-selected']).toBe(true);
+  expect(ui.focused()).toBe('Balanço');
 });
