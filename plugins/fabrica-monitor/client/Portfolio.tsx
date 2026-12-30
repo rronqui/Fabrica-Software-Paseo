@@ -490,7 +490,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
         const first = rows.filter(r => isOpen(r.summary)).map(r => r.summary.waitingSince).filter((v): v is string => !!v).sort()[0]
         return { name, rows, first }
       })
-      const flow = ['Backlog', 'Planejamento', 'Preparação', 'Implementação', 'Integração', 'Revisão', 'Validação', 'Promoção', 'Entrega', 'Encerramento']
+      const flow = ['Backlog', 'Planejamento', 'Preparação', 'Implementação', 'Integração', 'Revisão', 'Validação', 'Promoção', 'Entrega', 'Publicação da versão', 'Implantação', 'Encerramento']
       stages.sort((a, b) => flow.indexOf(a.name) - flow.indexOf(b.name))
       function lane({ name, rows, first }: typeof stages[number]) {
         const closed = d.collapsed?.includes(name)

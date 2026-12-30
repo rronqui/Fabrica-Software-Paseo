@@ -148,9 +148,12 @@ function Notice({ ui }: Props) {
   </>
 }
 
-function returningToSlice({ location, shown }: State) {
-  return Platform.OS === 'android' && location.view === 'process' && !!location.focus &&
-    !!shown?.frame.slices.some(slice => slice.key === location.focus)
+function returningToItem({ location, shown }: State) {
+  const { view, focus } = location
+  if (Platform.OS !== 'android' || !focus || !shown || (view !== 'agents' && view !== 'process')) return false
+  if (view === 'process' && shown.frame.slices.some(slice => slice.key === focus)) return true
+  return shown.frame.jobs.some(job => (view === 'agents' || !job.slice) &&
+    (focus === job.key || focus === 'previous.' + job.key))
 }
 
 function List({ ui, entries, header, empty, more, position }: {
@@ -163,23 +166,23 @@ function List({ ui, entries, header, empty, more, position }: {
   const offset = position ?? local
   // Na volta à lista, a primeira medição pode ter só o cabeçalho.
   // Guardar a posição de saída separadamente dos eventos da montagem.
-  const slice = returningToSlice(ui.state)
+  const item = returningToItem(ui.state)
   const timeline = Platform.OS === 'android' && loc.view === 'time' && !loc.detail
   // Na volta ao Histórico pausado, a janela pode limitar a rolagem
   // enquanto carrega os eventos, mesmo depois de aceitar o deslocamento.
   const replay = timeline && ui.state.mode !== 'live'
-  const restore = useRef(replay ? loc.scroll : position && (slice || loc.focus?.startsWith('quality.') || loc.focus?.startsWith('interval.')) ? loc.scroll : 0)
+  const restore = useRef(replay ? loc.scroll : position && (item || loc.focus?.startsWith('quality.') || loc.focus?.startsWith('interval.')) ? loc.scroll : 0)
   // Em Qualidade as tarefas podem aparecer antes dos aceites. A lista
   // provisória pode confirmar a posição e recuar ao atingir seu limite.
   const quality = Platform.OS === 'android' && loc.view === 'quality' && loc.focus?.startsWith('quality.') === true
   // Comparar recarrega as esperas acima das fatias ao fechar o inspetor.
   // Uma posição confirmada sem esse conteúdo ainda pode recuar.
-  const delayed = quality || slice || replay
+  const delayed = quality || item || replay
   const ready = loc.view === 'balance' ? !!ui.detail?.balance :
-    !(quality || (slice && loc.compare)) || !!ui.detail || !ui.busy
+    !(quality || (item && loc.view === 'process' && loc.compare)) || !!ui.detail || !ui.busy
   const measured = useRef(false)
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const settle = replay || slice || (Platform.OS === 'android' && loc.view === 'balance') || (quality && !!ui.detail?.production)
+  const settle = replay || item || (Platform.OS === 'android' && loc.view === 'balance') || (quality && !!ui.detail?.production)
   function cancelCheck() {
     clearTimeout(settling.current)
     settling.current = undefined
@@ -533,6 +536,7 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
 function JobCard({ ui, job, detail = false }: { ui: Current, job: Job, detail?: boolean }) {
   const { frame, state } = ui
   const prev = frame.jobs.find(j => j.key === job.previous)
+  const previousId = (detail ? 'detail.previous.' : 'previous.') + job.key
   const executor = job.started ? job.provider : null
   const title = join(job.key, job.slice ? 'Fatia ' + job.slice : 'Global', stages[job.stage], roles[job.role], executor)
   const linked = job.state === 'active' && linkedJob(ui.live, job.key, ui.portfolio, ui.catalogStale)
@@ -547,8 +551,8 @@ function JobCard({ ui, job, detail = false }: { ui: Current, job: Job, detail?: 
     <Line ui={ui} muted>{join('Tentativa ' + job.attempt, job.wave && waveName(job.wave),
       !executor && (linked ? 'Executor confirmado' : 'Sem executor confirmado'))}</Line>
     <Line ui={ui} muted>{'Modelo observado · ' + (model || 'indisponível')}</Line>
-    {prev && <Button ui={ui} id={!detail ? 'previous.' + job.key : undefined} label={join('↩ Tentativa anterior ' + prev.key, status[prev.state],
-      job.reason ? reasons[job.reason] : 'Causa desconhecida')} press={() => ui.inspect(prev.slice, prev.key, detail ? undefined : 'previous.' + job.key)} />}
+    {prev && <Button ui={ui} id={previousId} label={join('↩ Tentativa anterior ' + prev.key, status[prev.state],
+      job.reason ? reasons[job.reason] : 'Causa desconhecida')} press={() => ui.inspect(prev.slice, prev.key, previousId)} />}
     {detail && <>
       <Line ui={ui}>Reserva · {stamp(job.reserved)}{'\n'}Início · {stamp(job.started)}{'\n'}Fim · {stamp(job.ended)}</Line>
       <Line ui={ui}>{job.ended ? 'Duração' : 'Observado até o corte'} · {elapsed(job.started, job.ended ?? frame.at)}</Line>
@@ -1030,7 +1034,7 @@ function Workspace({ ui }: { ui: Current }) {
   const agents = loc.view === 'agents'
   const jobs = frame.jobs.filter(j => agents || !j.slice)
   if (agents && loc.job) jobs.sort((a, b) => Number(b.key === loc.job) - Number(a.key === loc.job))
-  const entries: Entry[] = jobs.map(job => ({ id: job.key, render: () => <JobCard ui={ui} job={job} /> }))
+  const entries: Entry[] = jobs.map(job => ({ id: job.key, render: () => <JobCard ui={{ ...ui, inspect }} job={job} /> }))
   const hidden = frame.slices.length > 12 && !expanded && !loc.compare && !query.trim()
   const visible = query.trim() ? { ...frame, slices: frame.slices.filter(s =>
     s.key.toLowerCase().includes(query.trim().toLowerCase())) } : frame
@@ -1145,7 +1149,7 @@ export function Views(props: ViewProps): React.ReactElement {
     let timer: ReturnType<typeof setTimeout> | undefined
     // As provas alteram a altura dos cartões. Aguardar a estabilização da
     // lista para o leitor não anunciar o elemento que ocupava a posição anterior.
-    const delayed = !claim && (loc.view === 'quality' || returningToSlice(s))
+    const delayed = !claim && (loc.view === 'quality' || returningToItem(s))
     const touch = touches.current
     function announce(node: View) {
       if (!active || touch !== touches.current || !(claim ? claim() : reading.current === request)) return
@@ -1272,7 +1276,7 @@ export function Views(props: ViewProps): React.ReactElement {
     dispatch({ type: 'inspect', slice, job })
   }
   const ui: UI = { ...props, ...monitorTheme(theme), layout, move, bind, focus, trackTab, inspect,
-    measureReturn: (Platform.OS === 'android' && loc.view === 'quality') || returningToSlice(s) ? (drag = false, offset?: number) => {
+    measureReturn: (Platform.OS === 'android' && loc.view === 'quality') || returningToItem(s) ? (drag = false, offset?: number) => {
       if (offset !== undefined) restoredOffset.current = offset
       if (drag) reading.current = null
       else if (reading.current) onBind.current?.(reading.current.id, true)

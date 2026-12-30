@@ -1631,3 +1631,56 @@ test.each([
     vi.unstubAllGlobals();
   }
 });
+
+test('W307 · Agentes Android recupera a posição de J1 ao voltar do inspetor', async t => {
+  const ui = await mount(t, { os: 'android', catalog: 5 });
+  await ui.select();
+  await ui.tap(/^Agentes$/);
+  await ui.listEvent('onScrollBeginDrag', 0);
+  await ui.listEvent('onScroll', 530);
+  await ui.listEvent('onScrollEndDrag', 530);
+  await ui.listEvent('onScroll', 548);
+  await ui.tap(/^J1 · /);
+  ui.offsets.length = 0;
+  await ui.tap(/^Voltar ao contexto$/);
+  expect(ui.focus()).toMatch(/^J1 · /);
+  expect(ui.offsets.at(-1)).toBe(548);
+  ui.offsets.length = 0;
+  // A lista reconhece o deslocamento e recua durante a montagem, sem gesto novo.
+  await ui.listEvent('onScroll', 548);
+  await ui.listEvent('onScroll', 0);
+  await ui.tick(350);
+  expect(ui.offsets.at(-1)).toBe(548);
+});
+
+test.for(['web', 'android'])('W308 · voltar de J1 devolve o foco a Tentativa anterior na ficha de J2 · %s', async (os, t) => {
+  const ui = await mount(t, { os, catalog: 5 });
+  await ui.select();
+  const current = live(6, true);
+  const first = { ...job, state: 'failed', reason: 'proof', proof: 'failed', ended: at };
+  const retry = { ...job, key: 'J2', previous: 'J1', attempt: 2, reserved: at, started: at };
+  current.frame.jobs = [first, retry];
+  current.row.jobs = [retry];
+  current.row.tasks[0].agent = retry.key;
+  await act(async () => ui.active.get(watch).send(reply(current)));
+  await ui.tap(/^Agentes$/);
+  await ui.tap(/^J2 · Global ·/);
+  // Na web a lista também exibe o atalho. A ficha começa em Voltar ao contexto.
+  const inspector = () => {
+    const names = ui.names();
+    const start = names.indexOf('Voltar ao contexto');
+    expect(start).toBeGreaterThanOrEqual(0);
+    return names.slice(start + 1);
+  };
+  const origin = inspector().find(name => /^↩ Tentativa anterior J1 ·/.test(name));
+  expect(origin).toBeDefined();
+  let inDetail = false;
+  await ui.tap({ test(name) {
+    if (name === 'Voltar ao contexto') inDetail = true;
+    return inDetail && name === origin;
+  } });
+  expect(inspector()).not.toContain(origin);
+  await ui.tap(/^Voltar ao contexto$/);
+  expect(inspector()).toContain(origin);
+  expect(ui.focus()).toBe(origin);
+});

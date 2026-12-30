@@ -1242,3 +1242,22 @@ for (const os of ['web', 'android']) {
     expect(ui.text()).not.toMatch(/0 chamadas|nenhuma chamada/i);
   });
 }
+
+for (const os of ['web', 'android']) {
+  test('C05/C08 · Etapas ordena publicação e implantação após entrega · ' + os, async t => {
+    const rows = ['deployment', 'release', 'delivery', 'implementation'].map((stage, i) =>
+      row(i + 1, 'Frente ' + (i + 1), [], { started: null, summary: {
+        coordination: { stage, role: 'coordinator', status: 'running', generation: 2 },
+      } }));
+    const ui = await mount(t, rows, { os });
+    await ui.tap(/^Demandas 4 · Orla$/);
+    await ui.tap(/^Etapas$/);
+    const stages = ['Implementação', 'Entrega', 'Publicação da versão', 'Implantação'];
+    const groups = stages.map(name => name + ' · 1');
+    expect(ui.names().filter(name => groups.includes(name))).toEqual(groups);
+    if (os === 'android') {
+      const links = stages.map(name => 'Ir para ' + name);
+      expect(ui.names().filter(name => links.includes(name))).toEqual(links);
+    }
+  });
+}
