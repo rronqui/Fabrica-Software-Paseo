@@ -6,6 +6,7 @@ interface Attempt {
   assignmentId: string
   workspaceId: string
   executionId?: string
+  choice?: { provider: string }
   adapter: string
   hostId: string
   authority: string

@@ -1,6 +1,9 @@
 import { createRequire } from 'node:module';
+import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, expect, test, vi } from 'vitest';
+import { correlatedProof } from '../core/execution-identity.mjs';
+import { projectMonitor, projectProduction, monitorImpact } from '../core/monitor.mjs';
 
 // Cliente React real. Consultas e respostas controladas, sem projeto ou serviço externo.
 const plugin = new URL('../plugins/fabrica-monitor/', import.meta.url);
@@ -174,7 +177,7 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
   });
   await act(async () => {
     tree = create(h(Surface, { ...(lifecycle?.workspace && { workspaceId: lifecycle.workspace }), ...(lifecycle?.shared && { session: lifecycle.session }), host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
-      theme: { colors: {} } }), { createNodeMock: ({ props }) => ({
+      navigation: lifecycle?.navigation, theme: { colors: {} } }), { createNodeMock: ({ props }) => ({
       ...(lifecycle && { accessibilityLabel: props.accessibilityLabel }),
       ...(lifecycle?.measureNow && props.accessibilityLabel === 'Voltar ao agora' && { measureInWindow: lifecycle.measureNow }),
       focus() { focused = props.accessibilityLabel; }, scrollToOffset({ offset }) { offsets.push(offset); },
@@ -451,10 +454,10 @@ test('v1 · um servidor sem produção recebe somente versão e alvo e conserva 
 
 // RPCs reais, leitor sintético. Só o serviço decide se a tentativa existe
 // no corte solicitado e se a origem ainda está autorizada.
-function replayServer(t, createMonitorService) {
+function replayServer(t, createMonitorService, agents) {
   const workspace = { id: 'orla', workspaceDirectory: fileURLToPath(plugin), projectDisplayName: 'Orla' };
   let authorized = true;
-  const context = { paseo: { workspaces: {
+  const context = { paseo: { agents, workspaces: {
     list: async () => ({ entries: authorized ? [workspace] : [], pageInfo: { hasMore: false } }),
     ref: () => ({ refresh: async () => workspace }),
   } } };
@@ -560,9 +563,79 @@ test('C30 · Nome A–Z escolhido no primeiro lote ordena todos os projetos ao c
 
 import { monitorTiming, monitorBalance, monitorHistory } from '../core/monitor-history.mjs';
 
+const instant = g => new Date(Date.parse(opened) + (g - 1) * 60_000).toISOString();
+
+// A projeção real do motor distingue o vínculo confirmado do rótulo público
+// do provedor. O Paseo simulado conhece uma única sessão no workspace.
+async function privateProvider(t, missing) {
+  const root = realpathSync(fileURLToPath(plugin)), runId = 'conciliacao';
+  const attempt = { runId, assignmentId: 'teste', correlation: 'corr', adapter: 'paseo', authority: 'local',
+    hostId: 'local', workspaceId: 'orla', cwd: root, executionId: 'sessao', started: instant(2), state: 'active',
+    choice: { provider: 'mock', model: 'modelo-privado' }, sliceId: 'base', routingKey: 'RED', role: 'test-author' };
+  if (missing !== 'prova') attempt.executionProof = correlatedProof({ root, runId, jobs: [attempt] }, attempt);
+  const agent = { id: attempt.executionId, provider: attempt.choice.provider, cwd: root, workspaceId: 'orla',
+    labels: { run: runId, assignment: attempt.assignmentId, correlation: attempt.correlation },
+    createdAt: instant(2.5), status: 'running', archivedAt: null };
+  const eligibility = ['RED', 'GREEN', 'review-technical', 'review-requirements', 'validate']
+    .map((assignment, i) => ({ assignment, sliceId: i < 2 ? 'base' : 'global' }));
+  const frames = [1, 2, 3].map(generation => {
+    const at = instant(generation);
+    const facts = generation === 1 ? [{ type: 'open', id: 'inicio', at }] : [];
+    if (generation === 3 && missing !== 'início')
+      facts.push({ type: 'active', id: 'ativo', at, assignmentId: attempt.assignmentId });
+    return { version: generation, value: {
+      root, runId, generation, transition: { generation, at, facts }, integrity: ref(generation),
+      routing: { version: 3, rule: 2, kind: 'drill', route: 'short', eligibility,
+        graph: [{ id: 'base', dependsOn: [], resources: [], criteria: [1] }] },
+      phase: 'implementation', alignment: { status: 'READY' }, scheduler: { capacity: 1 }, limit: 10,
+      current: { digest: 'r' }, pending: [], progress: [], jobs: generation === 3 ? [attempt] : [],
+      waves: generation > 1 ? [{ id: 'onda', key: 'RED', ids: ['base'] }] : [],
+      slices: [{ id: 'base', state: generation === 3 ? 'red' : 'ready' }],
+    } };
+  });
+  const cut = { frames, snapshot: frames.at(-1), transitions: frames.map(f => f.value.transition),
+    edition: 'edicao', coverage: 'full' };
+  const service = (t, createMonitorService) => replayServer(t, options => createMonitorService({ ...options, reader: {
+    ...options.reader, projectMonitor, projectProduction, monitorImpact, readMonitorRun: () => cut,
+    monitorStamp: () => ({ ...options.reader.monitorStamp(), generation: frames.length }),
+  } }), { ref: id => ({ refresh: async () => id === agent.id ? { agent } : null }) });
+  const openAgent = vi.fn();
+  const ui = await mount(t, { service, lifecycle: { workspace: 'orla', navigation: { openAgent } } });
+  await ui.tap(/^Orla · D\d+/);
+  const query = ui.active.get(watch).input;
+  const input = { version: 1, target: query.target, generation: 3, job: 'J1', gesture: true };
+  await ui.tap(/^Agentes$/);
+  await ui.tap(/^J1 · /);
+  return { ui, agent, openAgent, input, navigate: () => ui.server.call('monitor.navigate', input) };
+}
+
+test('C07/C23 · provedor privado confirmado abre a sessão autorizada apenas por gesto na ficha', async t => {
+  const { ui, agent, openAgent, input } = await privateProvider(t);
+  const { data } = await ui.server.call('monitor.read', ui.active.get(watch).input);
+  expect(data.row.jobs).toMatchObject([{ key: 'J1', state: 'active', provider: null, started: instant(3) }]);
+  expect(JSON.stringify(data)).not.toMatch(/"mock"|modelo-privado/);
+  expect(openAgent).not.toHaveBeenCalled();
+  expect.soft(ui.text()).not.toContain('Sem executor confirmado');
+  await ui.tap(/^Abrir agente$/);
+  expect(ui.calls.filter(c => c.name === 'monitor.navigate').map(c => c.input)).toEqual([input]);
+  expect(openAgent.mock.calls).toEqual([[{ agentId: agent.id, serverId: 'local' }]]);
+});
+
+test('C07/C23 · provedor privado divergente invalida a sessão mesmo com as mesmas etiquetas', async t => {
+  const { agent, navigate } = await privateProvider(t);
+  expect(await navigate()).toEqual(reply({ kind: 'agent', agentId: agent.id }));
+  agent.provider = 'codex';
+  expect(await navigate()).toEqual({ version: 1, ok: false, code: 'UNLINKED' });
+});
+
+test.for(['prova', 'início'])('C07/C23 · provedor privado sem %s não permite navegação', async (missing, t) => {
+  const { ui, navigate } = await privateProvider(t, missing);
+  expect(ui.names()).not.toContain('Abrir agente');
+  expect(await navigate()).toEqual({ version: 1, ok: false, code: 'UNLINKED' });
+});
+
 // A onda começa em G4 e termina em G5. O relógio avança um minuto por geração.
 // O serviço usa o índice e o cálculo de janelas do núcleo para cada prefixo.
-const instant = g => new Date(Date.parse(opened) + (g - 1) * 60_000).toISOString();
 function waveServer(t, createMonitorService) {
   const frames = [1, 2, 3, 4, 5].map(generation => {
     const at = instant(generation), closed = generation === 5;

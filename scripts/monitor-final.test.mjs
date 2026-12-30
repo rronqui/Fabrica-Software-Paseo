@@ -1231,3 +1231,14 @@ for (const [scenario, stage, group, order] of [
   const labels = ui.names().filter(n => /^Orla · D\d+ · /.test(n));
   expect(labels).toEqual(order.map(id => id === 1 ? 'Orla · D1 · Remessas' : 'Orla · D2 · Extratos'));
 });
+
+for (const os of ['web', 'android']) {
+  test('C12 · Agentes distingue uma fonte indisponível de zero chamadas de ferramentas · ' + os, async t => {
+    const ui = await mount(t, [row(1, 'Conferência', [task('A', 'ready')])], { os });
+    await openDemand(ui);
+    await ui.tap(/^Agentes$/);
+    expect(ui.text()).toContain('Agentes e tentativas');
+    expect(ui.text().match(/Chamadas de ferramentas · fonte indisponível/g) ?? []).toHaveLength(1);
+    expect(ui.text()).not.toMatch(/0 chamadas|nenhuma chamada/i);
+  });
+}

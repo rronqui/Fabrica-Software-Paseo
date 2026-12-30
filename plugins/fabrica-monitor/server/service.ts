@@ -770,7 +770,7 @@ export function createMonitorService(deps: Deps): Service {
       const attempt = state.jobs?.[index]
       // O estado active da projeção já exige hasExecutionProof do motor,
       // inclusive unicidade de atribuição, correlação e chave de execução.
-      if (!attempt || row?.state !== 'active' || attempt.state !== 'active' ||
+      if (!attempt || row?.state !== 'active' || !row.started || attempt.state !== 'active' ||
           attempt.adapter !== 'paseo' || !validId(attempt.executionId) ||
           frame.jobs.some(j => j.previous === job)) fail('UNLINKED')
       const proof = attempt.executionProof
@@ -793,13 +793,13 @@ export function createMonitorService(deps: Deps): Service {
       // Uma sessão reciclada fora do intervalo entre intenção e confirmação
       // não corresponde à tentativa, mesmo se tiver as mesmas etiquetas.
       const created = agent && Date.parse(agent.createdAt)
-      const confirmed = row.started ?? frame.at
-      if (!agent || created == null || !confirmed ||
-          !(Date.parse(attempt.started) <= created && created <= Date.parse(confirmed)) ||
+      const provider = attempt.choice?.provider ?? row.provider
+      if (!agent || created == null ||
+          !(Date.parse(attempt.started) <= created && created <= Date.parse(row.started)) ||
           agent.id !== attempt.executionId || agent.cwd !== attempt.cwd ||
           agent.workspaceId !== attempt.workspaceId || agent.archivedAt != null ||
           !['running', 'idle', 'initializing'].includes(agent.status) ||
-          (row.provider && row.provider !== agent.provider) ||
+          (provider !== null && provider !== agent.provider) ||
           agent.labels?.run !== s.id || agent.labels?.correlation !== attempt.correlation ||
           agent.labels?.assignment !== attempt.assignmentId) fail('UNLINKED')
       return { kind: 'agent', agentId: agent.id }

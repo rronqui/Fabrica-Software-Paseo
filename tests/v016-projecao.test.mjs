@@ -557,3 +557,23 @@ test('C27 · reencontrar a edição no servidor reiniciado exige origem autoriza
   assert.equal((await query()).ok, false);
   assert.deepEqual(await query({ reference: other }), second);
 });
+
+test('R21 · Promoção e Entrega permanecem separadas no detalhe e no filtro de tarefas', t => {
+  const tasks = ['promotion', 'delivery'].map((phase, i) => ({
+    id: i ? 'B' : 'A', title: i ? 'Confirmar recibo' : 'Promover revisão', phase,
+    role: 'coordinator', dependsOn: i ? ['A'] : [], criteria: [],
+  }));
+  const row = manual(t)({ type: 'plan', revision: 1, previous: null, status: 'confirmed', tasks,
+    authorization: digest('aprovação'), reason: 'Fases distintas' });
+  const { outputFiles } = require('esbuild').buildSync({
+    entryPoints: [fileURLToPath(new URL('client/production.ts', plugin))],
+    bundle: true, write: false, format: 'cjs', platform: 'node',
+  });
+  const api = { exports: {} };
+  new Function('module', 'exports', 'require', outputFiles[0].text)(api, api.exports, require);
+  const phases = ['Promoção', 'Entrega'];
+  const selected = phases.map(phase => row.tasks.filter(task =>
+    api.exports.taskMatch(row, task, { phase }, '')).map(task => task.title));
+  assert.deepEqual(selected, tasks.map(task => [task.title]));
+  assert.deepEqual(row.tasks.map(task => task.phase), phases);
+});

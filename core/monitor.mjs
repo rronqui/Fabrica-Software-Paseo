@@ -478,7 +478,7 @@ export function projectMonitor(cut, options) {
 }
 
 const phaseNames = { preparation: 'Preparação', implementation: 'Implementação', integration: 'Integração',
-  review: 'Revisão', validation: 'Validação', promotion: 'Entrega', delivery: 'Entrega' };
+  review: 'Revisão', validation: 'Validação', promotion: 'Promoção', delivery: 'Entrega' };
 const roleNames = { developer: 'Desenvolvimento', reviewer: 'Revisão', coordinator: 'Coordenação',
   operator: 'Operação', architect: 'Arquitetura', author: 'Autoria', validator: 'Validação', owner: 'Responsável' };
 const reasonNames = { dependency: 'Aguardando predecessoras', capacity: 'Aguardando vaga', resource: 'Recurso ocupado',

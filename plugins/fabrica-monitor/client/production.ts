@@ -46,10 +46,15 @@ export const hasProductionFields = (r: ProductionRow) =>
 
 // A carteira anterior não pode devolver um vínculo retirado pelo canal individual.
 export function linkedJob(live: Live, key: string, portfolio?: Portfolio, stale?: boolean) {
+  const job = live.frame.jobs.find(j => j.key === key)
+  if (job?.state !== 'active' || !job.started) return false
+  // Só a linha individual V2 confirma o vínculo sem um rótulo público de provedor.
+  if (!job.provider && !live.row) return false
   if (!live.row && !portfolio) return true // catálogo v1, com autorização final em monitor.navigate
   const source = live.row ?? (!stale && portfolio?.rows.find(r =>
     identity(r.target) === identity(live.target) && r.generation === live.frame.generation))
-  return !!source && isOpen(source.summary) && source.jobs.some(j => j.key === key && j.state === 'active' && j.started)
+  return !!source && isOpen(source.summary) && source.jobs.some(j => j.key === key && j.state === 'active' &&
+    j.started === job.started && j.attempt === job.attempt && j.provider === job.provider)
 }
 export const title = (r: ProductionRow) => r.title || [r.projectName, r.summary.alias, stamp(r.summary.opened), currentStage(r.summary)].join(' · ')
 export function blockingTask(r: ProductionRow) {

@@ -890,8 +890,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
     if (!host || !navigation || !target || !generation) return fail('UNLINKED')
     if (!row && (!job || !state.location.detail || state.mode !== 'live' ||
         freshness(state, time()) !== 'live' || !state.shown || !isOpen(state.shown.frame.summary) ||
-        !linkedJob(state.shown, job, snapshot.portfolio, snapshot.catalogStale) || !state.shown.frame.jobs.some(j =>
-          j.key === job && j.state === 'active' && j.started && j.provider))) return fail('UNLINKED')
+        !linkedJob(state.shown, job, snapshot.portfolio, snapshot.catalogStale))) return fail('UNLINKED')
     void request('navigate', () => rpc.navigate({
       version: 1, target, generation, gesture: true, ...(job ? { job } : {}),
     }), destination => {

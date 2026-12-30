@@ -533,18 +533,19 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
 function JobCard({ ui, job, detail = false }: { ui: Current, job: Job, detail?: boolean }) {
   const { frame, state } = ui
   const prev = frame.jobs.find(j => j.key === job.previous)
-  const executor = job.provider && job.started ? job.provider : null
+  const executor = job.started ? job.provider : null
   const title = join(job.key, job.slice ? 'Fatia ' + job.slice : 'Global', stages[job.stage], roles[job.role], executor)
-  const canOpen = executor && job.state === 'active' && isOpen(frame.summary)
-    && linkedJob(ui.live, job.key, ui.portfolio, ui.catalogStale)
+  const linked = job.state === 'active' && linkedJob(ui.live, job.key, ui.portfolio, ui.catalogStale)
+  const canOpen = linked && isOpen(frame.summary)
     && state.mode === 'live' && freshness(state, ui.now) === 'live' && !ui.error
-  const model = canOpen && ui.cut?.jobs.find(j => j.key === job.key && j.started === job.started &&
+  const model = canOpen && executor && ui.cut?.jobs.find(j => j.key === job.key && j.started === job.started &&
     j.provider === executor && j.attempt === job.attempt && j.state === 'active')?.model
   return <Card ui={ui} signal={tone(ui.colors, job.state)}>
     {!detail ? <Button ui={ui} id={job.key} label={title} selected={state.location.job === job.key}
       press={() => ui.inspect(job.slice, job.key)} /> : <Line ui={ui} heading>{title}</Line>}
     <Line ui={ui}>{join(!isOpen(frame.summary) && 'Último estado', status[job.state], proofs[job.proof], job.reason && reasons[job.reason])}</Line>
-    <Line ui={ui} muted>{join('Tentativa ' + job.attempt, job.wave && waveName(job.wave), !executor && 'Sem executor confirmado')}</Line>
+    <Line ui={ui} muted>{join('Tentativa ' + job.attempt, job.wave && waveName(job.wave),
+      !executor && (linked ? 'Executor confirmado' : 'Sem executor confirmado'))}</Line>
     <Line ui={ui} muted>{'Modelo observado · ' + (model || 'indisponível')}</Line>
     {prev && <Button ui={ui} id={!detail ? 'previous.' + job.key : undefined} label={join('↩ Tentativa anterior ' + prev.key, status[prev.state],
       job.reason ? reasons[job.reason] : 'Causa desconhecida')} press={() => ui.inspect(prev.slice, prev.key, detail ? undefined : 'previous.' + job.key)} />}
@@ -1058,6 +1059,7 @@ function Workspace({ ui }: { ui: Current }) {
       </Card>}
       {agents && loc.job && !jobs.some(j => j.key === loc.job) &&
         <Line ui={ui} color={ui.colors.statusWarning}>A tentativa selecionada não aparece neste corte.</Line>}
+      {agents && <Line ui={ui} muted>Chamadas de ferramentas · fonte indisponível</Line>}
       {agents && <Line ui={ui} muted>{frame.summary.coordination
         ? 'O papel informado pela coordenação fica separado das tentativas e vagas do motor.'
         : 'Vagas incluem reservas. Apenas execuções confirmadas entram nos ativos.'}</Line>}
