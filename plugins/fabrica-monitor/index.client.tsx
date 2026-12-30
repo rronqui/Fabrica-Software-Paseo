@@ -16,8 +16,8 @@ function headers(client: PluginClientContext, session: ReturnType<typeof createS
   let unsubscribe: (() => void) | undefined
   let owned: List['subscription']
 
-  function reconcile(ids: Set<string>) {
-    if (!disposed) session.reconcile(ids)
+  function reconcile(ids: Set<string>, interrupted = false) {
+    if (!disposed) session.reconcile(ids, interrupted)
     for (const [id, button] of buttons) {
       if (!ids.has(id)) {
         button.remove()
@@ -48,12 +48,12 @@ function headers(client: PluginClientContext, session: ReturnType<typeof createS
         for (const entry of page.entries) ids.add(entry.id)
         if (!page.pageInfo.hasMore) return reconcile(ids)
         const cursor = page.pageInfo.nextCursor
-        if (!cursor || cursors.has(cursor)) return reconcile(new Set())
+        if (!cursor || cursors.has(cursor)) return reconcile(new Set(), true)
         cursors.add(cursor)
         page = await workspaces.list({ page: { limit: 20, cursor } })
       }
     } catch {
-      if (!disposed && revision === request) reconcile(new Set())
+      if (!disposed && revision === request) reconcile(new Set(), true)
     }
   }
 
@@ -65,14 +65,14 @@ function headers(client: PluginClientContext, session: ReturnType<typeof createS
     unsubscribe = owned.subscribe({
       snapshot: page => { void refresh(page) },
       update: () => { void refresh() },
-      error: () => { revision++; reconcile(new Set()) },
+      error: () => { revision++; reconcile(new Set(), true) },
     })
   }
   void watch().catch(() => { if (!disposed) void refresh() })
   return () => {
     disposed = true
     unsubscribe?.()
-    reconcile(new Set())
+    reconcile(new Set(), true)
     void owned?.release().catch(() => {})
   }
 }

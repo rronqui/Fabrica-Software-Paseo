@@ -134,7 +134,7 @@ async function mount(t, rows, { past, os = 'web', facts = [], forecast = null, i
   const measure = (height = 1900) => act(async () => list().onContentSizeChange?.(650, height));
   const header = height => act(async () => list().onHeaderLayout?.({ nativeEvent: { layout: { height, width: 412 } } }));
   const drag = () => act(async () => list().onScrollBeginDrag?.());
-  return { tap, text, names, calls, scroll, measure, offsets, header, drag, focused: () => focused };
+  return { controls, tap, text, names, calls, scroll, measure, offsets, header, drag, focused: () => focused };
 }
 
 function competing(n, reverse) {
@@ -599,4 +599,61 @@ for (const via of ['conteúdo', 'cabeçalho', 'gesto', 'sem nova medição', 're
   }
   expect.soft(ui.focused()).toBe(label);
   expect(ui.offsets.at(-1)).toBe(1024);
+});
+
+for (const os of ['web', 'android']) {
+  test('C23 · Voltar da ficha de Qualidade só consome a própria origem · ' + os, async t => {
+    const tasks = ['A', 'B'].map(id => task(id, 'ready'));
+    const ui = await mount(t, [row(1, 'Conferência', tasks)], { os });
+    const selected = () => ui.controls()
+      .filter(n => n.props.accessibilityRole === 'tab' && n.props.accessibilityState?.selected)
+      .map(n => n.props.accessibilityLabel);
+    await openDemand(ui);
+    await ui.tap(/^Qualidade$/);
+    await ui.tap(/^Examinar tarefa · Atividade A$/);
+    await ui.tap(/^Voltar$/);
+    expect(selected()).toEqual(['Qualidade']);
+    expect(ui.focused()).toBe('Examinar tarefa · Atividade A');
+
+    await ui.tap(/^Examinar tarefa · Atividade B$/);
+    const buttons = ui.controls().filter(n => n.props.accessibilityLabel === 'Voltar');
+    expect(buttons).toHaveLength(1);
+    const back = buttons[0].props.onPress;
+    await act(async () => { back(); back(); });
+    expect(selected()).toEqual(['Qualidade']);
+    expect(ui.focused()).toBe('Examinar tarefa · Atividade B');
+
+    // O botão do novo contexto tem a sua própria origem e já deve funcionar.
+    await ui.tap(/^Voltar$/);
+    expect(selected()).toEqual(['Fluxo']);
+  });
+}
+
+test('C23 · TalkBack espera a primeira medição tardia de Qualidade após a chegada das provas', async t => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  t.onTestFinished(() => vi.useRealTimers());
+  const events = [];
+  const ui = await mount(t, [row(1, 'Conferência', [task('A', 'ready')])], {
+    os: 'android',
+    screenReader: { isScreenReaderEnabled: async () => true,
+      sendAccessibilityEvent(node, type) { events.push([node.label, type]); } },
+  });
+  const tick = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  await openDemand(ui);
+  await ui.tap(/^Qualidade$/);
+  await ui.scroll(868);
+  await ui.tap(/^Examinar tarefa · Atividade A$/);
+  events.length = 0;
+  await ui.tap(/^Voltar$/);
+  await tick(380);
+  expect.soft(events).toEqual([]);
+  await ui.measure(1574);
+  await ui.scroll(752);
+  await tick(310);
+  expect.soft(events).toEqual([]);
+  await ui.measure(1900);
+  await ui.scroll(868);
+  expect.soft(events).toEqual([]);
+  await tick(300);
+  expect(events).toEqual([['Examinar tarefa · Atividade A', 'focus']]);
 });

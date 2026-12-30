@@ -35,7 +35,7 @@ const opaque = /^[a-f0-9]{64}$/;
 const stages = ['RED', 'GREEN', 'integration', 'review-technical', 'review-requirements',
   'security', 'validate', 'promote'];
 
-function server(t, f) {
+function server(t, f, projectProduction = monitor.projectProduction) {
   const ws = { id: 'ws-original', projectDisplayName: 'Orla', workspaceDirectory: f.root };
   const workspaces = {
     list: async () => ({ entries: [ws], pageInfo: { hasMore: false } }),
@@ -44,7 +44,7 @@ function server(t, f) {
   const context = { paseo: { workspaces } };
   const service = createMonitorService({
     token: () => 'ensaio-local', now: () => 1800000000000,
-    reader: { ...reader, ...monitor, ...history, listRunIds, monitorStamp },
+    reader: { ...reader, ...monitor, ...history, listRunIds, monitorStamp, projectProduction },
   });
   t.after(service.dispose);
   async function call(method, input, schema) {
@@ -61,6 +61,47 @@ function server(t, f) {
     }, DetailReplySchema),
   };
 }
+
+test('R07/C07 · só a coleta ativa confirmada publica o modelo permitido na tentativa V2 autorizada', async t => {
+  const f = fixture(t);
+  f.begin();
+  f.wave('next');
+  const [session] = f.starts();
+  const [job] = f.state().jobs;
+  const options = { alias: 'D1' };
+  // O simulador só anuncia provedor-a. Na fronteira da projeção, representar
+  // o mesmo ciclo com um provedor público sem tocar no checkpoint conferido.
+  function project(cut, query = options, model = session.Model) {
+    const copy = structuredClone(cut);
+    Object.assign(copy.snapshot.value.jobs[0].choice, { provider: 'codex', model });
+    return monitor.projectProduction(copy, query);
+  }
+  assert.deepEqual(project(read(f)).jobs, [], 'O identificador devolvido pelo envio não confirma o modelo');
+  put(f.mock.sessions, { ...session, Model: 'outro-modelo' });
+  collect(f, job);
+  assert.equal(f.state().jobs[0].state, 'unknown');
+  assert.deepEqual(project(read(f)).jobs, []);
+  put(f.mock.sessions, session);
+  assert.equal(collect(f, job).code, 0);
+  const cut = read(f);
+  const [privateJob] = monitor.projectProduction(cut, options).jobs;
+  assert.equal(privateJob.provider, null);
+  assert.equal(Object.hasOwn(privateJob, 'model'), false);
+  for (const model of ['privado/modelo', 'www.exemplo.com', 'a'.repeat(40)])
+    assert.equal(Object.hasOwn(project(cut, options, model).jobs[0], 'model'), false);
+  const api = server(t, f, project);
+  const row = await api.row();
+  const [active] = row.jobs;
+  assert.deepEqual([active.provider, active.model], ['codex', session.Model]);
+  const { live } = await api.detail(row.target, row.generation);
+  assert.deepEqual(live.row.jobs, row.jobs);
+  assert.equal(Object.hasOwn(live.frame.jobs[0], 'model'), false);
+  assert.doesNotMatch(JSON.stringify(row), /choice|modo-a|provedor-a|exec-|ws-original/);
+  const other = { id: 'outra', workspaceDirectory: f.root, projectDisplayName: 'Orla' };
+  api.workspaces.list = async () => ({ entries: [other], pageInfo: { hasMore: false } });
+  api.workspaces.ref = () => ({ refresh: async () => other });
+  assert.deepEqual((await api.row()).jobs, [], 'A mesma pasta não autoriza o vínculo em outro workspace');
+});
 
 for (const [event, state, pending] of [
   ['reserve', 'reserved', true], ['start', 'running', true], ['ready', 'ready', false],

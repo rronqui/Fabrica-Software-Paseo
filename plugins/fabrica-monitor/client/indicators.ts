@@ -83,6 +83,12 @@ export function indicators(rows: Observation[]) {
       ' · ' + excluded + (excluded === 1 ? ' excluída' : ' excluídas'))
   }
   const records = ledger(rows)
+  // A numeração identifica a sessão apenas nesta amostra, sem publicar a referência de origem.
+  const sessions = new Map<string, number>()
+  for (const { entry } of records) {
+    if (!sessions.has(entry.session)) sessions.set(entry.session, sessions.size + 1)
+  }
+  const sessionLabel = (entry: Usage) => 'Sessão ' + sessions.get(entry.session)
   const byDemand = new Map<Observation, Usage[]>()
   const amounts = new Map<string, Map<Observation, number>>()
   for (const { row, entry } of records) {
@@ -126,7 +132,17 @@ export function indicators(rows: Observation[]) {
     if (metrics?.humanEffortMs != null) details.push('Esforço humano medido · ' + duration(metrics.humanEffortMs))
     const entries = byDemand.get(row) ?? []
     if (metrics?.usage && !entries.length) details.push('Consumo sem cobertura confirmada')
-    for (const e of entries) details.push([e.model, 'Tentativa ' + e.attempt,
+    const totals = new Map<string, { session: string, currency: string, amount: number }>()
+    for (const e of entries) {
+      const key = sessionLabel(e) + ' · ' + e.currency
+      const total = totals.get(key) ?? { session: sessionLabel(e), currency: e.currency, amount: 0 }
+      total.amount += e.amount
+      totals.set(key, total)
+    }
+    for (const { session, currency, amount } of totals.values()) {
+      details.push(session + ' · ' + money(currency, amount))
+    }
+    for (const e of entries) details.push([sessionLabel(e), e.model, 'Tentativa ' + e.attempt,
       money(e.currency, e.amount),
       e.input != null && 'Entrada ' + e.input, e.output != null && 'Saída ' + e.output,
     ].filter(Boolean).join(' · '))

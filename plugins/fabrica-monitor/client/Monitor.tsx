@@ -39,7 +39,7 @@ const direct = (s: State) => !!s.latest?.row && s.location.view !== 'catalog'
 // Uma sessão por contribuição, sem estado de módulo, parâmetros de URL ou dados da aba.
 // Guardar somente a origem de leitura. Quadros precisam de nova autorização ao remontar.
 export function createSession(layout?: (workspace: string) => PluginWorkspaceLayout) {
-  const saved = new Map<string | null, Saved>()
+  const saved = new Map<string | null | symbol, Saved>()
   const pages = new Map<ReplayPage, symbol>()
   const clearBadges = new Set<() => void>()
   const observers = new Set<(lost: boolean) => void>()
@@ -58,10 +58,27 @@ export function createSession(layout?: (workspace: string) => PluginWorkspaceLay
   }
   return {
     saved, pages, clearBadges, forget, allowed, observers,
-    reconcile(ids: Set<string>) {
+    reconcile(ids: Set<string>, interrupted = false) {
       const lost = !!workspaces && [...workspaces].some(id => !ids.has(id))
       workspaces = ids
-      for (const id of saved.keys()) if (!allowed(id) || (lost && !id)) saved.delete(id)
+      for (const [key, origin] of saved) {
+        const scope = origin.state.workspace
+        if (scope !== null) {
+          if (!allowed(scope)) saved.delete(key)
+        } else if (lost || (!ids.size && !interrupted)) {
+          // Uma lista menor não identifica qual destino global perdeu acesso.
+          // Só a posição opaca pode aguardar a nova carteira autorizada.
+          const target = origin.selected
+          if (!target || (!ids.size && !interrupted)) saved.delete(key)
+          else {
+            origin.state = { ...initialState(origin.state.host, null),
+              origins: origin.state.origins?.filter(o => same(o.target, target)).map(o => ({
+                ...o, stack: [], location: { ...o.location, desk: undefined, returnTarget: undefined, search: '' },
+              })) }
+            origin.positions = origin.positions.filter(p => same(p.target, target))
+          }
+        }
+      }
       if (lost) pending = undefined
       for (const check of observers) check(lost)
     },
@@ -142,6 +159,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
   let historyMissing = false
   let desired: Target | undefined
   let positions: Position[] = []
+  // Cada tela montada pode suspender em uma posição distinta no mesmo host.
+  const slot = Symbol()
   let timelineFocus: Position | undefined
   let sequence: { through: number, prefix?: string, head: number } | undefined
   const owner = Symbol()
@@ -423,7 +442,10 @@ function controller(host: string | null, workspace: string | null, session: Sess
     // Só o transporte conhece a expiração de uma continuação. Um conflito
     // no coletor ou a perda de um vínculo continuam revogando a seleção.
     const { portfolio, rescan } = snapshot
-    if (code === 'EXPIRED' && continuation && !state.target && !desired &&
+    if (code === 'EXPIRED' && continuation && desired && !state.target) {
+      // Expirou o cursor, não a edição. Repita do início sem usar o lote parcial.
+      update({ ...emptyCatalog, portfolioError: code })
+    } else if (code === 'EXPIRED' && continuation && !state.target && !desired &&
         (rescan || (portfolio?.projects.length && !portfolio.partial))) {
       if (!rescan && portfolio) revoke(null, {
         location: state.location, stack: state.stack, projects: portfolio.projects.map(p => p.project),
@@ -569,7 +591,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
       positions = positions.filter(p => retain(p.target))
       if (state.origins) state = { ...state, origins: state.origins.filter(o => retain(o.target)) }
       // O catálogo geral também pode confirmar a troca enquanto o painel está oculto.
-      for (const [id, saved] of session.saved) {
+      for (const saved of session.saved.values()) {
+        const id = saved.state.workspace
         const keep = ({ target }: { target: Target }) => retain(target, id)
         if (saved.selected && !retain(saved.selected, id)) saved.selected = null
         saved.positions = saved.positions.filter(keep)
@@ -1134,7 +1157,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
     // O Android não informa o último foco do TalkBack. Ao retomar um corte
     // pausado, use o controle estável do Histórico, após reconfirmar o quadro.
     timelineFocus = Platform.OS === 'android' && AppState.currentState === 'background' &&
-      state.connected && state.mode !== 'live' && !state.playing && state.shown && !snapshot.record &&
+      state.mode !== 'live' && !state.playing && state.shown && !snapshot.record &&
       state.location.view === 'time' && !state.location.detail ? currentPosition() : undefined
     visible = false
     releasePortfolio()
@@ -1154,7 +1177,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
       if (production()) clean.stack = state.stack
     }
     if (session.current(host) && session.allowed(workspace)) {
-      session.saved.set(workspace, { state: clean, selected: desired ?? selected, positions })
+      session.saved.set(slot, { state: clean, selected: desired ?? selected, positions })
     }
     positions = []
     desired = undefined
@@ -1169,8 +1192,9 @@ function controller(host: string | null, workspace: string | null, session: Sess
     session.observers.add(checkWorkspace)
     if (!session.allowed(workspace)) return revoke('DENIED')
     if (!current()) return
-    const saved = session.saved.get(workspace)
-    session.saved.delete(workspace)
+    const key = session.saved.has(slot) ? slot : workspace
+    const saved = session.saved.get(key)
+    session.saved.delete(key)
     if (saved) {
       state = saved.state
       positions = saved.positions
@@ -1192,6 +1216,13 @@ function controller(host: string | null, workspace: string | null, session: Sess
     },
     bind(props: Surface, queries: Queries) { surface = props; rpc = queries },
     reveal, hide, dispatch, portfolioPage, fallbackPortfolio,
+    detach() {
+      // Só uma desmontagem real oferece a posição a uma nova montagem.
+      hide()
+      const origin = session.saved.get(slot)
+      session.saved.delete(slot)
+      if (origin && session.current(host) && session.allowed(workspace)) session.saved.set(workspace, origin)
+    },
     retarget() {
       if (!current()) return
       const target = session.take(workspace)
@@ -1321,6 +1352,7 @@ function Content({ surface, visible, session }: { surface: Surface, visible: boo
     control.reveal()
     return control.hide
   }, [control, visible])
+  useLayoutEffect(() => control.detach, [control])
   useLayoutEffect(() => { control.retarget() }, [control, revision])
   useEffect(() => {
     if (!watching || !playing || !shown || view.busy) return

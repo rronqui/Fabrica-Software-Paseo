@@ -43,7 +43,7 @@ type Binding = (id: string, node: View | null) => void
 export type UI = ViewProps & ReturnType<typeof monitorTheme> & {
   layout: ReturnType<typeof layoutFor>
   bind: Binding
-  measureReturn?: (drag?: boolean) => void
+  measureReturn?: (drag?: boolean, offset?: number) => void
   move: (patch: Partial<Location>, push?: boolean) => void
   inspect: (slice: Key | null, job?: Key | null, origin?: string, scroll?: number) => void
   focus: (id: string) => void
@@ -212,8 +212,8 @@ function List({ ui, entries, header, empty, more, position }: {
     keyboardShouldPersistTaps="handled" initialNumToRender={10} windowSize={7}
     onScroll={e => {
       const next = Math.max(0, Math.round(e.nativeEvent.contentOffset.y))
-      if (next !== offset.current) {
-        ui.measureReturn?.()
+      if (next !== offset.current || (loc.view === 'quality' && next === loc.scroll)) {
+        ui.measureReturn?.(false, next)
         checkPosition()
       }
       offset.current = next
@@ -500,11 +500,14 @@ function JobCard({ ui, job, detail = false }: { ui: Current, job: Job, detail?: 
   const canOpen = executor && job.state === 'active' && isOpen(frame.summary)
     && linkedJob(ui.live, job.key, ui.portfolio, ui.catalogStale)
     && state.mode === 'live' && freshness(state, ui.now) === 'live' && !ui.error
+  const model = canOpen && ui.cut?.jobs.find(j => j.key === job.key && j.started === job.started &&
+    j.provider === executor && j.attempt === job.attempt && j.state === 'active')?.model
   return <Card ui={ui} signal={tone(ui.colors, job.state)}>
     {!detail ? <Button ui={ui} id={job.key} label={title} selected={state.location.job === job.key}
       press={() => ui.inspect(job.slice, job.key)} /> : <Line ui={ui} heading>{title}</Line>}
     <Line ui={ui}>{join(!isOpen(frame.summary) && 'Último estado', status[job.state], proofs[job.proof], job.reason && reasons[job.reason])}</Line>
     <Line ui={ui} muted>{join('Tentativa ' + job.attempt, job.wave && waveName(job.wave), !executor && 'Sem executor confirmado')}</Line>
+    <Line ui={ui} muted>{'Modelo observado · ' + (model || 'indisponível')}</Line>
     {prev && <Button ui={ui} id={!detail ? 'previous.' + job.key : undefined} label={join('↩ Tentativa anterior ' + prev.key, status[prev.state],
       job.reason ? reasons[job.reason] : 'Causa desconhecida')} press={() => ui.inspect(prev.slice, prev.key, detail ? undefined : 'previous.' + job.key)} />}
     {detail && <>
@@ -1065,6 +1068,7 @@ export function Views(props: ViewProps): React.ReactElement {
   // leitura depois de montar a origem, apenas enquanto a rota continua válida.
   const depth = useRef(s.stack.length)
   const reading = useRef<{ id: string, epoch: number, target: Target, view: Location['view'], detail: boolean } | null>(null)
+  const restoredOffset = useRef(0)
   const onBind = useRef<((id: string, measured?: boolean) => void) | null>(null)
   useLayoutEffect(() => {
     const returning = depth.current > s.stack.length
@@ -1074,6 +1078,7 @@ export function Views(props: ViewProps): React.ReactElement {
         !AccessibilityInfo.isScreenReaderEnabled) return
     // Voltar pode iniciar a leitura antes da montagem da ficha de origem.
     if (returning && loc.focus && s.target) {
+      restoredOffset.current = 0
       reading.current = { id: loc.focus, target: s.target, epoch: s.epoch, view: loc.view, detail: hasDetail }
     }
     const request = reading.current
@@ -1097,7 +1102,9 @@ export function Views(props: ViewProps): React.ReactElement {
         reading.current = null
         onBind.current = null
         AccessibilityInfo.sendAccessibilityEvent(node, 'focus')
-      }, quality ? 250 : 100)
+      // A confirmação nativa de rolagem pode vir depois da primeira medição.
+      // Se a lista encolheu e não alcança mais a posição, aguarde a acomodação.
+      }, !quality ? 100 : restoredOffset.current >= loc.scroll ? 250 : 1000)
     }
     void AccessibilityInfo.isScreenReaderEnabled().then(enabled => {
       if (!active) return
@@ -1178,7 +1185,8 @@ export function Views(props: ViewProps): React.ReactElement {
     dispatch({ type: 'inspect', slice, job })
   }
   const ui: UI = { ...props, ...monitorTheme(theme), layout, move, bind, focus, trackTab, inspect,
-    measureReturn: loc.view === 'quality' && Platform.OS === 'android' ? (drag = false) => {
+    measureReturn: loc.view === 'quality' && Platform.OS === 'android' ? (drag = false, offset?: number) => {
+      if (offset !== undefined) restoredOffset.current = offset
       if (drag) reading.current = null
       else if (reading.current) onBind.current?.(reading.current.id, true)
     } : undefined }

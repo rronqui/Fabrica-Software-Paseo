@@ -558,11 +558,14 @@ export const ProductionMetricsSchema = z.strictObject({
 })
 export type ProductionMetrics = z.infer<typeof ProductionMetricsSchema>
 
+const productionJob = JobSchema.safeExtend({ model: metricLabel.optional() })
+  .refine(job => job.model === undefined || job.provider !== null)
+
 export const ProductionRowSchema = RowSchema.safeExtend({
   replaces: z.strictObject({ target: TargetSchema, generation: GSchema }).optional(),
   metrics: ProductionMetricsSchema.nullable().optional(),
   title: productionTitle.nullable(), planVersion: GSchema.nullable(), complete: z.boolean(),
-  started: z.boolean().nullable(), tasks: productionTasks, jobs: z.array(JobSchema),
+  started: z.boolean().nullable(), tasks: productionTasks, jobs: z.array(productionJob),
   deliveredAt: TSchema.nullable().optional(), initialRoute: z.enum(['short', 'full']).nullable().optional(),
   initialAutonomy: z.enum(['manual', 'advance', 'recover']).optional(),
   initialLimit: GSchema.nullable().optional(), veto: VetoReasonSchema.nullable().optional(),

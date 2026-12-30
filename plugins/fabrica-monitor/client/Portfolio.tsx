@@ -125,7 +125,7 @@ function duringPress(held: Editions, incoming: Editions): Editions | null {
     const active = new Map(activeJobs(r).map(j => [j.key, j]))
     const jobs = old.jobs.filter(j => {
       const now = active.get(j.key)
-      return now && now.started === j.started && now.role === j.role && now.provider === j.provider
+      return now && now.started === j.started && now.role === j.role && now.provider === j.provider && now.model === j.model
     })
     const allowed = new Set(jobs.map(j => j.key))
     const agents = new Map(r.tasks.map(t => [t.id, t.agent]))
@@ -188,6 +188,17 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
   const list = useRef<NativeList<Item>>(null)
   const offset = useRef(loc.scroll)
   const root = s.stack.length === 0
+  // O mesmo acionador pode disparar novamente antes da renderização da tela anterior.
+  const backStack = useRef<typeof s.stack | null>(s.stack)
+  useLayoutEffect(() => {
+    backStack.current = s.stack
+    return () => { backStack.current = null }
+  }, [s.stack])
+  function back() {
+    if (backStack.current !== s.stack) return
+    backStack.current = null
+    ui.dispatch({ type: 'back' })
+  }
   const viewport = section + '.' + s.stack.length
   const working = section === 'tasks' || section === 'demands' || section === 'board'
   const selected = working || section === 'task' ? 'demands' : section
@@ -264,7 +275,13 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
   const changes = useMemo(() => {
     const before = new Map(prior.current.rows.map(r => [identity(r.target), r.generation]))
     const ids = new Set(changed.current)
-    for (const r of data.rows) if (before.get(identity(r.target)) !== r.generation) ids.add(identity(r.target))
+    // Uma linha ausente em uma leitura ainda parcial pode estar apenas no lote seguinte.
+    const complete = !prior.current.cursor && !prior.current.partial && !prior.current.unavailable
+    for (const r of data.rows) {
+      const id = identity(r.target)
+      const previous = before.get(id)
+      if (previous === undefined ? complete : previous !== r.generation) ids.add(id)
+    }
     return ids
   }, [data])
   useLayoutEffect(() => {
@@ -604,7 +621,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
       </>))
     }
   } else if (section === 'people') {
-    const visible = jobs.filter(({ r, job }) => matches(query, label(r), job.key, job.provider, roles[job.role], stages[job.stage]))
+    const visible = jobs.filter(({ r, job }) => matches(query, label(r), job.key, job.provider, job.model ?? null, roles[job.role], stages[job.stage]))
     total = count(visible.length, 'agente') + (visible.length === 1 ? ' ativo' : ' ativos')
     empty = 'Nenhuma execução com início confirmado neste recorte.'
     visible.forEach(({ r, job }) => {
@@ -614,6 +631,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
         {meta(join(projectName(r), r.summary.alias, job.key, 'Tentativa ' + job.attempt))}
         {heading(title(r))}
         {tag(join(roles[job.role], job.provider, stages[job.stage], job.wave), c.accent)}
+        {meta('Modelo observado · ' + (job.model ?? 'indisponível'))}
         {line(join(task?.title, 'Tempo observado ' + elapsed(job.started, data.checkedAt)))}
         {meta(join('Capacidade da demanda ' + (r.capacity ?? '—'), 'Saldo de tentativas ' + (r.remaining ?? '—')))}
         <View style={row}>
@@ -625,7 +643,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
         </View>
       </>, c.accent))
     })
-    summary = meta('Execuções ativas com início confirmado por demanda. Reservas, reconciliações e tentativas encerradas ficam no detalhe. Modelo observado indisponível.')
+    summary = meta('Execuções ativas com início confirmado por demanda. Reservas, reconciliações e tentativas encerradas ficam no detalhe.')
   } else {
     const end = Date.parse(data.checkedAt) + 1
     const days = d.days
@@ -782,7 +800,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
     onScrollToIndexFailed={({ averageItemLength, index }) => list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false })}
     ListHeaderComponent={<View style={{ gap: 12 }}>
       <View style={row}>
-        {!root && action('Voltar', () => ui.dispatch({ type: 'back' }), { icon: 'ArrowLeft' })}
+        {!root && action('Voltar', back, { icon: 'ArrowLeft' })}
         {nav.map(([section, name, icon]) => action(name, () => go({ section }, 'nav.' + section),
           { id: 'nav.' + section, selected: selected === section, plain: true, icon: compact ? undefined : icon }))}
         {s.workspace && action('Todos os projetos', () => ui.dispatch({ type: 'all' }), { icon: 'Layers' })}

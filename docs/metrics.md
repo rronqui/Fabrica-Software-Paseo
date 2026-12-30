@@ -38,6 +38,8 @@ Em **Amostra**, confira as demandas e os intervalos que contribuíram. Use **Con
 | Custo observado | Para cada moeda, some uma vez por origem, moeda, sessão e tentativa os lançamentos das entregas com cobertura integral. Divida pelo número dessas entregas na mesma moeda. Os gastos observados de demandas abertas, encerradas administrativamente e com término adverso aparecem em três grupos separados e ficam fora do custo por entrega. Limites e estimativas ficam fora da soma. |
 | Cache | Para cada convenção de medição, divida a soma de tokens reaproveitados pela soma dos tokens de entrada elegíveis dos mesmos registros. Exija base positiva e reaproveitamento conhecido. Um zero observado é válido. |
 
+Na amostra de custos, abra a demanda para conferir o total de cada sessão por moeda e os lançamentos de cada tentativa. A numeração das sessões vale apenas para a amostra exibida. Duas sessões podem ter o mesmo modelo e o mesmo valor sem representar um lançamento duplicado.
+
 Confira as tarefas e os critérios separadamente. Os tickets do Progress representam o acompanhamento da sessão. Mesmo com 100% de tarefas aceitas, confira o recibo de entrega. As fontes de intervalos, decisões e consumo são opcionais. Sem fonte para uso real de ferramentas, consumo de tokens, cache, moeda, custo ou orçamento, mantenha esses valores como desconhecidos. Uma ausência de registro não equivale a consumo zero.
 
 ## Ler a geração confirmada e exportar F9

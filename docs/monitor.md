@@ -68,6 +68,8 @@ Uma prova produzida ainda pode aguardar aceite. Confira se ela foi aceita, recus
 
 Na visualização anterior, procure **Processo**, **Agentes** e **Tempo**. Uma lista paginada pode mostrar cobertura parcial. Confira **Carregar mais** ou **Atualizar lista** antes de interpretar a contagem.
 
+Em **Agentes**, procure pelo modelo da tentativa ativa. O Monitor só mostra o nome quando a execução tem início confirmado, vínculo autorizado e identificação pública do modelo. A indicação de indisponibilidade também pode significar que o modelo solicitado ainda não foi confirmado.
+
 Em Atlas, A libera B e C. D precisa das duas. Abra D, percorra os predecessores e confira as provas. A aprovação de B sozinha não libera D. Quando B e C compartilham D, o impacto agregado conta D uma vez. Uma reabertura pode reduzir o número de integradas. No detalhe, confira papel, executor comprovado, tentativa, duração, motivo, evidência e próxima condição. **Abrir agente** só leva a uma sessão existente com vínculo atual. Se o vínculo expirou, os detalhes continuam disponíveis enquanto autorizados.
 
 No replay, o painel carrega até 50 quadros de cada vez. Avance e volte dentro da página ou salte para outro evento. Se uma página tiver expirado, aguarde a nova conferência. Se a edição mudar ou a sequência deixar de coincidir, volte à lista e selecione a demanda novamente. O resumo de uma execução antiga mostra a geração realmente lida, mesmo acima de 1, sem navegação, reprodução ou comparação.
@@ -85,6 +87,8 @@ Com uma previsão válida, o Monitor compara o tempo restante até o prazo com a
 Compare **Última mudança** com a última conferência. Em **Balanço**, abra os dois marcos de uma espera para identificar se o início ou o fim foi recortado pela janela. Confira [tempos, esforço e previsão](metrics.md#interpretar-o-tempo-no-monitor) antes de somar períodos simultâneos ou interpretar uma estimativa.
 
 ## Conexão, acesso e retorno
+
+Cada tela suspensa conserva sua própria posição. Ao voltar, o Monitor reconfirma o acesso antes de recuperar a demanda. Uma interrupção na consulta dos projetos pode adiar a retomada. A primeira carga das páginas estabelece a referência para os avisos de mudança. Em **Qualidade**, ao voltar da inspeção de uma tarefa, aguarde a reposição da lista antes de continuar com o TalkBack.
 
 **Última mudança** data o fato. **Conferido há** indica o tempo desde a verificação. Uma demanda longa pode continuar atual sem novos eventos. O selo depende de vínculo inequívoco e confirmação recente. Na queda, desaparece a indicação ao vivo. Após 15 segundos sem confirmação, os contadores ficam congelados e a previsão some. Ao retomar, aguarde nova leitura. No Android, ao retornar a um histórico pausado com o TalkBack, o Monitor solicita foco em **Voltar ao agora** depois de reconfirmar a mesma edição e geração. O aplicativo não informa ao Monitor o último item lido pelo TalkBack. Uma troca de edição ou perda de acesso elimina o contexto anterior.
 

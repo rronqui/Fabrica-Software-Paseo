@@ -447,3 +447,41 @@ describe.each(['web', 'android'])('Monitor React Native · %s', os => {
     expect(ui.text()).toMatch(/Falha.*J2/i);
   });
 });
+
+describe.each(['web', 'android'])('R22 · avisos da carteira em %s', os => {
+  test('descobrir uma demanda no segundo lote não é uma atualização da demanda', async t => {
+    const projects = Array.from({ length: 20 }, (_, i) => ({
+      project: ref(String.fromCharCode(97 + i)), projectName: 'Equipe ' + i,
+    }));
+    const second = Promise.withResolvers();
+    let current = [{ ...payments, generation: 4 }];
+    let loading = true;
+    const ui = await mount(t, os, { portfolio: ({ cursor }) => {
+      if (cursor) return loading ? second.promise : ok({ ...page, rows: current });
+      return ok({ ...page, projects, rows: [], partial: true, cursor: ref('X') });
+    } });
+    expect(ui.text()).toContain('Cobertura parcial');
+    expect(ui.text()).not.toContain('Orla');
+    await act(async () => second.resolve(ok({ ...page, rows: current })));
+    loading = false;
+
+    async function check(stage, count) {
+      expect(ui.text()).toContain('Orla');
+      expect.soft(ui.text().match(/\bMudou\b/g) ?? [], stage + ' em Projetos').toHaveLength(count);
+      await ui.tap(/^Operação$/);
+      expect(ui.text()).toContain(payments.title);
+      expect.soft(ui.text().match(/\bAtualizada\b/g) ?? [], stage + ' na fila').toHaveLength(count);
+      await ui.back();
+    }
+    await check('Varredura inicial G4', 0);
+    await ui.tap(/^Atualizar$/);
+    await check('Reconfirmação G4', 0);
+    current = [{ ...payments, generation: 5 }];
+    await ui.tap(/^Atualizar$/);
+    await check('Avanço G5', 1);
+    current = [...current, rows[3]];
+    await ui.tap(/^Atualizar$/);
+    ui.get(/^Demandas 1 · Atlas$/);
+    await check('Inclusão após a varredura', 2);
+  });
+});

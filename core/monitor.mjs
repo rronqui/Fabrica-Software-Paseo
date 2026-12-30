@@ -641,13 +641,25 @@ function nativeEvidence(edition, state, marks, tasks, latest, nodes) {
   return evidence;
 }
 
+// Mesmos limites do rótulo de consumo (metricLabel). Omitir o identificador
+// inteiro se não puder ser publicado, sem alterar a grafia observada.
+function publicModel(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 120 && value.trim() === value &&
+    !/[\p{Cc}\u2028-\u202e\u2066-\u2069\\/:@]|www\.|[a-z0-9_-]{40,}/iu.test(value);
+}
+
 function nativeProduction(frame, state, row, edition, marks) {
-  const tasks = [], latest = new Map(), byKey = new Map();
+  const tasks = [], jobs = [], latest = new Map(), byKey = new Map();
   for (const [index, job] of frame.jobs.entries()) {
-    latest.set([job.slice, job.stage].join(':'), { job, raw: state.jobs[index], point: marks?.attempts[index].result });
+    const raw = state.jobs[index];
+    latest.set([job.slice, job.stage].join(':'), { job, raw, point: marks?.attempts[index].result });
     byKey.set(job.key, job);
+    if (job.state !== 'active' || !job.started) continue;
+    // projectJobs exige prova correlacionada. Para uma sessão ativa, collect
+    // só grava essa prova após conferir a configuração exata da tentativa.
+    const model = raw.choice?.model;
+    jobs.push(job.provider && publicModel(model) ? { ...job, model } : job);
   }
-  const jobs = frame.jobs.filter(job => job.state === 'active' && job.started !== null);
   const running = new Set(jobs.map(j => j.key));
   const result = new Map(), eligible = new Set();
   function add(id, title, phase, role, dependsOn, status, reason, job, criteria = null) {

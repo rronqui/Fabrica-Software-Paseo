@@ -13,7 +13,8 @@ beforeAll(async () => {
   const { build } = createRequire(new URL('package.json', plugin))('esbuild');
   const bundle = await build({
     stdin: { resolveDir: fileURLToPath(plugin), contents: [
-      "export { Monitor } from './client/Monitor.tsx'",
+      "export { Monitor, createSession } from './client/Monitor.tsx'",
+      "export { default as start } from './index.client.tsx'",
       "export { createMonitorService } from './server/service.ts'",
     ].join('\n') },
     bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic',
@@ -79,6 +80,7 @@ function FlatList({ data, renderItem, ListHeaderComponent, ListEmptyComponent, L
 // Laços de reconciliação pertencem ao servidor. Aqui cada publicação é explícita
 // e o relógio virtual só move os prazos e as tentativas do cliente.
 async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = false, delayRead = false, service, lifecycle } = {}) {
+  if (lifecycle?.shared) lifecycle.mounted = (lifecycle.mounted ?? 0) + 1;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('IS_REACT_NATIVE_TEST_ENVIRONMENT', true);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
@@ -119,6 +121,13 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
       try {
         rpc.input.parse(input);
         calls.push({ name: rpc.name, input });
+        if (rpc.name === 'monitor.portfolio' && lifecycle?.deny)
+          return rpc.output.parse({ version: 1, ok: false, code: 'DENIED' });
+        if (rpc.name === 'monitor.portfolio' && lifecycle?.expire) {
+          if (!input.cursor) return rpc.output.parse(reply({ ...portfolio(catalog, legacy), rows: [], cursor: ref('C'), partial: true }));
+          lifecycle.expire = false;
+          return rpc.output.parse({ version: 1, ok: false, code: 'EXPIRED' });
+        }
         if (server) return rpc.output.parse(await server.call(rpc.name, input));
         if (rpc.name === 'monitor.portfolio' && stalled) return new Promise(() => {});
         if (rpc.name === 'monitor.read' && delayRead) {
@@ -138,16 +147,33 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
   const mod = { exports: {} };
   load(mod, mod.exports, name => name === 'react-native' ? native : name === '@getpaseo/plugin/client' ? sdk :
     name === '@getpaseo/plugin/client/ui' ? primitives : requireReact(name));
+  let Surface = mod.exports.Monitor;
+  if (lifecycle?.shared) lifecycle.session ??= mod.exports.createSession();
+  if (lifecycle?.headers) {
+    const cleanup = () => {};
+    lifecycle.workspacePage = ids => ({ entries: ids.map(id => ({ id })), pageInfo: { hasMore: false } });
+    const dispose = mod.exports.start({
+      paseo: { workspaces: { list: async () => ({
+        ...lifecycle.workspacePage(['one','two']),
+        subscription: { subscribe(fn) { lifecycle.subscription = fn; return cleanup; }, release: async () => {} },
+      }) } },
+      addHeaderButton: () => ({ remove: cleanup }), addScreen({ Component }) { Surface = Component; return cleanup; },
+      addCommandCenterItem: () => cleanup, addWorkspacePanel: () => cleanup, addWorkspaceRowBadgeItem: () => cleanup,
+    });
+    t.onTestFinished(async () => { await act(async () => dispose()); });
+  }
   const server = service?.(t, mod.exports.createMonitorService);
   let tree;
   t.onTestFinished(async () => {
     await act(async () => tree?.unmount());
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
+    if (!lifecycle?.shared || --lifecycle.mounted === 0) {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
     expect(failures).toEqual([]);
   });
   await act(async () => {
-    tree = create(h(mod.exports.Monitor, { host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
+    tree = create(h(Surface, { ...(lifecycle?.shared && { session: lifecycle.session }), host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
       theme: { colors: {} } }), { createNodeMock: ({ props }) => ({
       ...(lifecycle && { accessibilityLabel: props.accessibilityLabel }),
       focus() { focused = props.accessibilityLabel; }, scrollToOffset({ offset }) { offsets.push(offset); },
@@ -175,6 +201,7 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
   });
   const page = generation => act(async () => {
     catalog = generation;
+    if (lifecycle?.remote) head = generation;
     active.get(panorama)?.send(reply(portfolio(catalog, legacy)));
   });
   const tick = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -1162,3 +1189,88 @@ test('FocoC22 · Android descarta o foco tardio se o acesso for revogado durante
   expect(ui.text()).toContain('Sem autorização de leitura');
   expect(ui.active.has(watch)).toBe(false);
 });
+
+
+function appC22() {
+  const changes = new Set(), events = [];
+  const AppState = {
+    currentState: 'active',
+    addEventListener(type, fn) {
+      if (type === 'change') changes.add(fn);
+      return { remove: () => changes.delete(fn) };
+    },
+  };
+  const step = value => act(async () => {
+    AppState.currentState = value;
+    for (const fn of changes) fn(value);
+  });
+  const AccessibilityInfo = {
+    isScreenReaderEnabled: async () => true,
+    sendAccessibilityEvent: (node, event) => events.push([node.accessibilityLabel, event]),
+  };
+  return { lifecycle: { AppState, AccessibilityInfo }, events, step };
+}
+
+for (const order of ['lista', 'detalhe']) test('Retomada C22 · duas telas globais, primeira em ' + order, async t => {
+  const { lifecycle, events, step } = appC22();
+  lifecycle.shared = true;
+  const make = () => mount(t, { catalog: 4, os: 'android', lifecycle });
+  const one = await make();
+  const two = await make();
+  const [list, detail] = order === 'lista' ? [one, two] : [two, one];
+  await detail.select();
+  await detail.tap(/^Histórico$/);
+  await detail.tap(/^Anterior$/);
+  expect(detail.text()).toContain('3 de 4');
+  expect(list.names()).toContain('Demandas 1 · Orla');
+  await step('background');
+  await detail.tick(23000);
+  await step('active');
+  await detail.tick(350);
+  expect.soft(list.active.has(watch), 'A lista continua na origem').toBe(false);
+  expect.soft(detail.active.has(watch), 'A tela pausada recupera o histórico').toBe(true);
+  expect.soft(detail.text()).toContain('3 de 4');
+  expect.soft(events).toEqual([['Voltar ao agora', 'focus']]);
+});
+
+for (const cause of ['cabeçalhos', 'lista menor', 'cursor', 'canal fechado', 'negada', 'remoção confirmada']) {
+  test('Retomada C22 · Histórico e foco após ' + cause, async t => {
+    const { lifecycle, events, step } = appC22();
+    lifecycle.headers = cause === 'remoção confirmada' || cause === 'cabeçalhos' || cause === 'lista menor';
+    const ui = await mount(t, { catalog: 4, os: 'android', lifecycle });
+    await ui.select();
+    await ui.tap(/^Histórico$/);
+    await ui.tap(/^Pausar a visualização$/);
+    expect(ui.names()).toContain('Voltar ao agora');
+    if (cause === 'canal fechado') await ui.status('closed');
+    await step('background');
+    if (cause === 'cabeçalhos') lifecycle.subscription.error();
+    if (cause === 'remoção confirmada') {
+      lifecycle.subscription.error();
+      lifecycle.subscription.snapshot(lifecycle.workspacePage([]));
+      lifecycle.subscription.snapshot(lifecycle.workspacePage(['one', 'two']));
+    }
+    if (cause === 'lista menor') lifecycle.subscription.snapshot(lifecycle.workspacePage(['one']));
+    if (cause === 'cursor') lifecycle.expire = true;
+    if (cause === 'negada') lifecycle.deny = true;
+    await ui.tick(22500);
+    lifecycle.remote = true;
+    await ui.page(5);
+    await step('active');
+    // Entregar a resposta da repetição antes do temporizador de foco criado pelo React.
+    await ui.tick(2000);
+    await ui.tick(600);
+    if (cause === 'negada' || cause === 'remoção confirmada') {
+      expect(ui.active.has(watch)).toBe(false);
+      expect(events).toEqual([]);
+      expect(ui.names()).not.toContain('Voltar ao agora');
+      return;
+    }
+    expect(ui.active.has(watch)).toBe(true);
+    expect(ui.text()).toContain('4 de 4');
+    expect(events).toEqual([['Voltar ao agora', 'focus']]);
+    await ui.push(5);
+    await ui.tap(/^Voltar ao agora$/);
+    expect(ui.text()).toContain('Geração 5');
+  });
+}

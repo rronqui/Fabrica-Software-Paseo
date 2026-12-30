@@ -47,7 +47,7 @@ const job = { key: 'J1', slice: null, stage: 'validate', role: 'validator', prov
 
 function frame(r) {
   return { generation: r.generation, at: r.at, summary: r.summary, route: ['implementation', 'review'],
-    stages: ['RED', 'GREEN'], waves: [], jobs: r.jobs, slices: [], capacity: r.capacity,
+    stages: ['RED', 'GREEN'], waves: [], jobs: r.jobs.map(({ model, ...base }) => base), slices: [], capacity: r.capacity,
     occupied: r.jobs.length, active: r.jobs.length, remaining: r.remaining, integrated: 0, total: 0,
     gaps: [] };
 }
@@ -68,7 +68,8 @@ async function mount(t, rows, { past, os = 'web', facts = [], evidence = new Map
     const r = rows.find(r => ['project', 'run', 'edition'].every(k => r.target[k] === input.target?.[k]));
     if (!r) throw Error('Alvo não autorizado no ensaio');
     const cut = past && input.generation === past.generation ? past : r;
-    const live = { target: r.target, checkedAt, frame: frame(cut), estimate: null };
+    const live = { target: r.target, checkedAt, frame: frame(cut), estimate: null,
+      ...(input.production && cut.jobs.some(j => j.model) ? { row: cut } : {}) };
     if (name === 'monitor.read') return live;
     if (name === 'monitor.events') {
       const events = facts.filter(f => f.point.generation > input.after && f.point.generation <= input.through &&
@@ -523,4 +524,36 @@ test('C18 · política inicial continua distinta do veto posterior comprovado', 
   expect(ui.text()).toMatch(/(?:inicial|abertura).{0,60}curta/i);
   expect(ui.text()).toMatch(/limite.{0,35}\b3\b/i);
   expect(ui.text()).toMatch(/veto.{0,80}não (?:invocad|acionad|iniciad|executad)/i);
+});
+
+for (const shared of [true, false]) test('R15 · custo por sessão na amostra · ' +
+    (shared ? 'duas fontes da mesma sessão' : 'sessões distintas'), async t => {
+  const a = usage(1, 4);
+  const b = usage(2, 4, 'USD', shared ? { session: a.session } : {});
+  const ui = await metrics(t, [delivery(1, { metrics: consumption(a, b, a) })]);
+  await ui.tap(/^Amostra · Orla$/);
+  expect(ui.text()).toContain('US$ 8,00 por entrega');
+  expect(ui.text()).toContain('40%');
+  for (const entry of [a, b]) {
+    expect(ui.text()).not.toContain(entry.session);
+    expect(ui.text()).not.toContain(entry.source);
+  }
+  expect(ui.text()).toContain('Sessão 1 · ' + (shared ? 'US$ 8,00' : 'US$ 4,00'));
+  if (shared) expect(ui.text()).not.toContain('Sessão 2');
+  else expect(ui.text()).toContain('Sessão 2 · US$ 4,00');
+  expect(ui.text()).toContain((shared ? 'Sessão 1' : 'Sessão 2') + ' · Modelo A · Tentativa 1');
+});
+
+for (const model of ['modelo-a', undefined]) test('R07 · modelo da sessão no cartão e na tentativa · ' +
+    (model ?? 'sem observação'), async t => {
+  const [open] = mixed();
+  if (model) open.jobs = [{ ...job, model }];
+  const ui = await mount(t, [open], { os: 'android' });
+  await ui.tap(/^Agentes$/);
+  const expected = 'Modelo observado · ' + (model ?? 'indisponível');
+  expect.soft(ui.text()).toContain(expected);
+  if (model) expect.soft(ui.text()).not.toMatch(/modelo observado.*indisponível/i);
+  await ui.tap(/^Ver execução · Orla · D1 · Pedido vigente · J1$/);
+  expect(ui.text()).toContain('Tentativa 1');
+  expect(ui.text()).toContain(expected);
 });
