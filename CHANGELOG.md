@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.18.0...v0.19.0) (2026-12-30)
+
+
+### Features
+
+* combinar provedores e filtrar modelos e esforços por atividade ([#103](https://github.com/rronqui/Fabrica-Software-Paseo/issues/103)) ([#104](https://github.com/rronqui/Fabrica-Software-Paseo/issues/104)) ([c0ee045](https://github.com/rronqui/Fabrica-Software-Paseo/commit/c0ee045d39a3f15138ae27d02a6f1fba2221fc8d))
+
 ## [0.18.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.17.0...v0.18.0) (2026-12-30)
 
 
