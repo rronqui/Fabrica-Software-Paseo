@@ -300,7 +300,9 @@ async function publish(call, book, cut, block) {
 
   async function add(name, type, text, command, args, parent = undefined) {
     const marker = mark(edition, name);
-    const title = marker + ' ' + text;
+    // Em show, reticências no fim do ticket indicam possível truncamento.
+    const title = type === 'T' && /(?:…|\.\.\.)$/u.test(text) ?
+      text + ' ' + marker : marker + ' ' + text;
     if (items[name]) {
       requireProof(items[name].title === title && items[name].parent === parent);
       return items[name].key;

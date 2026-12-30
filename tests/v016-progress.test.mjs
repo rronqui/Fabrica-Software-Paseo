@@ -1117,3 +1117,20 @@ test('P02 · impedimentos simultâneos seguem o plano e o encerramento retira as
   assert.ok([...p.writes()].filter(args => args.includes('--detail'))
     .every(args => args[args.indexOf('--detail') + 1].length <= 200));
 });
+
+for (const title of ['Aguardar...', 'Aguardar…']) {
+  test('P04 P06 · reticências literais no ticket de ' + title, async t => {
+    const { p, append, publish } = await manualPanel(t, [{ ...manualTask('A'), title }]);
+    confirmed(await publish(), 2);
+    const original = p.tickets.get('T02').title;
+    assert.ok(original.includes(title));
+    await append({ type: 'start', task: 'A' });
+    confirmed(await publish(), 3);
+    assert.equal(p.tickets.get('T02').status, 'Working');
+    assert.equal(p.tickets.get('T02').title, original);
+    const before = p.writes().length;
+    confirmed(await publish(), 3);
+    assert.equal(p.writes().length, before);
+    assert.equal(p.tickets.size, 2);
+  });
+}
