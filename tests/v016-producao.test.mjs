@@ -105,3 +105,29 @@ test('Recusar grafo inválido, conteúdo privado, prova incompleta e mistura de 
   await assert.rejects(appendProduction(native.root, native.runId, plan), { message: 'NATIVE_EXECUTION' });
   assert.equal(native.state().generation, before);
 });
+
+test('R21 · plano parcial retira a prontidão sem liberar reserva ou bloqueio', async t => {
+  const f = fixture(t);
+  f.begin();
+  const { appendProduction } = await import(url);
+  const { progressPlan } = await import('../core/progress-projection.mjs');
+  const publish = event => appendProduction(f.root, f.runId, event);
+  const tasks = ['a', 'b', 'c'].map(id => ({ ...task, id, title: 'Conferir ' + id }));
+  await publish({ ...plan, tasks });
+  await publish({ type: 'ready', task: 'a', revision: 1 });
+  await publish({ type: 'reserve', task: 'b', revision: 1 });
+  await publish({ type: 'block', task: 'c', revision: 1, reason: 'proof' });
+  const project = () => projectProduction(readMonitorRun(f.root, f.runId), { alias: 'D1' });
+  const states = () => project().tasks.map(t => t.state);
+  await publish({ ...plan, tasks, key: 'confirmar', revision: 2, previous: 1 });
+  assert.deepEqual(states(), ['ready', 'reserved', 'blocked']);
+  await publish({ ...plan, tasks, key: 'parcial', status: 'partial', revision: 3, previous: 2 });
+  await assert.rejects(publish({ type: 'start', task: 'a', revision: 3 }), /PRODUCTION_INVALID/);
+  assert.equal(project().complete, false);
+  assert.deepEqual(states(), ['planned', 'reserved', 'blocked']);
+  assert.match(progressPlan(readMonitorRun(f.root, f.runId)).units[0].detail, /planejada/);
+  await publish({ ...plan, tasks, key: 'reconfirmar', revision: 4, previous: 3 });
+  assert.deepEqual(states(), ['planned', 'reserved', 'blocked']);
+  await publish({ type: 'ready', task: 'a', revision: 4 });
+  assert.deepEqual(states(), ['ready', 'reserved', 'blocked']);
+});

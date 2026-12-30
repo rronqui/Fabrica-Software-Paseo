@@ -1206,3 +1206,28 @@ for (const path of ['fluxo', 'comparar', 'relações', 'arraste', 'web']) {
     expect(events).toEqual([[label, 'focus']]);
   });
 }
+
+for (const [scenario, stage, group, order] of [
+  ['revisão recusada apesar da validação aprovada', 'review', 'blocked', [1, 2]],
+  ['bloqueio comum de implementação', 'implementation', 'blocked', [2, 1]],
+  ['encerramento com pendência de revisão', 'review', 'closed', [2, 1]],
+]) test('R15 · prioridade entre demandas · ' + scenario, async t => {
+  const closed = group === 'closed';
+  const failed = { stage, role: stage === 'review' ? 'reviewer' : 'developer',
+    status: 'failed', generation: 15, at: '2026-12-28T14:00:00.000Z' };
+  const coordination = { stage: closed ? 'closure' : 'validation', role: closed ? 'coordinator' : 'validator',
+    status: 'passed', generation: 17 };
+  const external = row(1, 'Remessas', [task('a'.repeat(64), 'ready')], {
+    ...manual, generation: 17, started: false, pendingCoordination: [failed],
+    summary: { group, coordination, next: correction, reasons: [correction],
+      impact: null, waitingSince: closed ? null : failed.at },
+  });
+  const answer = { ...next, verb: 'answer', role: 'owner', reason: 'requirement', point: point(3, 1) };
+  const decision = row(2, 'Extratos', [task('b'.repeat(64), 'blocked', [], { reason: 'Decisão pendente' })], {
+    ...manual, generation: 3, summary: { group: 'decision', next: answer, reasons: [answer], waitingSince: at },
+  });
+  const ui = await mount(t, [decision, external]);
+  await ui.tap(/^Demandas 2 · Orla$/);
+  const labels = ui.names().filter(n => /^Orla · D\d+ · /.test(n));
+  expect(labels).toEqual(order.map(id => id === 1 ? 'Orla · D1 · Remessas' : 'Orla · D2 · Extratos'));
+});

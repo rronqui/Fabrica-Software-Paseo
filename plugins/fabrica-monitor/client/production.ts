@@ -136,7 +136,10 @@ export function priority(r: ProductionRow) {
   const s = r.summary
   if (s.group === 'closed' || s.outcome === 'delivered' || s.outcome === 'adverse') return 5
   if (dispatchHold(r)) return 2
-  if (s.group === 'blocked' && [s.next, ...s.reasons].some(a => ['proof', 'promotion', 'review', 'revalidation'].includes(a.reason ?? ''))) return 0
+  if (s.group === 'blocked' && (
+    r.pendingCoordination?.some(event => event.stage === 'review') ||
+    [s.next, ...s.reasons].some(a => ['proof', 'promotion', 'review', 'revalidation'].includes(a.reason ?? ''))
+  )) return 0
   if (s.group === 'decision') return 1
   if (s.group === 'blocked') return 2
   if (s.coverage !== 'full' || s.group === 'unknown') return 3

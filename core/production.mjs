@@ -77,7 +77,7 @@ function declare(plan, previous, started) {
 const free = (tasks, task) => task.spec.dependsOn.every(key => tasks.get(key).state === 'done');
 const pending = task => ['blocked', 'reserved', 'running'].includes(task.state);
 
-function carry(tasks, prior, refs, publishing) {
+function carry(tasks, prior, refs, status, publishing) {
   // A revisão pode mudar a definição. Retirar o ID exige resolver o trabalho
   // antes da nova publicação, sem invalidar revisões já registradas.
   if (publishing) for (const [id, old] of prior) check(!pending(old) || tasks.has(id));
@@ -100,7 +100,7 @@ function carry(tasks, prior, refs, publishing) {
     if (!old || old.proof) continue;
     const unchanged = same(old.spec, task.spec) && free(tasks, task);
     // Pendências pertencem à tarefa. A prontidão depende também da base.
-    if (pending(old) || unchanged) {
+    if (pending(old) || (unchanged && (old.state !== 'ready' || status === 'confirmed'))) {
       task.state = old.state;
       task.reason = old.reason;
       if (old.state === 'running' && (!unchanged || old.legacyRestart)) task.legacyRestart = true;
@@ -177,7 +177,7 @@ export function productionView(production, generation, publishing = false) {
     const incoming = publishing && event.generation === generation;
     if (event.type === 'plan') {
       const next = declare(event, plan, started);
-      carry(next, tasks, event.revalidated ?? [], incoming);
+      carry(next, tasks, event.revalidated ?? [], event.status, incoming);
       plan = event;
       tasks = next;
     } else {
