@@ -50,6 +50,7 @@ export type UI = ViewProps & ReturnType<typeof monitorTheme> & {
   move: (patch: Partial<Location>, push?: boolean) => void
   inspect: (slice: Key | null, job?: Key | null, origin?: string, scroll?: number) => void
   focus: (id: string) => void
+  redirectFocus: (from: string, to: string) => boolean
   trackTab: (id: string | null) => void
 }
 type Current = UI & { frame: Frame, live: Live, cut?: ProductionRow, hold?: string, actionNotice?: string,
@@ -552,7 +553,7 @@ function JobCard({ ui, job, detail = false }: { ui: Current, job: Job, detail?: 
       !executor && (linked ? 'Executor confirmado' : 'Sem executor confirmado'))}</Line>
     <Line ui={ui} muted>{'Modelo observado · ' + (model || 'indisponível')}</Line>
     {prev && <Button ui={ui} id={previousId} label={join('↩ Tentativa anterior ' + prev.key, status[prev.state],
-      job.reason ? reasons[job.reason] : 'Causa desconhecida')} press={() => ui.inspect(prev.slice, prev.key, previousId)} />}
+      prev.reason ? reasons[prev.reason] : 'Causa desconhecida')} press={() => ui.inspect(prev.slice, prev.key, previousId)} />}
     {detail && <>
       <Line ui={ui}>Reserva · {stamp(job.reserved)}{'\n'}Início · {stamp(job.started)}{'\n'}Fim · {stamp(job.ended)}</Line>
       <Line ui={ui}>{job.ended ? 'Duração' : 'Observado até o corte'} · {elapsed(job.started, job.ended ?? frame.at)}</Line>
@@ -1019,11 +1020,11 @@ function countProofs(jobs: Job[]) {
 }
 
 function Workspace({ ui }: { ui: Current }) {
-  const [expanded, expand] = useState(false)
   const [legend, explain] = useState(false)
-  const [query, search] = useState('')
   const { frame, state, layout } = ui
   const loc = state.location
+  const query = loc.flow?.query ?? ''
+  const [expanded, expand] = useState(loc.flow?.expanded ?? false)
   const position = useRef(loc.scroll)
   const inspect: UI['inspect'] = (slice, job, origin) => ui.inspect(slice, job, origin, position.current)
   const overview = <Overview ui={ui} expanded={expanded} />
@@ -1050,7 +1051,10 @@ function Workspace({ ui }: { ui: Current }) {
           : frame.summary.coordination ? 'Fatias do motor' : 'Fluxo da etapa'}</Line>
         {!agents && <>
           <Button ui={ui} label={expanded ? 'Recolher fluxo' : 'Fluxo completo'} expanded={expanded}
-            press={() => expand(!expanded)} />
+            press={() => {
+              expand(!expanded)
+              ui.move({ flow: { query, expanded: !expanded } })
+            }} />
           <Button ui={ui} label={loc.compare ? 'Ver fluxo' : 'Comparar'} selected={loc.compare}
             press={() => ui.move({ compare: !loc.compare })} />
         </>}
@@ -1076,9 +1080,10 @@ function Workspace({ ui }: { ui: Current }) {
           }} />
           {ui.detail && <Ranking ui={{ ...ui, inspect }} longest={ui.detail.timing.longest} open={ui.detail.timing.open} />}
         </>}
-        {frame.slices.length > 12 && <TextInput accessibilityLabel="Procurar fatia" value={query}
+        {(frame.slices.length > 12 || query.length > 0) && <TextInput accessibilityLabel="Procurar fatia" value={query}
           placeholder="Procurar fatia" placeholderTextColor={ui.colors.foregroundMuted}
-          onChangeText={search} style={{ minHeight: ui.target, padding: 12, color: ui.colors.foreground,
+          onChangeText={value => ui.move({ flow: { query: value, expanded } })}
+          style={{ minHeight: ui.target, padding: 12, color: ui.colors.foreground,
             fontSize: ui.body, borderRadius: 8, borderColor: ui.colors.border, borderWidth: 1 }} />}
         {hidden && <Line ui={ui} muted>Use Fluxo completo para expandir as integradas.</Line>}
         {(expanded || frame.waves.length <= 4) && frame.waves.map(w =>
@@ -1103,10 +1108,10 @@ export function Views(props: ViewProps): React.ReactElement {
   const recordOrigin = useRef<ReturnType<typeof focusOrigin> | null>(null)
   const openingFrame = useRef<number | null>(null)
   const previous = useRef({ detail: false, depth: 0 })
-  const pending = useRef<string | null>(null)
+  const pending = useRef<{ id: string, desk?: Location['desk'] } | null>(null)
   function focus(id: string) {
     const node = refs.current.get(id)
-    pending.current = node ? null : id
+    pending.current = node ? null : { id, desk: loc.view === 'catalog' ? loc.desk : undefined }
     node?.focus()
   }
   // O foco de teclado não transfere o cursor do TalkBack. Repor o foco de
@@ -1127,6 +1132,17 @@ export function Views(props: ViewProps): React.ReactElement {
   const restoredOffset = useRef(0)
   const touches = useRef(0)
   const onBind = useRef<((id: string, measured?: boolean) => void) | null>(null)
+  // A lista confirmou que o item saiu do recorte. Só substitua a solicitação
+  // ainda pendente, inclusive se o leitor estiver aguardando uma resposta.
+  function redirectFocus(from: string, to: string) {
+    if (pending.current?.id !== from || pending.current.desk !== loc.desk || loc.focus !== from) return false
+    focus(to)
+    if (reading.current?.id === from) {
+      reading.current.id = to
+      if (refs.current.has(to)) onBind.current?.(to)
+    }
+    return true
+  }
   useLayoutEffect(() => {
     const returning = depth.current > s.stack.length
     depth.current = s.stack.length
@@ -1143,8 +1159,8 @@ export function Views(props: ViewProps): React.ReactElement {
     }
     const request = reading.current
     if (s.suspended || error || props.record || claim || (request && !sameOrigin(request))) reading.current = null
-    const id = claim ? 'timeline-now' : reading.current?.id
-    if (!id || s.suspended || error === 'DENIED' || (!claim && (props.busy || (catalog ? !catalogReady : !s.shown)))) return
+    const destination = () => claim ? 'timeline-now' : reading.current?.id
+    if (!destination() || s.suspended || error === 'DENIED' || (!claim && (props.busy || (catalog ? !catalogReady : !s.shown)))) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     // As provas alteram a altura dos cartões. Aguardar a estabilização da
@@ -1182,7 +1198,7 @@ export function Views(props: ViewProps): React.ReactElement {
       })
     }
     function schedule(key: string, measured = false) {
-      if (key !== id || (timer !== undefined && !measured)) return
+      if (key !== destination() || (timer !== undefined && !measured)) return
       clearTimeout(timer)
       timer = setTimeout(() => {
         if (claim) return locate(key)
@@ -1197,7 +1213,8 @@ export function Views(props: ViewProps): React.ReactElement {
       if (!active) return
       if (!enabled) { reading.current = null; return }
       onBind.current = schedule
-      if (refs.current.has(id)) schedule(id)
+      const id = destination()
+      if (id && refs.current.has(id)) schedule(id)
     }, () => { if (active) reading.current = null })
     return () => { active = false; onBind.current = null; clearTimeout(timer) }
   }, [props.restoreTimelineFocus, s.stack.length, loc.focus, loc.view, hasDetail, s.epoch, s.suspended,
@@ -1219,7 +1236,8 @@ export function Views(props: ViewProps): React.ReactElement {
     if (node) {
       refs.current.set(id, node)
       onBind.current?.(id)
-      if (id === pending.current) focus(id)
+      if (pending.current?.desk && pending.current.desk !== loc.desk) pending.current = null
+      if (id === pending.current?.id) focus(id)
     } else refs.current.delete(id)
   }
   function back() {
@@ -1275,7 +1293,7 @@ export function Views(props: ViewProps): React.ReactElement {
     move({ focus: origin ?? job ?? (slice && hasDetail ? 'relation-' + slice : slice), ...(scroll !== undefined && { scroll }) })
     dispatch({ type: 'inspect', slice, job })
   }
-  const ui: UI = { ...props, ...monitorTheme(theme), layout, move, bind, focus, trackTab, inspect,
+  const ui: UI = { ...props, ...monitorTheme(theme), layout, move, bind, focus, redirectFocus, trackTab, inspect,
     measureReturn: (Platform.OS === 'android' && loc.view === 'quality') || returningToItem(s) ? (drag = false, offset?: number) => {
       if (offset !== undefined) restoredOffset.current = offset
       if (drag) reading.current = null

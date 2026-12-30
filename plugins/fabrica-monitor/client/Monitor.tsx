@@ -45,7 +45,7 @@ function positionOnly(origin: Saved, target: Target | null, interrupted = false)
     visit: interrupted ? origin.visit : undefined,
     state: { ...initialState(host, workspace),
       origins: origins?.filter(o => target && same(o.target, target)).map(o => ({
-        ...o, stack: [], location: { ...o.location, desk: undefined, returnTarget: undefined, search: '' },
+        ...o, stack: [], location: { ...o.location, desk: undefined, returnTarget: undefined, search: '', flow: undefined },
       })) },
   }
 }
@@ -199,6 +199,13 @@ function controller(host: string | null, workspace: string | null, session: Sess
   const current = () => visible && session.current(host) && session.allowed(workspace) && surface.host.id === host
   const listing = () => !state.target || state.location.view === 'catalog'
   const time = () => Math.max(clock(), snapshot.now)
+
+  // O detalhe e a carteira avançam separadamente. O histórico e o marcador
+  // de leitura do usuário não reduzem a geração já confirmada desta edição.
+  function confirmedGeneration(target: Target) {
+    const entry = visit?.readings.get(identity(target))
+    return entry ? Math.max(entry.generation, entry.confirmed ?? 0) : 0
+  }
 
   function rememberReading() {
     if (!visit || !state.target || state.seen === null) return
@@ -458,7 +465,8 @@ function controller(host: string | null, workspace: string | null, session: Sess
         if (former && (!same(former.target, r.target) || former.generation !== r.generation)) return failed('EXPIRED')
         const old = pendingRows.get(key)
         if (rescan && old && !same(old.target, r.target)) return failed('EXPIRED')
-        if (old && same(old.target, r.target) && old.generation > r.generation) return failed('UNSTABLE')
+        if ((old && same(old.target, r.target) && old.generation > r.generation) ||
+            confirmedGeneration(r.target) > r.generation) return failed('UNSTABLE')
         rows.set(key, r)
       }
       const cursor = page.cursor
@@ -731,11 +739,18 @@ function controller(host: string | null, workspace: string | null, session: Sess
     const wasDirect = direct(state)
     const old = state.latest?.frame.generation
     const generation = live.frame.generation
+    const confirmed = confirmedGeneration(live.target)
+    if (generation < confirmed) {
+      if (old === undefined || old < confirmed) fail('UNSTABLE')
+      return
+    }
     const now = time()
     const next = reduceMonitor(state, { type: 'receive', epoch: state.epoch, value: live, now })
     if (next === state) return
     // Só o quadro reautorizado da mesma edição pode retomar o intervalo.
-    const seen = visit?.readings.get(identity(live.target))?.seen
+    const entry = visit?.readings.get(identity(live.target))
+    if (entry) entry.confirmed = generation
+    const seen = entry?.seen
     if (seen !== undefined && seen <= generation && next.seen === null) next.seen = seen
     const saved = old === undefined || (reconnect && !sequence) ? currentPosition() : undefined
     // A confirmação autoriza a ponta, mas só a página histórica libera o quadro.

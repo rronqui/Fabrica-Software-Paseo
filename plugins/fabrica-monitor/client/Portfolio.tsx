@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Platform, Pressable, Text, View, useWindowDimensions, type FlatList as NativeList } from 'react-native'
 import { FlatList, Icon, TextInput } from '@getpaseo/plugin/client/ui'
 import { isOpen, type Portfolio, type ProductionRow as Row, type ProductionTask as Task } from '../shared/contract'
@@ -13,7 +13,7 @@ import {
 } from './production'
 
 type Item = { id: string, render: () => ReactNode }
-type Desk = NavigationDesk & { initialRoute?: Row['initialRoute'] }
+type Desk = NavigationDesk & { initialRoute?: Row['initialRoute'], returnIndex?: number }
 const row = { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 } as const
 const column = { flexGrow: 1, flexBasis: 200, minWidth: 0, gap: 4 } as const
 const headings: Record<Section, string> = {
@@ -212,7 +212,12 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
   const [editing, edit] = useState(false)
   const entries: Item[] = []
   function entry(id: string, render: () => ReactNode) { entries.push({ id, render }) }
-  const origin = (id: string) => ui.move({ focus: id, scroll: offset.current })
+  const controls: string[][] = []
+  const origin = (id: string) => {
+    const index = controls.findIndex(row => row.includes(id))
+    const desk: Desk = { ...d, returnIndex: index >= 0 ? index : undefined }
+    ui.move({ ...(index >= 0 || d.returnIndex !== undefined ? { desk } : {}), focus: id, scroll: offset.current })
+  }
   function go(desk: Desk, id: string) {
     if (!canOpen(desk.project, desk.demand)) return
     origin(id)
@@ -277,6 +282,19 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
     return items.sort((a, b) => (index.get(getId(a)) ?? Infinity) - (index.get(getId(b)) ?? Infinity))
   }
   let ordered: string[] = []
+  const [removed, setRemoved] = useState<Desk>()
+  // A FlatList monta só parte dos cartões. A ausência só é comprovada
+  // pelo recorte inteiro, depois da paginação e da revalidação.
+  useEffect(() => {
+    const id = loc.focus
+    if (!id || d.returnIndex === undefined || controls.some(row => row.includes(id))) {
+      if (removed) setRemoved(undefined)
+      return
+    }
+    if (!confirmed || partial || ui.busy) return
+    const neighbor = controls[Math.min(d.returnIndex, controls.length - 1)]?.[0]
+    if (ui.redirectFocus(id, neighbor ?? 'filters')) setRemoved(d)
+  })
   const { changes } = data
   useLayoutEffect(() => {
     order.current = { key, ids: ordered }
@@ -466,6 +484,11 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
   } else if (section === 'demands' || section === 'board') {
     const items = stable(source.filter(r => demandMatch(r, d, query)).sort(compare), r => identity(r.target))
     ordered = items.map(r => identity(r.target))
+    for (const r of items) {
+      if (section === 'board' && d.collapsed?.includes(phase(r))) continue
+      const id = identity(r.target)
+      controls.push(r.summary.coverage === 'legacy' ? ['tasks.' + id] : [id, 'tasks.' + id])
+    }
     total = count(items.length, 'demanda')
     empty = 'Nenhuma demanda neste recorte.'
     filters = <>
@@ -523,6 +546,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
     for (const { r, task } of tasks) for (const wave of taskWaves(r, task))
       waves.set(identity(r.target) + '.' + wave, join(label(r), 'Onda ' + wave.slice(1)))
     const items = tasks.filter(({ r, task }) => taskMatch(r, task, d, query))
+    for (const { r, task } of items) controls.push([identity(r.target) + '.' + task.id])
     total = count(items.length, 'tarefa')
     if (!d.filter && !partial && items.length) {
       const open = items.filter(x => isOpen(x.r.summary))
@@ -783,6 +807,10 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
     </View>
     {d.options && section !== 'projects' && options('Projeto', 'project', projectList.map(p => p.id), id => all.get(id)!.name)}
     {filters}
+    {removed === d && <Text accessibilityLiveRegion="polite" aria-live="polite"
+      style={{ fontSize: ui.body, color: c.foreground }}>
+      {section === 'tasks' ? 'A tarefa saiu deste recorte.' : 'A demanda saiu deste recorte.'}
+    </Text>}
     <Text accessibilityLiveRegion="polite" aria-live="polite" style={{ fontSize: 16, fontWeight: '600', color: c.foreground }}>
       {join(total, partial && 'leitura parcial', d.days && d.days > 0 ? 'Recibos em ' + d.days + ' dias' : undefined,
         d.initialRoute && (d.initialRoute === 'short' ? 'Rota curta' : 'Rota completa'))}

@@ -108,7 +108,7 @@ function FlatList({ data, renderItem, keyExtractor, ListHeaderComponent, ListEmp
     : slot(ListEmptyComponent), slot(ListFooterComponent));
 }
 
-async function mount(t, os, { workspace = false, portfolio, appState, liveAt = (g = 2) => live(g),
+async function mount(t, os, { workspace = false, portfolio, appState, reader, liveAt = (g = 2) => live(g),
   target = () => payments.target } = {}) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('IS_REACT_NATIVE_TEST_ENVIRONMENT', true);
@@ -143,7 +143,7 @@ async function mount(t, os, { workspace = false, portfolio, appState, liveAt = (
   const primitives = { FlatList, ScrollView: 'ScrollView', TextInput: 'TextInput', Icon: 'Icon',
     View: 'View', Text: 'Text', Pressable: 'Pressable', ActivityIndicator: 'ActivityIndicator' };
   const android = os === 'android';
-  const native = { ...primitives, Platform: { OS: os },
+  const native = { ...primitives, Platform: { OS: os }, AccessibilityInfo: reader,
     useWindowDimensions: () => ({ width: android ? 412 : 1440, height: 840, scale: 1, fontScale: 1 }),
     AppState: appState ?? { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     BackHandler: { addEventListener(event, fn) {
@@ -170,7 +170,7 @@ async function mount(t, os, { workspace = false, portfolio, appState, liveAt = (
   });
   await act(async () => {
     tree = renderer.create(h(module.exports.Monitor, props), { createNodeMock: ({ props }) => ({
-      focus() { focused = props.accessibilityLabel; }, scrollToOffset() {},
+      accessibilityLabel: props.accessibilityLabel, focus() { focused = props.accessibilityLabel; }, scrollToOffset() {},
     }) });
   });
   function visible(n) {
@@ -758,4 +758,48 @@ test('C20 · Voltar de Balanço restaura o controle que o abriu a partir de Flux
   await ui.back();
   expect(ui.get(/^Fluxo$/).props['aria-selected']).toBe(true);
   expect(ui.focused()).toBe('Balanço');
+});
+
+describe.each(['web', 'android'])('Foco18 · C29 · %s', os => {
+  test.for([
+    ['', 'Atividade B · Em execução · D1'],
+    ['Atividade A', 'Filtros'],
+  ])('ao sair do filtro com busca "%s", avisa e devolve o foco a %s uma só vez', async ([query, destination], t) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    t.onTestFinished(() => vi.useRealTimers());
+    const requests = [];
+    const reader = {
+      isScreenReaderEnabled: async () => true,
+      sendAccessibilityEvent(node, type) { requests.push([node.accessibilityLabel, type]); },
+    };
+    let generation = 2;
+    const ui = await mount(t, os, { reader, portfolio: () => ok({ ...page, projects: [orla], rows: [
+      { ...demand(orla, '1', 'Conciliação', [
+        generation === 3 ? { ...task('A', 'Atividade A', 'blocked'), reason: 'Falha de prova' }
+          : task('A', 'Atividade A', 'running'),
+        task('B', 'Atividade B', 'running'),
+      ]), generation },
+    ] }) });
+    const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    await ui.tap(/^Tarefas 2 · Orla$/);
+    await ui.tap(/^Em execução$/);
+    if (query) await ui.search(query);
+    await ui.tap(/^Atividade A ·/);
+    generation++;
+    await ui.tap(/^Atualizar$/);
+    await ui.back();
+    await settle();
+    expect(ui.searchValue()).toBe(query);
+    expect(ui.labels().filter(label => /^Atividade /.test(label))).toEqual(query ? [] : [destination]);
+    expect.soft(ui.announcements()).toMatch(/tarefa.*(?:saiu|fora|não está|não faz parte).*(?:recorte|filtro|lista)/i);
+    expect.soft(ui.focused()).toBe(destination);
+    if (os === 'android') expect.soft(requests).toEqual([[destination, 'focus']]);
+    requests.length = 0;
+    generation++;
+    await ui.tap(/^Atualizar$/);
+    await settle();
+    ui.get(/^Atividade A · Em execução/);
+    expect.soft(ui.focused()).toBeUndefined();
+    expect.soft(requests).toEqual([]);
+  });
 });

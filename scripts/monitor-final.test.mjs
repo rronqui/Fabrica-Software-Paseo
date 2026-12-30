@@ -50,7 +50,7 @@ function FlatList({ data, renderItem, ListHeaderComponent, ListEmptyComponent, L
   return h('List', { ref, onScroll, onContentSizeChange, onScrollBeginDrag, onHeaderLayout: ListHeaderComponent.props.onLayout }, ListHeaderComponent, data.length ? data.map((item, index) =>
     h(React.Fragment, { key: item.id ?? index }, renderItem({ item, index }))) : ListEmptyComponent, ListFooterComponent);
 }
-async function mount(t, rows, { past, history, os = 'web', facts = [], forecast = null, intervals = [], screenReader, holdRead, holdDetail, balance = null, legacyAbsence = false, android, panel = false } = {}) {
+async function mount(t, rows, { past, history, os = 'web', facts = [], forecast = null, intervals = [], screenReader, holdRead, holdDetail, balance = null, legacyAbsence = false, android, panel = false, appState } = {}) {
   const offsets = [];
   let focused;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -112,7 +112,7 @@ async function mount(t, rows, { past, history, os = 'web', facts = [], forecast 
     }, [rpc, holdRead]) };
   const native = { Platform: { OS: os }, Text: 'Text', View: 'View', Pressable: 'Pressable',
     useWindowDimensions: () => ({ width: os === 'web' ? 1440 : 412, fontScale: 1 }),
-    AccessibilityInfo: screenReader, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    AccessibilityInfo: screenReader, AppState: appState ?? { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     BackHandler: android?.BackHandler ?? { addEventListener: () => ({ remove() {} }) } };
   const primitives = { FlatList, ScrollView: 'ScrollView', Icon: 'Icon', TextInput: 'TextInput' };
   const mod = { exports: {} };
@@ -1259,5 +1259,45 @@ for (const os of ['web', 'android']) {
       const links = stages.map(name => 'Ir para ' + name);
       expect(ui.names().filter(name => links.includes(name))).toEqual(links);
     }
+  });
+}
+
+for (const os of ['web', 'android']) {
+  test('Fluxo18 · suspender a ficha preserva a busca, a expansão e o foco da fatia integrada · ' + os, async t => {
+    let change;
+    const appState = {
+      currentState: 'active',
+      addEventListener(event, listener) {
+        if (event === 'change') change = listener;
+        return { remove() { if (event === 'change') change = undefined; } };
+      },
+    };
+    const transition = value => act(async () => { appState.currentState = value; change(value); });
+    const slices = [...'ABCDEFGHIJKLM'].map((key, i) => ({
+      key, dependsOn: [], state: key === 'K' ? 'integrated' : 'ready', reason: null, impact: 0,
+      stages: ['RED', 'accept', 'GREEN', 'integration'], jobs: [], point: point(1, i + 2),
+    }));
+    const current = row(1, 'Conferência', [], { frame: { slices, total: slices.length, integrated: 1 } });
+    const ui = await mount(t, [current], { os, appState });
+    await openDemand(ui);
+    let root = ui.controls()[0];
+    while (root.parent) root = root.parent;
+    const field = () => root.findByProps({ accessibilityLabel: 'Procurar fatia' }).props;
+    const visible = () => ui.names().filter(name => /^Fatia [A-M]\s/.test(name));
+    await ui.tap(/^Fluxo completo$/);
+    await act(async () => field().onChangeText('K'));
+    const [label] = visible();
+    expect(label).toMatch(/^Fatia K\s/);
+    await ui.scroll(620);
+    await ui.tap(/^Fatia K\s/);
+    await transition('background');
+    await transition('active');
+    ui.offsets.length = 0;
+    await ui.tap(/^Voltar ao contexto$/);
+    expect.soft(field().value).toBe('K');
+    expect.soft(visible()).toEqual([label]);
+    expect.soft(ui.names()).toContain('Recolher fluxo');
+    expect.soft(ui.offsets).toContain(620);
+    expect(ui.focused()).toBe(label);
   });
 }

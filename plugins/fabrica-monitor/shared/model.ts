@@ -33,6 +33,7 @@ export type Location = {
   search: string
   attention: boolean
   filters: Filters
+  flow?: { query: string, expanded: boolean }
   compare: boolean
   scale: 'minute' | 'hour' | 'day'
   display: 'gantt' | 'list'

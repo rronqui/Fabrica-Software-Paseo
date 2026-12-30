@@ -7,7 +7,7 @@ export const identity = (t: Target) => [t.project, t.run, t.edition].join('.')
 // A geração observada na carteira não equivale à leitura do detalhe.
 export type PortfolioChanges = {
   complete: boolean, changed: Set<string>
-  readings: Map<string, { target: Target, generation: number, seen?: number }>
+  readings: Map<string, { target: Target, generation: number, seen?: number, confirmed?: number }>
 }
 export function portfolioChanges(prior: PortfolioChanges | undefined, data: Portfolio,
   retained: (target: Target) => boolean): PortfolioChanges {

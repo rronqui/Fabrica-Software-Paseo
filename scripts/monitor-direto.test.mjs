@@ -1674,6 +1674,7 @@ test.for(['web', 'android'])('W308 · voltar de J1 devolve o foco a Tentativa an
   };
   const origin = inspector().find(name => /^↩ Tentativa anterior J1 ·/.test(name));
   expect(origin).toBeDefined();
+  expect.soft(origin).toBe('↩ Tentativa anterior J1 · ! Falha · Prova');
   let inDetail = false;
   await ui.tap({ test(name) {
     if (name === 'Voltar ao contexto') inDetail = true;
@@ -1683,4 +1684,28 @@ test.for(['web', 'android'])('W308 · voltar de J1 devolve o foco a Tentativa an
   await ui.tap(/^Voltar ao contexto$/);
   expect(inspector()).toContain(origin);
   expect(ui.focus()).toBe(origin);
+});
+
+test.for(['web', 'android'])('C21 · a carteira não reconfirma geração anterior à do detalhe · %s', async (os, t) => {
+  const ui = await mount(t, { os, catalog: 2, head: 3 });
+  await ui.select();
+  expectDecision(ui);
+  await ui.tap(/^Qualidade$/);
+  await ui.tap(/^Examinar tarefa · Definir taxa$/);
+  expect(ui.text()).toContain('Última leitura desatualizada');
+  await ui.page(2);
+  expect.soft(ui.text()).not.toContain('Ao vivo');
+  expect.soft(ui.text()).toContain('Última leitura desatualizada');
+  await ui.page(3);
+  expect(ui.text()).toContain('Decisão pendente');
+  expect(ui.text()).toContain('Ao vivo');
+  expect(ui.text()).not.toContain('Última leitura desatualizada');
+});
+
+test('C21 · o detalhe não reconfirma geração anterior à da carteira', async t => {
+  const ui = await mount(t, { catalog: 3, head: 2 });
+  await ui.select();
+  expect.soft(ui.text()).not.toContain('Geração 2');
+  await ui.push(3);
+  expectDecision(ui);
 });
