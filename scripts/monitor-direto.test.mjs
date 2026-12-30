@@ -1492,3 +1492,69 @@ test.for(['web', 'android'])('R21 · filtro de onda preserva a fatia antes e ap�
   await ui.tap(/^Todos · Onda conhecida$/);
   expect(cards()).toContain('D4/Definir taxa');
 });
+
+/* S05. Mesmo destino e geração. O catálogo v1 descreve o último marco da
+ * coordenação. A produção também conserva a revisão que não teve aprovação. */
+test.each([
+  ['revisão pendente apesar da validação aprovada', 'blocked', 'Bloqueio'],
+  ['decisão manual da tarefa', 'decision', 'Decisão'],
+  ['acesso negado sem consulta ao catálogo', 'DENIED', null],
+  ['contrato legado somente quando a carteira é incompatível', 'INCOMPATIBLE', 'Em andamento'],
+])('S05 · indicador de workspace · %s', async (_case, mode, label) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('IS_REACT_NATIVE_TEST_ENVIRONMENT', true);
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(new Date(checkedAt));
+  const workspaceId = 'orla';
+  const correction = { ...next, verb: 'blocked', reason: 'correction' };
+  const last = { ...summary, coordination: { stage: 'validation', role: 'validator', status: 'passed', generation: 26 } };
+  const production = mode === 'decision' ? row(3) : {
+    ...row(2), generation: 26, started: true,
+    summary: { ...last, group: 'blocked', impact: null, waitingSince: at, next: correction, reasons: [correction] },
+    pendingCoordination: [{ generation: 24, stage: 'review', role: 'reviewer', status: 'failed', at }],
+  };
+  const legacy = { target, projectName: production.projectName, generation: production.generation, at,
+    summary: mode === 'decision' ? summary : last };
+  const responses = {
+    'monitor.portfolio': mode === 'DENIED' || mode === 'INCOMPATIBLE'
+      ? { version: 1, ok: false, code: mode }
+      : reply({ ...portfolio(2), rows: [production] }),
+    'monitor.catalog': reply({ rows: [legacy], checkedAt, partial: false, unavailable: 0, cursor: null }),
+  };
+  const calls = [], errors = [];
+  const sdk = {
+    useRpc: rpc => React.useCallback(async input => {
+      try {
+        calls.push([rpc.name, rpc.input.parse(input)]);
+        return rpc.output.parse(responses[rpc.name]);
+      } catch (error) { errors.push(error); throw error; }
+    }, [rpc]),
+  };
+  const native = { Platform: { OS: 'web' }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } };
+  const mod = { exports: {} };
+  const cleanup = () => {};
+  let BadgeItem, dispose, tree;
+  try {
+    load(mod, mod.exports, name => name === 'react-native' ? native : name === '@getpaseo/plugin/client' ? sdk :
+      name === '@getpaseo/plugin/client/ui' ? { WorkspaceRowBadge: 'WorkspaceRowBadge' } : requireReact(name));
+    dispose = mod.exports.start({
+      paseo: { workspaces: { list: async () => ({
+        entries: [{ id: workspaceId }], pageInfo: { hasMore: false },
+        subscription: { subscribe: () => cleanup, release: async () => {} },
+      }) } },
+      addWorkspacePanel: () => cleanup, addScreen: () => cleanup, addCommandCenterItem: () => cleanup,
+      addHeaderButton: () => ({ remove: cleanup }),
+      addWorkspaceRowBadgeItem({ Component }) { BadgeItem = Component; return cleanup; },
+    });
+    await act(async () => { tree = create(h(BadgeItem, { workspaceId, host: { id: 'h1' } })); });
+    expect(errors).toEqual([]);
+    expect(tree.root.findAllByType('WorkspaceRowBadge').map(node => node.props.label)).toEqual(label ? [label] : []);
+    const expected = [['monitor.portfolio', { version: 1, filter: 'workspace', workspaceId }]];
+    if (mode === 'INCOMPATIBLE') expected.push(['monitor.catalog', { version: 1, filter: 'all', workspaceId }]);
+    expect(calls).toEqual(expected);
+  } finally {
+    await act(async () => { tree?.unmount(); dispose?.(); });
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

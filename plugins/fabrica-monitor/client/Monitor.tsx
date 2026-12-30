@@ -13,6 +13,7 @@ import {
 } from '../shared/contract'
 import { changes, freshness, initialState, rankRows, reduceMonitor, type Location, type State } from '../shared/model'
 import { Views, type Intent, type ViewProps } from './Views'
+import { currentEditions } from './Portfolio'
 import { hasProductionFields, identity, linkedJob, measure, portfolioChanges, type Measure, type PortfolioChanges } from './production'
 
 type Surface = PluginWorkspacePanelProps | PluginScreenProps
@@ -1499,6 +1500,7 @@ export function Badge(props: BadgeProps) {
 }
 
 function Status({ workspace, session }: { workspace: string, session?: Session }) {
+  const portfolio = useRpc(monitorPortfolio)
   const catalog = useRpc(monitorCatalog)
   const [row, setRow] = useState<Row | null>(null)
   useEffect(() => {
@@ -1516,21 +1518,29 @@ function Status({ workspace, session }: { workspace: string, session?: Session }
     session?.observers.add(checkWorkspace)
     session?.clearBadges.add(clear)
     timer = setTimeout(clear, ttl)
-    void catalog({ version: 1, workspaceId: workspace, filter: 'all' }).then(reply => {
-      if (closed || !reply.ok || reply.data.partial || reply.data.cursor || reply.data.unavailable) return
-      const candidates = reply.data.rows.filter(active)
+    const current = () => !closed && (!session || session.allowed(workspace))
+    async function loadBadge() {
+      const latest = await portfolio({ version: 1, workspaceId: workspace, filter: 'workspace' })
+      if (!current()) return
+      const reply = !latest.ok && latest.code === 'INCOMPATIBLE'
+        ? await catalog({ version: 1, workspaceId: workspace, filter: 'all' })
+        : latest
+      if (!current() || !reply.ok || reply.data.partial || reply.data.cursor || reply.data.unavailable) return
+      const rows = latest.ok ? currentEditions(latest.data, false).rows : reply.data.rows
+      const candidates = rows.filter(active)
       if (candidates.length !== 1 || candidates[0].summary.coverage !== 'full') return
       clearTimeout(timer)
       setRow(candidates[0])
       timer = setTimeout(clear, ttl)
-    }).catch(clear)
+    }
+    void loadBadge().catch(clear)
     return () => {
       closed = true
       session?.observers.delete(checkWorkspace)
       session?.clearBadges.delete(clear)
       clearTimeout(timer)
     }
-  }, [catalog, workspace, session])
+  }, [portfolio, catalog, workspace, session])
   if (!row) return null
   const group = row.summary.group
   if (group === 'decision') return <WorkspaceRowBadge icon="Clock" tone="warning" label="Decisão" />

@@ -87,7 +87,7 @@ function Action({ ui, label, press, options: o, hold }: {
 
 // Concilie as páginas antes dos filtros. Só a referência física e a geração
 // confirmadas pela sucessora retiram a edição anterior das contagens.
-function currentEditions(portfolio: Portfolio, showHistory: boolean, changes: ReadonlySet<string> = new Set()) {
+export function currentEditions(portfolio: Portfolio, showHistory: boolean, changes: ReadonlySet<string> = new Set()) {
   const history = new Map<string, Row[]>()
   if (!portfolio.rows.some(r => r.replaces)) return { ...portfolio, history, changes }
   const index = new Map(portfolio.rows.map(r => [identity(r.target), r]))

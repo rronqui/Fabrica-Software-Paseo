@@ -488,5 +488,6 @@ export function readProgressPanel(stdout, root) {
   const closed = lines.some(s => s.startsWith('This run is closed.'));
   if (closed !== Boolean(finished)) throw Error(unavailable);
   return { title, free, closed, finished, items, tickets, stdout,
-    blocked: open > 0 || lines.some(s => /^(?:Stuck\b|Open questions?\b)|[1-9]\d* stuck\b/i.test(s.trim())) };
+    // O contador vem do resumo validado. Títulos e atividades também podem mencionar "2 stuck".
+    blocked: open > 0 || (stuck ?? 0) > 0 || lines.some(s => /^(?:Stuck\b|Open questions?\b)/i.test(s.trim())) };
 }

@@ -208,6 +208,7 @@ function client(load, rows, observe) {
   const live = (target, generation) => ({ target, frame: frame(target, generation),
     checkedAt: clock.iso(), estimate: null });
   const replies = {
+    portfolio: () => failure('INCOMPATIBLE'),
     catalog: () => ok({ rows: data.rows, cursor: null, partial: false, unavailable: 0, checkedAt: clock.iso() }),
     read: ({ target }) => ok(live(target, data.head)),
     detail: ({ target, generation }) => ok({ live: live(target, generation), balance: null,

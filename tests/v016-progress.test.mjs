@@ -1134,3 +1134,27 @@ for (const title of ['Aguardar...', 'Aguardar…']) {
     assert.equal(p.tickets.size, 2);
   });
 }
+
+test('P04 P06 · texto de tarefa não bloqueia o encerramento do Progress', async t => {
+  const { p, append, publish, record } = await manualPanel(t, [
+    { ...manualTask('A'), title: 'Investigate 2 stuck jobs' },
+  ]);
+  await append({ type: 'start', task: 'A' });
+  await append({ type: 'accept', task: 'A', proof: 'c'.repeat(64) });
+  confirmed(await publish(), 4);
+  await record('closure', 'coordinator', 'passed');
+  confirmed(await publish(), 5);
+  confirmed(await publish(), 5);
+  assert.match(p.tickets.get('T02').title, /Investigate 2 stuck jobs/);
+  assert.equal(p.writes().filter(args => args[0] === 'finish').length, 1);
+});
+
+test('P04 P06 · bloqueio do painel distingue contador e seção de texto livre', async () => {
+  const { readProgressPanel } = await import('../adapters/progress.mjs');
+  const blocked = (count, extra) => readProgressPanel([
+    'Worktree: exemplo', 'Fábrica', '0 of 1 ticket done' + count, ...extra, 'Tickets', '  T01  Working  Unidade',
+  ].join('\n'), 'exemplo').blocked;
+  assert.equal(blocked(', 1 stuck', []), true);
+  assert.equal(blocked('', ['Stuck', '  Unidade (blocked), since just now']), true);
+  assert.equal(blocked('', ['Now: resolver 1 stuck ticket']), false);
+});
