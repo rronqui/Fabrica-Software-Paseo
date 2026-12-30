@@ -3,7 +3,7 @@ import { View } from 'react-native'
 import { Box, Button, Copy, HelpLabel, Input, NumberField, Select, between, row } from './ui'
 import { TargetPicker } from './Catalog'
 import {
-  activities, displayChoice, draftTargets, field, format, issue, label, limits, norm, origin, put, record, reset, riskOf, selectors,
+  activities, displayChoice, draftTargets, field, format, issue, label, limits, norm, origin, providerScope, put, record, reset, riskOf, selectors,
   title, value, type Aliases, type Patch, type Snapshot, type Target, type Tier, type GrantSelection,
 } from './model'
 
@@ -31,7 +31,7 @@ const help: Record<string, string> = {
   defaultTarget: 'Modelo usado nas atividades sem uma escolha própria.',
   capacity: 'Máximo de tarefas que podem trabalhar ao mesmo tempo.',
   limit: 'Total de atribuições permitido na demanda, incluindo novas tentativas.',
-  allowedProviders: 'Só os provedores selecionados podem receber tarefas.',
+  allowedProviders: 'Use vários provedores juntos. Autorize um modelo de cada um e escolha por atividade.',
   allowedTargets: 'Escolha quais combinações de modelo e esforço podem receber tarefas.',
   allowedData: 'Limita os tipos de informação que podem ser enviados aos modelos.',
   minQualityClass: 'Exclui modelos classificados abaixo deste nível. O nível 3 é o mais alto.',
@@ -184,14 +184,18 @@ export function Setting({ form, path }: { form: Form, path: string }) {
   let control: ReactNode
   if (path === 'sizing.tiers') control = <Tiers autoFocus={autoFocus} tiers={current as Tier[]} change={change} />
   else if (path === 'aliases') control = <AliasEditor autoFocus={autoFocus} saved={saved} aliases={local} change={change} ids={ids} />
-  else if (path === 'prefer') control = <Preference autoFocus={autoFocus} targets={targets} current={record(current) ? current : {}}
-    form={form} change={change} />
+  else if (path === 'prefer') {
+    const { allowed } = providerScope(saved,draft)
+    control = <Preference autoFocus={autoFocus} targets={targets.filter(t => allowed.includes(t.provider))}
+      current={record(current) ? current : {}} form={form} change={change} />
+  }
   else if (activity || key === 'defaultTarget') control = <TargetPicker form={form} risk={risk}
     name={name} current={current} autoFocus={autoFocus} choose={change} assignment={activity ? key : undefined}
     field={activity ? path.includes('fixedByAssignment') ? 'fixed' : 'prefer' : 'default'} />
+  else if (key === 'allowedProviders') control = <TargetPicker form={form} risk={risk} field="restriction"
+    name={name} current={providerScope(saved,draft,risk).allowed} autoFocus={autoFocus} choose={change} />
   else if (key.startsWith('allowed')) {
-    const options = key === 'allowedProviders' ? [...new Set(targets.map(t => t.provider))] :
-      key === 'allowedData' ? [...new Set(targets.flatMap(t => t.allowedData))] :
+    const options = key === 'allowedData' ? [...new Set(targets.flatMap(t => t.allowedData))] :
         ids
     control = <Select name={name} options={[...new Set([...options,...(Array.isArray(current) ? current : [])])]} multi
       names={key === 'allowedTargets' ? Object.fromEntries(ids.map(id => [id, displayChoice(saved, draft, id)])) : undefined}

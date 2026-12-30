@@ -312,7 +312,10 @@ export function createCatalog(engine:Engine) {
     if(input.op==='browse') {
       const list=input.provider?snap.providers.filter(p=>p.ref===input.provider):snap.providers
       if(input.provider&&!list.length) return changed()
+      // Filtro de apresentação antes da paginação. A autorização continua no motor.
+      const providers=input.providers && new Set(input.providers)
       const rows=list.flatMap(p=>{
+        if(providers && !providers.has(p.id)) return []
         if(input.view==='ready'&&p.status!=='ready'||input.status&&p.status!==input.status) return []
         return p.models.filter(m=>(!input.effort||m.efforts.includes(input.effort))&&
           (!input.mode||m.modes.includes(input.mode))&&(!search||[p.id,p.label,m.id,m.label,...m.aliases]

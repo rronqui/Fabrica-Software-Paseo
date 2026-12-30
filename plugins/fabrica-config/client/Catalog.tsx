@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { useRpc } from '@getpaseo/plugin/client'
 import { Box, Button, Copy, HelpLabel, Input, Select, Sheet, between, row } from './ui'
-import { activities, draftTargets, field, format, grantDraft, localTargets, norm, paths, put, risks, title,
+import { activities, draftTargets, field, format, grantDraft, localTargets, norm, paths, providerScope, put, risks, title,
   type Aliases, type Patch, type Risk, type Target } from './model'
 import { diagnostic } from './useProject'
 import { accessLost, useCatalog } from './useCatalog'
@@ -100,7 +100,9 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
   const [checking, check] = useState('')
   const [blocked, warn] = useState<{id:string,message:string}>()
   const [expanded, expand] = useState(false)
-  const [explore, browse] = useState(false)
+  const managing = picker?.field === 'restriction'
+  const [explore, browse] = useState(managing)
+  const [adding, addProvider] = useState(managing)
   const [text, type] = useState('')
   const [search, filter] = useState('')
   const [provider, focus] = useState('')
@@ -117,6 +119,7 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
   const [cart, update] = useState<{generation:string, entries:Entry[]}>()
   const [conditions, constrain] = useState<{effort?:string,mode?:string}>({})
   const targets = draftTargets(saved,draft)
+  const { allowed, known, permits, projectAllows } = providerScope(saved,draft,picker?.risk)
   const risk = picker?.risk ?? scope
   const classes = [...new Set(targets.flatMap(t => t.allowedData))]
   const dataClass = group || saved.risks[risk].dataClass || classes[0]
@@ -124,8 +127,16 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
     ...(picker?.assignment && { assignments: [picker.assignment] }) }
   const input = { version: 1 as const, workspaceId: form.workspaceId, revision: saved.revision }
   const cursor = pages.at(-1)
-  function reset() { listPage([]); servicePage([]); focus(''); open(undefined); constrain({}); update(undefined) }
+  function reset() { listPage([]); servicePage([]); focus(''); open(undefined); constrain({}); update(undefined); pickEffort(''); addProvider(managing) }
   function tab(all: boolean) { reset(); browse(all); type(''); filter('') }
+  function selectProvider(ref: string) {
+    focus(ref)
+    listPage([])
+    constrain({})
+    pickEffort('')
+    type('')
+    filter('')
+  }
   useEffect(() => {
     if (text === search) return
     const timer = setTimeout(() => { page([]); filter(text) },250)
@@ -135,7 +146,8 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
   let current = typeof picker?.current === 'string' ? picker.current : undefined
   for (let i=0; current && i<32 && Object.hasOwn(aliases,current); i++) current=aliases[current]
   const query: CatalogRequest = detail ? { ...input,op:'detail',...context,...detail,cursor } :
-    explore ? { ...input,op:'browse',search,cursor,provider:provider || undefined,...conditions } :
+    explore ? { ...input,op:'browse',search,cursor,provider:provider || undefined,...conditions,
+      ...(picker && {providers:adding ? (provider ? undefined : []) : allowed}) } :
       { ...input,op:'choices',...context,search,cursor,current }
   const { data, busy, error, notice, refresh } = useCatalog(form,query,reset,!!cart)
   const listKey = JSON.stringify([data?.generation,query])
@@ -144,7 +156,7 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
   const limit = revealed === listKey ? 30 : 5
   const entries = cart?.entries ?? []
   const stale = !!data && !!cart && data.generation !== cart.generation
-  const intent = picker && {risk,field:picker.field ?? 'general' as const,assignment:picker.assignment,dataClass}
+  const intent = picker && {risk:managing ? picker.risk : risk,field:picker.field ?? 'general' as const,assignment:picker.assignment,dataClass}
   async function include(target: Target) {
     if (!intent || !form.granted || pending.current) return
     pending.current = target
@@ -192,10 +204,52 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
   }) : []
   const changed = picker && picker.current !== undefined && picker.field === 'general' &&
     typeof picker.current === 'object'
+  if (picker && adding && !provider) {
+    // A ausência na oferta não impede uma restrição. Nunca ofereça inclusão por esse caminho.
+    const advertised = data?.providers ?? []
+    const missing = managing ? allowed.filter(id => !advertised.some(p => p.id === id)) : []
+    const rows = [...advertised, ...missing.map(id => ({ id, label:id, ref:'', count:0, status:'unavailable' as const }))]
+    return <>
+      <Copy kind="bold">{managing ? 'Provedores permitidos' : 'Adicionar provedor'}</Copy>
+      <Copy kind="muted">Para adicionar um provedor novo, escolha um modelo e o esforço. As demais escolhas serão mantidas.</Copy>
+      {busy && <Copy live>Consultando o Paseo…</Copy>}
+      {error && <Copy live>{diagnostic(error)}</Copy>}
+      {rows.map(p => {
+        const selected = allowed.includes(p.id)
+        const canToggle = managing && known.includes(p.id)
+        const used = selected && targets.filter(t => t.provider === p.id)
+          .flatMap(t => references(draft,t.id)).filter(name => !picker.risk || name.startsWith(risks[picker.risk]))
+        if (used && !picker.risk) {
+          for (const key of ['low','high']) {
+            const path = 'profiles.' + key + '.restrictions.allowedProviders'
+            const explicit = field(draft,path)
+            if (Array.isArray(explicit) && explicit.includes(p.id)) used.push(title(path))
+          }
+        }
+        const blocked = !permits(p.id) ? 'Bloqueado pela regra da pasta.' :
+          picker.risk && !projectAllows(p.id) ? 'Habilite em Modelos e dados antes de usar no perfil.' :
+          selected && allowed.length === 1 ? 'Mantenha pelo menos um provedor.' :
+          used && used.length ? 'Altere primeiro · ' + used.join(', ') :
+          !selected && p.status !== 'ready' ? statuses[p.status] : undefined
+        if (!managing && selected) return null
+        const permitted = p.status === 'ready' ? 'Permitido' : 'Permitido · Sem oferta confirmada'
+        return <Button key={p.id} text={p.label} selected={selected} disabled={!!blocked || (!selected && busy)}
+          help={blocked ?? (selected ? permitted + ' · Toque para retirar' : canToggle ? 'Incluir no rascunho' : p.count + ' modelos · Escolher combinação')}
+          onPress={() => {
+            if (!canToggle) { selectProvider(p.ref); return }
+            const path = (picker.risk ? 'profiles.' + picker.risk + '.' : '') + 'restrictions.allowedProviders'
+            form.edit(put(draft,path,selected ? allowed.filter(id => id !== p.id) : [...allowed,p.id]))
+            close?.()
+          }} />
+      })}
+      <Button plain text="Atualizar" disabled={busy} onPress={() => refresh()} />
+      {!managing && <Button plain text="Voltar aos permitidos" onPress={() => tab(true)} />}
+    </>
+  }
   return <>
     {!picker && form.advanced && <ManageGrants form={form} />}
-    {picker ? !detail && <Button primary={!explore} text={explore ? 'Voltar aos cadastrados' : 'Trocar provedor, modelo ou esforço'}
-      onPress={() => tab(!explore)} /> : <View style={row}>
+    {picker ? !detail && <Button primary={!explore} text={adding ? 'Voltar aos provedores' : explore ? 'Voltar aos cadastrados' : 'Trocar provedor, modelo ou esforço'}
+      onPress={() => tab(adding || !explore)} /> : <View style={row}>
       <Button text="Disponíveis para este projeto" selected={!explore} onPress={() => tab(false)} />
       <Button text="Explorar Paseo" selected={explore} onPress={() => tab(true)} />
     </View>}
@@ -203,12 +257,14 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
     {picker?.field === 'general' && !form.advanced && <Copy kind="muted">Perfil de baixo risco. Para mudar o perfil, use Avançado.</Copy>}
     {picker && data?.op === 'browse' && <>
       <HelpLabel name="Provedor" hint="Escolha quem receberá a tarefa para ver os modelos oferecidos." />
-      <View style={row}>
-        <Button text="Todos" selected={!provider} onPress={() => { focus(''); page([]); constrain({}) }} />
-        {data.providers.map(p => <Button key={p.ref} text={p.label} selected={provider === p.ref}
+      {adding ? <Copy kind="bold">{data.providers.find(p => p.ref === provider)?.label}</Copy> : <View style={row}>
+        {allowed.length > 1 && <Button text="Todos" selected={!provider} onPress={() => selectProvider('')} />}
+        {data.providers.filter(p => allowed.includes(p.id)).map(p => <Button key={p.ref} text={p.label} selected={provider === p.ref}
           disabled={p.status !== 'ready'} help={p.status !== 'ready' ? statuses[p.status] : undefined}
-          onPress={() => { focus(p.ref); page([]); constrain({}) }} />)}
-      </View>
+          onPress={() => selectProvider(p.ref)} />)}
+        {data.providers.some(p => !allowed.includes(p.id)) &&
+          <Button plain text="Adicionar provedor" onPress={() => { selectProvider(''); addProvider(true) }} />}
+      </View>}
       <HelpLabel name="Modelo" hint="O modelo executa a tarefa e define as opções de esforço." />
     </>}
     {!detail && <Input name="Buscar destinos" text={text} change={s => type(s.slice(0,100))}
@@ -241,13 +297,13 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
     {data && !detail && <>
       <View style={between}>
         <Copy kind="label" live>{data.total} resultados · Página {pages.length + 1}</Copy>
-        {(!picker || form.advanced) && <Button plain text={expanded ? 'Ocultar provedores' : provider
+        {(!picker || form.advanced || data.providers.some(p => p.issue && (provider ? p.ref === provider : allowed.includes(p.id)))) && <Button plain text={expanded ? 'Ocultar provedores' : provider
           ? data.providers.find(p => p.ref === provider)?.label ?? 'Provedores'
           : 'Provedores · ' + data.providers.filter(p => p.status === 'ready').length + ' de ' + data.providers.length}
           selected={expanded} onPress={() => expand(!expanded)} />}
       </View>
       {expanded && explore && !picker && <Button text="Todos os provedores" selected={!provider} onPress={() => { focus(''); page([]); constrain({}) }} />}
-      {expanded && data.providers.map(p => <View key={p.id} style={{gap:4}}>
+      {expanded && data.providers.filter(p => !picker || (provider ? p.ref === provider : allowed.includes(p.id))).map(p => <View key={p.id} style={{gap:4}}>
         <View style={between}>
           {explore && !picker ? <Button text={p.label} selected={provider === p.ref} disabled={p.status !== 'ready'}
             onPress={() => { focus(p.ref); page([]); constrain({}); expand(false) }} /> : <Copy kind="bold">{p.label}</Copy>}
@@ -329,7 +385,7 @@ export function Catalog({ form, picker, close }: { form: Form, picker?: PickerPr
             onPress={() => include(t)} />)}
         {blocked?.id === t.id && <Copy live>{blocked.message}</Copy>}
         {!picker?.assignment && choice.assignments.length > 0 && <Copy kind="muted">{choice.assignments.map(k => activities[k]).join(' · ')}</Copy>}
-        {picker && <Button primary text={'Escolher ' + (t.id.startsWith('local-') ? t.model + ' · ' + effortName(t) + ' · ' + t.service : t.id)} disabled={!choice.available || busy || text !== search}
+        {picker && !managing && <Button primary text={'Escolher ' + (t.id.startsWith('local-') ? t.model + ' · ' + effortName(t) + ' · ' + t.service : t.id)} disabled={!choice.available || busy || text !== search}
           onPress={() => select(choice)} />}
       </Box>
     })}

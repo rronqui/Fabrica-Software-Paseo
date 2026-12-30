@@ -76,6 +76,114 @@ async function panel(t,overrides={}) {
   return {calls,tap,button,tick,fill,text:()=>tree.root.findAllByType('Text').map(row=>row.children.join('')).join(' ')};
 }
 
+test('Um segundo provedor amplia o rascunho e tarefas distintas mantêm modelos e esforços próprios',async t=>{
+  const other={...model,provider:'q',id:'Outro',label:'Outro',ref:'q-model',efforts:['high','low']};
+  const providers=[...source.providers,{...source.providers[0],id:'q',label:'Outro provedor',ref:'q-ref'},
+    {...source.providers[0],id:'x',ref:'x-ref',label:'Restrito'}];
+  const {id,...origin}=target;
+  const selected={...origin,provider:'q',model:'Outro',effort:'high',service:'q'};
+  const local={...selected,id:'local-q'};
+  const p=await panel(t,{
+    configRead:()=>({...saved,base:{...base,restrictions:{capacity:8,allowedProviders:['p']}},
+      rootRestrictions:{allowedProviders:['p','q']}}),
+    configCatalog:({op,model:ref,provider,providers:allowed,patch})=>({...source,op,providers,
+      models:[model,other].filter(m=>provider?m.provider+'-ref'===provider:!allowed||allowed.includes(m.provider)),
+      model:ref===other.ref?other:model,choices:op==='detail'&&ref===other.ref?
+        (patch.localTargets?[{id:local.id,available:true,reasons:[],assignments:['validate']}]:[]):choices}),
+    configLocalTargets:({op})=>({op,sessionId:'a',revision:'r',canGrant:true,
+      rows:[{provider:'q',model:'Outro',effort:'high',mode:'test',reservations:[]}]}),
+    configGrant:({op})=>({op,sessionId:'a',expiresAt:'2099-01-01T12:00:00.000Z',
+      ...(op==='preview'?{target:selected,previewId:'confirmar',revision:'r'}:{target:local,revision:'r2'})}),
+  });
+  await p.tap('Atividades e risco');
+  await p.tap('Baixo risco · Requisitos · Não informado');
+  await p.tap('Trocar provedor, modelo ou esforço');
+  assert.deepEqual(p.calls.at(-1).input.providers,['p']);
+  assert.ok(!p.button('Escolher q · Outro'));
+  await p.tap('Voltar aos cadastrados');
+  await p.tap('Escolher d2');
+  await p.tap('Seções');
+  await p.tap('Modelos e dados');
+  await p.tap('Provedores permitidos · p');
+  assert.ok(p.button('Restrito').props.disabled);
+  await p.tap('Outro provedor');
+  assert.equal(p.calls.at(-1).input.provider,'q-ref');
+  await p.tap('Escolher q · Outro');
+  assert.ok(!p.button('medium'));
+  await p.tap('high');
+  await p.tap('Qualidade 2');
+  await p.tap('Revisar autorização');
+  await p.tap('Confirmar autorização');
+  assert.ok(p.button('Provedores permitidos · p, q'));
+  await p.tap('Seções');
+  await p.tap('Atividades e risco');
+  await p.tap('Baixo risco · Validação · Não informado');
+  await p.tap('Trocar provedor, modelo ou esforço');
+  assert.deepEqual(p.calls.at(-1).input.providers,['p','q']);
+  await p.tap('Outro provedor');
+  await p.tap('Escolher q · Outro');
+  await p.tap('high');
+  await p.tap('Voltar aos modelos');
+  await p.tap('Nuvem');
+  await p.tap('Escolher p · M/v:1');
+  assert.ok(!p.button('high'));
+  await p.tap('Voltar aos modelos');
+  await p.tap('Outro provedor');
+  await p.tap('Escolher q · Outro');
+  assert.ok(!p.button('Escolher Outro · high · q'));
+  await p.tap('high');
+  await p.tap('Escolher Outro · high · q');
+  await p.tap('Baixo risco · Teste RED · Não informado');
+  const query=p.calls.at(-1).input;
+  assert.deepEqual(query.patch.profiles.low.preferByAssignment,{requirements:'d2',validate:'local-q'});
+  assert.equal(query.patch.localTargets[0].provider,'q');
+  assert.ok(!p.calls.some(c=>c.name==='configApply'||c.input.op==='commit'));
+});
+
+test('Orienta retirar o provedor no perfil explícito antes de retirá-lo do projeto',async t=>{
+  const config={...base,targets:[target,{...target,id:'d2',provider:'q'}],
+    restrictions:{capacity:8,allowedProviders:['p','q']}};
+  const patch={profiles:{low:{restrictions:{allowedProviders:['p','q']}}}};
+  const p=await panel(t,{configRead:()=>({...saved,base:config,config,patch})});
+  await p.tap('Modelos e dados');
+  await p.tap('Provedores permitidos · p, q');
+  assert.equal(p.button('q').props.disabled,true);
+  assert.match(p.text(),/Altere primeiro · Baixo risco · Provedores permitidos/);
+  await p.tap('Cancelar');
+  await p.tap('Seções');
+  await p.tap('Atividades e risco');
+  await p.tap('Avançado');
+  await p.tap('Baixo risco · Provedores permitidos · p, q');
+  await p.tap('q');
+  await p.tap('Seções');
+  await p.tap('Modelos e dados');
+  await p.tap('Provedores permitidos · p, q');
+  await p.tap('q');
+  await p.tap('Revisar 2 alterações');
+  const proposed=p.calls.at(-1).input.patch;
+  assert.deepEqual(proposed.profiles.low.restrictions.allowedProviders,['p']);
+  assert.deepEqual(proposed.restrictions.allowedProviders,['p']);
+});
+
+for(const offline of [false,true]) test('Retirar provedor ausente com catálogo '+(offline?'indisponível':'parcial'),async t=>{
+  const config={...base,targets:[target,{...target,id:'d2',provider:'q'}],
+    restrictions:{capacity:8,allowedProviders:['p','q']}};
+  const p=await panel(t,{
+    configRead:()=>({...saved,base:config,config}),
+    configCatalog:({op})=>offline?{ok:false,error:'CATALOG_UNAVAILABLE'}:{...source,op,choices,models:[model]},
+  });
+  await p.tap('Modelos e dados');
+  await p.tap('Provedores permitidos · p, q');
+  await p.tap('q');
+  assert.ok(p.button('Provedores permitidos · p'));
+  await p.tap('Provedores permitidos · p');
+  assert.ok(!p.button('q')||p.button('q').props.disabled);
+  await p.tap('Cancelar');
+  await p.tap('Revisar 1 alteração');
+  assert.deepEqual(p.calls.at(-1).input.patch,{restrictions:{allowedProviders:['p']}});
+  assert.ok(!p.calls.some(c=>c.name==='configGrant'));
+});
+
 test('C03/C06/C10 · o seletor da atividade separa serviços e preserva o ID canônico',async t=>{
   const p=await panel(t);
   await p.tap('Atividades e risco');
