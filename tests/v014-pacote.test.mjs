@@ -20,28 +20,31 @@ const load = file => import(pathToFileURL(file).href);
 const api = [
   'listRunIds', 'listMonitorRuns', 'readMonitorRun', 'confirmMonitorRun', 'monitorStamp',
   'projectMonitor', 'monitorImpact', 'monitorHistory', 'monitorWaveWindow', 'monitorTiming',
-  'monitorBalance', 'monitorEstimate',
+  'monitorBalance', 'monitorEstimate', 'monitorReference', 'projectProduction',
 ];
 const modules = ['core/store.mjs', 'core/monitor-reader.mjs', 'core/monitor.mjs', 'core/monitor-history.mjs'];
 const required = [
-  ...modules, 'core/monitor-install.mjs', script, cli, 'package.json', 'core/package.mjs', 'install.mjs',
+  ...modules, 'core/production.mjs', 'core/progress-sync.mjs', 'core/monitor-sync.mjs',
+  'adapters/monitor-client.cjs', 'core/monitor-install.mjs', script, cli, 'package.json', 'core/package.mjs', 'install.mjs',
   'README.md', 'README.en.md', 'ROADMAP.md', 'docs/monitor.md', 'docs/monitor-ensaio.md',
   'docs/arquitetura.md', 'docs/catalogo.md', 'docs/cli.md', 'docs/installation.md', 'docs/metrics.md',
   'docs/paseo.md', 'docs/recovery.md', 'ship/SKILL.md', 'tdd-orchestrator/references/quality-policy.md',
   ...['package.json', 'package-lock.json', 'paseo-plugin.json', 'OVERVIEW.md', 'index.client.tsx',
     'index.server.ts', 'shared/contract.ts', 'shared/model.ts', 'client/Monitor.tsx', 'client/Flow.tsx',
-    'client/Views.tsx', 'client/theme.ts', 'server/service.ts', 'server/reader.d.ts', 'server/reader.js',
+    'client/Views.tsx', 'client/Portfolio.tsx', 'client/indicators.ts', 'client/production.ts', 'client/theme.ts',
+    'server/service.ts', 'server/reader.d.ts', 'server/reader.js',
   ].map(name => plugin + '/' + name),
 ];
 
-function node(cwd, entry, args, success = true, buildPath) {
+function node(cwd, entry, args, success = true, buildPath, timeout = 12000) {
   const env = { HOME: cwd, USERPROFILE: cwd, TEMP: cwd, TMP: cwd, TMPDIR: cwd, PATH: '' };
   if (buildPath) env.NODE_PATH = buildPath;
   if (process.platform === 'win32') env.SystemRoot = process.env.SystemRoot;
   const result = spawnSync(process.execPath, [entry, ...args], {
-    cwd, env, encoding: 'utf8', timeout: 12000, windowsHide: true, shell: false,
+    cwd, env, encoding: 'utf8', timeout, windowsHide: true, shell: false,
   });
-  assert.ok(!result.error && result.status !== null, 'O processo local deve terminar');
+  assert.ifError(result.error);
+  assert.notEqual(result.status, null, 'O processo local deve terminar');
   assert.equal(result.status === 0, success, posix.basename(entry.replaceAll('\\', '/')) + ' ' + args[0]);
   return result.stdout.trim();
 }
@@ -284,7 +287,9 @@ test('Constrói e distribui plugin autocontido e tipado da mesma versão com par
   assert.equal(config.compilerOptions.strict, true);
   const base = mkdtempSync(join(realpathSync(tmpdir()), 'monitor local '));
   t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 3 }));
-  node(base, local.resolve('typescript/bin/tsc'), ['--noEmit', '--project', join(root, plugin, 'tsconfig.json')]);
+  // A análise estrita do plugin inteiro disputa CPU com as suítes da distribuição.
+  node(base, local.resolve('typescript/bin/tsc'), ['--noEmit', '--project', join(root, plugin, 'tsconfig.json')],
+    true, undefined, 60000);
 
   const source = join(root, script);
   const delivered = original.get(reader);

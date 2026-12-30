@@ -1,11 +1,12 @@
 import type {
-  Balance, Coverage, Estimate, Fact, Filters, Frame, Impact, Key, Timing, WaveWindow, Window,
+  Balance, Coverage, Estimate, Fact, Filters, Frame, Impact, Key, ProductionDetail, ProductionRow, Timing, WaveWindow, Window,
 } from '../shared/contract'
 
 interface Attempt {
   assignmentId: string
   workspaceId: string
   executionId?: string
+  choice?: { provider: string }
   adapter: string
   hostId: string
   authority: string
@@ -38,6 +39,13 @@ interface Snapshot {
     root: string
     runId: string
     integrity?: string
+    routing?: {
+      plan: { replaces?: { runId: string, reference: string, generation: number } }
+      replacedTip?: string
+      graph: readonly unknown[]
+      dataClass: string
+      kind?: string
+    }
     jobs?: Attempt[]
     slices?: readonly unknown[]
     waves?: readonly unknown[]
@@ -68,11 +76,15 @@ export function listRunIds(root: string): string[]
 export function listMonitorRuns(root: string): Found[]
 export function monitorStamp(root: string, runId: string): Stamp | null
 export function readMonitorRun(root: string, runId: string, yieldAfter?: () => boolean): Cut
-export function confirmMonitorRun(root: string, runId: string, cut: Cut): boolean
+export function confirmMonitorRun(root: string, runId: string, cut: Cut, expected?: Stamp): boolean
+export function monitorReference(root: string, runId: string, cut: Cut): string
+export function projectProduction(cut: Cut, options: {
+  alias: Key, generation?: number, evidence?: boolean
+}): Omit<ProductionRow, 'target' | 'projectName' | 'replaces'> & { evidence?: ProductionDetail['evidence'] }
 export function projectMonitor(cut: Cut, options: { alias: Key, generation?: number }): Frame
 export function monitorImpact(frame: Frame, slice: Key): Impact
 export function monitorHistory(cut: Cut, options: {
-  after: number, through: number, offset: number, limit: number, filters?: Filters
+  after: number, through: number, offset: number, limit: number, filters?: Filters, production?: boolean
 }): { events: Fact[], nextOffset: number | null, coverage: Coverage }
 export function monitorWaveWindow(cut: Cut, generation: number, wave: Key): WaveWindow
 export function monitorTiming(cut: Cut, generation: number, window?: Window): Timing

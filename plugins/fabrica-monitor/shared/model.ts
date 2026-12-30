@@ -1,8 +1,31 @@
 import type { Coordination, Coverage, Fact, Filters, G, Key, Live, N, Role, Row, Target, Window } from './contract'
 
-export type View = 'process' | 'agents' | 'time' | 'changes' | 'impact' | 'balance' | 'catalog'
+export type Section = 'projects' | 'demands' | 'tasks' | 'board' | 'task' | 'people' | 'metrics'
+// Só a navegação fica na memória da sessão. Revalidar o conteúdo a cada retorno.
+export type Desk = {
+  section: Section
+  project?: string
+  demand?: string
+  task?: string
+  filter?: string
+  phase?: string
+  role?: string
+  agent?: string
+  wave?: string
+  kind?: string
+  order?: 'name' | 'volume' | 'wait' | 'deadline'
+  expanded?: string
+  options?: boolean
+  collapsed?: string[]
+  days?: number
+  since?: string
+  until?: string
+}
+export type View = 'process' | 'agents' | 'time' | 'quality' | 'changes' | 'impact' | 'balance' | 'catalog'
 export type Location = {
   view: View
+  desk?: Desk
+  returnTarget?: Target
   slice: Key | null
   job: Key | null
   focus: string | null
@@ -10,6 +33,7 @@ export type Location = {
   search: string
   attention: boolean
   filters: Filters
+  flow?: { query: string, expanded: boolean }
   compare: boolean
   scale: 'minute' | 'hour' | 'day'
   display: 'gantt' | 'list'
@@ -179,7 +203,7 @@ const labels: Record<Role | Coordination['role'], string> = {
   owner: 'responsável', coordinator: 'coordenador', reviewer: 'revisor', author: 'autor',
   developer: 'desenvolvedor', architect: 'arquiteto', validator: 'validador', unknown: 'não reconhecido',
 }
-const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+export const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 function compareRows(a: Row, b: Row) {
   const x = a.summary

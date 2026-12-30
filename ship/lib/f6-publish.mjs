@@ -199,6 +199,7 @@ function publish({ service, config, number, url, branch, now, sleep, initial, st
     }
     action.at = now();
     save();
+    let refusal;
     try {
       if (action.operation === 'disable') checkReceipt();
       else checkTime();
@@ -206,28 +207,29 @@ function publish({ service, config, number, url, branch, now, sleep, initial, st
       if (response === withdrawalResponseLost) {
         // Only this loss allows continuation after durable history confirmation.
         action.answered = false;
-        return;
+      } else {
+        if (action.context) {
+          requireF6(matches(response, action, receipt.ref, user), unconfirmed);
+          action.id = response.id;
+        }
+        action.answered = true;
       }
-      if (action.context) {
-        requireF6(matches(response, action, receipt.ref, user), unconfirmed);
-        action.id = response.id;
-      }
-      action.answered = true;
     } catch {
       action.answered = false;
-      throw new Refusal(unconfirmed);
-    } finally {
-      try { save(); }
-      catch (error) {
-        if (action.operation !== 'disable') throw error;
-        facts.causes.add(receiptWriteFailure);
-        // The reserved image is either our intent or our replacement. Roll
-        // back only the unsaved reply, keeping the action for the PR reread.
-        const durable = store.check();
-        const stored = (historical ? request(durable).decision : durable).actions.at(-1);
-        if (!Object.hasOwn(stored, 'answered')) delete action.answered;
-      }
+      refusal = new Refusal(unconfirmed);
     }
+    // Persist the outcome before propagating any refusal from the effect.
+    try { save(); }
+    catch (error) {
+      if (action.operation !== 'disable') throw error;
+      facts.causes.add(receiptWriteFailure);
+      // The reserved image is either our intent or our replacement. Roll
+      // back only the unsaved reply, keeping the action for the PR reread.
+      const durable = store.check();
+      const stored = (historical ? request(durable).decision : durable).actions.at(-1);
+      if (!Object.hasOwn(stored, 'answered')) delete action.answered;
+    }
+    if (refusal) throw refusal;
   }
   function preserveTitleLoss(reason, affected, confirm) {
     recordWithdrawal(reason, affected);

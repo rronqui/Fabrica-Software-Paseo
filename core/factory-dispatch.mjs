@@ -344,7 +344,10 @@ export async function reserve(ctx,adapter,key,sliceId='global',reason,checkRetry
     if (task.reentryId && prior.state!=='absent') state.waves.at(-1).reentries++;
   }
   publish();
+  await ctx.publishReservation?.(j);
   try {
+    // A reserva já é durável. Reler a autorização e o inventário depois
+    // da tentativa de publicação, ainda antes de iniciar o agente.
     ctx.beforeEffect?.(effect);
     if (j.proposalDir) ensure(!scopedFile(state.root,j.proposalDir+'/manifest.json',true).stat,'PROPOSAL_INVALID');
     await guard();

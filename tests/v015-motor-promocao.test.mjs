@@ -24,8 +24,21 @@ test('C18/C30 · a abertura invalida a prévia anterior e a revogação veta pro
   assert.equal(now.impacts[0].veto,true);
   assert.equal(apply(now.previewId).error,null);
   const saved=f.state();
+  const result=f.run('promote');
+  assert.equal(result.code,1);
+  assert.equal(result.stderr,'ROUTING_LIVE_VETO');
+  const denied=f.state();
+  const generation=saved.generation+1;
+  assert.notEqual(denied.integrity,saved.integrity);
+  assert.match(denied.integrity,/^[a-f0-9]{64}$/);
+  assert.ok(Number.isFinite(Date.parse(denied.transition.at)));
+  assert.deepEqual(denied,{
+    ...saved, generation, previous:saved.integrity, integrity:denied.integrity,
+    liveVeto:{generation,reason:'capacity'},
+    transition:{generation,at:denied.transition.at,facts:[]},
+  });
   assert.equal(f.run('promote').stderr,'ROUTING_LIVE_VETO');
-  assert.deepEqual(f.state(),saved);
+  assert.deepEqual(f.state(),denied);
 });
 
 test('C37 · recuperar a pasta movida só com entrega encerrada e cadeia íntegra da mesma raiz física', t => {

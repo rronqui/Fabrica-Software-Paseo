@@ -20,7 +20,7 @@ In **Atividades e risco**, choose the activity and tap **Trocar provedor, modelo
 
 1. Use Node.js `^20.19.0`, `^22.12.0` or `>=24.0.0`.
 2. Download the `.tgz` package from the [latest release](https://github.com/rronqui/Fabrica-Software-Paseo/releases/latest), verify its SHA-256 and extract it. Enter the folder containing `package.json`.
-3. Run the demo below or follow the [installation and rollback guide](docs/installation.md#manter-uma-cópia-separada). The CLI uses built-in Node.js modules.
+3. Run the demo below or follow the [installation and rollback guide](docs/installation.md#manter-uma-cópia-separada). To integrate the editor and Monitor V2 with Paseo, check that your distribution includes the reader and RPC client for this revision. The published version may follow a different procedure.
 
 ## First run
 
@@ -44,9 +44,9 @@ Check the workspace and permissions before the [first dispatch](docs/cli.md#prim
 
 ### Track a request
 
-The coordinator [registers the request](docs/cli.md#registro-da-demanda) in the project at the start and checks the workspace before implementation. Keep the same ID even for a quick fix or release. If the panel is unavailable, read local history with `node bin/factory.mjs track "TARGET" ID history`.
+The coordinator [registers the request](docs/cli.md#registro-da-demanda) in the original project and checks the workspace before implementation. For real work under rule 2, Fábrica attempts to update the session’s Progress panel and verify the Monitor after changes. If `tracking.complete` is `false`, keep the ID, read `node bin/factory.mjs track "TARGET" ID history` and [sync tracking](docs/cli.md#sincronizar-o-acompanhamento) without repeating the work.
 
-The [Fábrica Monitor](docs/monitor.md) is an optional read-only panel in Paseo. Open **Fábrica** to see who needs to act or **Todos os projetos** to find a blocker across projects. Viewing the panel makes no model calls and uses no agent credits. Activation runs local code on the host and requires your consent. See the [experimental test procedure](docs/monitor-ensaio.md) for Windows desktop and the official Android Emulator.
+In Paseo, open **Fábrica** or **Todos os projetos**. [Monitor V2](docs/monitor.md) helps you find a blocked task and see who can unblock it. Opening the panel is optional. Read-only access makes no model calls and uses no agent credits. Integration runs local code on the host and requires authorization. [Desktop and Android acceptance tests](docs/monitor-ensaio.md) are pending.
 
 <a id="why-use-fábrica"></a>
 

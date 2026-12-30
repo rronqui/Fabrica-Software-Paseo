@@ -1820,3 +1820,10 @@ Com vários projetos no mesmo host e uma conversa à frente, tocar em **Fábrica
 - Na retomada, reencontrar a mesma demanda sem duplicar eventos nem repetir efeitos. Preservar o vínculo com a pasta externa autorizada e recusar a substituição dessa pasta.
 - Conferir no computador e no Android a fase e o histórico de atividades, agentes e resultados reais. Distinguir eventos informados pela coordenação das sessões e promoções comprovadas pelo motor.
 - Na abertura e na conclusão, distinguir registro local, plugin ativo e leitura confirmada da geração. Com perda de visibilidade, preservar o histórico consultável offline e sinalizar a limitação.
+
+## Monitor de gestão e Progress
+
+- **AC-M1** A coordenação registra uma demanda por edição, sincroniza o Progress sem exigir o Monitor e informa por canal a geração confirmada ou a pendência recuperável. Um evento repetido não avança o plano nem duplica uma entrega.
+- **AC-M2** O gestor distingue projeto, demanda, tarefa e tentativa. Uma tarefa aceita conta uma vez. A revisão do escopo só transporta aceites reconfirmados. Um plano incompleto não sustenta porcentagem de conclusão.
+- **AC-M3** O painel identifica trabalho atual, responsável confirmado, causa do bloqueio, dependências, fila, etapa e encerramento. A ausência de evidência fica visível. A navegação preserva a seleção e distingue histórico pausado de consulta ao presente.
+- **AC-M4** O instalador verifica arquivos, host e leitura por RPC. Cada cliente exige aceite próprio. A substituição depende de provas de uso, acessibilidade, atualização e reversão nos dois clientes conforme o [roteiro](docs/monitor-ensaio.md).

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { publishRun } from './monitor-sync.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -25,6 +26,16 @@ const decisions={
 const coordinator='coordinator';
 const conflict='ROUTING_RESERVATION_CONFLICT';
 
+// A decisão sem checkpoint acompanha apenas a resposta desta operação.
+// A identidade usada na conferência não faz parte do JSON público.
+const blocks=new WeakMap();
+export const progressBlock=result=>blocks.get(result);
+export function rememberBlock(result,snapshot,reason=result.reason==='INTEGRATION_CONFLICT'?'conflict':'resume') {
+  const block={version:snapshot.version,integrity:snapshot.value.integrity,reason};
+  blocks.set(result,block);
+  return block;
+}
+
 export function outcome(snapshot,statusView,status,reason,owner=coordinator,nextAction=statusView.nextAction) {
   const {runId,generation,phase,pending,remaining,slices}=statusView;
   const coverage=snapshot.value.finished?'complete':status==='waiting_execution'?'pending':'partial';
@@ -47,6 +58,7 @@ function* cycles({projectRoot,runId}) {
 }
 
 const invalidExplicit=Symbol('invalidExplicit');
+const invalidReservation=Symbol('invalidReservation');
 const explicitKeys=['root','runId','ticket','title'];
 const reservationKeys=['version','rootId','panelRoot','panelRootId','marker','edition'];
 
@@ -59,30 +71,32 @@ export function takeProgress() {
   let binding;
   try { binding=parseRoutingJson(Buffer.from(raw)); }
   catch {
-    // Mesmo com chaves duplicadas, uma reserva inválida é silenciosa.
-    // Ler só nomes de membros para decidir o aviso, nunca para obter vínculo.
-    for (const [,key,colon] of raw.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?/g)) {
-      if (!colon) continue;
-      try { if (reservationKeys.includes(JSON.parse(key))) return; }
-      catch { return; }
-    }
+    // Chaves duplicadas invalidam o vínculo. Apenas distinguir o aviso legado.
+    try {
+      const rejected=JSON.parse(raw);
+      if (reservationKeys.some(key=>Object.hasOwn(rejected,key))) return invalidReservation;
+    } catch { /* Formato ilegível. */ }
     return invalidExplicit;
   }
   const keys=Object.keys(binding??{}).sort();
   if (keys.some(key=>reservationKeys.includes(key))) {
     if (binding.version===2 && isDeepStrictEqual(keys,[...explicitKeys,...reservationKeys].sort())) return binding;
-    return;
+    return invalidReservation;
   }
   return isDeepStrictEqual(keys,explicitKeys)?binding:invalidExplicit;
 }
 
 // Uma instância por operação. Somente run/resume fornecem o canal legado de avisos.
-export function progressObserver(run,binding,{opening,warnings,signal}={}) {
-  if (!binding) return;
-  const automatic=binding.version===2;
+export function progressObserver(run,binding,{opening,warnings,signal,routing}={}) {
+  // Em run/resume reais, acompanhar o corte da decisão mesmo quando
+  // o sincronizador durável recupera a origem sem reserva explícita.
+  const implicit=binding===undefined && routing?.kind==='real' && routing.rule===2;
+  // A reserva inválida continua explícita para syncProgress, sem gerar aviso legado.
+  if (binding===invalidReservation || !binding && !implicit) return;
+  const automatic=implicit || binding.version===2;
   if (!automatic && !warnings) return;
   let options,destination,previous,confirmed,decision,unavailable=false;
-  if (automatic) {
+  if (automatic && !implicit) {
     try {
       ensure(binding.root===run.projectRoot && binding.runId===run.runId);
       let {edition}=binding;
@@ -103,6 +117,17 @@ export function progressObserver(run,binding,{opening,warnings,signal}={}) {
     try {
       ensure(binding!==invalidExplicit);
       snapshot??=run.read();
+      if (snapshot.value.routing.kind==='real' && snapshot.value.routing.rule===2) {
+        // O sincronizador durável publica transições normais fora da trava.
+        // Uma recusa sem geração também precisa aparecer no mesmo item.
+        if (blocked && snapshot.version===decision?.version && snapshot.value.integrity===decision.integrity) {
+          const block=rememberBlock(blocked,snapshot);
+          // run/resume publicam o resultado final na CLI.
+          if (!warnings) return await publishRun(run,binding,{signal,block});
+        }
+        return;
+      }
+      if (implicit) return;
       let projectionOptions=options;
       if (blocked) {
         if (snapshot.version!==decision?.version || snapshot.value.integrity!==decision.integrity) return;
@@ -152,7 +177,7 @@ export function progressObserver(run,binding,{opening,warnings,signal}={}) {
   function track(snapshot) {
     decision={version:snapshot.version,integrity:snapshot.value.integrity};
   }
-  return {automatic,publish,track};
+  return {automatic,publish,track,binding};
 }
 
 // A queda não transforma o restante de uma correção em trabalho ordinário.
@@ -324,12 +349,24 @@ async function interrupt(run,snapshot,policy) {
   return outcome(snapshot,view(snapshot),'interrupted','INTERRUPTED',coordinator,'resume');
 }
 
-function verifyIdle(s) {
+function idleConflict(s) {
   verifyPrefix(s);
   const draft=last(s,'draft');
-  if (draft?.state==='completed' && !draft.processed) return false;
-  ensure(inventory(candidate(s)).digest===s.current.digest,'INTEGRATION_CONFLICT');
-  return true;
+  if (draft?.state==='completed' && !draft.processed) return;
+  return inventory(candidate(s)).digest!==s.current.digest;
+}
+
+// Só após conferir o inventário no corte da resposta. A onda pode ter
+// retornado sem essa conferência por haver coleta ou rascunho pendente.
+export function rememberStable(result,snapshot) {
+  const s=snapshot.value;
+  const draft=last(s,'draft');
+  if (s.routing.kind==='real' && s.routing.rule===2 && !result.pending.length &&
+      !s.delivery && !s.finished && !s.refutation && !s.waves.some(w=>w.conflict) &&
+      !(draft?.state==='completed' && !draft.processed) &&
+      !['blocked','request'].includes(result.nextAction) && !waveDiverged(s))
+    rememberBlock(result,snapshot,'clear');
+  return result;
 }
 
 // Usar as verificações do despacho em cópias, sem avançar a base nem as árvores.
@@ -354,11 +391,11 @@ function waveDiverged(s) {
   }
 }
 
-export async function conduct(run,snapshot,signal,observer) {
+export async function conduct(run,snapshot,signal,observer,binding=observer?.binding) {
   const policy=authority(signal);
   try { verifySliceBase(snapshot.value); }
   catch { throw Error('RECOVERY_REQUIRED'); }
-  let poll,wait=waitState(signal);
+  let poll,wait=waitState(signal), publishedVersion, nextActivity=0;
   for (;;) {
     const {value:s,version}=snapshot;
     // Vincular a decisão à leitura desta iteração, inclusive se a conferência do inventário falhar.
@@ -366,25 +403,60 @@ export async function conduct(run,snapshot,signal,observer) {
     const current=view(snapshot);
     const action=current.nextAction;
     const polling=s.jobs.some(active);
+    const activity = poll?.version===version && poll.observed?.length && performance.now()>=nextActivity;
+    if (s.routing.kind==='real' && s.routing.rule===2 && !signal.aborted &&
+        (publishedVersion!==version || activity)) {
+      // A coleta confirma uma sessão ativa. Esperar ou reler o estado local
+      // não renova o horário. A próxima coleta pode demorar até 15 segundos.
+      if (activity) nextActivity=performance.now()+30000;
+      await publishRun(run,binding,{signal,...(activity && {activityAt:poll.at})});
+      publishedVersion=version;
+    }
     if (signal.aborted) return interrupt(run,snapshot,policy);
     if (polling && poll?.version!==version) wait.begin();
     if (polling && wait.remaining()<=0)
       return outcome(snapshot,current,'waiting_execution','EXECUTION_UNCERTAIN',coordinator,'resume');
-    let mode=s.routing.autonomy==='manual'?'manual':policy.mode(s);
-    if (!s.delivery && !s.pending.length && !polling && (mode==='manual' || Object.hasOwn(decisions,action)))
-      verifyIdle(s);
+    // A primeira verificação de política acontece antes de reservar a onda.
+    // Reconfirmar o veto sob exclusão no mesmo corte para registrá-lo sem
+    // atribuir a uma geração concorrente uma decisão que ela não tomou.
+    async function currentMode() {
+      try { return policy.mode(s); }
+      catch (error) {
+        if (error.message==='ROUTING_LIVE_VETO' && !s.pending.length)
+          await exclusive(run,ctx=>{
+            if (observer?.automatic) ctx.onCheckpoint=observer.track;
+            return policy.mode(ctx.state);
+          },false,snapshot);
+        throw error;
+      }
+    }
+    let mode=s.routing.autonomy==='manual'?'manual':await currentMode();
+    const divergent=!s.delivery && !s.pending.length && !polling && (mode==='manual' || Object.hasOwn(decisions,action))
+      ?idleConflict(s):undefined;
+    if (divergent) {
+      // Ensaios continuam pelo observador legado no tratamento do erro.
+      if (s.routing.kind!=='real') throw Error('INTEGRATION_CONFLICT');
+      // Mesmo sem reserva explícita, fixar a geração que verificou o inventário.
+      const result=outcome(snapshot,current,'blocked','INTEGRATION_CONFLICT',coordinator,'resume');
+      rememberBlock(result,snapshot);
+      return result;
+    }
     if (observer && (observer.automatic || mode!=='manual')) {
       // A ação elegível ainda pode ser vetada pelo despacho. Em condução
       // automática, aguardar a geração resultante ou a pausa confirmada.
       if (!observer.automatic || action!=='wave next' || mode==='manual')
         await observer.publish(snapshot,current,{allowed:()=>policy.mode(s)!=='manual',remaining:wait.remaining});
-      if (mode!=='manual') mode=policy.mode(s);
+      if (mode!=='manual') mode=await currentMode();
     }
     if (signal.aborted) return interrupt(run,snapshot,policy);
     if (s.delivery) return outcome(snapshot,current,'delivered',null,null);
     if (s.phase==='promotion' && s.pending.length)
       return outcome(snapshot,current,'waiting_decision','TRANSFER_PENDING','operator','wave resume');
-    if (Object.hasOwn(decisions,action)) return outcome(snapshot,current,'waiting_decision',...decisions[action]);
+    const waiting=(...args)=>{
+      const result=outcome(snapshot,current,...args);
+      return divergent===false?rememberStable(result,snapshot):result;
+    };
+    if (Object.hasOwn(decisions,action)) return waiting('waiting_decision',...decisions[action]);
     if (s.finished || s.refutation && !polling) {
       const conflict=s.refutation || s.waves.some(w=>w.conflict);
       return pause(run,snapshot,current,conflict?'INTEGRATION_CONFLICT':'ROUTING_DISPATCH_LIMIT');
@@ -392,7 +464,7 @@ export async function conduct(run,snapshot,signal,observer) {
     const recovery=correcting(s) || !['wave next','wave resume'].includes(action);
     if (mode==='manual') {
       if (action==='blocked' || action==='request') return pause(run,snapshot,current);
-      return outcome(snapshot,current,polling?'waiting_execution':'waiting_decision','MANUAL');
+      return waiting(polling?'waiting_execution':'waiting_decision','MANUAL');
     }
     if (!polling && recovery && mode!=='recover') {
       const result=pause(run,snapshot,current);
@@ -400,7 +472,7 @@ export async function conduct(run,snapshot,signal,observer) {
         await observer.publish(snapshot,current,{blocked:result});
       return result;
     }
-    let held,written;
+    let held;
     try {
       if (polling && poll?.version===version) {
         const ms=wait.interval(s,current,poll.observed);
@@ -414,23 +486,16 @@ export async function conduct(run,snapshot,signal,observer) {
       else wait.check();
       const result=await exclusive(run,ctx=>{
         held=ctx;
-        if (observer?.automatic) {
-          // refresh pode adotar uma geração concorrente. Guardar só a identidade do próprio save.
-          const save=ctx.save;
-          ctx.save=(...args)=>{
-            const result=save.apply(ctx,args);
-            written={version:ctx.version,value:{integrity:ctx.state.integrity}};
-            return result;
-          };
-        }
+        ctx.onReservation=()=>publishRun(run,binding,{signal});
+        // Somente a identidade dos checkpoints próprios, inclusive o veto. Nunca a de um refresh.
+        if (observer?.automatic) ctx.onCheckpoint=observer.track;
         return step(ctx,policy,recovery,action,wait);
       },true,snapshot);
       snapshot=run.read();
       if (signal.aborted || result.version!==snapshot.version) continue;
-      if (result.observed) poll=result;
+      if (result.observed) poll={...result,at:new Date().toISOString()};
       else if (result.version===version) return pause(run,snapshot,current);
     } catch (error) {
-      if (written) observer.track(written);
       if (signal.aborted) return interrupt(run,run.read(),policy);
       if (error===wait.expired) {
         snapshot=run.read();

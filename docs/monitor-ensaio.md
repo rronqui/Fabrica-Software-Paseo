@@ -4,6 +4,41 @@
 
 **Estado inicial de todas as observações — pendente.** Execute cada caso nas duas plataformas, computador Windows e Android Emulator oficial. iOS está fora do escopo. Registre as duas observações separadamente na mesma revisão. Não extrapole resultados do emulador para um telefone físico. O protótipo HTML orienta a comparação visual. O ensaio anterior com a extensão de exemplo adaptada no Paseo 0.22.4 e Android API 35 não comprova suporte do Monitor nem define versões mínimas.
 
+## Aceite do Monitor V2
+
+Registre os casos como **V2-C01 a V2-C31** e **V2-G01 a V2-G07**. A matriz completa e o inventário de controles estão em `docs/propostas/monitor-novo/aceite.md` no repositório. A numeração C01 a C34 da 0.14, mais abaixo, tem outro significado. Use a mesma revisão da distribuição em cada comparação, dados fictícios e host de teste autorizado. Preserve uma referência independente por edição e geração.
+
+Para cada caso e plataforma, registre revisão, configuração, base, corte, passos, esperado, observado, evidência sanitizada, limitações e responsável pela decisão. Em falha, associe a correção e a repetição na candidata integrada. Separe o que foi observado em simulação, RPC, Desktop e Android. Medida sem referência ou sem fim observável fica inconclusiva.
+
+### Percursos que precisam de prova
+
+| Casos V2 | Como conferir |
+|---|---|
+| C01 a C11 e C31 | Compare projetos homônimos, escopo do workspace, busca, prioridade, fila e etapas. Com B impedida e C ativa, percorra as duas dependências de D. Exija confirmação do motor para a prontidão. Confira tentativas, registros manuais, provas rejeitadas e privacidade. Pause o histórico ao atravessar 50 de 51 eventos e resolva a falha fora da tela. |
+| C13, C14 e C20 | Confira a [amostra](metrics.md#conferir-os-indicadores-do-projeto) contra os casos individuais. As esperas de 6, 8, 10, 16, 20, 21, 28 e 35 minutos dão mediana de 18. Exija denominador e exclusões para intervenção humana. Com três de quatro tarefas aceitas, invalide uma prova e confira a queda de 75% para 50% sem inventar entrega. |
+| C16 a C19 e C22 | Force continuação após página vazia, expiração, suspensão, revogação, edição trocada e resposta antiga. Confira descarte de conteúdo, retorno ao corte e indicação de defasagem. Compare cliente e servidor de versões distintas. Confira que navegar preserva checkpoints, política, permissões e orçamento. |
+| C24 e C25 | [Instale](installation.md#decidir-sobre-o-monitor-no-host) em host limpo interativamente e com `--paseo`. Com a tela fechada, confira catálogo vazio, primeira demanda e falta de transporte. Repita sem duplicar registro. Atualize a instalação anterior, interrompa uma troca e confira reversão, editor, preferências e alterações externas. Exercite recusas, inclusive a permissão do Android. Confira a primeira leitura em cada cliente. |
+| C26 e C27 | Compare os dois canais da abertura ao encerramento. Interrompa um por vez. Com o plugin ativo, provoque leitura atrasada, ausente e incompatível. Exija pendência visível inclusive ao final. Recupere com `track … sync` sem repetir produção nem criar geração. Use duas edições com geração e horário iguais. Reinicie o plugin, troque de sessão e substitua uma edição. Confira a recusa do vínculo indevido e a ausência de gravação de recibo pela interface. |
+| C28 e C29 | Em Orla, confronte três demandas, uma sem início, onze tarefas e seis futuras com as nove de Conciliação e duas de Extrato. Declare duas para Agenda. Exija treze tarefas e a mesma demanda em backlog até o início. Combine filtros e busca, troque de projeto e confira o retorno à mesma linha e ao mesmo controle. |
+
+### Progress da coordenação
+
+- **G01 a G03** — Use execução nativa e manual com e sem Monitor, sem variável de vínculo manual. Confira o plano antes do primeiro efeito. Coordene em A e execute sobre B. Verifique a retomada em A, o isolamento dos dados de outra sessão e a pendência quando faltar origem comprovável. Em 50 transições, com paralelismo, espera longa, decisão e correção, meça p95 de até 5 s e atualização de atividade observável em até 60 s.
+- **G04 a G06** — Perca respostas, reinicie, repita e inverta eventos. Encerre durante falha e reconcilie com e sem entrega. Compare a última confirmação do motor com o retorno do Progress e a sessão nos dois clientes. Confira impedimentos, desfecho e inclusão única do artefato. Registre a indisponibilidade de cada cliente separadamente.
+- **G07** — Dispute o painel livre com a mesma edição e com edições distintas. Interrompa a criação e dispute uma reserva durante o encerramento. Em painel compartilhado, use títulos iguais e confira subtarefas, questão, atividade e entregável de cada demanda. Perca a resposta e teste marca única, truncada e repetida. Exija conciliação única ou pendência explícita. Encerrar uma demanda deve preservar a outra e o painel aberto.
+
+### Fontes e aceites em aberto
+
+**V2-C12 e V2-C15.** Faltam fontes confirmadas de chamadas de ferramentas e de consumo, cache, moeda, custo e orçamento. O modelo solicitado também não prova o modelo observado. Verifique a indicação de indisponibilidade na integração e exercite dados controlados separadamente. Três falhas pelo mesmo motivo confirmado sem avanço devem formar um incidente com três tentativas. Se a causa for desconhecida, mostre as tentativas sem atribuir uma causa comum. Um aceite rompe a sequência. Uma repetição do evento não aumenta a contagem. US$ 24 confirmados para seis de dez entregas dão US$ 4 por entrega observada. Quarenta tokens reaproveitados de cem elegíveis dão 40%. Sem denominador, exija indisponibilidade. Esses exemplos são critérios de prova.
+
+**V2-C21, V2-C23 e V2-C30.** Para esta entrega, automatize as seis tarefas cronometradas de C23 em cada cliente, conforme decisão do gestor. Registre o resultado de cada tarefa e identifique a medição como automatizada. A autorização para substituir o Monitor em uso continua separada do ensaio. Exercite o inventário completo, teclado e leitor de tela no Desktop, toque e TalkBack no Android a 320 e 412 unidades, rotação e fonte a 200%. Meça 30 aberturas por cliente e 100 transições em três projetos. Repita no último de 24 projetos, com 100 demandas e 1.000 tarefas. Registre o pior valor e o p95 pelo posto superior. As metas de p95 são 3 s para linhas úteis, 200 ms para resposta local, 2 s para atualização do detalhe e 5 s para o panorama ativo.
+
+O aceite depende ainda da execução na revisão integrada, das revisões técnica e de requisitos independentes e da validação final com reversão. Uma lacuna de fonte precisa ser registrada mesmo quando a ausência está corretamente indicada.
+
+## Regressão da 0.14
+
+Os casos seguintes preservam o protocolo anterior. Registre a versão e o procedimento de instalação usado em cada ensaio.
+
 ## Preparação e referência independente
 
 Use a distribuição completa da candidata fora da árvore de desenvolvimento, sem recorrer a fontes ou dependências externas ao pacote em uso. Confira inventário, versão da raiz, manifesto e leitor do plugin. Use projetos fictícios externos, permissões comuns e um host de teste autorizado. Reserve efeitos no Paseo para o ensaio autorizado. Não mude o host de trabalho. Para recusas, falhas e concorrência, simule a fronteira de comandos e registre a ordem de argumentos e efeitos sanitizados. Separe os registros do adaptador, do cliente nativo, das medições e dos testes técnicos.
@@ -109,7 +144,7 @@ Antes de ativar o plugin, confira a operação dos arquivos com destino limpo e 
 
 No cenário da CLI 0.22.4, compare também a chave `pluginsEnabled` com `set: false` sem valor. Só a interprete como desligada com inventário íntegro de diretórios, ao menos um plugin habilitado e todos em estado `disabled`. Fora dessas condições, exija prova do estado antes de prosseguir.
 
-**C32 · Recusa e automação.** Simule recusa de cada escolha, interrupção, ausência de terminal ou CLI, permissão insuficiente, host remoto ou ambíguo, chave sem padrão comprovado e Monitor desativado. Mude inventário e host após a decisão. Espere arquivos preservados, nenhuma alteração sem consentimento aplicável, nova decisão para nova lista e encerramento na troca de host. Reativação exige aceite próprio. Sem terminal, confirme término sem pergunta ou chamada ao Paseo, sem destino alternativo ou elevação de privilégios.
+**C32 · Recusa e automação.** Simule recusa de cada escolha, interrupção, ausência de terminal ou CLI, permissão insuficiente, host remoto ou ambíguo, chave sem padrão comprovado e Monitor desativado. Mude inventário e host após a decisão. Espere arquivos preservados, nenhuma alteração sem consentimento aplicável, nova decisão para nova lista e encerramento na troca de host. Reativação exige aceite próprio. Sem terminal e sem `--paseo`, confirme término sem pergunta ou chamada ao Paseo, sem destino alternativo ou elevação de privilégios.
 
 **C33 · Reconciliação.** Simule falha antes e depois da chave, resposta perdida no registro, erro de carga e atualização interrompida. Confronte recibo, bytes, inventário e consulta individual antes de repetir. Com origem individual alheia, atualização e reversão não podem tocar no registro mesmo com inventário próprio. Restaure só a cópia anterior íntegra comprovada ou registre pendência preservando cópias. Confira aviso da chave mantida, motor operacional, JSON e códigos de arquivos. `--check` não escreve nem chama o Paseo. Repita `--rollback` com e sem aceite do registro. Sem adesão, só os arquivos são revertidos.
 

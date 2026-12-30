@@ -2698,3 +2698,10 @@ Após RED confirmado, o autor GREEN usa os mecanismos existentes nos três arqui
 2. Confirmar no Ship e na release o ID original e o vínculo físico da pasta externa. Cobrir ausência, troca e divergência antes dos efeitos.
 3. Comparar catálogo, geração atual e histórico de coordenação com o leitor. Conferir privacidade, estados de espera, falha e encerramento, preservando as provas nativas.
 4. Validar os guias e exemplos. Conferir a abertura e a geração final no computador e no Android e registrar quais observações foram possíveis em cada cliente.
+
+## Monitor de gestão
+
+1. **AC-M1** Conferir edição e geração nas transições, sincronizar cada canal e testar recuperação, concorrência e encerramento.
+2. **AC-M2** Exercitar planos nativo e manual, revisão, invalidação, dependências e leitura de múltiplos projetos.
+3. **AC-M3** Conferir o componente React, a árvore acessível e os controles instalados. Verificar as decisões com históricos conhecidos.
+4. **AC-M4** Repetir instalação e atualização, provocar falhas na troca e conferir reversão. Exigir avaliação do gestor antes de substituir a versão em uso.

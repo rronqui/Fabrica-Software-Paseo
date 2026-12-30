@@ -7,6 +7,7 @@ import { packageFiles } from '../core/package.mjs';
 import { readQualityFile } from '../tdd-orchestrator/lib/quality.mjs';
 
 const plugin = 'plugins/fabrica-monitor';
+const transport = 'adapters/monitor-client.cjs';
 const reader = 'server/reader.js';
 // O Paseo só resolve módulos em server/, client/ e shared/. A entrada
 // confere a versão de construção independentemente do leitor carregado.
@@ -24,14 +25,39 @@ function rootVersion(root) {
   return version;
 }
 
+// A distribuição instalada não pressupõe node_modules nem acesso à rede.
+async function compileTransport(root) {
+  const dir = join(root, plugin);
+  const local = createRequire(join(dir, 'package.json'));
+  const { build } = local('esbuild');
+  const pkg = JSON.parse(readQualityFile(root, lock)).packages['node_modules/@getpaseo/client'];
+  if (pkg?.version !== '0.22.4') throw Error('Revalidar a interface do cliente do Monitor');
+  const { outputFiles, metafile } = await build({
+    absWorkingDir: dir,
+    stdin: { resolveDir: dir, contents: `
+      export { DaemonClient } from ${JSON.stringify(local.resolve('@getpaseo/client/internal/daemon-client'))};
+      export { CatalogReplySchema, LiveReplySchema, ReplayPageReplySchema, ResolveReplySchema }
+        from './shared/contract.ts';` },
+    nodePaths: (process.env.NODE_PATH ?? '').split(process.platform === 'win32' ? ';' : ':').filter(Boolean),
+    bundle: true, write: false, platform: 'node', format: 'cjs', target: 'node20',
+    minify: true, legalComments: 'eof', metafile: true,
+    define: { 'process.env.WS_NO_BUFFER_UTIL': 'true', 'process.env.WS_NO_UTF_8_VALIDATE': 'true' },
+  });
+  if (outputFiles.length !== 1 || Object.values(metafile.outputs).some(output =>
+    output.imports.some(item => !item.external || !isBuiltin(item.path)))) {
+    throw Error('O transporte do Monitor exige dependências externas');
+  }
+  return outputFiles[0].contents;
+}
+
 async function compileReader(root, version) {
   const { build } = createRequire(join(root, plugin, 'package.json'))('esbuild');
   const contents = `
     export { listRunIds, monitorStamp } from './core/store.mjs';
-    export { listMonitorRuns, readMonitorRun, confirmMonitorRun } from './core/monitor-reader.mjs';
+    export { listMonitorRuns, readMonitorRun, confirmMonitorRun, monitorReference } from './core/monitor-reader.mjs';
     import { monitorImpact } from './core/monitor.mjs';
     export { monitorImpact };
-    export { projectMonitor } from './core/monitor.mjs';
+    export { projectMonitor, projectProduction } from './core/monitor.mjs';
     export { monitorHistory, monitorWaveWindow, monitorTiming, monitorBalance, monitorEstimate }
       from './core/monitor-history.mjs';
 
@@ -149,6 +175,7 @@ async function buildDistribution(root, dest) {
     files.set(file, versioned(files.get(file), version));
   }
   files.set(plugin + '/' + stamp, stampBytes(version));
+  files.set(transport, await compileTransport(root));
   files.set(plugin + '/' + reader, await compileReader(root, version));
   for(const [name,bytes] of await editorFiles(root,version)) {
     if(!files.has(name)) throw Error('Arquivo do editor ausente no inventário');
@@ -176,6 +203,7 @@ async function main(args) {
     return buildMonitor({ root, outDir: value });
   }
 
+  writeGenerated(root, transport, await compileTransport(root));
   const outDir = join(root, plugin);
   const { version } = await buildMonitor({ root, outDir });
   for(const [name,bytes] of await editorFiles(root,version)) writeGenerated(root,name,bytes);

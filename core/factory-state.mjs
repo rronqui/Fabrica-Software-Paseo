@@ -1,4 +1,5 @@
 import { isDeepStrictEqual as same } from 'node:util';
+import { verifyProductionStep } from './production.mjs';
 import { align } from './alignment.mjs';
 import { fields, id, hash } from './routing-schema.mjs';
 import { baseAssignment, stages } from './routing-stage.mjs';
@@ -7,7 +8,8 @@ import { verifyProjectInventory } from './routing-config.mjs';
 import path from 'node:path';
 import { hasSettledStart, validAbsence } from './routing-absence.mjs';
 import { correlatedProof, executionKey } from './execution-identity.mjs';
-import { autonomyModes, decisionHistory, digest, ensure, sha, text } from './factory-config.mjs';
+import { autonomyModes, decisionHistory, digest, ensure, positive, sha, text } from './factory-config.mjs';
+import { isPortableRunId } from './store.mjs';
 import { instance, active, last } from './factory-scheduler.mjs';
 import { advanceTaskAttempt } from './scheduler.mjs';
 import { controlFact, failureClass, matchesControl, matchesProof, testIncident } from './factory-recovery.mjs';
@@ -583,6 +585,10 @@ function validateTransition(s) {
 }
 
 export function verifyFactStep(before,s,seen) {
+  if (!same(s.liveVeto,before?.liveVeto))
+    ensure(before && s.liveVeto?.generation===s.generation);
+  if (Object.hasOwn(s, 'production') || before && Object.hasOwn(before, 'production'))
+    verifyProductionStep(before, s);
   const {at,facts}=s.transition;
   const expected=milestones(before,s,at,seen);
   const links = before?.coordinationLinks ?? [];
@@ -682,13 +688,41 @@ export function validateCoordination(event, generation) {
   });
 }
 
+const vetoReason = reason => ['limit','capacity','workspace','targets','policy'].includes(reason);
+
+// O registro pode permanecer na cadeia após a retomada. Só o corte que
+// recebeu o veto comprova a restrição, inclusive durante o replay.
+export function liveVetoReason(state) {
+  const veto = state.liveVeto;
+  return state.routing?.rule === 2 && veto && veto.generation === state.generation &&
+    vetoReason(veto.reason) ? veto.reason : null;
+}
+
+export function validateReplacement(link, runId) {
+  return fields(link, {
+    runId: v => id(v) && isPortableRunId(v) && v !== runId,
+    reference: v => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v),
+    generation: positive, authorization: hash, reason: text
+  });
+}
+
 export function validateState(state) {
+  if (Object.hasOwn(state,'liveVeto')) {
+    ensure(state.routing.rule===2);
+    fields(state.liveVeto,{
+      generation: n=>Number.isSafeInteger(n) && n>1 && n<=state.generation,
+      reason: vetoReason
+    });
+  }
+  if (Object.hasOwn(state,'production')) ensure(state.routing.rule === 2 && state.production?.version === 1);
   if (Object.hasOwn(state,'coordination')) validateCoordination(state.coordination, state.generation);
   if (Object.hasOwn(state,'coordinationLinks')) {
     const links = state.coordinationLinks;
     ensure(Array.isArray(links) && links.every(hash) && new Set(links).size === links.length);
   }
   const {routing:r,jobs} = state;
+  if (Object.hasOwn(r.plan,'replaces') || Object.hasOwn(r,'replacedTip'))
+    ensure(r.rule===2 && hash(r.replacedTip) && validateReplacement(r.plan.replaces,state.runId));
   const {digest:expected,...body} = r;
   ensure(decisionHistory(state.alignment.decisions) &&
     same(state.alignment,align({...r.plan.demand,decisions:state.alignment.decisions},align(r.plan.demand))) &&

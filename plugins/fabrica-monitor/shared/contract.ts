@@ -127,7 +127,7 @@ const frameFields = z.strictObject({
 })
 
 // Remoção iterativa das raízes para não depender da profundidade da pilha do dispositivo.
-function isDag(slices: Slice[]) {
+function isDag(slices: { key: string, dependsOn: string[] }[]) {
   const degree = new Map(slices.map(s => [s.key, s.dependsOn.length]))
   const children = new Map(slices.map(s => [s.key, new Array<Key>()]))
   const ready = slices.filter(s => !s.dependsOn.length).map(s => s.key)
@@ -186,13 +186,29 @@ function consistentFrame(f: z.infer<typeof frameFields>) {
 export const FrameSchema = frameFields.refine(coordinationInCut).refine(consistentFrame)
 export type Frame = z.infer<typeof FrameSchema>
 
+const taskId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
+const opaque = z.string().regex(/^[a-f0-9]{64}$/)
+export const ProductionFactSchema = z.strictObject({
+  status: z.enum(['pending', 'partial', 'confirmed']).optional(),
+  type: z.enum(['plan', 'ready', 'reserve', 'start', 'block', 'accept', 'invalidate']),
+  revision: GSchema, task: opaque.nullable(), criterion: opaque.nullable(), proof: opaque.nullable(), total: NSchema,
+}).refine(p => (p.type === 'plan' || !p.status) && (p.type === 'plan') === (p.task === null) &&
+  (p.type === 'accept' || p.type === 'invalidate' ? p.proof !== null : p.proof === null && p.criterion === null))
+export type ProductionFact = z.infer<typeof ProductionFactSchema>
+
+export const VetoReasonSchema = z.enum(['limit', 'capacity', 'workspace', 'targets', 'policy'])
+export type VetoReason = z.infer<typeof VetoReasonSchema>
+
 export const FactSchema = z.strictObject({
   point: PointSchema, at: TSchema.nullable(),
+  veto: VetoReasonSchema.optional(),
+  production: ProductionFactSchema.optional(),
   type: z.enum(['open', 'phase', 'attempt', 'failure', 'resolved', 'decision', 'wait', 'resume',
     'reentry', 'refute', 'integration', 'finish', 'waveSelected', 'waveIntegrated', 'unknown']),
   wave: waveKey.optional(), slice: sliceKey.nullable(), job: jobKey.nullable(),
   reason: ReasonSchema.nullable(), related: PointSchema.nullable(),
 }).refine(f => (f.type === 'waveSelected' || f.type === 'waveIntegrated') === (f.wave !== undefined) &&
+  (!f.veto || (f.type === 'wait' && f.reason === 'ineligible' && !f.slice && !f.job && !f.related && !f.production)) &&
   (!f.related || before(f.related, f.point)))
 export type Fact = z.infer<typeof FactSchema>
 
@@ -266,7 +282,14 @@ export const RowSchema = z.strictObject({
 export type Row = z.infer<typeof RowSchema>
 export const LiveSchema = z.strictObject({
   target: TargetSchema, frame: FrameSchema, checkedAt: TSchema, estimate: EstimateSchema.nullable(),
-}).refine(live => live.estimate === null || (!live.frame.summary.coordination && isOpen(live.frame.summary)))
+  row: z.lazy(() => ProductionRowSchema).optional(),
+}).refine(({ target, frame, estimate, row }) => {
+  if (estimate && (frame.summary.coordination || !isOpen(frame.summary))) return false
+  // A decisão manual e o impacto direto podem diferir do resumo do quadro v1.
+  return !row || (row.target.project === target.project && row.target.run === target.run &&
+    row.target.edition === target.edition && row.generation === frame.generation &&
+    row.summary.alias === frame.summary.alias && row.at === frame.at)
+})
 export type Live = z.infer<typeof LiveSchema>
 
 export const CatalogSchema = z.strictObject({
@@ -305,15 +328,101 @@ export const ImpactSchema = z.strictObject({
 })
 export type Impact = z.infer<typeof ImpactSchema>
 
+const productionTitle = visible.max(120).refine(value => !/[\\/\u202a-\u202e\u2066-\u2069]/.test(value))
+export const ProductionTaskSchema = z.strictObject({
+  id: taskId, title: productionTitle, phase: visible.max(48), role: visible.max(48),
+  state: z.enum(['planned', 'waiting', 'ready', 'reserved', 'running', 'blocked', 'done', 'reopened']),
+  dependsOn: z.array(taskId).refine(unique), reason: productionTitle.nullable(), agent: jobKey.nullable(),
+  waves: z.array(waveKey).min(1).refine(unique).optional(),
+  accepted: NSchema.nullable(), criteria: GSchema.nullable(),
+}).refine(t => t.criteria === null ? t.accepted === null :
+  t.accepted !== null && t.accepted <= t.criteria && (t.state !== 'done' || t.accepted === t.criteria))
+export type ProductionTask = z.infer<typeof ProductionTaskSchema>
+
+const productionTasks = z.array(ProductionTaskSchema).refine(tasks => unique(tasks.map(t => t.id)) &&
+  isDag(tasks.map(t => ({ key: t.id, dependsOn: t.dependsOn }))))
+const traceStages = ['RED', 'GREEN', 'integration', 'review-technical', 'review-requirements',
+  'security', 'validate', 'promote'] as const
+export const ProductionStepSchema = z.strictObject({
+  stage: z.enum(traceStages), status: z.enum(['missing', 'produced', 'accepted', 'rejected', 'invalid', 'na']),
+  job: jobKey.nullable(), point: PointSchema.nullable(), proof: opaque.nullable(), revision: opaque.nullable(),
+  changes: z.strictObject({ authorized: NSchema, outside: NSchema }).nullable(),
+}).refine(s => (s.status !== 'missing' || s.proof === null) &&
+  (s.status !== 'accepted' || !!(s.point && s.proof && s.revision)) &&
+  (s.status !== 'produced' || (s.stage === 'RED' && !!s.proof)) &&
+  (!s.changes || s.stage === 'RED' || s.stage === 'GREEN') &&
+  (s.status !== 'na' || s.stage === 'security'))
+export type ProductionStep = z.infer<typeof ProductionStepSchema>
+export const ProductionEvidenceSchema = z.strictObject({
+  task: z.union([opaque, sliceKey, z.enum(['P1', 'P2', 'P3', 'R1', 'R2', 'V1', 'E1'])]),
+  criterion: opaque.nullable(), proof: opaque.nullable(), criterionNumber: GSchema.optional(),
+  trace: z.array(ProductionStepSchema).length(traceStages.length).refine(a => unique(a.map(s => s.stage))).optional(),
+}).refine(e => sliceKey.safeParse(e.task).success
+  ? (e.criterion === null ? !!e.trace && !e.criterionNumber : !!e.criterionNumber && !e.trace)
+  : !e.trace && !e.criterionNumber)
+export type ProductionEvidence = z.infer<typeof ProductionEvidenceSchema>
+export const ProductionDetailSchema = z.strictObject({
+  planVersion: GSchema, complete: z.boolean(), tasks: productionTasks, evidence: z.array(ProductionEvidenceSchema),
+}).refine(p => {
+  const counts = new Map(p.tasks.map(t => [t.id, { criteria: 0, accepted: 0, done: false }]))
+  const seen = new Set<string>()
+  for (const e of p.evidence) {
+    const count = counts.get(e.task)
+    const key = e.task + ':' + e.criterion
+    if (!count || seen.has(key)) return false
+    seen.add(key)
+    if (e.criterionNumber) {
+      const numbered = e.task + ':#' + e.criterionNumber
+      if (seen.has(numbered)) return false
+      seen.add(numbered)
+    }
+    if (e.criterion === null) count.done = e.proof !== null
+    else {
+      count.criteria++
+      if (e.proof !== null) count.accepted++
+    }
+  }
+  return (!p.complete || p.tasks.length > 0) && p.tasks.every(t => {
+    const count = counts.get(t.id)!
+    return t.agent === null && seen.has(t.id + ':null') && count.done === (t.state === 'done') &&
+      count.criteria === (t.criteria ?? 0) && count.accepted === (t.accepted ?? 0)
+  })
+})
+export type ProductionDetail = z.infer<typeof ProductionDetailSchema>
+
 export const DetailSchema = z.strictObject({
+  veto: VetoReasonSchema.optional(),
+  production: ProductionDetailSchema.optional(),
   live: LiveSchema, timing: TimingSchema, balance: BalanceSchema.nullable(), impact: ImpactSchema.nullable(),
-}).refine(({ live, timing, balance, impact }) => {
+}).refine(({ live, timing, balance, impact, production, veto }) => {
   const f = live.frame
   if (live.estimate || f.summary.coverage === 'legacy') return false
+  if (veto && (f.summary.group !== 'blocked' || f.summary.next.verb !== 'blocked' ||
+      f.summary.next.reason !== 'ineligible')) return false
   const slices = new Set(f.slices.map(s => s.key))
   const jobs = new Set(f.jobs.map(j => j.key))
   const waves = new Set(f.waves.map(w => w.key))
   const inCut = (p: Point | null) => !p || p.generation <= f.generation
+  if (production) {
+    const attempts = new Map(f.jobs.map(j => [j.key, j]))
+    for (const e of production.evidence) {
+      if ((e.trace || e.criterionNumber) && !slices.has(e.task)) return false
+      for (const step of e.trace ?? []) {
+        if (!inCut(step.point)) return false
+        if (step.stage === 'integration' || step.stage === 'promote') {
+          if (step.job) return false
+          continue
+        }
+        if (!step.job) {
+          if (step.status !== 'missing') return false
+          continue
+        }
+        const job = attempts.get(step.job)
+        if (!job || job.stage !== (step.stage === 'security' ? 'validate' : step.stage) ||
+            job.slice !== (step.stage === 'RED' || step.stage === 'GREEN' ? e.task : null)) return false
+      }
+    }
+  }
   const spanValid = (s: Span) => (!s.slice || slices.has(s.slice)) && (!s.job || jobs.has(s.job)) &&
     inCut(s.from) && inCut(s.to)
   if (impact && !Object.values(impact).every(keys => keys.every(k => slices.has(k)))) return false
@@ -341,7 +450,8 @@ export const CatalogInputSchema = z.strictObject({
   version, workspaceId: sdkId.optional(), filter: z.enum(['all', 'attention']), cursor: RefSchema.optional(),
 })
 export type CatalogInput = z.infer<typeof CatalogInputSchema>
-export const ReadInputSchema = z.strictObject({ version, target: TargetSchema })
+const targetInput = z.strictObject({ version, target: TargetSchema })
+export const ReadInputSchema = targetInput.extend({ production: z.literal(true).optional() })
 export type ReadInput = z.infer<typeof ReadInputSchema>
 export const DetailInputSchema = ReadInputSchema.extend({
   generation: GSchema, slice: sliceKey.optional(), job: jobKey.optional(), window: WindowSchema.optional(),
@@ -351,11 +461,11 @@ export const HistoryInputSchema = ReadInputSchema.extend({
   after: NSchema, through: GSchema, filters: FiltersSchema.optional(), cursor: RefSchema.optional(),
 }).refine(i => i.after <= i.through)
 export type HistoryInput = z.infer<typeof HistoryInputSchema>
-export const ReplayInputSchema = ReadInputSchema.extend({
+export const ReplayInputSchema = targetInput.extend({
   through: GSchema, first: GSchema, cursor: RefSchema.optional(), prefix: RefSchema.optional(),
 }).refine(aligned).refine(i => i.first !== 1 || i.cursor === undefined)
 export type ReplayInput = z.infer<typeof ReplayInputSchema>
-export const NavigateInputSchema = ReadInputSchema.extend({
+export const NavigateInputSchema = targetInput.extend({
   generation: GSchema, gesture: z.literal(true), job: jobKey.optional(),
 })
 export type NavigateInput = z.infer<typeof NavigateInputSchema>
@@ -407,3 +517,127 @@ export const monitorEvents = defineRpc(eventsDefinition)
 export const monitorReplay = defineRpc(replayDefinition)
 export const monitorNavigate = defineRpc(navigateDefinition)
 export const monitorWatch = defineSubscription(watchDefinition)
+
+export const ProductionWaitSchema = z.strictObject({
+  phase: PhaseSchema, kind: z.enum(['human', 'operational', 'dependency', 'correction']),
+  start: TSchema, end: TSchema, coverage: CoverageSchema,
+}).refine(w => Date.parse(w.start) < Date.parse(w.end) && (w.coverage !== 'full' || w.phase !== 'unknown'))
+export type ProductionWait = z.infer<typeof ProductionWaitSchema>
+
+const metricLabel = productionTitle.refine(value => value.trim() === value &&
+  !/[:@]|www\.|[a-z0-9_-]{40,}/i.test(value))
+export const ProductionUsageEntrySchema = z.strictObject({
+  source: RefSchema, session: RefSchema, attempt: GSchema,
+  currency: z.string().regex(/^[A-Z]{3}$/), amount: z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  model: metricLabel, input: NSchema.nullable(), output: NSchema.nullable(),
+  reused: NSchema.nullable(), eligible: NSchema.nullable(), convention: metricLabel,
+}).refine(e => (e.eligible === null || e.input === null || e.eligible <= e.input) &&
+  (e.reused === null || e.reused <= (e.eligible ?? e.input ?? Number.MAX_SAFE_INTEGER)))
+export type ProductionUsageEntry = z.infer<typeof ProductionUsageEntrySchema>
+
+const usage = z.strictObject({
+  coverage: CoverageSchema, entries: z.array(ProductionUsageEntrySchema),
+}).refine(u => {
+  // Uma repetição idêntica pode ser deduplicada. Dois valores para a mesma
+  // observação não permitem escolher qual deles deve compor o indicador.
+  const seen = new Map<string, string>()
+  for (const entry of u.entries) {
+    const key = [entry.source, entry.currency, entry.session, entry.attempt].join(':')
+    const value = JSON.stringify(entry)
+    if (seen.has(key) && seen.get(key) !== value) return false
+    seen.set(key, value)
+  }
+  return u.coverage !== 'full' || seen.size > 0
+})
+
+export const ProductionMetricsSchema = z.strictObject({
+  waits: z.array(ProductionWaitSchema).optional(),
+  decisions: z.strictObject({ coverage: CoverageSchema, interventions: NSchema.nullable() })
+    .refine(d => (d.coverage === 'full') === (d.interventions !== null)).optional(),
+  humanPauseMs: NSchema.nullable().optional(), humanEffortMs: NSchema.nullable().optional(),
+  usage: usage.optional(),
+})
+export type ProductionMetrics = z.infer<typeof ProductionMetricsSchema>
+
+const productionJob = JobSchema.safeExtend({ model: metricLabel.optional() })
+  .refine(job => job.model === undefined || job.provider !== null)
+
+const pendingCoordination = CoordinationSchema.safeExtend({
+  status: z.enum(['waiting', 'failed']), at: TSchema.nullable(),
+})
+
+export const ProductionRowSchema = RowSchema.safeExtend({
+  replaces: z.strictObject({ target: TargetSchema, generation: GSchema }).optional(),
+  pendingCoordination: z.array(pendingCoordination).min(1).optional(),
+  metrics: ProductionMetricsSchema.nullable().optional(),
+  title: productionTitle.nullable(), planVersion: GSchema.nullable(), complete: z.boolean(),
+  started: z.boolean().nullable(), tasks: productionTasks, jobs: z.array(productionJob),
+  deliveredAt: TSchema.nullable().optional(), initialRoute: z.enum(['short', 'full']).nullable().optional(),
+  initialAutonomy: z.enum(['manual', 'advance', 'recover']).optional(),
+  initialLimit: GSchema.nullable().optional(), veto: VetoReasonSchema.nullable().optional(),
+  capacity: NSchema.nullable(), remaining: NSchema.nullable(), deadline: TSchema.nullable(),
+}).refine(row => {
+  const jobs = new Set(row.jobs.map(job => job.key))
+  const pending = row.pendingCoordination
+  if (pending) {
+    const latest = row.summary.coordination
+    if (!latest || !unique(pending.map(event => event.stage))) return false
+    for (const [i, event] of pending.entries()) {
+      if (event.generation <= 1 || event.generation > latest.generation ||
+          (i && (event.generation <= pending[i - 1].generation || !ordered(pending[i - 1].at, event.at)))) return false
+      if (event.generation === latest.generation &&
+          (event.stage !== latest.stage || event.status !== latest.status || event.role !== latest.role)) return false
+      if (event.stage === latest.stage && (latest.status === 'passed' ||
+          (event.status === 'waiting' && latest.status !== 'waiting'))) return false
+      if (event.at && (!row.at || !row.summary.opened || row.summary.coverage !== 'full' ||
+          !ordered(row.summary.opened, event.at) || !ordered(event.at, row.at))) return false
+    }
+  }
+  return (!row.replaces || (row.replaces.target.project === row.target.project &&
+    row.replaces.target.run !== row.target.run)) &&
+    (!row.complete || (row.planVersion !== null && row.tasks.length > 0)) &&
+    jobs.size === row.jobs.length && row.jobs.every(j => j.state === 'active' && j.started && !j.ended &&
+      (!j.point || j.point.generation <= row.generation)) &&
+    (!row.deliveredAt || row.summary.outcome === 'delivered') &&
+    (!row.metrics?.waits || row.metrics.waits.every(w =>
+      ordered(row.summary.opened, w.start) && ordered(w.end, row.at))) &&
+    row.tasks.every(task => task.agent === null || (task.state === 'running' && jobs.has(task.agent)))
+})
+export type ProductionRow = z.infer<typeof ProductionRowSchema>
+export const PortfolioSchema = z.strictObject({
+  rows: z.array(ProductionRowSchema),
+  projects: z.array(z.strictObject({ project: RefSchema, projectName })).max(20),
+  cursor: RefSchema.nullable(), partial: z.boolean(), unavailable: NSchema, checkedAt: TSchema,
+}).refine(data => {
+  const names = new Map(data.projects.map(p => [p.project, p.projectName]))
+  return names.size === data.projects.length && data.rows.every(r => names.get(r.target.project) === r.projectName) &&
+    unique(data.rows.map(r => r.target.project + r.target.run)) &&
+    (data.partial || (data.cursor === null && data.unavailable === 0))
+})
+export type Portfolio = z.infer<typeof PortfolioSchema>
+export const PortfolioInputSchema = z.strictObject({
+  version, filter: z.enum(['all', 'workspace']), workspaceId: sdkId.optional(), cursor: RefSchema.optional(),
+}).refine(input => (input.filter === 'workspace') === (input.workspaceId !== undefined))
+export type PortfolioInput = z.infer<typeof PortfolioInputSchema>
+export const PortfolioReplySchema = reply(PortfolioSchema)
+export type PortfolioReply = z.infer<typeof PortfolioReplySchema>
+export const ResolveInputSchema = z.strictObject({ version, workspaceId: sdkId, reference: RefSchema, generation: GSchema })
+export type ResolveInput = z.infer<typeof ResolveInputSchema>
+export const ResolvedSchema = z.strictObject({ target: TargetSchema, generation: GSchema })
+export type Resolved = z.infer<typeof ResolvedSchema>
+export const ResolveReplySchema = reply(ResolvedSchema)
+export type ResolveReply = z.infer<typeof ResolveReplySchema>
+const portfolioDefinition = {
+  name: 'monitor.portfolio', input: PortfolioInputSchema, output: PortfolioReplySchema, permissions: ['workspace.read'],
+}
+const resolveDefinition = {
+  name: 'monitor.resolve', input: ResolveInputSchema, output: ResolveReplySchema, permissions: ['workspace.read'],
+}
+export const monitorPortfolio = defineRpc(portfolioDefinition)
+export const monitorResolve = defineRpc(resolveDefinition)
+export const PortfolioWatchInputSchema = PortfolioInputSchema.refine(input => input.cursor === undefined)
+const portfolioWatchDefinition = {
+  name: 'monitor.portfolio.watch', input: PortfolioWatchInputSchema, event: PortfolioReplySchema,
+  permissions: ['workspace.read'],
+}
+export const monitorPortfolioWatch = defineSubscription(portfolioWatchDefinition)

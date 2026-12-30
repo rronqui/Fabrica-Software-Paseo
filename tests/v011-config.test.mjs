@@ -29,6 +29,9 @@ export function put(file, data) {
 function offline(cp, fs, path, net, syncBuiltinESMExports, promisify, options) {
   const base = path.dirname(options.root);
   const { root, configFile, sessions, trace } = options;
+  // A abertura também consulta o workspace. Arquivar entre a conferência e
+  // a reserva do comando sob teste, sem contar consultas do processo anterior.
+  let visibleChecks = 0;
   const record = event => fs.appendFileSync(trace, JSON.stringify(event) + '\n');
   const deny = () => { record({ op: 'forbidden' }); throw Error('offline'); };
   net.Socket.prototype.connect = globalThis.fetch = deny;
@@ -80,7 +83,11 @@ function offline(cp, fs, path, net, syncBuiltinESMExports, promisify, options) {
     const op = ['workspace', 'provider'].includes(cli[0]) ? cli.slice(0, 2).join(' ') : cli[0];
     const labels = Object.fromEntries(cli.flatMap((a, i) => a === '--label' ? [cli[i + 1].split('=')] : []));
     const id = cli.at(-1);
-    record({ op, labels, ...(op === 'workspace archive' ? { id } : {}) });
+    const observed = options.observeReservation && ['plugin', 'run'].includes(op)
+      ? { locked: fs.existsSync(path.join(root, '.factory/runs/.integrator')),
+        generation: fs.readdirSync(path.join(root, '.factory/runs', options.observeReservation, 'checkpoints'))
+        .filter(key => /^\d+$/.test(key)).length } : {};
+    record({ op, labels, ...observed, ...(op === 'workspace archive' ? { id } : {}) });
     const reply = value => queueMicrotask(() => cb(null, JSON.stringify(value), ''));
     const fail = () => queueMicrotask(() => cb(Error('offline fixture'), '', ''));
     if (op === 'provider ls') return reply([{ provider: 'provedor-a', status: 'available',
@@ -89,8 +96,7 @@ function offline(cp, fs, path, net, syncBuiltinESMExports, promisify, options) {
     if (op === 'status') return reply({ serverId: 'local-a', home: process.env.PASEO_HOME,
       localDaemon: 'running', connectedDaemon: 'reachable' });
     if (op === 'workspace ls') {
-      if (options.archiveAfterCheck && !cli.includes('--background') &&
-          fs.readFileSync(trace, 'utf8').split('"op":"workspace ls"').length > 2) return reply([]);
+      if (options.archiveAfterCheck && !cli.includes('--background') && ++visibleChecks > 1) return reply([]);
       return reply(workspaces());
     }
     if (op === 'workspace create') {

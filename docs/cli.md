@@ -6,17 +6,18 @@ Execute a CLI da raiz da distribuição. Nas sintaxes abaixo, `ALVO` é a pasta 
 
 ## Instalação e verificação
 
-Use `node install.mjs --dest "../fabrica-local"` com um [destino existente e separado](installation.md). O fluxo interativo instala o editor por padrão. Para automatizar a integração com o Paseo use `--paseo`. Sem terminal nem essa opção, a instalação distribui apenas os arquivos. O resultado é um único JSON em stdout. Diagnósticos e perguntas usam stderr. O código 1 indica falha ou divergência de arquivos. O código 2 indica integração pendente. Confira o estado do editor e o da cópia local separadamente. Use `--check` para verificação local e `--rollback` para reversão, ambos sem `--paseo`.
+Use `node install.mjs --dest "../fabrica-local"` com um [destino existente e separado](installation.md). A distribuição completa integra editor e Monitor no fluxo interativo ou com `--paseo`. Sem terminal nem essa opção, instala apenas os arquivos. O instalador escreve um JSON em stdout e envia perguntas e diagnósticos a stderr. O código 1 indica falha ou divergência de arquivos. O código 2 indica integração pendente. Use `--check` e `--rollback` separadamente, ambos sem `--paseo`.
 
 Para ler, simular, revisar e aplicar os ajustes do projeto, veja [configurações por projeto](configuracoes.md#cli-e-recuperação). Após confirmar no painel, confira o resultado com `node bin/factory.mjs config read ALVO`.
 
 | Modo | Resultado a conferir |
 |---|---|
 | Sem opção | `mode: "install"`, arquivos em `changed` e cópias em `backups`. A mesma forma atualiza o destino. |
+| `--paseo` | Confira `editor.status`, `monitor.status` e `monitor.probe`. A [integração no host](installation.md#decidir-sobre-o-monitor-no-host) respeita a chave global e as preferências individuais. |
 | `--check` | `mode: "check"`, `ok: true` e `drift: []` se houver correspondência com a origem. Não grava nem consulta o Paseo. |
 | `--rollback` | `mode: "rollback"`, originais em `restored`, remoções em `removed` e divergências mantidas em `preserved`. A reversão do registro depende de uma decisão própria. |
 
-Sem terminal interativo, a integração é omitida. Mesmo com o processo ativo no host, o cliente continua `unverified` para o instalador. A [primeira leitura v1](monitor-ensaio.md) do painel confirma a comunicação de cada cliente, inclusive sem demandas.
+O instalador mantém `client: "unverified"` mesmo se conseguir ler o catálogo no host. Confira a [primeira leitura](monitor-ensaio.md) em cada cliente.
 
 ## Reservar destinos no projeto
 
@@ -56,7 +57,7 @@ Use em `ID` o `runId` do plano. **Antes de implementar**, exija que `check` conf
 
 Na regra 2, `run`, `resume` e `wave next` verificam o registro antes de iniciar trabalho real. Se a abertura ficar bloqueada por falta de workspace após o primeiro checkpoint, corrija o acesso e retome o ID gravado. A coleta de trabalho pendente continua disponível.
 
-Com `status: "ok"`, confira `reader: "verified"`, `generation` e `workspaceId`. O campo `plugin` indica `running` ou, quando não há confirmação, `unconfirmed` com aviso `VISIBILITY_LOST`. Confira também a demanda e a geração no [Monitor do projeto](monitor.md#conferir-o-registro) ou pelas RPCs `monitor.catalog` e `monitor.read`. Com plugin indisponível ou leitura sem confirmação, sinalize a perda de visibilidade e preserve o histórico local. Não anuncie a demanda como visível.
+Com `status: "ok"`, confira `reader: "verified"`, `generation`, `workspaceId` e `warnings`. Em demanda real, `check` também tenta confirmar a edição e a sequência no Monitor sem gravar recibo. `plugin: "running"` informa presença. **`MONITOR_PENDING` pode coexistir com o plugin ativo** quando a leitura ainda não confirma a geração. `VISIBILITY_LOST` indica falta de confirmação do plugin. Use [`sync`](#sincronizar-o-acompanhamento) para conferir os dois canais e guardar o resultado.
 
 **Retomada.** Antes de agir, leia `fabrica summary ALVO ID`, `fabrica status ALVO ID` em privado e `fabrica track ALVO ID history`. Este último consulta os eventos locais e informa a visibilidade mesmo sem conexão. Confira o que já ocorreu e repita `check` antes de voltar a implementar. Preserve o ID e as tentativas.
 
@@ -68,6 +69,8 @@ Com `status: "ok"`, confira `reader: "verified"`, `generation` e `workspaceId`. 
 | `ETAPA` | `planning`, `implementation`, `review`, `validation`, `delivery`, `release`, `deployment`, `closure` |
 | `PAPEL` | `coordinator`, `developer`, `reviewer`, `validator`, `operator` |
 | `RESULTADO` | `running`, `waiting`, `passed`, `failed` |
+
+Registre a resolução na etapa de origem. Por exemplo, se a validação está em espera, retome a validação com `running` ou confirme seu sucesso com `passed`. Após uma falha, só `passed` na mesma etapa resolve a pendência. Aprovar a implementação ou registrar o encerramento deixa a pendência de validação aberta. Confira o painel antes de encerrar, pois o encerramento administrativo é definitivo.
 
 Depois do primeiro evento, `COORDINATED_RUN` impede iniciar ondas nativas. Continue pelo histórico. Se o motor já assumiu a execução, `NATIVE_EXECUTION` impede acrescentar eventos externos.
 
@@ -82,7 +85,77 @@ node bin/factory.mjs track ALVO ID ajuste-fim implementation developer passed
 
 Sem workspace confirmado, `WORKSPACE_UNAVAILABLE` bloqueia `check`, `link` e o início (`running`). Ainda é possível guardar o resultado observado de uma atividade iniciada. Se receber `REGISTRATION_CHANGED`, releia a cadeia e o histórico antes de repetir.
 
-**Conclusão.** Registre o resultado real de cada etapa externa autorizada. Só depois da última, use `fabrica track ALVO ID fim closure coordinator passed` para encerrar a coordenação. O registro não cria sessões, aprovações ou promoção. Nos dois fluxos, confira `history`, repita `check` e confirme a última geração no Monitor ou nas RPCs. Informe o resultado da entrega e qualquer perda de visibilidade separadamente.
+**Conclusão.** Registre o resultado real de cada etapa externa autorizada. Só depois da última, use `fabrica track ALVO ID fim closure coordinator passed` para encerrar a coordenação. Esse marco é administrativo. Não cria sessões, aprovações nem recibo de entrega. Confira o histórico e a confirmação dos dois canais. Informe a entrega e qualquer pendência de acompanhamento separadamente.
+
+### Substituir o grafo de uma demanda
+
+Antes de encerrar a coordenação, confira se há tarefas manuais bloqueadas, reservadas ou em execução. Resolva essas pendências e registre o resultado. Se uma etapa externa foi reprovada, registre a aprovação da própria etapa após corrigir e verificar o problema. Encerrar com pendências impede a substituição do grafo e a edição encerrada não aceita novos eventos.
+
+Preserve o plano anterior. Com a edição encerrada e sem trabalhos ativos ou pendências, execute `fabrica track ALVO ID history` em privado. Copie `reference` e `generation` do resultado. Obtenha a autorização do responsável para o novo grafo e guarde a decisão com as provas da demanda.
+
+No novo plano, escolha outro `runId` e inclua o objeto `replaces` na raiz. Preencha `runId` dentro desse objeto com o ID anterior, `reference` e `generation` com os valores copiados, `reason` com o motivo e `authorization` com o SHA-256 da decisão em hexadecimal minúsculo. Mantenha o projeto, o tipo e a classe dos dados. Confira a prévia e use a abertura normal. Se o vínculo já foi usado, a geração divergiu ou a edição mudou, confira o histórico da edição vigente antes de tentar outra abertura.
+
+A nova edição começa sem aceites herdados. O Monitor mantém os históricos e conta uma demanda quando a relação está confirmada. Para mudar apenas um plano manual, use a revisão de produção descrita a seguir.
+
+### Registrar tarefas de produção
+
+Na coordenação manual da regra 2, use `track` para registrar a etapa e `production` para detalhar o plano de tarefas e seus aceites. Use o alvo original, com workspace visível e antes de iniciar execução nativa. Cada arquivo contém **um evento JSON** sem `generation`. A Fábrica atribui a geração. `revision` identifica a versão do plano de produção.
+
+```sh
+node bin/factory.mjs production ALVO ID EVENTO.json
+```
+
+Exemplo de primeira declaração parcial para uma demanda ainda sem plano de produção. Use títulos autorizados para exibição no Progress e no Monitor. Guarde o arquivo de entrada fora do inventário do produto.
+
+```json
+{
+  "type": "plan",
+  "key": "plano-1",
+  "previous": null,
+  "revision": 1,
+  "status": "partial",
+  "title": "Clientes ativos",
+  "tasks": [
+    {"id":"filtrar","title":"Filtrar clientes ativos","phase":"implementation","role":"developer","dependsOn":[],"criteria":["lista-vazia"]}
+  ]
+}
+```
+
+Em cada tarefa, use uma fase em `preparation`, `implementation`, `integration`, `review`, `validation`, `promotion` ou `delivery`. O papel pode ser `owner`, `coordinator`, `author`, `developer`, `reviewer`, `validator`, `architect` ou `operator`. Os títulos têm até 120 caracteres. Evite links, caminhos, endereços de e-mail e identificadores longos.
+
+1. Para confirmar a lista do exemplo, envie outro `plan` com todas as tarefas, `key: "plano-2"`, `previous: 1`, `revision: 2` e `status: "confirmed"`. Descreva o motivo em `reason` e informe em `authorization` o SHA-256 da autorização efetiva em 64 dígitos hexadecimais minúsculos. Ambos são obrigatórios na confirmação e em toda revisão posterior à primeira. Um plano `pending` tem lista vazia. Um plano parcial ou confirmado exige tarefas com dependências sem ciclos. Após o início, toda revisão precisa ser confirmada. O prazo opcional `deadline` usa UTC, como `2027-01-15T18:00:00.000Z`.
+2. Após a confirmação e a liberação das dependências, registre o início antes de agir. Para o exemplo, envie `{"type":"start","key":"inicio-1","revision":2,"task":"filtrar"}`. `ready` registra prontidão e `reserve` registra reserva. Só `start` marca o início da produção. Para `block`, informe `reason` entre `proof`, `dependency`, `review`, `resource`, `capacity`, `requirement`, `conflict` e `uncertain`.
+3. Com a tarefa em execução, registre um `accept` por critério com `task`, `revision`, `criterion` e `proof`, o SHA-256 da prova. Após todos os critérios, envie outro `accept` sem `criterion` e com uma prova própria da tarefa. Use hashes distintos para os critérios da tarefa e para seu aceite final. `invalidate` recebe `task`, `revision` e `proof` para retirar o aceite e reabrir o trabalho dependente afetado. Ao revisar o escopo, preserve apenas provas reconferidas em `revalidated`, uma lista de objetos com `task`, `proof` e, quando aplicável, `criterion`.
+
+Se uma predecessora perder o aceite, as sucessoras perdem as provas dependentes e a prontidão. Bloqueios, reservas e execuções continuam vinculados ao ID da tarefa, mesmo após renomeá-la. Refaça as verificações das predecessoras antes de registrar novos aceites. Para retirar uma tarefa pendente do plano, primeiro registre a resolução do trabalho.
+
+Para cada novo evento, prefira uma `key` distinta. Repetir o mesmo conteúdo devolve a geração original. Reusar a chave com outro conteúdo gera `EVENT_CONFLICT`. Em `PRODUCTION_INVALID`, reveja a versão, as dependências e as provas. `NATIVE_EXECUTION` pede conferir se a execução ainda é manual, com cobertura completa e sem trabalho do motor. `RUN_CLOSED` impede novos eventos após o encerramento da coordenação. A produção manual não substitui a validação nem a promoção do motor.
+
+### Sincronizar o acompanhamento
+
+Para uma demanda real da regra 2, a CLI tenta publicar o Progress e verificar o Monitor nas operações de abertura, retomada, avanço, coleta, decisão, validação e promoção, e após registros válidos de `track` e `production`. Consulte `tracking` na resposta. `history`, `check`, `status` e `report` não publicam. Ensaios `drill` ficam fora dessa publicação automática.
+
+```sh
+node bin/factory.mjs track ALVO ID check
+node bin/factory.mjs track ALVO ID sync
+```
+
+`sync` repete o acompanhamento sem executar tarefas, criar geração ou despachar agentes. Pode ser usado após o encerramento. Se o workspace estiver indisponível, a CLI ainda tenta recuperar o canal acessível. Compare `tracking.generation` com as gerações em `tracking.monitor` e `tracking.progress`. **`tracking.complete: true`** exige ambos em `confirmed` na mesma geração e uma nova conferência do registro. Isso comprova a publicação e a leitura no host. A tela de cada cliente exige verificação própria.
+
+- Com `pending` ou `unavailable`, confira `reason` e a geração, que pode ser `null`. No Progress, uma geração anterior indica até onde houve confirmação. `checkedAt` e `recovery` acompanham a tentativa incompleta quando disponíveis. Em `REGISTRATION_CHANGED`, releia o registro.
+- Quando um comando individual é recusado por conflito e a Fábrica acompanha o bloqueio na mesma geração, a saída padrão inclui `status` igual a `blocked` e o recibo `tracking`. O erro original segue na saída de erro e o código de saída continua 1. Confira os dois canais antes de repetir o acompanhamento com `track sync`.
+- Se `resume`, `wave next` ou `wave resume` detectar uma divergência de inventário, reconcilie a árvore antes de retomar. O Progress conserva o impedimento da edição mesmo após indisponibilidade do painel. Repetir `sync` na mesma geração conserva o bloqueio até que a retomada confirme a resolução. Ao mudar de geração, vale a situação do novo registro.
+- `track … sync` devolve `status: "pending"` e código 2 se faltar confirmação. Uma operação bloqueada devolve 1. Em `production`, `status: "pending"` com `result.generation` e código 0 significa que o evento foi registrado. Nas demais operações, procure também `TRACKING_PENDING` em `warnings`. Recupere o acompanhamento antes de repetir qualquer efeito.
+
+**Artefatos.** Antes de encerrar a demanda, apresente os arquivos autorizados para revisão com `node bin/factory.mjs track ALVO ID sync artefatos.json`. O argumento é o caminho de um arquivo JSON com uma lista como a seguinte.
+
+```json
+[{"id":"guia","title":"Guia de conferência","path":"entregas/guia.md"}]
+```
+
+Use um `id` estável, como `guia`, e um `title` de até 100 caracteres, sem barras, colchetes ou quebras de linha. O `path` é relativo à **raiz do painel da coordenação**, que pode ser diferente de `ALVO`. Indique um arquivo regular existente, sem redirecionamento, fora de áreas privadas. Evite nomes reservados e componentes iniciados por `.factory`. Não inclua segredos nem caminhos absolutos.
+
+Ao retomar, preserve o mesmo identificador, título e caminho. A sincronização pode reconciliar uma inclusão interrompida. O painel já encerrado e o vínculo antigo limitado ao detalhe impedem novas inclusões. A inclusão no Progress permite revisão e não autoriza publicação externa.
 
 ## Simular a entrega com o Ship
 
@@ -184,24 +257,13 @@ Uma correção comprovada conserva o motivo mesmo após nova reserva por ausênc
 
 ### Acompanhar pelo Progress
 
-No Paseo, acompanhe a demanda no ticket que o coordenador da Fábrica reservou. Você não precisa abrir o terminal, copiar IDs nem definir variáveis para esse acompanhamento. O painel pode estar em outra pasta. A coordenação confirma a reserva antes de cada atualização. Sem vínculo seguro, o trabalho continua com o relatório local.
+No Paseo, a Fábrica identifica a sessão coordenadora e o workspace de origem. Em uma demanda real da regra 2, pode abrir o painel livre, retomar a mesma edição ou usar uma reserva concedida pelo titular. O percurso normal dispensa definir `FABRICA_PROGRESS`. Em painel compartilhado, confira o ticket da demanda. O título global, o ticker e o encerramento do painel ficam com o titular. Ao substituir um plano manual, confira os itens vigentes. O Progress marca como puladas as entradas substituídas, inclusive as concluídas, e só conta os aceites válidos da versão atual. Se houver requisito pendente, a tarefa mantém o executor e indica a resposta esperada do responsável e quantas sucessoras dependem apenas dessa decisão.
 
-Na condução manual, a abertura e a retomada podem atualizar o detalhe. O avanço e a coleta por ondas, as decisões e a promoção explícita também refletem o estado confirmado. A atualização não abre sessões, não consome vagas e não autoriza correções. Em `advance` e `recover` continuam valendo os limites de execução e as decisões humanas.
+Acompanhe fase, responsável, dependências, bloqueios e ação atual. O modo `manual` também publica o trabalho registrado. Apenas uma nova observação de atividade pode renovar o horário sem mudança no trabalho. A coordenação externa registra os fatos com `track`. Esperar, consultar o histórico ou repetir `sync` não demonstra atividade nova. O acompanhamento preserva autonomia, vagas e saldo.
 
-Por exemplo, em uma onda com duas vagas ocupadas, A pode estar em GREEN, B em reconciliação e C aguardando A. Confira no detalhe a fase, o saldo, o bloqueio, quem deve agir e a próxima ação. As letras substituem os nomes das fatias. Listas longas aparecem como contagens. Só a visão ao vivo pode trazer uma estimativa com mediana, faixa e quantidade de ciclos, a partir de cinco ciclos reais comparáveis.
+Sem sessão confirmada ou com destino ambíguo, use `node bin/factory.mjs report ALVO ID` e a [recuperação dos canais](recovery.md#recuperar-o-acompanhamento). A tentativa seguinte relê o painel antes de repetir efeitos. Não use `resume` só para atualizar a tela, pois ele pode avançar a execução em `advance` e `recover`.
 
-Se o detalhe parecer antigo, consulte o relatório local. Para quem já usa a CLI, os comandos abaixo retomam uma demanda manual aberta e consultam o corte confirmado. Substitua `ALVO` e `ID` como indicado no início deste guia.
-
-```sh
-node bin/factory.mjs summary ALVO ID
-node bin/factory.mjs status ALVO ID
-node bin/factory.mjs resume ALVO ID
-node bin/factory.mjs report ALVO ID
-```
-
-Em `manual`, espere a mesma geração se ninguém avançou a demanda. A retomada vinculada pode recompor o detalhe. `report`, a exportação F9 e as demais consultas não acessam o painel. Duas invocações conferem o conteúdo visível para evitar repetição. Uma troca externa entre a conferência e a escrita ainda é possível. Confira a entrega pelo recibo e pela revisão local.
-
-**Compatibilidade com a 0.12.0.** Continua disponível o uso explícito de `FABRICA_PROGRESS` só no processo de condução autorizado em `advance` e `recover`. O JSON contém apenas `root` (raiz canônica do alvo e do painel), `runId` original, `title` exato e `ticket` existente, por exemplo `T01`. Confira o vínculo antes de ativar. A condução usa `paseo-progress show` e substitui apenas o detalhe do ticket confirmado. Consulte o [contrato](../contracts/interface-contract.md#progress-automatico) §§22.7 e 24.
+**Compatibilidade com a 0.12.0.** O vínculo explícito de `FABRICA_PROGRESS` usa `root`, `runId`, `title` e `ticket` e permite apenas atualizar o detalhe de um ticket já confirmado na raiz do alvo. A reserva v2 identifica também a edição, a raiz física do painel e o marcador. A CLI consome o vínculo antes de iniciar filhos. Mantenha esses dados privados. Consulte o [contrato anterior](../contracts/interface-contract.md#progress-automatico) para os formatos.
 
 ## Consultar sem delegar
 

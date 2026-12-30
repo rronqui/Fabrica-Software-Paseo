@@ -3,9 +3,11 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual as same } from 'node:util';
 import { digest } from './factory-config.mjs';
+import { liveVetoReason } from './factory-state.mjs';
+import { outstandingStages, productionView } from './production.mjs';
 import { confirmedFailure } from './factory-recovery.mjs';
 import { last } from './factory-scheduler.mjs';
-import { view as waveView } from './factory-wave.mjs';
+import { reportView, view as waveView } from './factory-wave.mjs';
 import { hash, id } from './routing-schema.mjs';
 import { isPortableRunId } from './store.mjs';
 import { checkAbsence, confirmRouting } from './routing-absence.mjs';
@@ -43,18 +45,23 @@ function projection(snapshot) {
   return { version: 1, revision: version, stages, promotion: value.delivery ? 'recorded' : 'pending' };
 }
 
+function factoryStages(s) {
+  const stages = Object.fromEntries(routingStageKeys.map(key =>
+    [key, ['RED', 'GREEN'].includes(key) ? Object.create(null) : 'pending']));
+  for (const { assignment, sliceId } of s.routing.eligibility) {
+    const job = s.jobs.findLast(j => j.routingKey === assignment && j.sliceId === sliceId);
+    const status = !job ? 'pending' : job.stale || job.refuted ? 'invalid' :
+      ['intent', 'unknown'].includes(job.state) ? 'uncertain' : job.state;
+    if (sliceId === 'global') stages[assignment] = status;
+    else stages[assignment][sliceId] = status;
+  }
+  return stages;
+}
+
 export function confirmedSummary(run, snapshot) {
   if ([3,4].includes(snapshot.value.routing?.version)) {
     const {value,version}=snapshot;
-    const stages=Object.fromEntries(routingStageKeys.map(key=>
-      [key,['RED','GREEN'].includes(key)?Object.create(null):'pending']));
-    for (const {assignment,sliceId} of value.routing.eligibility) {
-      const job=value.jobs.findLast(j=>j.routingKey===assignment && j.sliceId===sliceId);
-      const status=!job?'pending':job.stale||job.refuted?'invalid':
-        ['intent','unknown'].includes(job.state)?'uncertain':job.state;
-      if (sliceId==='global') stages[assignment]=status;
-      else stages[assignment][sliceId]=status;
-    }
+    const stages = factoryStages(value);
     confirmRouting(run,version);
     const result = {version:1,revision:version,stages,promotion:value.delivery?'recorded':'pending'};
     summaries.set(result, { run, snapshot, value, version, root: value.root, runId: value.runId,
@@ -182,6 +189,14 @@ const instructions = {
   'wave next': 'Coordenação · avançar (wave next)',
   done: 'Entrega concluída',
 };
+
+const vetoLabels = { limit: 'limite de execução', capacity: 'capacidade de execução',
+  workspace: 'restrição do espaço de trabalho', targets: 'restrição de alvos', policy: 'política de execução' };
+
+function vetoDetail(state) {
+  const reason = liveVetoReason(state);
+  return reason ? 'Veto por ' + vetoLabels[reason] + ' · Coordenação · reconciliar a restrição' : null;
+}
 
 function nextStep(value, { nextAction }, chain, block) {
   if (block === 'conflict') return 'Conflito · coordenação reconcilia a divergência e retoma (resume)';
@@ -320,7 +335,7 @@ export function factoryProjection(snapshot, summary, view, estimate, options) {
         !hash(edition) || !same(view, waveView(snapshot))) throw Error(unavailable);
     const checked = checkedEdition(origin.run, snapshot);
     if (checked.edition !== edition) throw Error(unavailable);
-    const step = nextStep(value, view, checked.chain, options.block);
+    const step = vetoDetail(value) ?? nextStep(value, view, checked.chain, options.block);
     const detail = shortDetail(value, view, origin.stages, byId, aliases, estimate, step);
     const result = Object.freeze({ generation, detail });
     confirmations.set(result, { ...origin, edition });
@@ -339,7 +354,7 @@ export function factoryProjection(snapshot, summary, view, estimate, options) {
   for (const code of new Set(view.pending.map(p => p.reason))) if (failures.has(code)) parts.push(code);
   if (value.refutation) parts.push('Prova refutada');
   if (value.pending.some(p => p.kind === 'file')) parts.push('Lote de arquivos pendente');
-  parts.push(actions[nextAction]);
+  parts.push(vetoDetail(value) ?? actions[nextAction]);
   const forecast = estimate && !value.finished && !value.refutation && value.routing.kind === 'real' &&
     value.routing.dataClass !== 'synthetic' && forecastText(estimate);
   if (forecast) parts.push(forecast);
@@ -395,4 +410,202 @@ export function progressPublisher(progress) {
       Promise.resolve(destination.upsert({ ...result, runKey, key, transition })).catch(() => {});
     } catch { /* Projection is optional and independent of checkpoint decisions. */ }
   };
+}
+
+const manualStages = { planning: 'Planejamento', implementation: 'Implementação', review: 'Revisão',
+  validation: 'Validação', delivery: 'Entrega', release: 'Versão', deployment: 'Implantação', closure: 'Encerramento' };
+const manualRoles = { coordinator: 'coordenação', developer: 'desenvolvedor', reviewer: 'revisor',
+  validator: 'validador', operator: 'operador', architect: 'arquiteto', author: 'autor', owner: 'responsável' };
+const manualStates = { running: 'em execução', waiting: 'em espera', passed: 'aprovada', failed: 'falha' };
+const eventLabels = { decision: 'Decisão registrada', failure: 'Falha', restore: 'Correção comprovada',
+  wait: 'Em espera', resume: 'Retomada', refute: 'Prova refutada', interrupt: 'Interrupção',
+  gap: 'Sem confirmação de atividade', active: 'Atividade iniciada', end: 'Coleta concluída' };
+
+function manualDetail({ stage, role, status }) {
+  if (stage === 'closure' && status === 'passed') return 'Encerramento administrativo · sem recibo de entrega';
+  return [manualStages[stage], manualRoles[role], manualStates[status]].join(' · ');
+}
+
+function outcome(s) {
+  if (s.delivery && s.finished) return 'Entrega local concluída';
+  if (s.coordination?.stage === 'closure' && s.coordination.status === 'passed')
+    return manualDetail(s.coordination);
+  if (s.finished) return s.cancelled || s.canceled ? 'Execução cancelada' : 'Encerramento sem entrega · falha';
+}
+
+// Uma linha por transição relevante. A chave humana, o diagnóstico e o texto
+// das decisões nunca são usados como nomes públicos.
+export function progressEvents(frames, after) {
+  const entries = [];
+  for (const { version, value: s } of frames) {
+    if (version <= after || !s.transition) continue;
+    const previous = frames[version - 2]?.value;
+    const labels = [];
+    const veto = liveVetoReason(s);
+    if (veto) labels.push('Veto por ' + vetoLabels[veto]);
+    if (s.coordination?.generation === version) labels.push(manualDetail(s.coordination));
+    if (s.production?.events.at(-1)?.generation === version) labels.push(productionEvent(s.production.events));
+    for (const fact of s.transition.facts) {
+      if (fact.type === 'finish') labels.push(outcome(s));
+      if (fact.type === 'phase' && previous) labels.push(phases[fact.phase]);
+      if (!Object.hasOwn(eventLabels, fact.type)) continue;
+      if (fact.type === 'active' && previous?.jobs.some(j =>
+        j.assignmentId === fact.assignmentId && j.state === 'active')) continue;
+      const job = fact.assignmentId && s.jobs.find(j => j.assignmentId === fact.assignmentId);
+      const index = job ? s.routing.graph.findIndex(row => row.id === job.sliceId) : -1;
+      const unit = index >= 0 ? alias(index) + ' ' : '';
+      labels.push(unit + eventLabels[fact.type]);
+    }
+    if (previous && s.waves.length > previous.waves.length) labels.push('Onda ' + s.waves.length);
+    if (labels.length) entries.push({ version, text: [...new Set(labels)].join(' · ') +
+      ' · ' + s.transition.at.slice(11, 19) + ' UTC' });
+  }
+  return entries;
+}
+
+const productionActions = { start: 'iniciada', reserve: 'reservada', ready: 'pronta', accept: 'aceite confirmado',
+  block: 'bloqueada', invalidate: 'prova invalidada' };
+const productionStates = { planned: 'planejada', ready: 'pronta', reserved: 'reservada', running: 'em execução',
+  waiting: 'em espera', blocked: 'bloqueada', reopened: 'reaberta', done: 'concluída' };
+const impediments = { proof: 'prova recusada', dependency: 'dependência', resource: 'recurso ocupado',
+  review: 'parecer pendente', capacity: 'sem vaga', requirement: 'decisão de requisito',
+  conflict: 'conflito', uncertain: 'confirmação pendente', revalidation: 'revalidar prova' };
+
+function productionEvent(events) {
+  const event = events.at(-1);
+  if (event.type === 'plan') {
+    const prior = events.findLast(e => e.type === 'plan' && e.revision === event.previous);
+    const total = event.tasks.length + (event.tasks.length === 1 ? ' tarefa' : ' tarefas');
+    return prior ? 'Escopo autorizado · ' + prior.tasks.length + ' → ' + total : 'Plano de produção · ' + total;
+  }
+  const plan = events.findLast(e => e.type === 'plan');
+  const index = plan.tasks.findIndex(t => t.id === event.task);
+  let action = productionActions[event.type];
+  if (event.type === 'accept' && plan.tasks[index].criteria.length)
+    action = event.criterion ? 'critério aceito' : 'aceite confirmado da tarefa';
+  return [alias(index), action, impediments[event.reason]].filter(Boolean).join(' · ');
+}
+
+function productionPlan(s, end, clock) {
+  const { plan, tasks } = productionView(s.production, s.generation);
+  const names = new Map([...tasks.keys()].map((key, i) => [key, alias(i)]));
+  // Como no Monitor, uma sucessora só conta se aguarda exclusivamente esta tarefa.
+  const impact = new Map();
+  for (const { state, spec } of tasks.values()) {
+    if (state !== 'waiting') continue;
+    const missing = spec.dependsOn.filter(key => tasks.get(key).state !== 'done');
+    if (missing.length === 1) impact.set(missing[0], (impact.get(missing[0]) ?? 0) + 1);
+  }
+  let decision, blocker;
+  const units = [...tasks.values()].map(({ spec, state, reason, accepted }) => {
+    const name = names.get(spec.id);
+    const title = name + ' · ' + spec.title.replace(/\s+/g, ' ');
+    const waiting = spec.dependsOn.filter(key => tasks.get(key).state !== 'done');
+    // O encerramento administrativo não cancela uma reserva nem uma execução.
+    const active = state === 'reserved' || state === 'running';
+    const pending = end && active;
+    const status = state === 'done' ? 'done' : state === 'blocked' ? 'blocked' :
+      end && !pending ? 'skipped' : state === 'running' ? 'working' : 'not_started';
+    let instruction;
+    if (!end && state === 'blocked') {
+      const count = impact.get(spec.id) ?? 0;
+      const consequence = plan.status === 'confirmed' ? count +
+        (count === 1 ? ' sucessora aguarda só ' : ' sucessoras aguardam só ') + name : 'impacto não confirmado';
+      if (reason === 'requirement') {
+        instruction = 'Responsável · responder ao requisito de ' + name + ' · ' + consequence;
+        decision ??= instruction;
+      } else {
+        instruction = 'Coordenação · resolver ' + name + ' · ' + impediments[reason] + ' · ' + consequence;
+        blocker ??= instruction;
+      }
+    }
+    const dependencies = waiting.map(key => names.get(key)).join('/');
+    const describe = sources => [manualStages[spec.phase] ?? phases[spec.phase], manualRoles[spec.role],
+      (!waiting.length || active || state === 'blocked') && productionStates[state],
+      waiting.length && 'aguarda ' + sources,
+      instruction ?? impediments[reason], spec.criteria.length ? accepted.size + '/' + spec.criteria.length + ' critérios' : '']
+      .filter(Boolean).join(' · ');
+    const full = describe(dependencies);
+    const detail = full.length <= 200 ? full : describe(waiting.length + ' frentes');
+    return { name: digest([spec.id, title]), status, title, detail,
+      ...(pending && { pending: 'tarefa ' + productionStates[state] }) };
+  });
+  const counts = units.filter(unit => unit.status === 'done').length + '/' + units.length;
+  const scope = plan.status === 'confirmed' ? counts + ' concluídas' : 'plano parcial · ' + units.length + ' observadas';
+  const last = s.production.events.at(-1);
+  const action = s.coordination?.generation > last.generation ? manualDetail(s.coordination) :
+    productionEvent(s.production.events);
+  return { units, detail: [end ?? decision ?? blocker ?? action, scope, clock].join(' · '), end };
+}
+
+export function progressPlan(cut, activityAt, block) {
+  const plan = currentPlan(cut, activityAt, block);
+  if (!plan.end && !cut.snapshot.value.coordination) return plan;
+  const reasons = new Set(outstandingStages(cut.frames, cut.snapshot.version).map(key => manualStages[key]));
+  if (plan.end) for (const unit of plan.units) {
+    if (unit.status === 'blocked') reasons.add('ver frentes');
+    if (unit.pending) reasons.add(unit.pending);
+  }
+  if (reasons.size) {
+    const detail = plan.end ?? plan.detail;
+    const full = detail + ' · impedimento pendente · ' + [...reasons].join(', ');
+    plan.detail = full.length <= 190 ? full : detail + ' · impedimentos pendentes (' + reasons.size + ')';
+    if (plan.end) plan.preventFinish = true;
+    else plan.blocked = true;
+  }
+  return plan;
+}
+
+function currentPlan(cut, activityAt, block) {
+  const { snapshot, transitions } = cut;
+  const { value: s, version } = snapshot;
+  if (cut.coverage !== 'full') {
+    const detail = s.delivery ? 'Entrega registrada' : 'Registro anterior · geração ' + version;
+    return { detail, units: [], end: undefined };
+  }
+  // reportView verifica o recibo da edição mesmo se outra entrega já mudou a árvore.
+  const current = reportView(snapshot);
+  const end = outcome(s);
+  const at = activityAt && activityAt > s.transition.at && !end ? activityAt : s.transition.at;
+  const clock = at.slice(11, 19) + ' UTC' +
+    (!end && Date.now() - Date.parse(at) > 60_000 ? ' · sem nova confirmação' : '');
+  const veto = !end && vetoDetail(s);
+  if (s.production) {
+    const plan = productionPlan(s, end, clock);
+    if (veto) return { ...plan, blocked: true, detail: veto + ' · ' + clock };
+    return plan;
+  }
+  const graph = s.routing.graph;
+  const aliases = new Map(graph.map(({ id }, index) => [id, alias(index)]));
+  const byId = new Map(current.slices.map(row => [row.id, row]));
+  const stages = factoryStages(s);
+  const units = graph.map(({ id, dependsOn }) => {
+    const name = aliases.get(id);
+    const row = byId.get(id);
+    const waiting = dependsOn.filter(key => byId.get(key).state !== 'integrated');
+    const status = row.state === 'integrated' ? 'done' : row.state === 'blocked' ? 'blocked' : end ? 'skipped' :
+      waiting.length || s.coordination || row.state === 'ready' ? 'not_started' : 'working';
+    const depends = dependsOn.map(key => aliases.get(key));
+    const title = 'Frente ' + name + ' · desenvolvimento' +
+      (depends.length ? ' · ' + name + ' depende de ' + depends.join('/') : '');
+    return { name, title, status, detail: sliceDetail(row, stages, waiting, aliases) };
+  });
+  if (veto) return { detail: veto + ' · ' + clock, units, blocked: true };
+  const step = nextStep(s, current, transitions, block);
+  let detail;
+  if (end) detail = end;
+  else if (block) detail = step;
+  else if (s.coordination) {
+    const action = { failed: 'coordenação avalia correção', waiting: 'aguarda responsável',
+      running: 'acompanhar', passed: 'coordenação confere o próximo passo' };
+    detail = manualDetail(s.coordination) + ' · ' + action[s.coordination.status];
+  } else if (current.nextAction === 'answer') {
+    detail = 'Qual requisito deve ser esclarecido? · responsável pelo requisito · execução aguarda answer';
+  } else if (current.nextAction === 'accept') {
+    detail = 'A prova RED é válida? · revisor independente · GREEN aguarda accept';
+  } else if (current.nextAction === 'promote' && !s.pending.length) {
+    detail = 'Autorizar a entrega local? · operador · aguarda promote';
+  } else detail = shortDetail(s, current, stages, byId, aliases, undefined, step);
+  if (detail.length + clock.length > 187) detail = phases[s.phase] + ' · ' + step;
+  return { detail: detail + ' · ' + clock, units, end };
 }

@@ -2,7 +2,7 @@
 
 [Início](../README.md) · [Referência da CLI](cli.md) · [Recuperação](recovery.md)
 
-Use Node.js `^20.19.0`, `^22.12.0` ou `>=24.0.0`. Confira com `node --version`. A CLI usa módulos nativos, o pacote é privado no npm e o código é distribuído sob a [licença MIT](../LICENSE).
+Use Node.js `^20.19.0`, `^22.12.0` ou `>=24.0.0`. Confira com `node --version`. O pacote é privado no npm e o código é distribuído sob a [licença MIT](../LICENSE). Para consultar o Monitor, a CLI usa o cliente incluído na distribuição.
 
 ## Coexistência com a política 3
 
@@ -43,7 +43,7 @@ Antes de atualizar ou desfazer uma instalação, identifique as demandas com map
 
 ## Manter uma cópia separada
 
-No terminal interativo, o instalador ativa automaticamente o editor `fabrica-config`. **Instale apenas uma distribuição de confiança.** O plugin executa código local com o acesso da conta do host. Confira a versão e a origem antes de prosseguir. O [Monitor](#decidir-sobre-o-monitor-no-host) é opcional. Recusá-lo mantém o editor.
+**Instale apenas uma distribuição de confiança.** A instalação interativa da distribuição completa integra o editor `fabrica-config` e o [Monitor](#decidir-sobre-o-monitor-no-host) no host local. Ambos executam código com o acesso da conta do host. Confira a origem, a revisão e a presença de `plugins/fabrica-monitor/server/reader.js` e `adapters/monitor-client.cjs`. Quem prepara a distribuição gera esses arquivos com `npm run build:monitor`. O usuário instala a cópia pronta uma vez por host e verifica o acesso em cada cliente.
 
 Na raiz da distribuição de origem, crie um destino vazio, dedicado e sem redirecionamentos. O destino precisa existir e ficar fora da árvore de origem, do alvo da demanda e do perfil pessoal. Use o exemplo abaixo apenas onde `../fabrica-local` ainda estiver livre. Execute uma linha por vez e interrompa se a anterior falhar.
 
@@ -67,13 +67,13 @@ Use a CLI e o host locais do Paseo a partir de 0.23.0, conforme o [manifesto do 
 
 Quando o lançador do npm no Windows for um `.cmd` ou a CLI do Desktop tiver outra versão, defina `FABRICA_PASEO_CLI` no processo de instalação com o caminho absoluto até `node_modules/@getpaseo/cli/bin/paseo` de um pacote confiável. O instalador confere o nome e a entrada declarados em `package.json` e chama o arquivo diretamente com Node. O pacote `@getpaseo/cli` 0.23.0 requer Node 22.16.0 ou posterior. Se precisar escolher o diretório do host local, use `PASEO_HOME` com caminho absoluto.
 
-Em automação, use o comando abaixo para instalar ou atualizar a Fábrica no Paseo. O destino deve existir. A opção `--paseo` dispensa perguntas e não autoriza mudanças na chave global. Não a combine com `--check` nem com `--rollback`. Sem terminal e sem `--paseo`, a instalação antiga distribui apenas arquivos, sem consultar o host.
+Em automação sem terminal, use `--paseo` para instalar ou atualizar as duas integrações no destino existente. A opção admite a instalação do Monitor e a atualização de uma cópia gerida com o suporte global já ligado. Ela preserva uma desativação individual e não autoriza ligar a chave global. Use `--check` e `--rollback` em chamadas separadas. Sem terminal e sem `--paseo`, o instalador só distribui arquivos.
 
 ```sh
 node install.mjs --dest "../fabrica-local" --paseo
 ```
 
-Exija saída **0**, `ok: true` e `editor.status: "active"`. O JSON único em stdout mantém `ok` para os arquivos. As mensagens humanas vão para stderr. A saída **1** indica erro ou divergência de arquivos. Com saída **2**, preserve os arquivos e confira `editor.reason`. A integração ficou pendente. Após corrigir o impedimento, repita a instalação. Uma cópia já ativa e verificada não exige recarga.
+Na instalação completa, exija saída **0**, `ok: true`, `editor.status: "active"` e `monitor.status: "active"`. O JSON em stdout usa `ok` para os arquivos. As mensagens humanas vão para stderr. A saída **1** indica erro ou divergência de arquivos. Com saída **2**, confira `editor.reason` e o resultado do Monitor. Se `editor.filesRestored` indicar restauração, a etapa do Monitor pode ter ficado sem execução. Preserve os recibos, corrija a pendência e repita a instalação. O `--check` confere arquivos sem consultar o Paseo.
 
 | O que conferir | Como prosseguir |
 |---|---|
@@ -100,12 +100,12 @@ O instalador de hooks usa `.factory-install/transactions/` na raiz canônica do 
 
 ## Decidir sobre o Monitor no host
 
-Use a distribuição completa, com o leitor já gerado. Na instalação ou atualização interativa acima, confira o host local, a origem e a versão. A adesão ao [Monitor](monitor.md) é opcional e permite executar código local. Na automação, o instalador não ativa o Monitor.
+O [manifesto do Monitor](../plugins/fabrica-monitor/paseo-plugin.json) indica 0.22.4 como mínimo próprio. Para usar os dois plugins, atenda ao mínimo do editor.
 
-1. Para a primeira adesão individual, digite `instalar` somente se concordar. Enter recusa. Silêncio, cancelamento ou uma resposta genérica não autorizam a mudança.
-2. Se o suporte global estiver desligado, confira a quantidade e os nomes dos outros plugins que poderão iniciar. Para autorizar essa mudança separada, digite `ligar plugins`. Recusar mantém os arquivos instalados. A chave pode permanecer ligada após falha ou reversão. Uma mudança no inventário exige nova decisão e uma troca de host encerra a integração.
-3. Na próxima instalação, `atualizar` autoriza a troca de uma cópia própria. Uma preferência individual desativada exige `reativar`. Se a mesma revisão já estiver ativa, recuse `desativar` para mantê-la. Uma origem divergente na consulta individual impede alterações mesmo com recibo e inventário aparentemente corretos. Siga a [recuperação](recovery.md).
-4. Confira separadamente arquivos, host, chave global, versão e execução. No Android, avalie **Configurações > Plugins > Permitir neste dispositivo**. Recusar no aparelho pode deixar o Monitor ativo no host e indisponível naquele cliente. Abra **Fábrica** no computador e no Android. Registre a primeira leitura v1 de cada um, inclusive uma lista vazia válida, conforme o [protocolo](monitor-ensaio.md).
+1. Na instalação interativa, confira o host, a origem e a revisão. Digite `instalar` para a primeira adesão, `atualizar` para trocar uma cópia própria ou `reativar` para rever uma desativação individual. Enter recusa. Você pode manter o editor e os arquivos mesmo com o Monitor pendente.
+2. Para ligar o suporte global, confira os outros plugins que poderão executar código e só então digite `ligar plugins`. Uma mudança no inventário exige nova decisão. Respeite recusas e preserve registros de terceiros. A chave pode permanecer ligada após uma falha ou reversão.
+3. Confira `monitor.probe`. O instalador consulta `monitor.catalog` no host local por RPC, com a interface fechada. `empty` confirma um catálogo válido vazio. `read` confirma também a leitura de uma demanda acessível da mesma edição, em geração igual ou posterior à catalogada. Se o catálogo estava vazio, confira a primeira demanda com [`track check`](cli.md#sincronizar-o-acompanhamento). Uma resposta indisponível ou inválida deixa a integração pendente. Siga a [recuperação](recovery.md#reconciliar-o-monitor).
+4. Repetir a instalação gerida da mesma revisão ativa verifica novamente a leitura. A indicação `client: "unverified"` mantém em aberto a experiência de cada dispositivo. Abra **Fábrica** no Desktop e no Android e registre a primeira leitura conforme o [protocolo](monitor-ensaio.md). No Android, a decisão em **Configurações > Plugins > Permitir neste dispositivo** vale para o aparelho.
 
 ## Proteger o perfil e a configuração
 
@@ -149,7 +149,7 @@ Em instalação gerida, a reversão do editor exige que o vínculo ainda perten�
 
 Se houver documentos pessoais ativos e a reversão retirar o motor compatível, a operação fica bloqueada, inclusive nas cópias instaladas só como arquivos. Para voltar, reinstale uma distribuição compatível ou revise e confirme a retirada de cada personalização pela [CLI](cli.md). Restaurar valores herdados não retira um documento ativo. Preserve os arquivos de recuperação e a área de recibos.
 
-Antes da reversão de arquivos, o terminal pode oferecer `reverter` para desfazer o registro gerenciado do Monitor. Sem essa autorização separada, registro e cópias permanecem e a reversão dos arquivos continua. A chave global não é desligada automaticamente.
+Confira o Monitor separadamente. Se a reversão do editor restaurar o lote ou ficar pendente, o comando pode terminar antes da etapa do Monitor. Quando o terminal oferecer `reverter` para o registro gerenciado do Monitor, confira a revisão antes de aceitar. Sem essa autorização, registro e cópias permanecem. A chave global continua sob controle do usuário.
 
 O comando desfaz os efeitos registrados em `.factory-install/manifest.json`. Para arquivos que ainda correspondem ao conteúdo instalado, ele restaura o original registrado ou remove o arquivo criado pela instalação. Uma atualização mantém a referência ao original dos arquivos que continuam gerenciados. A versão imediatamente anterior pode já ter sido substituída e a CLI pode desaparecer se o destino começou vazio.
 

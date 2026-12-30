@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { execFile } from 'node:child_process';
 import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -126,6 +127,15 @@ async function identity(executionId, routed = false, collection) {
 export async function visibleWorkspace(root) {
   const rows = await invoke(['workspace', 'ls'], { timeout: 5000 });
   return resolveListedWorkspace(rows.filter(row => !row.background), root, process.env.PASEO_WORKSPACE_ID);
+}
+
+// O lançador público do Progress aceita o diretório do plugin. Descobri-lo
+// uma vez por sincronização evita uma partida do Paseo por comando do painel.
+export async function progressPluginDirectory(signal) {
+  const rows = await invoke(['plugin', 'ls', 'progress'], { signal, timeout: 3000 });
+  const active = rows.filter(p => p.id === 'progress');
+  if (active.length !== 1 || !active[0].enabled || active[0].status !== 'running') return;
+  return active[0].path;
 }
 
 export async function monitorPresence(root) {
@@ -365,4 +375,57 @@ export class Paseo {
     await identity(executionId);
     await cli('stop', '--', executionId);
   }
+}
+
+// O transporte só admite o mesmo daemon local verificado pela CLI.
+export async function withMonitorRpc(operate, { expectedHost, home, localStatus } = {}) {
+  const status = localStatus ?? await invoke([...(home ? ['--home',home] : []),'status'], {timeout:5000});
+  const { localIdentity } = await import('../core/monitor-install.mjs');
+  const key = localIdentity(status, home);
+  if ((expectedHost && expectedHost !== key) || !status.listen ||
+      (process.env.FABRICA_ROUTING_HOST_ID && process.env.FABRICA_ROUTING_HOST_ID !== status.serverId))
+    throw Error('HOST_UNAVAILABLE');
+  const { randomUUID } = await import('node:crypto');
+  const { DaemonClient } = createRequire(import.meta.url)('./monitor-client.cjs');
+  const client = new DaemonClient({url:'ws://'+status.listen+'/ws',clientId:randomUUID(),
+    clientType:'cli',reconnect:{enabled:false},connectTimeoutMs:3000});
+  let timer;
+  const work = async () => {
+    await client.connect();
+    if ((await client.listHosts()).self.serverId !== status.serverId) throw Error('HOST_UNAVAILABLE');
+    return operate((method,input) => client.invokePluginRpc('fabrica-monitor',method,input),status.serverId);
+  };
+  try {
+    return await Promise.race([work(),new Promise((_,reject) => {
+      timer=setTimeout(()=>reject(Error('MONITOR_PENDING')),10000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+    await client.close();
+  }
+}
+
+export async function probeMonitor(expectedHost, home, localStatus) {
+  const { CatalogReplySchema, LiveReplySchema } = createRequire(import.meta.url)('./monitor-client.cjs');
+  return withMonitorRpc(async rpc => {
+    const cursors = new Set();
+    let cursor, incomplete=false;
+    do {
+      const page = await rpc('monitor.catalog',{version:1,filter:'all',...(cursor && {cursor})});
+      if (!CatalogReplySchema.safeParse(page).success || !page.ok) return 'unavailable';
+      const {rows,unavailable,partial}=page.data;
+      incomplete ||= unavailable > 0 || (partial && !page.data.cursor);
+      if (rows.length) {
+        const {target,generation}=rows[0];
+        const response=await rpc('monitor.read',{version:1,target});
+        return LiveReplySchema.safeParse(response).success && response.ok && response.data.frame.generation >= generation &&
+          ['project','run','edition'].every(k=>target[k] && response.data.target?.[k]===target[k])
+          ? 'read' : 'unavailable';
+      }
+      cursor=page.data.cursor;
+      if (cursors.has(cursor)) return 'unavailable';
+      cursors.add(cursor);
+    } while (cursor);
+    return incomplete ? 'unavailable' : 'empty';
+  }, {expectedHost,home,localStatus});
 }

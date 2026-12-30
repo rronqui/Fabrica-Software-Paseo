@@ -26,26 +26,26 @@ O mapa também funciona sozinho. Para uma consulta de memória sem mapa, restrin
 
 ## Acompanhar uma demanda por fatias
 
-Ao abrir um plano local v2 no Paseo, a Fábrica reserva um ticket no painel da sessão de coordenação, que pode estar em outra pasta. Você não precisa abrir um terminal, configurar variáveis ou copiar identificadores. Fora do Paseo, o [ensaio manual](../README.md#abrir-e-retomar-uma-demanda-por-fatias) continua disponível sem painel.
+Na sessão de coordenação do Paseo, abra a demanda no projeto autorizado. O Progress pode acompanhar a execução automaticamente, sem configurar `FABRICA_PROGRESS` nem abrir o Monitor. Se a coordenação estiver em outra pasta, mantenha a sessão de origem e identifique o alvo original nos comandos. A reserva explícita continua disponível para um ticket já combinado. Fora do Paseo, use o [ensaio manual](../README.md#abrir-e-retomar-uma-demanda-por-fatias) e o relatório local.
 
-Mesmo em `manual`, a abertura e a retomada podem atualizar o detalhe. O avanço e a coleta por ondas, as decisões e a promoção explícita também refletem o último estado confirmado. A atualização conserva a autonomia, as vagas e o saldo. Para sessões autorizadas em `advance` ou `recover`, continuam valendo os requisitos de host, classe de dados e workspace da [CLI](cli.md).
+Na regra 2, confira o acompanhamento após abrir, retomar, coletar uma onda, decidir ou promover. Em coordenação manual, registre etapas com `track` e alterações do plano e das tarefas com [`production`](cli.md#registrar-tarefas-de-produção). Publicar em `manual` preserva os limites de autonomia, vagas e envios. Para iniciar sessões em `advance` ou `recover`, confira os requisitos de host, classe de dados e workspace da [CLI](cli.md).
 
-Por exemplo, se A executa GREEN e B aguarda A, confira a fase, as vagas ocupadas sobre a capacidade, o teto, o saldo e quem deve agir em seguida. O detalhe usa letras no lugar dos nomes das fatias e contagens para listas longas. Na pausa de RED, procure a indicação de revisão independente. A [estimativa](metrics.md#ler-a-geração-confirmada-e-exportar-f9) só aparece com histórico suficiente.
+Se A executa GREEN e B depende dela, confira a fase, as vagas ocupadas, o saldo e quem deve agir. Durante uma execução longa, uma observação do condutor pode atualizar o detalhe sem nova transição. Ao sair do condutor, a próxima operação ou uma sincronização explícita volta a conferir o painel.
 
-Se a reserva estiver ambígua, a sessão perder o vínculo ou o painel falhar, acompanhe pelo relatório local. O detalhe pode ficar desatualizado. A próxima operação vinculada confere o que já está visível antes de substituir o texto. Evite repetir qualquer envio. Confirme a entrega pelo recibo local.
+Se um canal ficar pendente, consulte o relatório e siga a [recuperação do acompanhamento](recovery.md#recuperar-o-acompanhamento). Confira o efeito registrado antes de repetir uma ação. Uma falha do Monitor permite que o Progress confirme a transição de forma independente.
 
-O [vínculo explícito da 0.12.0](cli.md#acompanhar-pelo-progress) continua disponível em `run` e `resume` com avanço autorizado e painel na raiz do alvo. Nesse caminho, o aviso `PROGRESS_UNAVAILABLE` orienta a conferir o destino e consultar `report`.
+Para uma execução antiga, consulte o [vínculo explícito da 0.12.0](cli.md#acompanhar-pelo-progress).
 
 ## Encontrar um bloqueio no Monitor
 
-Na [instalação](installation.md), decida a adesão individual ao Monitor no host do projeto. Se a chave global estiver desligada, avalie separadamente os outros plugins que poderão iniciar. No Android, confira **Configurações > Plugins > Permitir neste dispositivo**. Recusar no aparelho mantém a decisão do host. Acompanhe pela CLI se o painel estiver indisponível.
+Na [instalação](installation.md#decidir-sobre-o-monitor-no-host), confira a decisão individual sobre o Monitor e o suporte global a plugins no host. No Android, confira **Configurações > Plugins > Permitir neste dispositivo**. Uma recusa no aparelho mantém a decisão do host.
 
-1. Entre no workspace do alvo e abra **Fábrica** pelo cabeçalho ou comando no computador e por **Ações do projeto** no Android. [Confira a geração da demanda](monitor.md#conferir-o-registro) ao começar e ao terminar. Com uma demanda ativa, confira **Agora**. Com várias, escolha a demanda. Se não houver ativas, consulte o histórico. O selo só aparece após confirmação recente de um vínculo inequívoco.
-2. Em **Todos os projetos**, filtre por **Atenção**. No exemplo fictício, procure `nucleo` e abra **Ver bloqueio**. Decisões vêm antes dos bloqueios. Confira o projeto e a cobertura antes de interpretar a contagem. Use **Voltar** para recuperar busca, posição, foco e corte ainda válido. Trocar de host limpa o contexto.
-3. Em **Processo**, selecione D e siga B e C. Em **Agentes**, confira a mesma seleção. Reserva ocupa vaga mesmo sem atividade confirmada. **Abrir agente** depende de uma sessão vigente. Em **Tempo**, compare eventos, pause a reprodução e use **Voltar ao agora**. Pausar a tela deixa o motor em execução.
-4. Confira **O que mudou** antes de **Marcar como visto**. Essa referência vale só neste cliente e edição. Em **Balanço**, confira o recibo antes de concluir que houve entrega. Em queda, o indicador ao vivo some. Após 15 s sem confirmação, o tempo congela e a previsão desaparece. Aguarde nova leitura ao retornar.
+1. Abra **Fábrica** no projeto do alvo pelo cabeçalho ou comando no Desktop e por **Ações do projeto** no Android. O selo depende de vínculo inequívoco e confirmação recente.
+2. Em **Todos os projetos**, localize o projeto e abra a fila em **Operação**. Filtre por **Atenção**, confira a cobertura e selecione a demanda bloqueada. Confira o motivo e a próxima ação antes de chamar o responsável.
+3. Em **Fluxo**, siga as dependências. Em **Agentes**, diferencie a reserva de uma vaga da atividade confirmada. Em **Histórico**, confira o evento que iniciou o bloqueio. Na visualização anterior, use **Processo** e **Tempo**. Volte ao estado atual para [conferir a geração](monitor.md#conferir-o-registro).
+4. Use **Voltar** para rever a seleção. Se o host ou a edição mudar, selecione o alvo novamente. Para decidir ou retomar, use os comandos autorizados fora do Monitor.
 
-O [guia do Monitor](monitor.md) detalha a navegação. O [ensaio nativo](monitor-ensaio.md) continua pendente.
+O [guia do Monitor](monitor.md) detalha a navegação. O [aceite nos clientes nativos](monitor-ensaio.md) continua pendente.
 
 ## Tutorial legado com planos que usam `options`
 

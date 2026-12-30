@@ -473,7 +473,13 @@ test('Projeta grafo, fases, agentes, capacidade e ações por lista positiva sem
   const seed = structuredClone(vetoed.frames[0].value);
   const absentJob = vetoed.snapshot.value.jobs[0];
   assert.equal(absentJob.absenceProof.kind, 'not-invoked');
-  const absent = projectMonitor(vetoed, { alias });
+  const impeded = projectMonitor(vetoed, { alias });
+  publicFrame(impeded);
+  assert.deepEqual([impeded.jobs[0].state, impeded.summary.next.verb, impeded.summary.next.reason,
+    impeded.occupied, impeded.active], ['absent', 'blocked', 'ineligible', 0, 0]);
+  // Um registro legado só comprova a ausência. O veto depende de uma causa vigente.
+  const legacyAbsent = changeTip(vetoed, state => { delete state.liveVeto; });
+  const absent = projectMonitor(legacyAbsent, { alias });
   publicFrame(absent);
   assert.deepEqual([absent.jobs[0].state, absent.summary.next.verb, absent.occupied, absent.active],
     ['absent', 'retry', 0, 0]);
