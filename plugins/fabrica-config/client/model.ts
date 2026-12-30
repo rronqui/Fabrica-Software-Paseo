@@ -10,6 +10,23 @@ export type Target = {
 export type Config = Patch & { targets: Target[], aliases?: Aliases, restrictions: { capacity: number } }
 export const localTargets = (draft: Patch) => (draft.localTargets ?? []) as Target[]
 export const draftTargets = (saved: Snapshot, draft: Patch) => [...saved.base.targets, ...localTargets(draft)]
+// A autorização de um destino local só amplia a oferta para a escolha.
+// O motor continua verificando o ID e as restrições de cada combinação.
+export function providerScope(saved: Snapshot, draft: Patch, risk?: Risk) {
+  const personal = field(saved.base,'restrictions.allowedProviders')
+  const root = saved.rootRestrictions?.allowedProviders
+  const registered = saved.base.targets.filter(t => !Array.isArray(personal) || personal.includes(t.provider))
+  const active = new Set(saved.config.targets.map(t => t.id))
+  const local = localTargets(draft).filter(t => active.has(t.id) || !localTargets(saved.patch).some(old => old.id === t.id))
+  const known = [...new Set([...registered,...local].map(t => t.provider))]
+  const project = field(draft,'restrictions.allowedProviders')
+  const profile = risk && value(saved,draft,'profiles.' + risk + '.restrictions.allowedProviders')
+  const permits = (id: string) => !Array.isArray(root) || root.includes(id)
+  const projectAllows = (id: string) => !Array.isArray(project) || project.includes(id)
+  const allowed = known.filter(id => permits(id) && projectAllows(id) &&
+    (!Array.isArray(profile) || profile.includes(id)))
+  return { allowed, known, permits, projectAllows }
+}
 export const targetName = (t: Target) => [t.provider, t.model, t.effort, t.service].filter(Boolean).join(' · ')
 export function displayChoice(saved: Snapshot, draft: Patch, item: unknown): string {
   if (Array.isArray(item)) return item.map(entry => displayChoice(saved, draft, entry)).join(', ') || 'Nenhum'

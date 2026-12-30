@@ -39,7 +39,7 @@ const context={
 const page={cursor:token.optional(),search:z.string().max(100).optional()}
 const status=z.enum(['ready','disabled','unavailable','discovering','invalid'])
 const catalogInput=z.discriminatedUnion('op',[
-  z.strictObject({...scope,op:z.literal('browse'),...page,provider:token.optional(),
+  z.strictObject({...scope,op:z.literal('browse'),...page,provider:token.optional(),providers:z.array(token).max(512).optional(),
     view:z.enum(['ready','all']).optional(),effort:token.optional(),mode:token.optional(),status:status.optional()}),
   z.strictObject({...scope,op:z.literal('detail'),cursor:token.optional(),generation:token,model:token,...context}),
   z.strictObject({...scope,op:z.literal('choices'),...context,...page,current:token.optional()}),

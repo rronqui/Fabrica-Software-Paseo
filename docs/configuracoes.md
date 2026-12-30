@@ -4,6 +4,16 @@ O editor requer Paseo 0.23.0 ou superior e um cadastro pessoal válido da Fábri
 
 No projeto desejado, abra **Configurar Fábrica neste projeto** pelo painel do workspace ou pela Central de Comandos. No Android confira a autorização local em Configurações → Plugins. O Monitor pode ficar desligado. Confira o projeto antes de editar. Comece com um perfil rápido ou com os campos individuais. Revise as diferenças e os efeitos sobre demandas abertas, depois confirme. Em conflito, releia as mudanças e confirme o novo rascunho.
 
+## Usar vários provedores no mesmo projeto
+
+Em **Modelos e dados → Provedores permitidos**, confira os provedores do Paseo. Toque em um provedor já cadastrado e disponível para voltar a incluí-lo no rascunho. Para um provedor novo, escolha também o modelo e o esforço e, quando solicitado, confirme a autorização. Só a combinação aprovada recebe a permissão. Os outros provedores permanecem disponíveis. A autorização é imediata e as escolhas de configuração entram no rascunho.
+
+Para retirar um provedor, toque nele na lista. Mesmo sem oferta confirmada, é possível restringir o uso. Se houver uma escolha vinculada, ajuste-a primeiro. Se um perfil listar o provedor explicitamente, retire-o primeiro em **Atividades e risco → Avançado → perfil indicado → Provedores permitidos**. Mantenha pelo menos um provedor permitido.
+
+Em **Atividades e risco**, abra uma atividade e toque em **Trocar provedor, modelo ou esforço**. A lista considera os provedores permitidos no rascunho para o projeto e o perfil. Selecione um deles para filtrar os modelos. Ao abrir um modelo, escolha entre os esforços que ele anuncia. Use **Adicionar provedor** para consultar os demais. Uma regra obrigatória da pasta continua valendo.
+
+Você pode escolher um provedor para **Requisitos**, outro para **Validação** e um terceiro para **Teste RED**. Se necessário, use **Verificar e incluir no perfil**. Revise o conjunto antes de aplicar ao projeto. A estratégia equilibrada usa preferências e admite alternativas. A estratégia fixa exige o destino escolhido. A rota curta omite Requisitos.
+
 ## Consultar a oferta e fazer uma escolha
 
 1. Em **Modelos e dados**, abra **Disponíveis para este projeto**. Confira o risco, a classe de dados e a rota da simulação. No modo avançado, varie esses parâmetros e observe quais atividades admitem cada destino. Um bloqueio pode vir da oferta, da classe, do custo ou de uma restrição do perfil.

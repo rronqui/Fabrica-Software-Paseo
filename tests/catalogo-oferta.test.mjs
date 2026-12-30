@@ -25,6 +25,18 @@ const entry=(provider='P',count=1)=>({provider,status:'ready',enabled:true,label
   modes:['normal','review','plan','auto'].map(id=>({id,label:id})),defaultModeId:'normal',
   fetchedAt:new Date().toISOString(),signInCommand:'PRIVADO',instanceSettings:{managedDirPath:root}});
 const context={patch:{},risk:'low',route:'full',assignments:['GREEN']};
+
+test('Provedores do rascunho filtram antes da paginação e vinculam o cursor',async t=>{
+  const s=laboratory(t);
+  s.entries=[entry('P',40),entry('Q',35),entry('R',2)];
+  const page=await s.browse({providers:['Q','R']});
+  assert.equal(page.total,37);
+  assert.ok(page.nextCursor);
+  assert.ok(page.models.every(m=>m.provider!=='P'));
+  assert.equal(page.providers.length,3);
+  assert.equal((await s.catalog('browse',{providers:['P'],cursor:page.nextCursor})).error,'CATALOG_CHANGED');
+  assert.equal((await s.browse({providers:[]})).total,0);
+});
 const base={workspaceId:'w',revision:'r1'};
 const change={...base,patch:{preferred:'D1'}};
 

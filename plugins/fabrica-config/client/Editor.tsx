@@ -137,7 +137,8 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
   const status = offline ? 'Sem conexão' : conflict ? 'Revisão alterada' : busy ? 'Consultando…' :
     count ? 'Rascunho · ' + count + (count === 1 ? ' alteração' : ' alterações') : 'Atualizado'
   const editorFields = fields(form, page, risk)
-  const selectedFields = editorFields.filter(path => path !== focus)
+  const providerField = 'restrictions.allowedProviders'
+  const selectedFields = editorFields.filter(path => path !== focus && path !== providerField)
   if (page === 2 && !advanced) selectedFields.sort((a,b) =>
     Number(b.includes('ByAssignment.')) - Number(a.includes('ByAssignment.')))
   const restore = personalized.filter(path => section(path) === page && (page !== 2 || riskOf(path) === risk))
@@ -203,6 +204,7 @@ function Panel({ theme, workspaceId, visible, tab, layout }: Props & { visible: 
           </Box>}
           {focus && editorFields.includes(focus) && <Setting key={invalid ? 'correction-' + focus : focus} form={form} path={focus} />}
           {page === 0 && <Overview form={form} customize={() => { expand(true); go(3) }} />}
+          {page === 1 && focus !== providerField && <Setting form={form} path={providerField} />}
           {page === 1 && <Catalog key={saved.sessionId} form={form} />}
           {page === 2 && <>
             <View style={row}>{(['low', 'high'] as const).map(key =>
