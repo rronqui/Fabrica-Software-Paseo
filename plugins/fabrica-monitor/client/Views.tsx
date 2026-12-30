@@ -26,6 +26,7 @@ export type Intent = Event | { type: 'all' | 'more' | 'refresh' | 'previous' | '
 export type ViewProps = {
   observePortfolio?: () => () => void
   handlesBack?: () => boolean
+  rememberScroll?: (location: Location, y: number) => void
   restoreTimelineFocus?: () => boolean
   portfolio?: Portfolio
   changedRows?: ReadonlySet<string>
@@ -163,18 +164,22 @@ function List({ ui, entries, header, empty, more, position }: {
   // Na volta à lista, a primeira medição pode ter só o cabeçalho.
   // Guardar a posição de saída separadamente dos eventos da montagem.
   const slice = returningToSlice(ui.state)
-  const restore = useRef(position && (slice || loc.focus?.startsWith('quality.') || loc.focus?.startsWith('interval.')) ? loc.scroll : 0)
+  const timeline = Platform.OS === 'android' && loc.view === 'time' && !loc.detail
+  // Na volta ao Histórico pausado, a janela pode limitar a rolagem
+  // enquanto carrega os eventos, mesmo depois de aceitar o deslocamento.
+  const replay = timeline && ui.state.mode !== 'live'
+  const restore = useRef(replay ? loc.scroll : position && (slice || loc.focus?.startsWith('quality.') || loc.focus?.startsWith('interval.')) ? loc.scroll : 0)
   // Em Qualidade as tarefas podem aparecer antes dos aceites. A lista
   // provisória pode confirmar a posição e recuar ao atingir seu limite.
   const quality = Platform.OS === 'android' && loc.view === 'quality' && loc.focus?.startsWith('quality.') === true
   // Comparar recarrega as esperas acima das fatias ao fechar o inspetor.
   // Uma posição confirmada sem esse conteúdo ainda pode recuar.
-  const delayed = quality || slice
+  const delayed = quality || slice || replay
   const ready = loc.view === 'balance' ? !!ui.detail?.balance :
     !(quality || (slice && loc.compare)) || !!ui.detail || !ui.busy
   const measured = useRef(false)
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const settle = slice || (Platform.OS === 'android' && loc.view === 'balance') || (quality && !!ui.detail?.production)
+  const settle = replay || slice || (Platform.OS === 'android' && loc.view === 'balance') || (quality && !!ui.detail?.production)
   function cancelCheck() {
     clearTimeout(settling.current)
     settling.current = undefined
@@ -210,7 +215,7 @@ function List({ ui, entries, header, empty, more, position }: {
   }, [loc.view, loc.detail, loc.scroll, loc.window])
   function restorePosition(height?: number) {
     if (!ready || loc.detail || !restore.current || (height !== undefined && height < restore.current) ||
-        (!entries.length && !loc.compare && loc.view !== 'balance')) return
+        (!entries.length && !loc.compare && !replay && loc.view !== 'balance')) return
     if (height !== undefined) measured.current = true
     list.current?.scrollToOffset({ offset: restore.current, animated: false })
     // O pedido inicial ainda pode anteceder a primeira
@@ -221,11 +226,18 @@ function List({ ui, entries, header, empty, more, position }: {
   useEffect(() => {
     if ((loc.view === 'balance' || delayed) && ready && !measured.current) restorePosition()
   }, [ready, delayed, loc.view, loc.detail])
+  function finishScroll(e?: { nativeEvent: { contentOffset: { y: number } } }) {
+    const y = timeline ? e?.nativeEvent?.contentOffset?.y : undefined
+    if (y !== undefined && Number.isFinite(y)) offset.current = Math.max(0, y)
+    ui.move({ scroll: offset.current })
+  }
   return <FlatList ref={list} style={{ flex: 1 }} data={entries} keyExtractor={entry => entry.id}
     contentContainerStyle={{ padding: ui.layout === 'compact' ? 8 : 16, gap: 12, paddingBottom: 32 }}
     keyboardShouldPersistTaps="handled" initialNumToRender={10} windowSize={7}
     onScroll={e => {
-      const next = Math.max(0, Math.round(e.nativeEvent.contentOffset.y))
+      const y = e.nativeEvent.contentOffset.y
+      const next = Math.max(0, timeline ? y : Math.round(y))
+      if (timeline && Number.isFinite(next)) ui.rememberScroll?.(loc, next)
       if (next !== offset.current || (delayed && next === loc.scroll)) {
         if (!delayed || ready) ui.measureReturn?.(false, next)
         checkPosition()
@@ -239,8 +251,8 @@ function List({ ui, entries, header, empty, more, position }: {
       ui.measureReturn?.()
       restorePosition(height)
     }}
-    onScrollEndDrag={() => ui.move({ scroll: offset.current })}
-    onMomentumScrollEnd={() => ui.move({ scroll: offset.current })}
+    onScrollEndDrag={finishScroll}
+    onMomentumScrollEnd={finishScroll}
     ListHeaderComponent={<View style={{ gap: 12 }}
       onLayout={loc.view === 'balance' ? e => restorePosition(e.nativeEvent.layout.height) : undefined}>{header}</View>}
     ListEmptyComponent={empty && !ui.busy ? <Line ui={ui}>{empty}</Line> : null}
@@ -444,10 +456,12 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
         {warning && <Line ui={ui} color={colors.statusWarning}>{warning}</Line>}
         {pendingLabels(cut, s.mode === 'live' ? live.checkedAt : f.at).map(label =>
           <Line key={label} ui={ui} color={colors.statusWarning}>{label}</Line>)}
-        <Line ui={ui} color={current ? colors.statusSuccess : colors.statusWarning}>
-          {confirmationLabel(ui, fresh)}
-          {newer > 0 ? ' · ' + newer + (newer === 1 ? ' nova geração' : ' novas gerações') : ''}
-        </Line>
+        <View style={Platform.OS === 'android' && s.mode !== 'live' ? { width: '100%' } : undefined}>
+          <Line ui={ui} color={current ? colors.statusSuccess : colors.statusWarning}>
+            {confirmationLabel(ui, fresh)}
+            {newer > 0 ? ' · ' + newer + (newer === 1 ? ' nova geração' : ' novas gerações') : ''}
+          </Line>
+        </View>
       </View>
       {!!(active.length || attention.length) && <View style={rowStyle}>
         {[...active, ...attention].map(j => <View key={j.key} style={{

@@ -187,6 +187,9 @@ function controller(host: string | null, workspace: string | null, session: Sess
   let visit: PortfolioChanges | undefined
   // Cada tela montada pode suspender em uma posição distinta no mesmo host.
   const slot = Symbol()
+  // O Android pode entregar a posição final depois de encerrar o arraste.
+  // A leitura pertence à localização que recebeu o evento, sem render por pixel.
+  const offsets = new WeakMap<State['location'], number>()
   let timelineFocus: Position | undefined
   let sequence: { through: number, prefix?: string, head: number } | undefined
   const owner = Symbol()
@@ -1229,6 +1232,9 @@ function controller(host: string | null, workspace: string | null, session: Sess
     timelineFocus = Platform.OS === 'android' && (interrupted || AppState.currentState === 'background') &&
       state.mode !== 'live' && !state.playing && state.shown && !snapshot.record &&
       state.location.view === 'time' && !state.location.detail ? currentPosition() : undefined
+    const scroll = offsets.get(state.location)
+    if (scroll !== undefined && scroll !== state.location.scroll)
+      state = reduceMonitor(state, { type: 'move', patch: { scroll }, push: false })
     visible = false
     releasePortfolio()
     const readingRecord = !!snapshot.record
@@ -1293,6 +1299,9 @@ function controller(host: string | null, workspace: string | null, session: Sess
     },
     bind(props: Surface, queries: Queries) { surface = props; rpc = queries },
     reveal, hide, dispatch, portfolioPage, fallbackPortfolio,
+    rememberScroll(location: State['location'], y: number) {
+      if (visible && location === state.location) offsets.set(location, y)
+    },
     handlesBack: () => current() && !snapshot.rescan && session.handlesBack(slot),
     interact(action: Intent) {
       if (!current() || snapshot.rescan) return
@@ -1462,7 +1471,7 @@ function Content({ surface, visible, session }: { surface: Surface, visible: boo
       {running.length > 0 && ' Em execução na demanda nesse corte · ' + running[0].title +
         (running.length > 1 ? ' e mais ' + (running.length - 1) : '')}
     </Text>}
-    <Views {...view} handlesBack={control.handlesBack} restoreTimelineFocus={windowFocused ? view.restoreTimelineFocus : undefined}
+    <Views {...view} rememberScroll={control.rememberScroll} handlesBack={control.handlesBack} restoreTimelineFocus={windowFocused ? view.restoreTimelineFocus : undefined}
       observePortfolio={control.observePortfolio} events={state.mode === 'replay' && shown
       ? view.events.filter(event => event.point.generation <= shown.frame.generation) : view.events} now={Math.max(view.now, clock())} theme={surface.theme} compact={surface.layout.compact}
       dispatch={action => {

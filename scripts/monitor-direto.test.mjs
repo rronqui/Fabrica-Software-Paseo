@@ -211,7 +211,10 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
     await act(async () => tree.root.findByType('List').props.onScroll({ nativeEvent: { contentOffset: { y: 216 } } }));
     await tap(demand);
   };
-  return { tap, select, text, names, calls, active, subscriptions, push, page, tick, offsets, server, focus: () => focused,
+  function listEvent(event, y) {
+    return act(async () => tree.root.findByType(FlatList).props[event]({ nativeEvent: { contentOffset: { x: 0, y } } }));
+  }
+  return { listEvent, tap, select, text, names, calls, active, subscriptions, push, page, tick, offsets, server, focus: () => focused,
     search: () => tree.root.findAllByType('TextInput').find(visible)?.props.value,
     setSearch: value => act(async () => tree.root.findByType('TextInput').props.onChangeText(value)),
     status: value => act(async () => active.get(watch).setStatus(value)),
@@ -1397,3 +1400,43 @@ for (const exit of ['histórico', 'outra aba', 'revogação']) {
     expect(events.map(([label]) => label)).toEqual(expected);
   });
 }
+
+const casesOffset = [
+  ['recuo da lista provisória', 298, 285, 'clamp'],
+  ['rolagem após soltar', 298, 285, 'late'],
+  ['posição no fim do arraste', 298, 285, 'drag'],
+  ['posição no fim da inércia', 298, 285, 'inertia'],
+  ['inércia após o último deslocamento', 298, 285, 'control'],
+];
+for (const [name, final, last, mode] of casesOffset) test('W134 · restabelece a última posição informada · ' + name, async t => {
+  const { lifecycle, events, step } = appC22();
+  const ui = await mount(t, { catalog: 5, os: 'android', lifecycle });
+  await ui.select();
+  await ui.tap(/^Histórico$/);
+  await ui.tap(/^Pausar a visualização$/);
+  expect(ui.names()).toContain('Voltar ao agora');
+  ui.offsets.length = 0;
+  await ui.listEvent('onScrollBeginDrag', 0);
+  await ui.listEvent('onScroll', last);
+  await ui.listEvent('onScrollEndDrag', mode === 'drag' ? final : last);
+  if (mode === 'clamp' || mode === 'late' || mode === 'control') await ui.listEvent('onScroll', final);
+  if (mode === 'inertia' || mode === 'control') await ui.listEvent('onMomentumScrollEnd', final);
+  await ui.tick(7500);
+  ui.offsets.length = 0;
+  await step('background');
+  await ui.tick(23500);
+  lifecycle.remote = true;
+  await ui.page(6);
+  await step('active');
+  await ui.tick(2000);
+  if (mode === 'clamp') {
+    expect(ui.offsets.at(-1)).toBe(final);
+    ui.offsets.length = 0;
+    await ui.listEvent('onScroll', last);
+  }
+  await ui.tick(900);
+  expect(ui.text()).toContain('5 de 5');
+  expect(ui.names()).toContain('Voltar ao agora');
+  expect(events).toEqual([['Voltar ao agora','focus']]);
+  expect(ui.offsets.at(-1)).toBe(final);
+});

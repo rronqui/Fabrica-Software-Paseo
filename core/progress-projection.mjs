@@ -475,12 +475,15 @@ function productionEvent(events) {
   const event = events.at(-1);
   if (event.type === 'plan') {
     const prior = events.findLast(e => e.type === 'plan' && e.revision === event.previous);
-    return prior ? 'Escopo autorizado · ' + prior.tasks.length + ' → ' + event.tasks.length + ' tarefas' :
-      'Plano de produção · ' + event.tasks.length + ' tarefas';
+    const total = event.tasks.length + (event.tasks.length === 1 ? ' tarefa' : ' tarefas');
+    return prior ? 'Escopo autorizado · ' + prior.tasks.length + ' → ' + total : 'Plano de produção · ' + total;
   }
   const plan = events.findLast(e => e.type === 'plan');
   const index = plan.tasks.findIndex(t => t.id === event.task);
-  return [alias(index), productionActions[event.type], impediments[event.reason]].filter(Boolean).join(' · ');
+  let action = productionActions[event.type];
+  if (event.type === 'accept' && plan.tasks[index].criteria.length)
+    action = event.criterion ? 'critério aceito' : 'aceite confirmado da tarefa';
+  return [alias(index), action, impediments[event.reason]].filter(Boolean).join(' · ');
 }
 
 function productionPlan(s, end, clock) {
@@ -493,7 +496,7 @@ function productionPlan(s, end, clock) {
     const missing = spec.dependsOn.filter(key => tasks.get(key).state !== 'done');
     if (missing.length === 1) impact.set(missing[0], (impact.get(missing[0]) ?? 0) + 1);
   }
-  let decision;
+  let decision, blocker;
   const units = [...tasks.values()].map(({ spec, state, reason, accepted }) => {
     const name = names.get(spec.id);
     const title = name + ' · ' + spec.title.replace(/\s+/g, ' ');
@@ -504,17 +507,26 @@ function productionPlan(s, end, clock) {
     const status = state === 'done' ? 'done' : state === 'blocked' ? 'blocked' :
       end && !pending ? 'skipped' : state === 'running' ? 'working' : 'not_started';
     let instruction;
-    if (!end && state === 'blocked' && reason === 'requirement') {
+    if (!end && state === 'blocked') {
       const count = impact.get(spec.id) ?? 0;
-      instruction = 'Responsável · responder ao requisito de ' + name + ' · ' + count +
-        (count === 1 ? ' sucessora aguarda só ' : ' sucessoras aguardam só ') + name;
-      decision ??= instruction;
+      const consequence = plan.status === 'confirmed' ? count +
+        (count === 1 ? ' sucessora aguarda só ' : ' sucessoras aguardam só ') + name : 'impacto não confirmado';
+      if (reason === 'requirement') {
+        instruction = 'Responsável · responder ao requisito de ' + name + ' · ' + consequence;
+        decision ??= instruction;
+      } else {
+        instruction = 'Coordenação · resolver ' + name + ' · ' + impediments[reason] + ' · ' + consequence;
+        blocker ??= instruction;
+      }
     }
-    const detail = [manualStages[spec.phase] ?? phases[spec.phase], manualRoles[spec.role],
+    const dependencies = waiting.map(key => names.get(key)).join('/');
+    const describe = sources => [manualStages[spec.phase] ?? phases[spec.phase], manualRoles[spec.role],
       (!waiting.length || active || state === 'blocked') && productionStates[state],
-      waiting.length && 'aguarda ' + waiting.map(key => names.get(key)).join('/'),
+      waiting.length && 'aguarda ' + sources,
       instruction ?? impediments[reason], spec.criteria.length ? accepted.size + '/' + spec.criteria.length + ' critérios' : '']
       .filter(Boolean).join(' · ');
+    const full = describe(dependencies);
+    const detail = full.length <= 200 ? full : describe(waiting.length + ' frentes');
     return { name: digest([spec.id, title]), status, title, detail,
       ...(pending && { pending: 'tarefa ' + productionStates[state] }) };
   });
@@ -523,7 +535,7 @@ function productionPlan(s, end, clock) {
   const last = s.production.events.at(-1);
   const action = s.coordination?.generation > last.generation ? manualDetail(s.coordination) :
     productionEvent(s.production.events);
-  return { units, detail: [end ?? decision ?? action, scope, clock].join(' · '), end };
+  return { units, detail: [end ?? decision ?? blocker ?? action, scope, clock].join(' · '), end };
 }
 
 export function progressPlan(cut, activityAt, block) {

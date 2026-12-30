@@ -1038,3 +1038,82 @@ test('R10 P02 · decisões simultâneas persistem por tarefa até a resolução 
   assert.doesNotMatch(main.detail + b.detail, /responder/i);
   assert.equal(p.history.filter(x => x.includes('decisão de requisito')).length, 2);
 });
+
+test('P02 · responsável pelo bloqueio não é o executor nem a última frente que avançou', async t => {
+  const { p, append, publish, summary } = await manualPanel(t, [
+    { ...manualTask('A'), role: 'reviewer' }, manualTask('B'), manualTask('C', ['A']),
+  ]);
+  await append({ type: 'block', task: 'A', reason: 'proof' });
+  await append({ type: 'start', task: 'B' });
+  confirmed(await publish(), 4);
+  const { next, impact } = summary();
+  assert.deepEqual([next.verb, next.role, impact], ['blocked', 'coordinator', 1]);
+  const main = p.tickets.get('T01'), task = p.tickets.get('T02');
+  assert.match(task.detail, /revisor/i);
+  for (const ticket of [task, main]) {
+    assert.match(ticket.detail, /coordenação.*resolver.*A.*prova recusada.*1 sucessora/i);
+    assert.ok(ticket.detail.length <= 200);
+  }
+  await append({ type: 'block', task: 'B', reason: 'requirement' });
+  confirmed(await publish(), 5);
+  requirementNotice(main.detail, 0);
+  assert.match(task.detail, /coordenação.*resolver/i);
+  await append({ type: 'ready', task: 'B' });
+  await append({ type: 'start', task: 'A' });
+  confirmed(await publish(), 7);
+  assert.doesNotMatch(main.detail + task.detail, /resolver|responder/i);
+});
+
+test('P02 · recuperação distingue os aceites de critérios do único aceite da tarefa', async t => {
+  const task = { ...manualTask('A'), criteria: ['restrito-K', 'restrito-L'] };
+  const { p, append, publish } = await manualPanel(t, [task]);
+  await append({ type: 'start', task: 'A' });
+  await append({ type: 'accept', task: 'A', criterion: task.criteria[0], proof: 'c'.repeat(64) });
+  await append({ type: 'accept', task: 'A', criterion: task.criteria[1], proof: 'd'.repeat(64) });
+  confirmed(await publish(), 5);
+  const main = p.tickets.get('T01'), unit = p.tickets.get('T02');
+  assert.equal(unit.status, 'Working');
+  assert.match(unit.detail, /2\/2 critérios/);
+  assert.match(main.detail, /0\/1/);
+  const partial = main.detail;
+  await append({ type: 'accept', task: 'A', proof: 'e'.repeat(64) });
+  confirmed(await publish(), 6);
+  confirmed(await publish(), 6);
+  assert.equal(unit.status, 'Done');
+  assert.match(main.detail, /1\/1/);
+  const accepts = p.history.filter(x => /aceit/i.test(x));
+  assert.equal(accepts.length, 3);
+  for (const text of [...accepts.slice(0, 2), partial]) {
+    assert.match(text, /A · .*critério/i);
+    assert.doesNotMatch(text, /aceite confirmado|tarefa concluída/i);
+  }
+  for (const text of [accepts[2], main.detail]) assert.match(text, /A · aceite confirmado.*tarefa/i);
+  assert.match(p.show(), /Plano de produção · 1 tarefa\b/);
+  assert.doesNotMatch(p.show(), /restrito-|[cde]{64}|1 tarefas/);
+});
+
+test('P02 · impedimentos simultâneos seguem o plano e o encerramento retira as orientações', async t => {
+  const { p, append, publish, summary, record } = await manualPanel(t, [
+    { ...manualTask('A'), role: 'validator' }, manualTask('B'), manualTask('C', ['A', 'B']),
+  ]);
+  await append({ type: 'block', task: 'B', reason: 'review' });
+  await append({ type: 'block', task: 'A', reason: 'uncertain' });
+  await record('validation', 'validator', 'waiting');
+  confirmed(await publish(), 5);
+  const main = p.tickets.get('T01'), a = p.tickets.get('T02'), b = p.tickets.get('T03');
+  assert.equal(summary().next.role, 'coordinator');
+  assert.match(a.detail, /validador.*coordenação.*resolver.*A.*confirmação pendente.*0 sucessoras/i);
+  assert.match(main.detail, /coordenação.*resolver.*A.*confirmação pendente.*0 sucessoras.*Validação/i);
+  assert.match(b.detail, /coordenação.*resolver.*B.*parecer pendente.*0 sucessoras/i);
+  await append({ type: 'ready', task: 'A' });
+  confirmed(await publish(), 6);
+  assert.match(main.detail, /coordenação.*resolver.*B.*parecer pendente/i);
+  assert.doesNotMatch(a.detail, /resolver|responder/i);
+  await record('closure', 'coordinator', 'passed');
+  assert.equal((await publish()).reason, 'PROGRESS_BLOCKED');
+  assert.deepEqual([main.status, a.status, b.status], ['Blocked', 'Skipped', 'Blocked']);
+  assert.match(b.detail, /parecer pendente/i);
+  assert.doesNotMatch(main.detail + b.detail, /resolver|responder/i);
+  assert.ok([...p.writes()].filter(args => args.includes('--detail'))
+    .every(args => args[args.indexOf('--detail') + 1].length <= 200));
+});

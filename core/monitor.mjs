@@ -542,7 +542,7 @@ function manualProduction(cut, row, production, includeEvidence) {
       const reasons = blocked.map(t => action(t.reason === 'requirement' ? 'answer' : 'blocked',
         t.reason, null, marks.get(t.spec.id)));
       const decision = reasons.find(a => a.verb === 'answer');
-      const waits = reasons.filter(a => !decision || a.verb === 'answer')
+      const waits = (decision ? [decision] : reasons)
         .map(a => utc(cut.transitions[a.point.generation - 1].at)).filter(Boolean);
       const waitingSince = row.summary.opened && row.summary.coverage === 'full' ? waits.sort()[0] ?? null : null;
       if (row.veto) row.summary.reasons.push(...reasons);

@@ -144,6 +144,8 @@ for (const order of ['AB', 'BA']) {
       const row = projectProduction(cut, { alias, generation });
       const { group, next, reasons, impact } = row.summary;
       assert.deepEqual([group, next.verb, next.reason, reasons.length], ['decision', 'answer', 'requirement', 2]);
+      assert.equal(row.summary.waitingSince, cut.transitions[next.point.generation - 1].at,
+        'O relógio da decisão acompanha a mesma tarefa que a ação e o impacto.');
       return [blockingTask(row)?.title, impact];
     }
     const decision = action(mixed);
