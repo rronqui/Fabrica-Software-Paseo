@@ -6,18 +6,21 @@ import { fields, hash, id, list } from './routing-schema.mjs';
 import { openRun } from './store.mjs';
 import { confirmMonitorRun, readMonitorRun } from './monitor-reader.mjs';
 
-// Encerrar a coordenação não resolve uma falha de outra etapa. A aprovação
-// precisa pertencer à própria etapa e já existir na geração consultada.
+// Cada etapa responde pela própria pendência no corte. Retomar resolve uma
+// espera, mas uma falha exige aprovação mesmo depois de outra espera.
 export function outstandingStages(frames, generation) {
-  const failed = new Set();
+  const pending = new Map();
   for (const { version, value } of frames) {
     if (version > generation) break;
     const event = value.coordination;
     if (event?.generation !== version) continue;
-    if (event.status === 'failed') failed.add(event.stage);
-    if (event.status === 'passed') failed.delete(event.stage);
+    const { stage, status } = event;
+    if (status === 'passed' || (status === 'running' && pending.get(stage) === 'waiting'))
+      pending.delete(stage);
+    else if (status === 'failed' || (status === 'waiting' && !pending.has(stage)))
+      pending.set(stage, status);
   }
-  return [...failed];
+  return [...pending.keys()];
 }
 
 function check(value) {

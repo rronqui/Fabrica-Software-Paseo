@@ -801,12 +801,15 @@ export function projectProduction(cut, options) {
       return nativeProduction(frame, state, row, cut.edition, options.evidence ? marks : null);
     const result = state.production ? manualProduction(cut, row, state.production, options.evidence)
       : { ...row, capacity: null, remaining: null };
-    if (summary.coordination && summary.group === 'closed' &&
-        (outstandingStages(cut.frames, generation).length ||
-          result.tasks.some(task => ['blocked', 'reserved', 'running'].includes(task.state)))) {
-      const next = action('blocked', 'correction');
-      result.summary = { ...summary, next, reasons: [next], impact: null };
-    }
+    if (!summary.coordination) return result;
+    const closed = summary.group === 'closed';
+    const pendingWork = closed && result.tasks.some(task => ['blocked', 'reserved', 'running'].includes(task.state));
+    if (!pendingWork && !outstandingStages(cut.frames, generation).length) return result;
+    const next = action('blocked', 'correction');
+    // Preservar a prioridade do veto ou da tarefa e a atividade externa mais recente.
+    if (!closed && (result.veto || result.tasks.some(task => task.state === 'blocked')))
+      result.summary.reasons.push(next);
+    else result.summary = { ...summary, group: closed ? 'closed' : 'blocked', next, reasons: [next], impact: null };
     return result;
   } catch (error) { fail(error?.code === 'MISSING' ? 'MISSING' : 'INVALID'); }
 }

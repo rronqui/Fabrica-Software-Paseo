@@ -40,6 +40,14 @@ export function coordinationLabel(c: Coordination, next?: Action) {
   const result = c.stage === 'closure' && c.status === 'passed' ? closed : label[c.status]
   return ['Coordenação externa', roles[c.role], result].join(' · ')
 }
+// A atividade mais recente pode pertencer a outra etapa. No encerramento
+// a própria legenda já indica a pendência.
+export function coordinationWarning(s: Summary) {
+  if (s.coordination && s.group !== 'closed' && [s.next, ...s.reasons].some(a =>
+    a.verb === 'blocked' && a.role === 'coordinator' && !a.slice && a.reason === 'correction')) {
+    return 'Impedimento pendente na coordenação externa'
+  }
+}
 export const reasons: Record<Reason, string> = {
   requirement: 'Requisito pendente', review: 'Revisão', promotion: 'Promoção', dependency: 'Dependência',
   capacity: 'Vaga', resource: 'Recurso compartilhado', proof: 'Prova', correction: 'Correção',

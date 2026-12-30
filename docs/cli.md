@@ -70,6 +70,8 @@ Com `status: "ok"`, confira `reader: "verified"`, `generation`, `workspaceId` e 
 | `PAPEL` | `coordinator`, `developer`, `reviewer`, `validator`, `operator` |
 | `RESULTADO` | `running`, `waiting`, `passed`, `failed` |
 
+Registre a resolução na etapa de origem. Por exemplo, se a validação está em espera, retome a validação com `running` ou confirme seu sucesso com `passed`. Após uma falha, só `passed` na mesma etapa resolve a pendência. Aprovar a implementação ou registrar o encerramento deixa a pendência de validação aberta. Confira o painel antes de encerrar, pois o encerramento administrativo é definitivo.
+
 Depois do primeiro evento, `COORDINATED_RUN` impede iniciar ondas nativas. Continue pelo histórico. Se o motor já assumiu a execução, `NATIVE_EXECUTION` impede acrescentar eventos externos.
 
 Exemplo de dois momentos de uma correção externa. Execute a segunda linha somente depois de confirmar o resultado.

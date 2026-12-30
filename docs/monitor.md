@@ -17,7 +17,7 @@ O Monitor V2 reúne os projetos acessíveis no host do Paseo para localizar uma 
 
 No início e no encerramento, volte ao agora e compare o registro com `node bin/factory.mjs track ALVO ID check` na distribuição usada. Confira o projeto, a edição e a geração. Alias e horário ajudam na busca, mas podem coincidir entre demandas. Depois de trocar de host, selecione o projeto novamente.
 
-Em atividade manual, confira etapa, papel e resultado informado. O encerramento da coordenação leva a demanda às encerradas. Se uma tarefa continua bloqueada ou uma etapa falhou e ficou sem aprovação posterior, o cartão e o detalhe mostram **Encerrada · impedimento pendente**. As tarefas ficam fora da fila de prontas e o Progress mantém o impedimento. Na promoção, o **Responsável** decide se autoriza a entrega. Para reconhecer entrega local, procure o recibo. Sessões de agentes, provas e promoções do motor conservam registros próprios.
+Em atividade manual, confira etapa, papel e resultado informado. O encerramento da coordenação leva a demanda às encerradas. Se uma tarefa continua bloqueada ou uma etapa conserva uma espera ou falha, o cartão e o detalhe mostram **Encerrada · impedimento pendente**. As tarefas ficam fora da fila de prontas e o Progress mantém o impedimento. Uma pendência de validação continua visível mesmo que outra etapa avance. Retomar a própria etapa resolve uma espera. Após uma falha, confira a aprovação dessa etapa. Na promoção, o **Responsável** decide se autoriza a entrega. Para reconhecer entrega local, procure o recibo. Sessões de agentes, provas e promoções do motor conservam registros próprios.
 
 Se a leitura ficar atrasada, consulte `track ALVO ID history` mesmo offline. Ao recuperar a conexão, use [`track ALVO ID sync`](cli.md#sincronizar-o-acompanhamento). A CLI confere a leitura do Monitor e tenta atualizar o Progress de forma independente. Abrir ou atualizar uma tela preserva os recibos da CLI.
 
@@ -88,7 +88,7 @@ Compare **Última mudança** com a última conferência. Em **Balanço**, abra o
 
 ## Conexão, acesso e retorno
 
-Cada tela suspensa conserva sua própria posição. Ao voltar, o Monitor reconfirma o acesso antes de recuperar a demanda. Uma interrupção na consulta dos projetos pode adiar a retomada. A primeira carga das páginas estabelece a referência para os avisos de mudança. Em **Qualidade**, ao voltar da inspeção de uma tarefa, aguarde a reposição da lista antes de continuar com o TalkBack.
+Cada tela suspensa conserva sua própria posição. Ao voltar, o Monitor reconfirma o acesso antes de recuperar a demanda. Uma interrupção na consulta dos projetos pode adiar a retomada. A primeira carga das páginas estabelece a referência para os avisos de mudança. Consultar uma demanda não consome os avisos das outras. Em **Qualidade**, ao voltar da inspeção de uma tarefa, aguarde a reposição da lista antes de continuar com o TalkBack.
 
 **Última mudança** data o fato. **Conferido há** indica o tempo desde a verificação. Uma demanda longa pode continuar atual sem novos eventos. O selo depende de vínculo inequívoco e confirmação recente. Na queda, desaparece a indicação ao vivo. Após 15 segundos sem confirmação, os contadores ficam congelados e a previsão some. Ao retomar, aguarde nova leitura. No Android, ao retornar a um histórico pausado com o TalkBack, o Monitor solicita foco em **Voltar ao agora** depois de reconfirmar a mesma edição e geração. O aplicativo não informa ao Monitor o último item lido pelo TalkBack. Uma troca de edição ou perda de acesso elimina o contexto anterior.
 

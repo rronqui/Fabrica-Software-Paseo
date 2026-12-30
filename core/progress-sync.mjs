@@ -344,7 +344,7 @@ async function publish(call, book, cut, block) {
     const ticket = await add(name, 'T', unit.title, 'ticket', ['--status', unit.status]);
     await update(ticket, unit.status, ['done', 'skipped'].includes(unit.status) ? undefined : unit.detail);
   }
-  const blocked = plan.blocked || plan.preventFinish || cut.snapshot.value.coordination?.status === 'failed' || block;
+  const blocked = plan.blocked || plan.preventFinish || block;
   if (!terminal) await update(main, blocked ? 'blocked' : 'working', plan.detail);
   for (const { version, text } of progressEvents(cut.frames, data.generation ?? 0))
     await add('event-' + version, 'A', text, 'activity', [], main);

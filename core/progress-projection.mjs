@@ -513,15 +513,18 @@ function productionPlan(s, end, clock) {
 
 export function progressPlan(cut, activityAt, block) {
   const plan = currentPlan(cut, activityAt, block);
-  if (!plan.end) return plan;
+  if (!plan.end && !cut.snapshot.value.coordination) return plan;
   const reasons = new Set(outstandingStages(cut.frames, cut.snapshot.version).map(key => manualStages[key]));
-  for (const unit of plan.units) {
+  if (plan.end) for (const unit of plan.units) {
     if (unit.status === 'blocked') reasons.add('ver frentes');
     if (unit.pending) reasons.add(unit.pending);
   }
   if (reasons.size) {
-    plan.detail = plan.end + ' · impedimento pendente · ' + [...reasons].join(', ');
-    plan.preventFinish = true;
+    const detail = plan.end ?? plan.detail;
+    const full = detail + ' · impedimento pendente · ' + [...reasons].join(', ');
+    plan.detail = full.length <= 190 ? full : detail + ' · impedimentos pendentes (' + reasons.size + ')';
+    if (plan.end) plan.preventFinish = true;
+    else plan.blocked = true;
   }
   return plan;
 }

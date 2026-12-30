@@ -157,8 +157,8 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
         ...lifecycle.workspacePage(['one','two']),
         subscription: { subscribe(fn) { lifecycle.subscription = fn; return cleanup; }, release: async () => {} },
       }) } },
-      addHeaderButton: () => ({ remove: cleanup }), addScreen({ Component }) { Surface = Component; return cleanup; },
-      addCommandCenterItem: () => cleanup, addWorkspacePanel: () => cleanup, addWorkspaceRowBadgeItem: () => cleanup,
+      addHeaderButton: () => ({ remove: cleanup }), addScreen({ Component }) { if (!lifecycle.workspace) Surface = Component; return cleanup; },
+      addCommandCenterItem: () => cleanup, addWorkspacePanel({ Component }) { if (lifecycle.workspace) Surface = Component; return cleanup; }, addWorkspaceRowBadgeItem: () => cleanup,
     });
     t.onTestFinished(async () => { await act(async () => dispose()); });
   }
@@ -173,7 +173,7 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
     expect(failures).toEqual([]);
   });
   await act(async () => {
-    tree = create(h(Surface, { ...(lifecycle?.shared && { session: lifecycle.session }), host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
+    tree = create(h(Surface, { ...(lifecycle?.workspace && { workspaceId: lifecycle.workspace }), ...(lifecycle?.shared && { session: lifecycle.session }), host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
       theme: { colors: {} } }), { createNodeMock: ({ props }) => ({
       ...(lifecycle && { accessibilityLabel: props.accessibilityLabel }),
       focus() { focused = props.accessibilityLabel; }, scrollToOffset({ offset }) { offsets.push(offset); },
@@ -206,7 +206,7 @@ async function mount(t, { catalog = 2, head = catalog, os = 'web', legacy = fals
   });
   const tick = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   const select = async () => {
-    await tap(/^Demandas 1 · Orla$/);
+    if (!lifecycle?.workspace) await tap(/^Demandas 1 · Orla$/);
     await act(async () => tree.root.findByType('List').props.onScroll({ nativeEvent: { contentOffset: { y: 216 } } }));
     await tap(demand);
   };
@@ -1274,3 +1274,66 @@ for (const cause of ['cabeçalhos', 'lista menor', 'cursor', 'canal fechado', 'n
     expect(ui.text()).toContain('Geração 5');
   });
 }
+
+for (const [scope, order] of [
+  ['painel', 'durante'], ['painel', 'antes'], ['global', 'antes'], ['painel', 'retirada'], ['painel', 'sem novo aviso'],
+]) test('Retomada R8 · interrupção da lista · ' + scope + ' · ' + order, async t => {
+  const { lifecycle, events, step } = appC22();
+  lifecycle.headers = true;
+  if (scope === 'painel') lifecycle.workspace = 'one';
+  const ui = await mount(t, { catalog: 4, os: 'android', lifecycle });
+  await ui.select();
+  await ui.tap(/^Histórico$/);
+  await ui.tap(/^Anterior$/);
+  expect(ui.text()).toContain('3 de 4');
+  if (order !== 'antes') await step('background');
+  await act(async () => { lifecycle.subscription.error(); });
+  if (order === 'antes') await step('background');
+  await ui.tick(22000);
+  if (order === 'retirada') lifecycle.subscription.snapshot(lifecycle.workspacePage(['two']));
+  if (order !== 'sem novo aviso') lifecycle.subscription.snapshot(lifecycle.workspacePage(['one', 'two']));
+  lifecycle.remote = true;
+  await ui.page(5);
+  await step('active');
+  await ui.tick(500);
+  if (order === 'retirada') {
+    expect(ui.active.has(watch)).toBe(false);
+    expect(ui.names()).not.toContain('Voltar ao agora');
+    expect(events).toEqual([]);
+    return;
+  }
+  expect.soft(ui.active.has(watch)).toBe(true);
+  expect.soft(ui.text()).toContain('3 de 4');
+  expect.soft(events).toEqual([['Voltar ao agora', 'focus']]);
+});
+
+for (const revoked of [false, true]) test('C22 · aguardar a janela do Android antes de devolver o foco · ' + (revoked ? 'revogada' : 'autorizada'), async t => {
+  const { lifecycle, events, step } = appC22();
+  const callbacks = { blur: new Set(), focus: new Set() };
+  const local = lifecycle.AppState.addEventListener;
+  lifecycle.AppState.addEventListener = (name, handler) => {
+    if (!callbacks[name]) return local(name, handler);
+    callbacks[name].add(handler);
+    return { remove: () => callbacks[name].delete(handler) };
+  };
+  const notify = name => act(async () => { for (const action of callbacks[name]) action(); });
+  const ui = await mount(t, { catalog: 4, os: 'android', lifecycle });
+  await ui.select();
+  await ui.tap(/^Histórico$/);
+  await ui.tap(/^Anterior$/);
+  await notify('blur');
+  await step('background');
+  await ui.tick(23000);
+  await step('active');
+  await ui.tick(450);
+  expect(ui.text()).toContain('3 de 4');
+  expect.soft(events, 'A janela ainda está sem foco').toEqual([]);
+  if (revoked) await act(async () => ui.active.get(watch).send({ version: 1, ok: false, code: 'DENIED' }));
+  await notify('focus');
+  await ui.tick(400);
+  expect(events).toEqual(revoked ? [] : [['Voltar ao agora', 'focus']]);
+  await notify('blur');
+  await notify('focus');
+  await ui.tick(400);
+  expect(events).toHaveLength(revoked ? 0 : 1);
+});

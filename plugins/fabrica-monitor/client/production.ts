@@ -3,6 +3,26 @@ import { normalize, type Desk } from '../shared/model'
 import { currentStage, describe, roles, stamp } from './theme'
 
 export const identity = (t: Target) => [t.project, t.run, t.edition].join('.')
+
+// Guardar somente as identidades e as gerações vistas nesta superfície.
+// Uma ausência em leitura parcial pode ser apenas a continuação do lote.
+export type PortfolioChanges = {
+  host: string | null, workspace: string | null, complete: boolean,
+  generations: Map<string, number>, changed: Set<string>
+}
+export function portfolioChanges(previous: PortfolioChanges | null, data: Portfolio,
+  host: string | null, workspace: string | null): PortfolioChanges {
+  const prior = previous?.host === host && previous.workspace === workspace ? previous : null
+  const generations = new Map<string, number>()
+  const changed = new Set<string>()
+  for (const r of data.rows) {
+    const id = identity(r.target)
+    const before = prior?.generations.get(id)
+    generations.set(id, r.generation)
+    if (prior?.changed.has(id) || (before === undefined ? prior?.complete : before !== r.generation)) changed.add(id)
+  }
+  return { host, workspace, generations, changed, complete: !data.cursor && !data.partial && !data.unavailable }
+}
 export const taskState = {
   planned: 'Prontidão desconhecida', waiting: 'Aguardando', ready: 'Prontas', reserved: 'Reservadas',
   running: 'Em execução', blocked: 'Intervenção', done: 'Concluídas', reopened: 'Reabertas',

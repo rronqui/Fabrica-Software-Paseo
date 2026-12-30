@@ -3630,4 +3630,6 @@ O campo opcional `ProductionRow.jobs[].model` informa o rótulo público do mode
 
 `monitor.resolve` recebe workspace, referência opaca da publicação e geração. A autorização pertence ao chamador. Uma leitura só é confirmada quando o alvo e a geração são consistentes em `resolve`, `read` e `replay` e a fonte permanece estável. Um recibo local permite retomar da página da última geração íntegra. O servidor não altera o motor.
 
+Na coordenação manual, verificar cada etapa até a geração consultada. `waiting` permanece pendente até `running` ou `passed` na mesma etapa. `failed` exige `passed` na mesma etapa, inclusive após nova espera ou retomada. A aprovação de outra etapa mantém o impedimento no Monitor V2 e no Progress. O encerramento administrativo com impedimento não autoriza concluir o ticket, encerrar o painel ou substituir a edição.
+
 A [CLI](../docs/cli.md#sincronizar-o-acompanhamento) distingue o resultado da produção de `tracking.complete`. A geração publicada no Progress só avança após releitura do painel vinculado. O evento manual configura uma tarefa dentro da edição vigente. Uma chave igual com conteúdo diferente gera `EVENT_CONFLICT`. A retomada de publicação com `track sync` não repete o evento nem despacha trabalho.

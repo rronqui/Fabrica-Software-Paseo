@@ -12,12 +12,22 @@ function headers(client: PluginClientContext, session: ReturnType<typeof createS
   const workspaces = client.paseo.workspaces
   type List = Awaited<ReturnType<typeof workspaces.list>>
   let revision = 0
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let delay = 2000
   let disposed = false
   let unsubscribe: (() => void) | undefined
   let owned: List['subscription']
 
   function reconcile(ids: Set<string>, interrupted = false) {
-    if (!disposed) session.reconcile(ids, interrupted)
+    clearTimeout(retry)
+    if (!disposed) {
+      if (interrupted) {
+        // Uma assinatura interrompida pode não emitir outro snapshot.
+        retry = setTimeout(() => { void refresh() }, delay)
+        delay = Math.min(15000, delay * 2)
+      } else delay = 2000
+      session.reconcile(ids, interrupted)
+    }
     for (const [id, button] of buttons) {
       if (!ids.has(id)) {
         button.remove()
@@ -39,6 +49,7 @@ function headers(client: PluginClientContext, session: ReturnType<typeof createS
   }
 
   async function refresh(snapshot?: List) {
+    clearTimeout(retry)
     const request = ++revision
     try {
       const ids = new Set<string>()

@@ -37,13 +37,25 @@ const watchGrace = 7500
 const direct = (s: State) => !!s.latest?.row && s.location.view !== 'catalog'
 
 // Uma sessão por contribuição, sem estado de módulo, parâmetros de URL ou dados da aba.
+function positionOnly(origin: Saved, target: Target): Saved {
+  const { host, workspace, origins } = origin.state
+  return {
+    selected: target, positions: origin.positions.filter(p => same(p.target, target)),
+    state: { ...initialState(host, workspace),
+      origins: origins?.filter(o => same(o.target, target)).map(o => ({
+        ...o, stack: [], location: { ...o.location, desk: undefined, returnTarget: undefined, search: '' },
+      })) },
+  }
+}
+
 // Guardar somente a origem de leitura. Quadros precisam de nova autorização ao remontar.
 export function createSession(layout?: (workspace: string) => PluginWorkspaceLayout) {
   const saved = new Map<string | null | symbol, Saved>()
   const pages = new Map<ReplayPage, symbol>()
   const clearBadges = new Set<() => void>()
-  const observers = new Set<(lost: boolean) => void>()
+  const observers = new Set<(lost: boolean, interrupted?: boolean) => void>()
   let workspaces: Set<string> | undefined
+  let unavailable = false
   let host: string | null = null
   // A instância estável de layout entrega a escolha uma única vez, sem reter o ID do destino.
   let pending: WeakMap<PluginWorkspaceLayout, Target> | undefined
@@ -58,29 +70,26 @@ export function createSession(layout?: (workspace: string) => PluginWorkspaceLay
   }
   return {
     saved, pages, clearBadges, forget, allowed, observers,
+    waitingForProjects: () => unavailable,
     reconcile(ids: Set<string>, interrupted = false) {
       const lost = !!workspaces && [...workspaces].some(id => !ids.has(id))
+      unavailable = interrupted
       workspaces = ids
       for (const [key, origin] of saved) {
         const scope = origin.state.workspace
-        if (scope !== null) {
+        if (scope !== null && !interrupted) {
           if (!allowed(scope)) saved.delete(key)
-        } else if (lost || (!ids.size && !interrupted)) {
+        } else if (interrupted || lost || !ids.size) {
           // Uma lista menor não identifica qual destino global perdeu acesso.
           // Só a posição opaca pode aguardar a nova carteira autorizada.
           const target = origin.selected
           if (!target || (!ids.size && !interrupted)) saved.delete(key)
-          else {
-            origin.state = { ...initialState(origin.state.host, null),
-              origins: origin.state.origins?.filter(o => same(o.target, target)).map(o => ({
-                ...o, stack: [], location: { ...o.location, desk: undefined, returnTarget: undefined, search: '' },
-              })) }
-            origin.positions = origin.positions.filter(p => same(p.target, target))
-          }
+          else saved.set(key, positionOnly(origin, target))
         }
       }
-      if (lost) pending = undefined
-      for (const check of observers) check(lost)
+      if (lost || interrupted) pending = undefined
+      // A interrupção suspende a tela. A retomada só exibe dados após nova autorização.
+      for (const check of [...observers]) check(lost || !ids.size, interrupted)
     },
     enter(id: string | null) {
       if (host !== null && host !== id) forget()
@@ -278,8 +287,17 @@ function controller(host: string | null, workspace: string | null, session: Sess
     update({ ...emptyCatalog, rescan, events: [], detail: null, partial: false, error: code, hint: undefined })
   }
 
-  function checkWorkspace(lost: boolean) {
-    if (!session.allowed(workspace) || (!workspace && lost)) revoke('DENIED')
+  function checkWorkspace(lost: boolean, interrupted = false) {
+    if (interrupted) {
+      if (visible) hide(true)
+      session.observers.add(checkWorkspace)
+      return
+    }
+    if (!session.allowed(workspace) || (!workspace && lost)) {
+      session.saved.delete(slot)
+      visible = true
+      revoke('DENIED')
+    } else if (!visible) reveal()
   }
 
   function fail(code: Code) {
@@ -1152,16 +1170,16 @@ function controller(host: string | null, workspace: string | null, session: Sess
         !snapshot.detail?.live.row && !pending.has('detail')) detail(state.location)
   }
 
-  function hide() {
+  function hide(interrupted = false) {
+    session.observers.delete(checkWorkspace)
     if (!visible) return
     // O Android não informa o último foco do TalkBack. Ao retomar um corte
     // pausado, use o controle estável do Histórico, após reconfirmar o quadro.
-    timelineFocus = Platform.OS === 'android' && AppState.currentState === 'background' &&
+    timelineFocus = Platform.OS === 'android' && (interrupted || AppState.currentState === 'background') &&
       state.mode !== 'live' && !state.playing && state.shown && !snapshot.record &&
       state.location.view === 'time' && !state.location.detail ? currentPosition() : undefined
     visible = false
     releasePortfolio()
-    session.observers.delete(checkWorkspace)
     const readingRecord = !!snapshot.record
     reset()
     // A visita ao catálogo não consome novidades. Suspender o aplicativo ainda marca a leitura.
@@ -1176,8 +1194,11 @@ function controller(host: string | null, workspace: string | null, session: Sess
       clean.location = state.location
       if (production()) clean.stack = state.stack
     }
-    if (session.current(host) && session.allowed(workspace)) {
-      session.saved.set(slot, { state: clean, selected: desired ?? selected, positions })
+    if (session.current(host) && (interrupted || session.allowed(workspace))) {
+      const origin = { state: clean, selected: desired ?? selected, positions }
+      if (interrupted) {
+        if (origin.selected) session.saved.set(slot, positionOnly(origin, origin.selected))
+      } else session.saved.set(slot, origin)
     }
     positions = []
     desired = undefined
@@ -1188,8 +1209,9 @@ function controller(host: string | null, workspace: string | null, session: Sess
   function reveal() {
     legacy = false
     session.enter(host)
-    visible = true
     session.observers.add(checkWorkspace)
+    if (workspace && session.waitingForProjects()) return
+    visible = true
     if (!session.allowed(workspace)) return revoke('DENIED')
     if (!current()) return
     const key = session.saved.has(slot) ? slot : workspace
@@ -1335,6 +1357,15 @@ function Content({ surface, visible, session }: { surface: Surface, visible: boo
   const revision = 'revision' in surface ? surface.revision : 0
   const host = valid(surface.host.id) && (workspace === null || valid(workspace)) ? surface.host.id : null
   const control = useMemo(() => controller(host, workspace, session), [host, workspace, session])
+  // O app pode voltar ao primeiro plano antes de o Android devolver o
+  // foco à janela. Só o anúncio ao leitor precisa aguardar essa devolução.
+  const [windowFocused, setWindowFocused] = useState(true)
+  useEffect(() => {
+    if (Platform.OS !== 'android') return
+    const blur = AppState.addEventListener('blur', () => setWindowFocused(false))
+    const focus = AppState.addEventListener('focus', () => setWindowFocused(true))
+    return () => { blur.remove(); focus.remove() }
+  }, [])
   const queries = useQueries()
   const { hint, rescan, ...view } = useSyncExternalStore(control.subscribe, control.get, control.get)
   const { state } = view
@@ -1370,9 +1401,19 @@ function Content({ surface, visible, session }: { surface: Surface, visible: boo
       {running.length > 0 && ' Em execução na demanda nesse corte · ' + running[0].title +
         (running.length > 1 ? ' e mais ' + (running.length - 1) : '')}
     </Text>}
-    <Views {...view} observePortfolio={control.observePortfolio} events={state.mode === 'replay' && shown
+    <Views {...view} restoreTimelineFocus={windowFocused ? view.restoreTimelineFocus : undefined}
+      observePortfolio={control.observePortfolio} events={state.mode === 'replay' && shown
       ? view.events.filter(event => event.point.generation <= shown.frame.generation) : view.events} now={Math.max(view.now, clock())} theme={surface.theme} compact={surface.layout.compact}
-      dispatch={control.dispatch} />
+      dispatch={action => {
+        if (action.type === 'back') {
+          // Uma mesma árvore pode entregar a ativação do botão mais de uma vez.
+          const current = control.get()
+          if (current.state.stack !== state.stack || current.state.epoch !== state.epoch ||
+              current.state.location.view !== location.view || current.state.location.detail !== location.detail ||
+              current.record !== view.record) return
+        }
+        control.dispatch(action)
+      }} />
   </>
 }
 

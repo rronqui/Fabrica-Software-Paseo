@@ -12,9 +12,9 @@ import { isOpen } from '../shared/contract'
 import type { Event, Location, State } from '../shared/model'
 import { flowEntries, sliceStatus, type Entry } from './Flow'
 import { Production } from './Portfolio'
-import { identity, plan, accepted, ratio, title, deadline, count, vetoReason, actionText, dispatchHold, attention, linkedJob, hasProductionFields, type Measure } from './production'
+import { identity, plan, accepted, ratio, title, deadline, count, vetoReason, actionText, dispatchHold, attention, linkedJob, hasProductionFields, type Measure, type PortfolioChanges } from './production'
 import {
-  coordinationLabel, coverage, currentStage, describe, duration, elapsed, facts, kinds, layoutFor, monitorTheme, phases,
+  coordinationLabel, coordinationWarning, coverage, currentStage, describe, duration, elapsed, facts, kinds, layoutFor, monitorTheme, phases,
   proofs, reasons, roles, stages, stamp, status, tone,
 } from './theme'
 
@@ -42,6 +42,7 @@ type KeyEvent = { key?: string, nativeEvent?: { key?: string }, preventDefault()
 type Binding = (id: string, node: View | null) => void
 export type UI = ViewProps & ReturnType<typeof monitorTheme> & {
   layout: ReturnType<typeof layoutFor>
+  portfolioChanges: React.MutableRefObject<PortfolioChanges | null>
   bind: Binding
   measureReturn?: (drag?: boolean, offset?: number) => void
   move: (patch: Partial<Location>, push?: boolean) => void
@@ -156,12 +157,13 @@ function List({ ui, entries, header, empty, more, position }: {
   // Na volta à lista, a primeira medição pode ter só o cabeçalho.
   // Guardar a posição de saída separadamente dos eventos da montagem.
   const restore = useRef(position && (loc.focus?.startsWith('quality.') || loc.focus?.startsWith('interval.')) ? loc.scroll : 0)
-  // O cabeçalho anterior pode confirmar a posição e encolher antes do
-  // relatório. Somente a lista com os intervalos confirma a volta.
-  const ready = loc.view !== 'balance' || !!ui.detail?.balance
+  // Em Qualidade as tarefas podem aparecer antes dos aceites. A lista
+  // provisória pode confirmar a posição e recuar ao atingir seu limite.
+  const quality = Platform.OS === 'android' && loc.view === 'quality' && loc.focus?.startsWith('quality.') === true
+  const ready = loc.view === 'balance' ? !!ui.detail?.balance : !quality || !!ui.detail || !ui.busy
   const measured = useRef(false)
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const balance = Platform.OS === 'android' && loc.view === 'balance'
+  const settle = (Platform.OS === 'android' && loc.view === 'balance') || (quality && !!ui.detail?.production)
   function cancelCheck() {
     clearTimeout(settling.current)
     settling.current = undefined
@@ -169,7 +171,7 @@ function List({ ui, entries, header, empty, more, position }: {
   // No Android a lista pode confirmar o deslocamento e recuar quando
   // o relatório termina de montar. Corrigir uma só vez após estabilizar.
   function checkPosition() {
-    if (!balance || !ready || loc.detail || !restore.current || ui.state.suspended) return
+    if (!settle || !ready || loc.detail || !restore.current || ui.state.suspended) return
     cancelCheck()
     settling.current = setTimeout(() => {
       const target = restore.current
@@ -177,7 +179,7 @@ function List({ ui, entries, header, empty, more, position }: {
       if (target > offset.current) list.current?.scrollToOffset({ offset: target, animated: false })
     }, 250)
   }
-  useLayoutEffect(() => cancelCheck, [ready, loc.view, loc.window, loc.detail, ui.state.suspended])
+  useLayoutEffect(() => cancelCheck, [ready, settle, loc.view, loc.window, loc.detail, ui.state.suspended])
   const window = useRef(loc.window)
   const old = useRef(loc.view)
   const inspecting = useRef(loc.detail)
@@ -191,7 +193,7 @@ function List({ ui, entries, header, empty, more, position }: {
     inspecting.current = loc.detail
     if (old.current !== loc.view || offset.current !== loc.scroll || loc.scroll > 0) {
       list.current?.scrollToOffset({ offset: loc.scroll, animated: false })
-      offset.current = loc.scroll
+      if (!quality || !restore.current) offset.current = loc.scroll
       old.current = loc.view
     }
   }, [loc.view, loc.detail, loc.scroll, loc.window])
@@ -200,25 +202,26 @@ function List({ ui, entries, header, empty, more, position }: {
         (!entries.length && !loc.compare && loc.view !== 'balance')) return
     if (height !== undefined) measured.current = true
     list.current?.scrollToOffset({ offset: restore.current, animated: false })
-    checkPosition()
+    // Em Qualidade o pedido inicial ainda pode anteceder a primeira
+    // medição nativa. Esperar uma medição ou rolagem para encerrar a volta.
+    if (!quality || height !== undefined) checkPosition()
   }
-  // O Balanço fica inteiro no cabeçalho. A lista vazia pode terminar a
-  // medição antes de a consulta responder, sem notificar a altura de novo.
+  // A lista pode ser medida antes da resposta e não informar outra altura.
   useEffect(() => {
-    if (loc.view === 'balance' && ready && !measured.current) restorePosition()
-  }, [ready, loc.view, loc.detail])
+    if ((loc.view === 'balance' || quality) && ready && !measured.current) restorePosition()
+  }, [ready, quality, loc.view, loc.detail])
   return <FlatList ref={list} style={{ flex: 1 }} data={entries} keyExtractor={entry => entry.id}
     contentContainerStyle={{ padding: ui.layout === 'compact' ? 8 : 16, gap: 12, paddingBottom: 32 }}
     keyboardShouldPersistTaps="handled" initialNumToRender={10} windowSize={7}
     onScroll={e => {
       const next = Math.max(0, Math.round(e.nativeEvent.contentOffset.y))
       if (next !== offset.current || (loc.view === 'quality' && next === loc.scroll)) {
-        ui.measureReturn?.(false, next)
+        if (!quality || ready) ui.measureReturn?.(false, next)
         checkPosition()
       }
       offset.current = next
       // A montagem sem as provas pode limitar o pedido até a próxima medição.
-      if (!balance && ready && (loc.view !== 'balance' || measured.current) && offset.current >= restore.current) restore.current = 0
+      if (!settle && ready && (loc.view !== 'balance' || measured.current) && offset.current >= restore.current) restore.current = 0
     }}
     onScrollBeginDrag={() => { cancelCheck(); restore.current = 0; ui.measureReturn?.(true) }}
     onContentSizeChange={(_, height) => {
@@ -348,6 +351,7 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
   const { frame: f, state: s, live, colors } = ui
   const summary = f.summary
   const { coordination } = summary
+  const warning = coordinationWarning(summary)
   const { cut } = ui
   const project = cut ?? ui.rows.find(r => same(r.target, live.target))
   const production = s.mode === 'live' ? cut : undefined
@@ -421,6 +425,7 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
       <View accessibilityLiveRegion="polite" style={rowStyle}>
         <Line ui={ui} heading>{join(mode, currentStage(summary), !coordination && lastWave && waveName(lastWave.key))}</Line>
         {coordination && <Line ui={ui}>{coordinationLabel(coordination, summary.next)}</Line>}
+        {warning && <Line ui={ui} color={colors.statusWarning}>{warning}</Line>}
         <Line ui={ui} color={current ? colors.statusSuccess : colors.statusWarning}>
           {confirmationLabel(ui, fresh)}
           {newer > 0 ? ' · ' + newer + ' novas gerações' : ''}
@@ -1053,6 +1058,13 @@ export function Views(props: ViewProps): React.ReactElement {
   const loc = s.location
   const hasDetail = loc.detail || loc.view === 'impact'
   const canReturn = !!props.record || hasDetail || s.stack.length > 0
+  // A carteira desmonta enquanto o detalhe está aberto. Sem autorização,
+  // nem mesmo os identificadores opacos da consulta anterior permanecem.
+  const portfolioChanges = useRef<PortfolioChanges | null>(null)
+  const inPortfolio = !!props.portfolio
+  useLayoutEffect(() => {
+    if (!inPortfolio) portfolioChanges.current = null
+  }, [inPortfolio])
   const refs = useRef(new Map<string, View>())
   const previousRecord = useRef<Fact | undefined>(undefined)
   const recordOrigin = useRef<string | null>(null)
@@ -1067,7 +1079,10 @@ export function Views(props: ViewProps): React.ReactElement {
   // O foco de teclado não transfere o cursor do TalkBack. Repor o foco de
   // leitura depois de montar a origem, apenas enquanto a rota continua válida.
   const depth = useRef(s.stack.length)
-  const reading = useRef<{ id: string, epoch: number, target: Target, view: Location['view'], detail: boolean } | null>(null)
+  const catalog = !s.target && loc.view === 'catalog' && inPortfolio
+  const catalogReady = catalog && !props.catalogStale && !props.portfolioError
+  const reading = useRef<{ id: string, epoch: number, target: Target | null, view: Location['view'],
+    detail: boolean, host: string | null, workspace: string | null } | null>(null)
   const restoredOffset = useRef(0)
   const onBind = useRef<((id: string, measured?: boolean) => void) | null>(null)
   useLayoutEffect(() => {
@@ -1077,16 +1092,19 @@ export function Views(props: ViewProps): React.ReactElement {
     if (Platform.OS !== 'android' || !AccessibilityInfo?.sendAccessibilityEvent ||
         !AccessibilityInfo.isScreenReaderEnabled) return
     // Voltar pode iniciar a leitura antes da montagem da ficha de origem.
-    if (returning && loc.focus && s.target) {
+    if (returning && loc.focus && (s.target || catalog)) {
       restoredOffset.current = 0
-      reading.current = { id: loc.focus, target: s.target, epoch: s.epoch, view: loc.view, detail: hasDetail }
+      reading.current = { id: loc.focus, target: s.target, epoch: s.epoch, view: loc.view, detail: hasDetail,
+        host: s.host, workspace: s.workspace }
     }
     const request = reading.current
-    if (s.suspended || error || props.record || claim || (request && (!s.target ||
-        !same(request.target, s.target) || request.epoch !== s.epoch || request.id !== loc.focus ||
+    if (s.suspended || error || props.record || claim || (request && (
+        (request.target ? !s.target || !same(request.target, s.target) : !catalog) ||
+        request.host !== s.host || request.workspace !== s.workspace ||
+        request.epoch !== s.epoch || request.id !== loc.focus ||
         request.view !== loc.view || request.detail !== hasDetail))) reading.current = null
     const id = claim ? 'timeline-now' : reading.current?.id
-    if (!id || s.suspended || error === 'DENIED' || (!claim && (!s.shown || props.busy))) return
+    if (!id || s.suspended || error === 'DENIED' || (!claim && (props.busy || (catalog ? !catalogReady : !s.shown)))) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     // As provas alteram a altura dos cartões. Aguardar a estabilização da
@@ -1114,7 +1132,7 @@ export function Views(props: ViewProps): React.ReactElement {
     }, () => { if (active) reading.current = null })
     return () => { active = false; onBind.current = null; clearTimeout(timer) }
   }, [props.restoreTimelineFocus, s.stack.length, loc.focus, loc.view, hasDetail, s.epoch, s.suspended,
-    error, props.record, props.busy, !!s.shown])
+    error, props.record, props.busy, !!s.shown, s.host, s.workspace, catalog, catalogReady])
   // O quadro confirmado substitui a árvore de espera. Só devolva o foco
   // quando o usuário permaneceu nas abas da mesma demanda.
   const waitingTab = useRef<{ id: string, epoch: number, target: Target } | null>(null)
@@ -1184,7 +1202,7 @@ export function Views(props: ViewProps): React.ReactElement {
     move({ focus: origin ?? job ?? (slice && hasDetail ? 'relation-' + slice : slice), ...(scroll !== undefined && { scroll }) })
     dispatch({ type: 'inspect', slice, job })
   }
-  const ui: UI = { ...props, ...monitorTheme(theme), layout, move, bind, focus, trackTab, inspect,
+  const ui: UI = { ...props, ...monitorTheme(theme), layout, move, bind, focus, trackTab, inspect, portfolioChanges,
     measureReturn: loc.view === 'quality' && Platform.OS === 'android' ? (drag = false, offset?: number) => {
       if (offset !== undefined) restoredOffset.current = offset
       if (drag) reading.current = null

@@ -822,6 +822,45 @@ test('P06 · encerramento administrativo sem resolução de falha preserva o imp
   assert.ok(!p.writes().some(args => args[0] === 'finish'));
 });
 
+test('P06 · encerramento administrativo com espera externa mantém a coordenação bloqueada', async t => {
+  const f = project(t);
+  const p = dashboard(f.origin.cwd, false);
+  await f.record('validation', 'validator', 'waiting');
+  confirmed(await f.publish(p), 2);
+  await f.record('closure', 'coordinator', 'passed');
+  const result = await f.publish(p);
+  const main = p.tickets.get('T01');
+  assert.deepEqual([main.status, p.writes().some(args => args[0] === 'finish')], ['Blocked', false]);
+  assert.match(main.detail, /administrativo.*validação/i);
+  assert.deepEqual(result, { status: 'pending', generation: 2, reason: 'PROGRESS_BLOCKED' });
+});
+
+test('P02 · aprovação de outra etapa mantém a atividade atual e o impedimento no ticket próprio', async t => {
+  const f = project(t);
+  const p = dashboard(f.origin.cwd, false);
+  await f.record('validation', 'validator', 'failed');
+  confirmed(await f.publish(p), 2);
+  await f.record('implementation', 'developer', 'passed');
+  confirmed(await f.publish(p), 3);
+  const main = p.tickets.get('T01');
+  assert.equal(main.status, 'Blocked');
+  assert.match(main.detail, /implementação.*aprovada/i);
+  assert.match(main.detail, /validação/i);
+  await f.record('review', 'reviewer', 'waiting');
+  await f.record('validation', 'validator', 'passed');
+  confirmed(await f.publish(p), 5);
+  assert.equal(main.status, 'Blocked');
+  assert.match(main.detail, /revisão/i);
+  await f.record('review', 'reviewer', 'running');
+  confirmed(await f.publish(p), 6);
+  assert.equal(main.status, 'Working');
+  assert.doesNotMatch(main.detail, /impedimento|validação/i);
+  await f.record('closure', 'coordinator', 'passed');
+  confirmed(await f.publish(p), 7);
+  assert.equal(main.status, 'Done');
+  assert.match(p.outcome, /administrativo/i);
+});
+
 for (const action of ['answer', 'accept']) test('P02 P04 · conflito prevalece sobre ' + action + ' até reconciliação', async t => {
   const f = fixture(t);
   if (action === 'answer') f.plan.demand.questions = [privateText];

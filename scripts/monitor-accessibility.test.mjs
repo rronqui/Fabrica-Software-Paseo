@@ -43,11 +43,12 @@ function FlatList({ data, renderItem, ListHeaderComponent, ListFooterComponent }
   return h('View', null, ListHeaderComponent, ...data.map((item, index) => renderItem({ item, index })), ListFooterComponent);
 }
 
-async function mount(t, os, width = os === 'web' ? 1440 : 320, events, fontScale = 1) {
+async function mount(t, os, width = os === 'web' ? 1440 : 320, events, fontScale = 1, options = {}) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('IS_REACT_NATIVE_TEST_ENVIRONMENT', true);
   const ui = { FlatList, ScrollView: 'ScrollView', TextInput: 'TextInput', Icon: 'Icon' };
   const native = { Platform: { OS: os }, Text: 'Text', View: 'View', Pressable: 'Pressable',
+    AccessibilityInfo: options.reader,
     useWindowDimensions: () => ({ width, fontScale }),
     AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     BackHandler: { addEventListener: () => ({ remove() {} }) } };
@@ -79,8 +80,9 @@ async function mount(t, os, width = os === 'web' ? 1440 : 320, events, fontScale
   });
   await act(async () => {
     tree = create(h(mod.exports.Monitor, { host: { id: 'ensaio' }, theme: { colors: {} },
-      layout: { compact: false, platform: os }, workspaceId: 'aurora', tab: { id: 'monitor' } }),
-      { createNodeMock: ({ props }) => ({ focus() { focused = props.accessibilityLabel; }, scrollToOffset() {} }) });
+      layout: { compact: false, platform: os }, ...(options.global ? {} : { workspaceId: 'aurora', tab: { id: 'monitor' } }) }),
+      { createNodeMock: ({ props }) => ({ accessibilityLabel: props.accessibilityLabel,
+        focus() { focused = props.accessibilityLabel; }, scrollToOffset() {} }) });
   });
   const buttons = () => tree.root.findAllByType('Pressable').filter(n => {
     for (let p = n; p; p = p.parent) if (p.props.style?.display === 'none') return false;
@@ -277,3 +279,41 @@ test.for([[320, 1], [320, 2], [412, 2], [412, 1]])(
     expect(fragments, 'Largura útil insuficiente para uma palavra inteira (dp)').toEqual([]);
   },
 );
+
+test('R8 C29 · Android pede foco de leitura na origem entre telas da carteira sem demanda aberta', async t => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  t.onTestFinished(() => vi.useRealTimers());
+  const requests = [];
+  const reader = {
+    isScreenReaderEnabled: async () => true,
+    sendAccessibilityEvent(node, type) { requests.push([node.accessibilityLabel, type]); },
+  };
+  const u = await mount(t, 'android', 412, undefined, 1, { global: true, reader });
+  const tasks = 'Tarefas 4 · Aurora';
+  const demands = 'Demandas 1 · Aurora';
+  const original = 'Conferir extratos · Intervenção · D1';
+  const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(600); });
+  async function backTo(origin) {
+    requests.length = 0;
+    await u.tap('Voltar');
+    await settle();
+    u.get(origin);
+    expect(u.focused()).toBe(origin);
+    expect.soft(requests, 'Leitor de tela em ' + origin).toEqual([[origin, 'focus']]);
+  }
+  await u.tap(tasks);
+  await u.tap('Intervenção');
+  await u.tap(original);
+  await backTo(original);
+  await backTo(tasks);
+  await u.tap(demands);
+  await backTo(demands);
+
+  // Uma navegação antes da confirmação cancela o pedido pendente.
+  requests.length = 0;
+  await u.tap(demands);
+  await u.tap('Voltar');
+  await u.tap(tasks);
+  await settle();
+  expect(requests).toEqual([]);
+});

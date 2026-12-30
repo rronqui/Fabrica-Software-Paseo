@@ -5,11 +5,11 @@ import { isOpen, type Portfolio, type ProductionRow as Row, type ProductionTask 
 import { normalize, type Desk as NavigationDesk, type Section } from '../shared/model'
 import { indicators } from './indicators'
 import type { UI } from './Views'
-import { coordinationLabel, coverage, currentStage, duration, elapsed, roles, stages, stamp } from './theme'
+import { coordinationLabel, coordinationWarning, coverage, currentStage, duration, elapsed, roles, stages, stamp } from './theme'
 import {
   accepted, activeJobs, attention, count, deadline, demandMatch, future, groupProjects, identity, inPeriod, inQueue,
   matches, owner, phase, plan, rank, ratio, taskMatch, taskState, title, unstarted, median, blockingTask,
-  actionText, dispatchHold, dispatchable, directImpact, hasProductionFields,
+  actionText, dispatchHold, dispatchable, directImpact, hasProductionFields, portfolioChanges,
 } from './production'
 
 type Item = { id: string, render: () => ReactNode }
@@ -203,8 +203,6 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
   const working = section === 'tasks' || section === 'demands' || section === 'board'
   const selected = working || section === 'task' ? 'demands' : section
   const [editing, edit] = useState(false)
-  const changed = useRef(new Set<string>())
-  const prior = useRef(data)
   const entries: Item[] = []
   function entry(id: string, render: () => ReactNode) { entries.push({ id, render }) }
   const origin = (id: string) => ui.move({ focus: id, scroll: offset.current })
@@ -272,21 +270,11 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
     return items.sort((a, b) => (index.get(getId(a)) ?? Infinity) - (index.get(getId(b)) ?? Infinity))
   }
   let ordered: string[] = []
-  const changes = useMemo(() => {
-    const before = new Map(prior.current.rows.map(r => [identity(r.target), r.generation]))
-    const ids = new Set(changed.current)
-    // Uma linha ausente em uma leitura ainda parcial pode estar apenas no lote seguinte.
-    const complete = !prior.current.cursor && !prior.current.partial && !prior.current.unavailable
-    for (const r of data.rows) {
-      const id = identity(r.target)
-      const previous = before.get(id)
-      if (previous === undefined ? complete : previous !== r.generation) ids.add(id)
-    }
-    return ids
-  }, [data])
+  const visit = useMemo(() => portfolioChanges(ui.portfolioChanges.current, data, s.host, s.workspace),
+    [ui.portfolioChanges, data, s.host, s.workspace])
+  const changes = visit.changed
   useLayoutEffect(() => {
-    prior.current = data
-    changed.current = changes
+    if (confirmed) ui.portfolioChanges.current = visit
     order.current = { key, ids: ordered }
   })
   useLayoutEffect(() => {
@@ -302,9 +290,11 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
   const details = (r: Row) => {
     const task = blockingTask(r)
     const hold = dispatchHold(r)
+    const warning = coordinationWarning(r.summary)
     return <>
       {tag(labelFor(r), tone(r))}
       {r.summary.coordination && line(join(coordinationLabel(r.summary.coordination, r.summary.next), 'geração ' + r.summary.coordination.generation))}
+      {warning && line(warning, c.statusWarning)}
       {(!r.summary.coordination || attention(r)) && line(actionText(r.summary.next, hold))}
       {task && line(join(task.title, task.reason))}
       {meta(join(deadline(r, data.checkedAt), isOpen(r.summary) && r.summary.waitingSince && 'Espera ' + elapsed(r.summary.waitingSince, data.checkedAt),
@@ -534,9 +524,14 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
       const open = items.filter(x => isOpen(x.r.summary))
       const blocked = open.filter(x => x.task.state === 'blocked').length
       const done = items.filter(x => x.task.state === 'done').length
+      const reserved = open.filter(x => x.task.state === 'reserved').length
+      const reopened = open.filter(x => x.task.state === 'reopened').length
+      const historical = items.filter(x => !isOpen(x.r.summary) && x.task.state !== 'done').length
       distribution = join(open.filter(x => x.task.state === 'running').length + ' em execução',
         blocked + (blocked === 1 ? ' intervenção' : ' intervenções'),
-        open.filter(x => future(x.task)).length + ' em backlog', done + (done === 1 ? ' concluída' : ' concluídas'))
+        open.filter(x => future(x.task)).length + ' em backlog', count(done, 'concluída'),
+        reserved > 0 && count(reserved, 'reservada'), reopened > 0 && count(reopened, 'reaberta'),
+        historical > 0 && count(historical, 'histórica'))
     }
     filters = <>
       <View style={row}>

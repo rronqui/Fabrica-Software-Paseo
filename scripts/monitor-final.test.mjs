@@ -527,6 +527,78 @@ test('C23 · TalkBack espera a última medição de Qualidade após a chegada da
   expect(events).toEqual([['Examinar tarefa · Atividade A', 'focus']]);
 });
 
+for (const os of ['web', 'android']) {
+  test('R8 Coordenação · uma etapa aprovada não apaga o impedimento de outra · ' + os, async t => {
+    const hold = { ...next, verb: 'blocked', reason: 'correction' };
+    const coordination = { stage: 'implementation', role: 'developer', status: 'passed', generation: 3 };
+    const blocked = row(1, 'Extrato', [], { generation: 3, summary: {
+      coordination, group: 'blocked', impact: null, next: hold, reasons: [hold],
+    } });
+    const decision = { ...next, verb: 'answer', reason: 'requirement', role: 'owner' };
+    const pending = row(2, 'Taxa', [task('A', 'blocked', [], { reason: 'Decisão pendente' })],
+      { generation: 3, summary: { coordination, group: 'decision', next: decision, reasons: [decision, hold] } });
+    const rows = [blocked, pending];
+    const ui = await mount(t, rows, { os });
+    await ui.tap(/^Demandas 2 · Orla$/);
+    const warning = /impedimento pendente/i;
+    const latest = /Coordenação externa · Desenvolvedor · Etapa concluída/;
+    for (const r of rows) {
+      const button = 'Orla · ' + r.summary.alias + ' · ' + r.title;
+      expect(ui.text()).toMatch(latest);
+      expect.soft(ui.text().match(/impedimento pendente/gi) ?? [], 'Fila').toHaveLength(2);
+      await ui.tap(new RegExp('^' + button + '$'));
+      expect(ui.text()).toMatch(latest);
+      expect.soft(ui.text(), 'Detalhe ' + r.summary.alias).toMatch(warning);
+      if (r === pending) expect(ui.text()).toContain('Decisão pendente');
+      await ui.tap(/^Voltar$/);
+      await ui.tap(/^Atualizar$/);
+    }
+    rows[0] = row(1, 'Extrato', [], { generation: 4, summary: {
+      coordination: { ...coordination, stage: 'validation', role: 'validator', generation: 4 },
+    } });
+    await ui.tap(/^Atualizar$/);
+    expect.soft(ui.text().match(/impedimento pendente/gi) ?? [], 'Só D2 continua pendente').toHaveLength(1);
+    await ui.tap(/^Orla · D1 · Extrato$/);
+    expect(ui.text()).toMatch(/Coordenação externa · Validador · Etapa concluída/);
+    expect(ui.text()).not.toMatch(warning);
+  });
+}
+
+for (const os of ['web', 'android']) {
+  for (const context of ['tentativa de Qualidade', 'Histórico']) {
+    test('R8 C23 · repetir Voltar de ' + context + ' só consome a origem renderizada · ' + os, async t => {
+      const attempt = { key: 'J1', stage: 'RED', state: 'failed', slice: 'A', role: 'author', provider: null,
+        attempt: 1, wave: null, previous: null, reason: 'proof', reserved: opened, started: opened, ended: at,
+        proof: 'failed', point: point(2, 1) };
+      const r = row(1, 'Conferência', [task('A', 'blocked')], {
+        frame: { jobs: [attempt], slices: [{ key: 'A', dependsOn: [], state: 'blocked', reason: 'proof',
+          impact: 0, stages: ['RED', 'GREEN'], jobs: ['J1'], point: null }], total: 1 },
+      });
+      const ui = await mount(t, [r], { os });
+      const selected = () => ui.controls().filter(n =>
+        n.props.accessibilityRole === 'tab' && n.props.accessibilityState?.selected).map(n => n.props.accessibilityLabel);
+      await openDemand(ui);
+      const job = context !== 'Histórico';
+      await ui.tap(job ? /^Qualidade$/ : /^Histórico$/);
+      const origin = job ? ui.names().find(name => /^J1 · Fatia A/.test(name)) : 'Fluxo';
+      if (job) await ui.tap(/^J1 · Fatia A/);
+      const label = job ? 'Voltar ao contexto' : 'Voltar';
+      const controls = ui.controls().filter(n => n.props.accessibilityLabel === label);
+      expect(controls).toHaveLength(1);
+      const original = controls[0].props.onPress;
+      await act(async () => { original(); original(); });
+      const tab = job ? 'Qualidade' : 'Fluxo';
+      expect(selected()).toEqual([tab]);
+      expect(ui.focused()).toBe(origin);
+      await act(async () => { original(); });
+      expect(selected()).toEqual([tab]);
+      await ui.tap(/^Voltar$/);
+      if (job) expect(selected()).toEqual(['Fluxo']);
+      else expect(ui.names()).toContain('Orla · D1 · Conferência');
+    });
+  }
+}
+
 for (const section of ['Histórico', 'Balanço']) test('C23 · Intervalo de ' + section + ' recupera o acionador e a posição após consulta tardia', async t => {
   const intervals = [{ kind: 'dependency', slice: 'A', job: 'J1', start: opened, end: null,
     from: point(1, 1), to: null, ms: 30000, leftClipped: false, rightClipped: false, coverage: 'full' }];
@@ -657,3 +729,52 @@ test('C23 · TalkBack espera a primeira medição tardia de Qualidade após a ch
   await tick(300);
   expect(events).toEqual([['Examinar tarefa · Atividade A', 'focus']]);
 });
+
+for (const mode of ['recuo', 'limite sem nova medição', 'arraste após recuo']) {
+  test('R8 C23 · Qualidade recupera a última tarefa após as provas · ' + mode, async t => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    t.onTestFinished(() => vi.useRealTimers());
+    const tasks = [...'ABCD'].map(id => task(id.toLowerCase().repeat(64), 'ready', [], { title: 'Atividade ' + id }));
+    const evidence = tasks.map(({ id }) => ({ task: id, criterion: null, proof: null }));
+    let wait, release;
+    const events = [];
+    const ui = await mount(t, [row(1, 'Conferência', tasks, { evidence })], {
+      os: 'android', holdDetail: () => wait,
+      screenReader: { isScreenReaderEnabled: async () => true,
+        sendAccessibilityEvent(node, type) { events.push([node.label, type]); } },
+    });
+    const tick = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await openDemand(ui);
+    await ui.tap(/^Qualidade$/);
+    expect(ui.text()).toContain('Aceite da tarefa');
+    await ui.scroll(868);
+    await ui.tap(/^Examinar tarefa · Atividade D$/);
+    events.length = 0;
+    wait = new Promise(resolve => { release = resolve; });
+    await ui.tap(/^Voltar$/);
+    expect(ui.text()).not.toContain('Aceite da tarefa');
+    // Sem as provas a lista recua 117 dp, mesmo após uma confirmação inicial.
+    const limited = mode === 'limite sem nova medição';
+    const dragged = mode === 'arraste após recuo';
+    if (!limited) await ui.scroll(868);
+    await ui.measure(1574);
+    await ui.scroll(751);
+    if (dragged) await ui.drag();
+    ui.offsets.length = 0;
+    await act(async () => { release(); });
+    expect(ui.text()).toContain('Aceite da tarefa');
+    if (!limited) await ui.measure(1691);
+    await tick(600);
+    expect(events).toEqual([]);
+    if (dragged) {
+      await tick(700);
+      expect(ui.offsets).toEqual([]);
+      expect(events).toEqual([]);
+      return;
+    }
+    expect(ui.offsets.at(-1)).toBe(868);
+    await ui.scroll(868);
+    await tick(1100);
+    expect(events).toEqual([['Examinar tarefa · Atividade D', 'focus']]);
+  });
+}

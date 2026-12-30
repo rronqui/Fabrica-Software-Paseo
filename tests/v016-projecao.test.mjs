@@ -69,8 +69,8 @@ test('Projetar tarefas, backlog, dependências, progresso e evidência no núcle
   assert.ok(reader.confirmMonitorRun(f.root, f.runId, initial));
 });
 
-test('G06 · encerramento administrativo distingue falha pendente de etapa reaprovada no corte', async t => {
-  async function close(corrected) {
+test('G06 · encerramento administrativo distingue espera e falha pendentes de etapa reaprovada no corte', async t => {
+  async function close(status, corrected = false) {
     const f = serial(t);
     let generation = 1;
     const record = async (key, stage, status) => {
@@ -78,19 +78,71 @@ test('G06 · encerramento administrativo distingue falha pendente de etapa reapr
         async () => ({ workspaceId: 'laboratorio', monitor: true }));
       assert.deepEqual([r.status, r.generation], ['ok', ++generation]);
     };
-    await record('verificar', 'validation', 'failed');
+    await record('verificar', 'validation', status);
     if (corrected) await record('corrigir', 'validation', 'passed');
     await record('concluir', 'closure', 'passed');
     return read(f);
   }
-  const cut = await close(false);
+  const cut = await close('failed');
   const past = monitor.projectProduction(cut, { alias, generation: 3 }).summary;
-  const now = project(await close(true)).summary;
+  const now = project(await close('failed', true)).summary;
   assert.deepEqual([past.group, now.group, past.outcome, now.outcome], ['closed', 'closed', 'open', 'open']);
   assert.equal(monitor.projectMonitor(cut, { alias, generation: 3 }).summary.group, 'closed');
   assert.notEqual(now.next.verb, 'blocked');
   assert.deepEqual([past.next.verb, past.next.reason], ['blocked', 'correction']);
   assert.deepEqual(past.reasons, [past.next]);
+  const waiting = project(await close('waiting')).summary;
+  assert.deepEqual([waiting.group, waiting.next.verb, waiting.next.reason], ['closed', 'blocked', 'correction']);
+  assert.deepEqual(waiting.reasons, [waiting.next]);
+});
+
+test('R03 R08 · aprovação de outra etapa preserva a falha em V2 até a aprovação da própria etapa', async t => {
+  const f = serial(t);
+  const record = async (key, stage, role, status) => {
+    const result = await track(f.root, f.runId, [key, stage, role, status],
+      async () => ({ workspaceId: 'laboratorio', monitor: true }));
+    assert.equal(result.status, 'ok');
+  };
+  await record('verificar', 'validation', 'validator', 'failed');
+  await record('implementar', 'implementation', 'developer', 'passed');
+  await record('retomar', 'validation', 'validator', 'running');
+  await record('aprovar', 'validation', 'validator', 'passed');
+  const cut = read(f);
+  const now = project(cut).summary;
+  assert.equal(now.group, 'normal');
+  assert.notEqual(now.next.verb, 'blocked');
+  const previous = monitor.projectMonitor(cut, { alias, generation: 3 }).summary;
+  assert.equal(previous.group, 'normal');
+  assert.deepEqual(previous.coordination, { stage: 'implementation', role: 'developer', status: 'passed', generation: 3 });
+  for (const generation of [3, 4]) {
+    const summary = monitor.projectProduction(cut, { alias, generation }).summary;
+    assert.equal(summary.coordination.generation, generation);
+    assert.deepEqual([summary.group, summary.next.verb, summary.next.reason], ['blocked', 'blocked', 'correction']);
+    assert.deepEqual(summary.reasons, [summary.next]);
+  }
+});
+
+test('R03 R04 · espera externa preserva a decisão pendente da tarefa e termina com a retomada da etapa', async t => {
+  const f = serial(t);
+  const append = event => appendProduction(f.root, f.runId, { revision: 1, ...event });
+  await append({ type: 'plan', previous: null, status: 'confirmed',
+    authorization: digest('plano aprovado'), reason: 'Publicar tarefa',
+    tasks: [{ id: 'A', title: 'Frente A', phase: 'implementation', role: 'developer',
+      dependsOn: [], criteria: [] }] });
+  const record = async status => {
+    const result = await track(f.root, f.runId, [status, 'review', 'reviewer', status],
+      async () => ({ workspaceId: 'laboratorio', monitor: true }));
+    assert.equal(result.status, 'ok');
+    return project(read(f)).summary;
+  };
+  await record('waiting');
+  await append({ type: 'block', task: 'A', reason: 'requirement' });
+  const held = project(read(f)).summary;
+  const resumed = await record('running');
+  assert.deepEqual([held.group, held.next.verb, held.next.reason], ['decision', 'answer', 'requirement']);
+  assert.deepEqual(resumed.next, held.next);
+  assert.deepEqual(resumed.reasons, [held.next]);
+  assert.deepEqual(new Set(held.reasons.map(a => a.reason)), new Set(['requirement', 'correction']));
 });
 
 test('C20 · RED, GREEN e reserva não rendem crédito, integração vale 1/6 e entrega exige recibo', t => {
@@ -354,6 +406,9 @@ for (const { scenario, actions = [], validation = [], allowed = false } of [
   { scenario: 'tarefa reservada', actions: ['reserve'] },
   { scenario: 'tarefa em execução', actions: ['start'] },
   { scenario: 'validação reprovada', validation: ['failed'] },
+  { scenario: 'validação em espera', validation: ['waiting'] },
+  { scenario: 'tarefa aceita e validação retomada após espera',
+    actions: ['start', 'accept'], validation: ['waiting', 'running'], allowed: true },
   { scenario: 'tarefa aceita e validação reaprovada antes do encerramento',
     actions: ['block', 'start', 'accept'], validation: ['failed', 'passed'], allowed: true },
 ]) test('C20 · substituição após encerramento administrativo com ' + scenario, async t => {

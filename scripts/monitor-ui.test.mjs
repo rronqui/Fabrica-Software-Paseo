@@ -485,3 +485,66 @@ describe.each(['web', 'android'])('R22 · avisos da carteira em %s', os => {
     await check('Inclusão após a varredura', 2);
   });
 });
+
+describe.each(['web', 'android'])('R8 R22 · continuidade em %s', os => {
+  test('consultar D1 preserva o aviso de D2 na fila e no projeto após reconfirmação', async t => {
+    const d2 = demand(orla, '2', 'Extrato mensal', [task('X', 'Definir taxa', 'ready')]);
+    d2.target.edition = ref('S');
+    let current = d2;
+    const ui = await mount(t, os, { portfolio: () =>
+      ok({ ...page, projects: [orla], rows: current ? [payments, current] : [payments] }) });
+    const list = /^Demandas 2 · Orla$/;
+    const notice = 'Orla · D2 · Execução real · Atualizada';
+    expect(ui.text()).not.toContain('Mudou');
+    const decision = { ...next, role: 'owner', verb: 'answer', reason: 'requirement' };
+    current = { ...d2, generation: 3,
+      tasks: [{ ...d2.tasks[0], state: 'blocked', reason: 'Decisão pendente' }],
+      summary: { ...d2.summary, group: 'decision', next: decision, reasons: [decision], waitingSince: at } };
+    await ui.tap(/^Atualizar$/);
+    expect(ui.text()).toContain('Mudou');
+    await ui.tap(list);
+    expect(ui.text()).toContain(notice);
+    await ui.tap(/^Orla · D1 · Conciliação de pagamentos$/);
+    ui.get(/^Qualidade$/);
+    const reads = () => ui.calls.filter(c => c.name === 'monitor.portfolio').length;
+    const before = reads();
+    await ui.back();
+    await ui.tap(/^Atualizar$/);
+    expect(reads()).toBeGreaterThan(before);
+    expect(ui.calls.filter(c => c.name === 'monitor.read').map(c => c.input.target))
+      .toContainEqual(payments.target);
+    ui.get(/^Orla · D2 · Extrato mensal$/);
+    expect.soft(ui.text()).toContain(notice);
+    expect(ui.text()).not.toContain('Orla · D1 · Execução real · Atualizada');
+    await ui.back();
+    ui.get(list);
+    expect.soft(ui.text()).toContain('Mudou');
+    current = null;
+    await ui.tap(/^Atualizar$/);
+    ui.get(/^Demandas 1 · Orla$/);
+    expect(ui.text()).not.toContain('Mudou');
+  });
+
+  test('R21 e R28 · distribuição inclui reservas, reaberturas e linhas apenas históricas', async t => {
+    const open = demand(orla, '1', 'Inventário', [
+      task('A', 'Importar', 'reserved'),
+      ...['B', 'C', 'D', 'E'].map(id => task(id, 'Conferir ' + id, 'waiting', ['A'])),
+    ]);
+    const reopened = demand(orla, '2', 'Retificação', [task('F', 'Rever', 'reopened')]);
+    const closed = demand(orla, '3', 'Arquivo', [task('G', 'Arquivar', 'reserved'), task('H', 'Registrar', 'done')],
+      { phase: 'closed', group: 'closed', outcome: 'adverse' });
+    const ui = await mount(t, os, { portfolio: () =>
+      ok({ ...page, projects: [orla], rows: [open, reopened, closed] }) });
+    await ui.tap(/^Tarefas 8 · Orla$/);
+    expect(ui.announcements()).toMatch(/8 tarefas.*0 em execução.*0 intervenções.*4 em backlog.*1 concluída/);
+    for (const count of ['1 reservada', '1 reaberta', '1 histórica']) {
+      expect.soft(ui.announcements()).toContain(count);
+      expect.soft(ui.text()).toContain(count);
+    }
+    await ui.tap(/^Filtros$/);
+    await ui.tap(/^Reservadas$/);
+    expect(ui.announcements()).toMatch(/\b1 tarefa\b/);
+    expect(ui.text()).toContain('Importar');
+    expect(ui.text()).not.toContain('Arquivar');
+  });
+});
