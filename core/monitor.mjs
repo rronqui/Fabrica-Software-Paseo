@@ -650,6 +650,13 @@ function publicModel(value) {
 
 function nativeProduction(frame, state, row, edition, marks) {
   const tasks = [], jobs = [], latest = new Map(), byKey = new Map();
+  // Uma fatia já pertence à onda antes da primeira tentativa. A relação
+  // também permanece no quadro depois que a execução termina.
+  const waves = new Map();
+  for (const wave of frame.waves) for (const key of wave.slices) {
+    if (!waves.has(key)) waves.set(key, []);
+    waves.get(key).push(wave.key);
+  }
   for (const [index, job] of frame.jobs.entries()) {
     const raw = state.jobs[index];
     latest.set([job.slice, job.stage].join(':'), { job, raw, point: marks?.attempts[index].result });
@@ -676,6 +683,7 @@ function nativeProduction(frame, state, row, edition, marks) {
     result.set(id, status === 'done');
     tasks.push({ id, title, phase: phaseNames[phase], role: roleNames[role], dependsOn, state: status,
       reason: reasonNames[reason] ?? null, agent: status === 'running' ? job.key : null,
+      ...(waves.has(id) ? { waves: waves.get(id) } : {}),
       accepted: criteria ? (status === 'done' ? criteria : 0) : null, criteria });
   }
   function global(id, stage, title, phase, role, dependsOn) {

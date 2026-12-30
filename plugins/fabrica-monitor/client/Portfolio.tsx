@@ -8,7 +8,7 @@ import type { UI } from './Views'
 import { coordinationLabel, coordinationWarning, pendingLabels, coverage, currentStage, duration, elapsed, roles, stages, stamp } from './theme'
 import {
   accepted, activeJobs, attention, count, deadline, demandMatch, future, groupProjects, identity, inPeriod, inQueue,
-  matches, owner, phase, plan, rank, ratio, taskMatch, taskState, title, unstarted, median, blockingTask,
+  matches, owner, phase, plan, rank, ratio, taskMatch, taskState, taskWaves, title, unstarted, median, blockingTask,
   actionText, dispatchHold, dispatchable, directImpact, hasProductionFields,
 } from './production'
 
@@ -519,8 +519,9 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
     for (const { r, job } of jobs) {
       const key = identity(r.target) + '.'
       agents.set(key + job.key, join(label(r), job.key, roles[job.role]))
-      if (job.wave) waves.set(key + job.wave, join(label(r), 'Onda ' + job.wave.slice(1)))
     }
+    for (const { r, task } of tasks) for (const wave of taskWaves(r, task))
+      waves.set(identity(r.target) + '.' + wave, join(label(r), 'Onda ' + wave.slice(1)))
     const items = tasks.filter(({ r, task }) => taskMatch(r, task, d, query))
     total = count(items.length, 'tarefa')
     if (!d.filter && !partial && items.length) {
@@ -546,7 +547,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
         {options('Fase da tarefa', 'phase', unique(tasks.map(x => x.task.phase)))}
         {options('Papel', 'role', unique(tasks.map(x => x.task.role)))}
         {options('Agente', 'agent', [...agents.keys()], id => agents.get(id)!)}
-        {options('Onda em execução', 'wave', [...waves.keys()], id => waves.get(id)!)}
+        {options('Onda conhecida', 'wave', [...waves.keys()], id => waves.get(id)!)}
         {kindFilter}
       </>}
     </>

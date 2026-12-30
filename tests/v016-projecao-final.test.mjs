@@ -259,6 +259,13 @@ test('C09 · Qualidade nativa por critério no replay, do RED produzido ao recib
   const prior = sliceEvidence(await detail(approved.generation));
   const final = await detail(row.generation);
   const end = sliceEvidence(final);
+  // A entrega não apaga a onda da tarefa. A relação de uma fatia não deve
+  // vazar para as tarefas globais.
+  const known = live => live.frame.waves.filter(w => w.slices.includes('A')).map(w => w.key);
+  assert.deepEqual(known(final.live), ['W1']);
+  assert.deepEqual(row.tasks.find(t => t.id === 'A').waves, known(final.live));
+  assert.deepEqual(final.live.row.tasks.find(t => t.id === 'A').waves, known(final.live));
+  assert.ok(row.tasks.filter(t => t.id !== 'A').every(t => !t.waves?.length));
   assert.deepEqual(red.statuses, ['produced', ...Array(7).fill('missing')]);
   assert.ok(red.criteria.every(c => c.proof === null));
   assert.equal(red.unit.proof, null);
@@ -438,4 +445,20 @@ test('C18 · o motivo persistido em duas gerações só vale no corte em que foi
   cut.snapshot = cut.frames.at(-1);
   const veto = generation => monitor.projectProduction(cut, { alias: 'D1', generation }).veto;
   assert.deepEqual([veto(1), veto(2), veto(3)], [null, 'capacity', null]);
+});
+
+test('R21 · ondas da fatia antes do primeiro envio e durante a reserva sem agente ativo', async t => {
+  const f = fixture(t);
+  f.begin();
+  f.wave('next');
+  const api = server(t, f);
+  const row = await api.row();
+  const actual = [];
+  for (const generation of [2, 3]) {
+    const { live } = await api.detail(row.target, generation);
+    assert.deepEqual(live.frame.waves.map(w => [w.key, w.slices]), [['W1', ['A']]]);
+    const task = live.row.tasks.find(t => t.id === 'A');
+    actual.push([task.state, task.agent, task.waves]);
+  }
+  assert.deepEqual(actual, [['ready', null, ['W1']], ['reserved', null, ['W1']]]);
 });

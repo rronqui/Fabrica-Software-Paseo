@@ -3624,6 +3624,8 @@ Em `monitor.detail` com `production: true`, cada critério nativo tem número a 
 
 A intenção é gravada sob exclusão. Antes do despacho real da regra 2, o motor libera a trava de integração para sincronizar os canais. Depois recupera a exclusão, reconfirma a geração, a identidade da reserva, o inventário e a política. Se a demanda mudou, a tentativa antiga não inicia o agente. A retomada de uma instalação gerenciada interrompida entre registro e leitura exige confirmar o RPC ou restaurar o registro anterior verificado.
 
+O campo opcional `ProductionRow.tasks[].waves` contém as chaves públicas das ondas conhecidas da fatia, sem repetição e na ordem do quadro consultado. O vínculo independe da presença de agente ativo. Omitir o campo para tarefas sem onda conhecida, inclusive as globais e as de planos manuais. No filtro, combinar a chave de onda com a identidade da edição da demanda.
+
 O campo opcional `ProductionRow.jobs[].model` informa o rótulo público do modelo de uma tentativa ativa com início e configuração confirmados. A escolha de roteamento isolada não basta. O campo acompanha a visibilidade do vínculo autorizado e não altera `Job` nos quadros v1. Na ausência de comprovação ou rótulo publicável, omitir o campo.
 
 `monitor.portfolio` usa o envelope v1 com escopo `all` ou `workspace`. As páginas incluem projetos, demandas, tarefas, cursor e cobertura. Preservar o escopo autorizado na continuação e na assinatura `monitor.portfolio.watch`. Revogação invalida o conteúdo. Uma resposta parcial não prova ausência de pendências.

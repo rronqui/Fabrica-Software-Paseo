@@ -181,14 +181,21 @@ export function demandMatch(r: ProductionRow, d: Desk, query: string) {
   return inQueue(r, d.filter) && (!d.phase || d.phase === phase(r)) && (!d.role || d.role === owner(r)) &&
     matches(query, title(r), r.projectName, s.alias, owner(r), phase(r), ...[s.next, ...s.reasons].map(a => actionText(a, dispatchHold(r))))
 }
+export function taskWaves(r: ProductionRow, task: ProductionTask): string[] {
+  if (task.waves) return task.waves
+  // Em respostas antigas só a tentativa ativa da própria fatia informa a onda.
+  if (!task.agent || !isOpen(r.summary)) return []
+  const wave = r.jobs.find(j => j.key === task.agent && j.slice === task.id)?.wave
+  return wave ? [wave] : []
+}
 export function taskMatch(r: ProductionRow, task: ProductionTask, d: Desk, query: string) {
-  if (!isOpen(r.summary) && ((d.filter && d.filter !== 'done') || d.agent || d.wave)) return false
+  if (!isOpen(r.summary) && ((d.filter && d.filter !== 'done') || d.agent)) return false
   if (d.filter === 'ready' && !dispatchable(r, task)) return false
-  const job = task.agent ? r.jobs.find(j => j.key === task.agent) : undefined
+  const job = d.agent && task.agent ? r.jobs.find(j => j.key === task.agent) : undefined
   return (!d.filter || d.filter === task.state || (d.filter === 'backlog' && future(task))) &&
     (!d.phase || d.phase === task.phase) && (!d.role || d.role === task.role) &&
     (!d.agent || (!!job && d.agent === identity(r.target) + '.' + job.key)) &&
-    (!d.wave || (!!job?.wave && d.wave === identity(r.target) + '.' + job.wave)) &&
+    (!d.wave || taskWaves(r, task).some(wave => d.wave === identity(r.target) + '.' + wave)) &&
     matches(query, task.title, task.role, task.phase, task.agent, r.projectName, title(r), r.summary.alias)
 }
 

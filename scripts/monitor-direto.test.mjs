@@ -1440,3 +1440,55 @@ for (const [name, final, last, mode] of casesOffset) test('W134 · restabelece a
   expect(events).toEqual([['Voltar ao agora','focus']]);
   expect(ui.offsets.at(-1)).toBe(final);
 });
+
+test.for(['web', 'android'])('R21 · filtro de onda preserva a fatia antes e após o envio · %s', async (os, t) => {
+  const task = (id, state, waves, agent = null) => ({
+    id, title: 'Frente ' + id, phase: 'Implementação', role: 'Desenvolvedor', state,
+    dependsOn: [], reason: null, agent, accepted: null, criteria: null, ...(waves && { waves }),
+  });
+  const active = (slice, wave) => ({ ...job, slice, wave, stage: 'GREEN', role: 'developer' });
+  const edition = (n, tasks, jobs = []) => ({
+    ...row(5), target: { ...target, run: ref(n), edition: ref('E' + n) },
+    summary: { ...summary, alias: 'D' + n }, tasks, jobs,
+  });
+  const before = { ...edition(1, [task('A', 'ready', ['W1']), task('B', 'reserved', ['W1'])]), started: false };
+  const during = edition(2, [
+    task('A', 'done', ['W1']), task('B', 'running', ['W1', 'W2'], 'J1'), task('C', 'waiting', ['W2']),
+    { ...task('R1', 'waiting'), title: 'Revisão técnica', phase: 'Revisão', role: 'Revisor' },
+  ], [active('B', 'W2')]);
+  const closed = edition(3, [task('A', 'done', ['W1'])]);
+  closed.summary = { ...closed.summary, group: 'closed', outcome: 'delivered', phase: 'closed',
+    next: { ...next, verb: 'done', role: 'unknown' } };
+  const manual = edition(4, row(2).tasks);
+  // Uma versão anterior só informava a onda na tentativa ativa.
+  const legacy = edition(5, [task('A', 'running', undefined, 'J1')], [active('A', 'W1')]);
+  const ui = await mount(t, { os, lifecycle: { workspace: 'orla' }, service: () => ({
+    call(name) {
+      if (name !== 'monitor.portfolio') throw Error('Consulta inesperada ' + name);
+      return reply({ ...portfolio(5), rows: [before, during, closed, manual, legacy] });
+    },
+  }) });
+  await ui.tap(/^Tarefas$/);
+  await ui.tap(/^Filtros$/);
+  const cards = () => ui.names().filter(n => /^(Frente |Revisão técnica ·|Definir taxa ·)/.test(n))
+    .map(n => n.split(' · ').at(-1) + '/' + n.split(' · ')[0]).sort();
+  const waves = ui.names().filter(n => / · Onda \d+$/.test(n));
+  expect.soft(waves.sort()).toEqual(['Orla · D1 · Conciliação · Onda 1', 'Orla · D2 · Conciliação · Onda 1',
+    'Orla · D2 · Conciliação · Onda 2', 'Orla · D3 · Conciliação · Onda 1', 'Orla · D5 · Conciliação · Onda 1']);
+  expect.soft(ui.names()).toContain('Todos · Onda conhecida');
+  await ui.tap(/^Orla · D2 · Conciliação · Onda 2$/);
+  expect.soft(cards()).toEqual(['D2/Frente B', 'D2/Frente C']);
+  await ui.tap(/^Orla · D2 · Conciliação · J1 · Desenvolvedor$/);
+  expect(cards()).toEqual(['D2/Frente B']);
+  await ui.tap(/^Todos · Agente$/);
+  await ui.tap(/^Orla · D5 · Conciliação · Onda 1$/);
+  expect(cards()).toEqual(['D5/Frente A']);
+  await ui.tap(/^Orla · D1 · Conciliação · Onda 1$/);
+  expect(cards()).toEqual(['D1/Frente A', 'D1/Frente B']);
+  await ui.tap(/^Orla · D2 · Conciliação · Onda 1$/);
+  expect(cards()).toEqual(['D2/Frente A', 'D2/Frente B']);
+  await ui.tap(/^Orla · D3 · Conciliação · Onda 1$/);
+  expect(cards()).toEqual(['D3/Frente A']);
+  await ui.tap(/^Todos · Onda conhecida$/);
+  expect(cards()).toContain('D4/Definir taxa');
+});

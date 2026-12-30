@@ -333,6 +333,7 @@ export const ProductionTaskSchema = z.strictObject({
   id: taskId, title: productionTitle, phase: visible.max(48), role: visible.max(48),
   state: z.enum(['planned', 'waiting', 'ready', 'reserved', 'running', 'blocked', 'done', 'reopened']),
   dependsOn: z.array(taskId).refine(unique), reason: productionTitle.nullable(), agent: jobKey.nullable(),
+  waves: z.array(waveKey).min(1).refine(unique).optional(),
   accepted: NSchema.nullable(), criteria: GSchema.nullable(),
 }).refine(t => t.criteria === null ? t.accepted === null :
   t.accepted !== null && t.accepted <= t.criteria && (t.state !== 'done' || t.accepted === t.criteria))
