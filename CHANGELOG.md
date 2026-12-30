@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.17.0...v0.18.0) (2026-12-30)
+
+
+### Features
+
+* integrar o Monitor V2 e sincronizar o Progress ([#100](https://github.com/rronqui/Fabrica-Software-Paseo/issues/100)) ([#101](https://github.com/rronqui/Fabrica-Software-Paseo/issues/101)) ([f62ae4c](https://github.com/rronqui/Fabrica-Software-Paseo/commit/f62ae4c7fdd5b76ae72fb9391ad7f205fd1fde1c))
+
 ## [0.17.0](https://github.com/rronqui/Fabrica-Software-Paseo/compare/v0.16.0...v0.17.0) (2026-12-29)
 
 
