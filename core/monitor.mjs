@@ -1,7 +1,7 @@
 import { isDeepStrictEqual as same } from 'node:util';
 import { digest } from './factory-config.mjs';
 import { liveVetoReason } from './factory-state.mjs';
-import { outstandingStages, productionView } from './production.mjs';
+import { outstandingCoordination, productionView } from './production.mjs';
 import { readGates } from './validation.mjs';
 import { hasExecutionProof, executionKey } from './execution-identity.mjs';
 import { active } from './factory-scheduler.mjs';
@@ -804,12 +804,26 @@ export function projectProduction(cut, options) {
     if (!summary.coordination) return result;
     const closed = summary.group === 'closed';
     const pendingWork = closed && result.tasks.some(task => ['blocked', 'reserved', 'running'].includes(task.state));
-    if (!pendingWork && !outstandingStages(cut.frames, generation).length) return result;
+    const pending = outstandingCoordination(cut.frames, generation);
+    if (!pendingWork && !pending.length) return result;
+    if (pending.length) {
+      result.pendingCoordination = pending.sort((a, b) => a.generation - b.generation).map(event => {
+        const since = marks.since(event);
+        const safe = summary.coverage === 'full' && summary.opened && since && since >= summary.opened && since <= at;
+        return { ...event, at: safe ? since : null };
+      });
+    }
     const next = action('blocked', 'correction');
     // Preservar a prioridade do veto ou da tarefa e a atividade externa mais recente.
     if (!closed && (result.veto || result.tasks.some(task => task.state === 'blocked')))
       result.summary.reasons.push(next);
     else result.summary = { ...summary, group: closed ? 'closed' : 'blocked', next, reasons: [next], impact: null };
+    // Comparar bloqueios simultâneos no mesmo corte. Uma decisão humana
+    // conserva o relógio da decisão e o encerramento não tem espera em curso.
+    const oldest = result.pendingCoordination?.[0].at;
+    if (result.summary.group === 'blocked' && oldest &&
+        (!result.summary.waitingSince || oldest < result.summary.waitingSince))
+      result.summary.waitingSince = oldest;
     return result;
   } catch (error) { fail(error?.code === 'MISSING' ? 'MISSING' : 'INVALID'); }
 }

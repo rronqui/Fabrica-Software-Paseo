@@ -919,3 +919,122 @@ test('P02 · o ticket da coordenação segue o veto de limite e volta ao trabalh
   assert.equal(ticket.status, 'Working');
   assert.equal(p.history.filter(x => /limite/i.test(x)).length, 1);
 });
+
+const manualTask = (id, dependsOn = []) => ({ id, title: 'Etapa ' + id, dependsOn,
+  phase: 'implementation', role: 'developer', criteria: [] });
+
+async function manualPanel(t, tasks, shared = false) {
+  const { appendProduction } = await import('../core/production.mjs');
+  const f = project(t);
+  const { root, runId } = f.binding;
+  const p = dashboard(f.origin.cwd, shared);
+  const plan = { type: 'plan', previous: null, status: 'confirmed', tasks,
+    authorization: 'a'.repeat(64), reason: privateText };
+  const append = event => appendProduction(root, runId, { revision: 1, ...event });
+  await append(plan);
+  return { p, append, plan, record: f.record,
+    publish: () => f.publish(p, shared ? { binding: f.binding } : {}),
+    summary: () => projectProduction(readMonitorRun(root, runId), { alias: 'D1' }).summary };
+}
+
+for (const [change, revalidate] of [
+  ['mesma ordem', false], ['mesma ordem', true], ['reordenação', false], ['reordenação', true],
+  ['novo título', true], ['remoção em painel compartilhado', false],
+]) test('R10 P02 · crédito só da revisão vigente após ' + change + (revalidate ? ' com prova' : ' sem prova'), async t => {
+  const a = manualTask('A'), b = manualTask('B', ['A']);
+  const shared = change.startsWith('remoção');
+  const { p, append, plan, publish } = await manualPanel(t, [a, b], shared);
+  if (shared) p.tickets.set('T01', { title: foreign, status: 'Done' });
+  const previous = shared ? 'T03' : 'T02';
+  const main = shared ? 'T02' : 'T01';
+  const proof = 'c'.repeat(64);
+  await append({ type: 'start', task: 'A' });
+  await append({ type: 'accept', task: 'A', proof });
+  confirmed(await publish(), 4);
+  assert.equal(p.tickets.get(previous).status, 'Done');
+  const tasks = shared ? [manualTask('B')] : change === 'reordenação' ? [b, a] :
+    change === 'novo título' ? [{ ...a, title: 'Etapa revista' }, b] : [a, b];
+  await append({ ...plan, previous: 1, revision: 2, tasks,
+    revalidated: revalidate ? [{ task: 'A', proof }] : [] });
+  confirmed(await publish(), 5);
+  const own = [...p.tickets.values()].filter(row => row.title !== foreign);
+  assert.ok(p.tickets.get(main).detail.includes(Number(revalidate) + '/' + tasks.length + ' concluídas'));
+  assert.equal(own.filter(row => row.status === 'Done').length, Number(revalidate));
+  assert.equal(own.filter(row => row.status !== 'Skipped').length, 1 + tasks.length);
+  if (change !== 'mesma ordem') assert.equal(p.tickets.get(previous).status, 'Skipped');
+  if (shared) {
+    assert.deepEqual(p.tickets.get('T01'), { title: foreign, status: 'Done' });
+    assert.equal(p.writes().some(args => args[2] === 'T01'), false);
+  }
+  const writes = p.writes().length;
+  confirmed(await publish(), 5);
+  assert.equal(p.writes().length, writes);
+  assert.equal(p.history.filter(x => x.includes('aceite confirmado')).length, 1);
+});
+
+test('R10 P04 · a retirada do crédito precisa de releitura antes de confirmar a revisão', async t => {
+  const { p, append, plan, publish } = await manualPanel(t, [manualTask('A')]);
+  await append({ type: 'start', task: 'A' });
+  await append({ type: 'accept', task: 'A', proof: 'c'.repeat(64) });
+  confirmed(await publish(), 4);
+  await append({ ...plan, previous: 1, revision: 2, tasks: [manualTask('B')] });
+  p.lose = 'ticket';
+  assert.deepEqual(await publish(), { status: 'unavailable', generation: 4, reason: 'PROGRESS_UNAVAILABLE' });
+  p.offline = false;
+  confirmed(await publish(), 5);
+  assert.equal(p.tickets.get('T02').status, 'Skipped');
+  assert.equal(p.writes().filter(args => args[2] === 'T02' && args.includes('skipped')).length, 1);
+  assert.equal(p.history.filter(x => x.includes('aceite confirmado')).length, 1);
+});
+
+function requirementNotice(detail, impact) {
+  assert.match(detail, /responsável.*responder.*requisito/i);
+  assert.match(detail, new RegExp(impact + ' sucessora', 'i'));
+  assert.ok(detail.length <= 200);
+}
+
+test('R10 P02 · a decisão de requisito identifica quem responde, quem executa e a consequência', async t => {
+  const { p, append, publish, summary } = await manualPanel(t, [manualTask('A'), manualTask('B', ['A'])]);
+  await append({ type: 'block', task: 'A', reason: 'requirement' });
+  confirmed(await publish(), 3);
+  const { group, next, impact } = summary();
+  assert.deepEqual([group, next.verb, next.role, impact], ['decision', 'answer', 'owner', 1]);
+  const main = p.tickets.get('T01'), task = p.tickets.get('T02');
+  assert.equal(task.status, 'Blocked');
+  assert.match(task.detail, /desenvolvedor/i);
+  requirementNotice(main.detail, impact);
+  requirementNotice(task.detail, impact);
+  assert.match(p.tickets.get('T03').detail, /aguarda A/);
+  assert.doesNotMatch(p.show(), /reservado-816/);
+});
+
+test('R10 P02 · decisões simultâneas persistem por tarefa até a resolução e excluem junções pendentes', async t => {
+  const { p, append, publish, record, summary } = await manualPanel(t, [
+    manualTask('A'), manualTask('B'), manualTask('C', ['A']), manualTask('D', ['A', 'B']),
+  ]);
+  await append({ type: 'block', task: 'B', reason: 'requirement' });
+  await append({ type: 'block', task: 'A', reason: 'requirement' });
+  await record('implementation', 'developer', 'passed');
+  confirmed(await publish(), 5);
+  const main = p.tickets.get('T01'), a = p.tickets.get('T02'), b = p.tickets.get('T03');
+  assert.equal(summary().impact, 1);
+  requirementNotice(main.detail, 1);
+  assert.match(main.detail, /\bA\b/);
+  requirementNotice(a.detail, 1);
+  requirementNotice(b.detail, 0);
+  await append({ type: 'start', task: 'A' });
+  confirmed(await publish(), 6);
+  assert.equal(summary().impact, 0);
+  requirementNotice(main.detail, 0);
+  assert.match(main.detail, /\bB\b/);
+  assert.doesNotMatch(a.detail, /responder/i);
+  await append({ type: 'accept', task: 'A', proof: 'c'.repeat(64) });
+  confirmed(await publish(), 7);
+  assert.equal(summary().impact, 1);
+  requirementNotice(main.detail, 1);
+  requirementNotice(b.detail, 1);
+  await append({ type: 'ready', task: 'B' });
+  confirmed(await publish(), 8);
+  assert.doesNotMatch(main.detail + b.detail, /responder/i);
+  assert.equal(p.history.filter(x => x.includes('decisão de requisito')).length, 2);
+});

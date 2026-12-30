@@ -561,8 +561,13 @@ export type ProductionMetrics = z.infer<typeof ProductionMetricsSchema>
 const productionJob = JobSchema.safeExtend({ model: metricLabel.optional() })
   .refine(job => job.model === undefined || job.provider !== null)
 
+const pendingCoordination = CoordinationSchema.safeExtend({
+  status: z.enum(['waiting', 'failed']), at: TSchema.nullable(),
+})
+
 export const ProductionRowSchema = RowSchema.safeExtend({
   replaces: z.strictObject({ target: TargetSchema, generation: GSchema }).optional(),
+  pendingCoordination: z.array(pendingCoordination).min(1).optional(),
   metrics: ProductionMetricsSchema.nullable().optional(),
   title: productionTitle.nullable(), planVersion: GSchema.nullable(), complete: z.boolean(),
   started: z.boolean().nullable(), tasks: productionTasks, jobs: z.array(productionJob),
@@ -572,6 +577,21 @@ export const ProductionRowSchema = RowSchema.safeExtend({
   capacity: NSchema.nullable(), remaining: NSchema.nullable(), deadline: TSchema.nullable(),
 }).refine(row => {
   const jobs = new Set(row.jobs.map(job => job.key))
+  const pending = row.pendingCoordination
+  if (pending) {
+    const latest = row.summary.coordination
+    if (!latest || !unique(pending.map(event => event.stage))) return false
+    for (const [i, event] of pending.entries()) {
+      if (event.generation <= 1 || event.generation > latest.generation ||
+          (i && (event.generation <= pending[i - 1].generation || !ordered(pending[i - 1].at, event.at)))) return false
+      if (event.generation === latest.generation &&
+          (event.stage !== latest.stage || event.status !== latest.status || event.role !== latest.role)) return false
+      if (event.stage === latest.stage && (latest.status === 'passed' ||
+          (event.status === 'waiting' && latest.status !== 'waiting'))) return false
+      if (event.at && (!row.at || !row.summary.opened || row.summary.coverage !== 'full' ||
+          !ordered(row.summary.opened, event.at) || !ordered(event.at, row.at))) return false
+    }
+  }
   return (!row.replaces || (row.replaces.target.project === row.target.project &&
     row.replaces.target.run !== row.target.run)) &&
     (!row.complete || (row.planVersion !== null && row.tasks.length > 0)) &&

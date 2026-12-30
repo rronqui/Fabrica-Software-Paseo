@@ -486,6 +486,14 @@ function productionEvent(events) {
 function productionPlan(s, end, clock) {
   const { plan, tasks } = productionView(s.production, s.generation);
   const names = new Map([...tasks.keys()].map((key, i) => [key, alias(i)]));
+  // Como no Monitor, uma sucessora só conta se aguarda exclusivamente esta tarefa.
+  const impact = new Map();
+  for (const { state, spec } of tasks.values()) {
+    if (state !== 'waiting') continue;
+    const missing = spec.dependsOn.filter(key => tasks.get(key).state !== 'done');
+    if (missing.length === 1) impact.set(missing[0], (impact.get(missing[0]) ?? 0) + 1);
+  }
+  let decision;
   const units = [...tasks.values()].map(({ spec, state, reason, accepted }) => {
     const name = names.get(spec.id);
     const title = name + ' · ' + spec.title.replace(/\s+/g, ' ');
@@ -495,10 +503,17 @@ function productionPlan(s, end, clock) {
     const pending = end && active;
     const status = state === 'done' ? 'done' : state === 'blocked' ? 'blocked' :
       end && !pending ? 'skipped' : state === 'running' ? 'working' : 'not_started';
+    let instruction;
+    if (!end && state === 'blocked' && reason === 'requirement') {
+      const count = impact.get(spec.id) ?? 0;
+      instruction = 'Responsável · responder ao requisito de ' + name + ' · ' + count +
+        (count === 1 ? ' sucessora aguarda só ' : ' sucessoras aguardam só ') + name;
+      decision ??= instruction;
+    }
     const detail = [manualStages[spec.phase] ?? phases[spec.phase], manualRoles[spec.role],
       (!waiting.length || active || state === 'blocked') && productionStates[state],
       waiting.length && 'aguarda ' + waiting.map(key => names.get(key)).join('/'),
-      impediments[reason], spec.criteria.length ? accepted.size + '/' + spec.criteria.length + ' critérios' : '']
+      instruction ?? impediments[reason], spec.criteria.length ? accepted.size + '/' + spec.criteria.length + ' critérios' : '']
       .filter(Boolean).join(' · ');
     return { name: digest([spec.id, title]), status, title, detail,
       ...(pending && { pending: 'tarefa ' + productionStates[state] }) };
@@ -508,7 +523,7 @@ function productionPlan(s, end, clock) {
   const last = s.production.events.at(-1);
   const action = s.coordination?.generation > last.generation ? manualDetail(s.coordination) :
     productionEvent(s.production.events);
-  return { units, detail: [end ?? action, scope, clock].join(' · '), end };
+  return { units, detail: [end ?? decision ?? action, scope, clock].join(' · '), end };
 }
 
 export function progressPlan(cut, activityAt, block) {

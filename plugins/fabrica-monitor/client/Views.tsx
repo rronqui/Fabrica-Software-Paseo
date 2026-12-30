@@ -14,7 +14,7 @@ import { flowEntries, sliceStatus, type Entry } from './Flow'
 import { Production } from './Portfolio'
 import { identity, plan, accepted, ratio, title, deadline, count, vetoReason, actionText, dispatchHold, attention, linkedJob, hasProductionFields, type Measure } from './production'
 import {
-  coordinationLabel, coordinationWarning, coverage, currentStage, describe, duration, elapsed, facts, kinds, layoutFor, monitorTheme, phases,
+  coordinationLabel, coordinationWarning, pendingLabels, coverage, currentStage, describe, duration, elapsed, facts, kinds, layoutFor, monitorTheme, phases,
   proofs, reasons, roles, stages, stamp, status, tone,
 } from './theme'
 
@@ -25,6 +25,7 @@ export type Intent = Event | { type: 'all' | 'more' | 'refresh' | 'previous' | '
 
 export type ViewProps = {
   observePortfolio?: () => () => void
+  handlesBack?: () => boolean
   restoreTimelineFocus?: () => boolean
   portfolio?: Portfolio
   changedRows?: ReadonlySet<string>
@@ -146,6 +147,11 @@ function Notice({ ui }: Props) {
   </>
 }
 
+function returningToSlice({ location, shown }: State) {
+  return Platform.OS === 'android' && location.view === 'process' && !!location.focus &&
+    !!shown?.frame.slices.some(slice => slice.key === location.focus)
+}
+
 function List({ ui, entries, header, empty, more, position }: {
   position?: React.MutableRefObject<number>
   ui: UI, entries: Entry[], header: React.ReactElement, empty?: string, more?: boolean
@@ -156,14 +162,19 @@ function List({ ui, entries, header, empty, more, position }: {
   const offset = position ?? local
   // Na volta à lista, a primeira medição pode ter só o cabeçalho.
   // Guardar a posição de saída separadamente dos eventos da montagem.
-  const restore = useRef(position && (loc.focus?.startsWith('quality.') || loc.focus?.startsWith('interval.')) ? loc.scroll : 0)
+  const slice = returningToSlice(ui.state)
+  const restore = useRef(position && (slice || loc.focus?.startsWith('quality.') || loc.focus?.startsWith('interval.')) ? loc.scroll : 0)
   // Em Qualidade as tarefas podem aparecer antes dos aceites. A lista
   // provisória pode confirmar a posição e recuar ao atingir seu limite.
   const quality = Platform.OS === 'android' && loc.view === 'quality' && loc.focus?.startsWith('quality.') === true
-  const ready = loc.view === 'balance' ? !!ui.detail?.balance : !quality || !!ui.detail || !ui.busy
+  // Comparar recarrega as esperas acima das fatias ao fechar o inspetor.
+  // Uma posição confirmada sem esse conteúdo ainda pode recuar.
+  const delayed = quality || slice
+  const ready = loc.view === 'balance' ? !!ui.detail?.balance :
+    !(quality || (slice && loc.compare)) || !!ui.detail || !ui.busy
   const measured = useRef(false)
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const settle = (Platform.OS === 'android' && loc.view === 'balance') || (quality && !!ui.detail?.production)
+  const settle = slice || (Platform.OS === 'android' && loc.view === 'balance') || (quality && !!ui.detail?.production)
   function cancelCheck() {
     clearTimeout(settling.current)
     settling.current = undefined
@@ -193,7 +204,7 @@ function List({ ui, entries, header, empty, more, position }: {
     inspecting.current = loc.detail
     if (old.current !== loc.view || offset.current !== loc.scroll || loc.scroll > 0) {
       list.current?.scrollToOffset({ offset: loc.scroll, animated: false })
-      if (!quality || !restore.current) offset.current = loc.scroll
+      if (!delayed || !restore.current) offset.current = loc.scroll
       old.current = loc.view
     }
   }, [loc.view, loc.detail, loc.scroll, loc.window])
@@ -202,21 +213,21 @@ function List({ ui, entries, header, empty, more, position }: {
         (!entries.length && !loc.compare && loc.view !== 'balance')) return
     if (height !== undefined) measured.current = true
     list.current?.scrollToOffset({ offset: restore.current, animated: false })
-    // Em Qualidade o pedido inicial ainda pode anteceder a primeira
+    // O pedido inicial ainda pode anteceder a primeira
     // medição nativa. Esperar uma medição ou rolagem para encerrar a volta.
-    if (!quality || height !== undefined) checkPosition()
+    if (!delayed || height !== undefined) checkPosition()
   }
   // A lista pode ser medida antes da resposta e não informar outra altura.
   useEffect(() => {
-    if ((loc.view === 'balance' || quality) && ready && !measured.current) restorePosition()
-  }, [ready, quality, loc.view, loc.detail])
+    if ((loc.view === 'balance' || delayed) && ready && !measured.current) restorePosition()
+  }, [ready, delayed, loc.view, loc.detail])
   return <FlatList ref={list} style={{ flex: 1 }} data={entries} keyExtractor={entry => entry.id}
     contentContainerStyle={{ padding: ui.layout === 'compact' ? 8 : 16, gap: 12, paddingBottom: 32 }}
     keyboardShouldPersistTaps="handled" initialNumToRender={10} windowSize={7}
     onScroll={e => {
       const next = Math.max(0, Math.round(e.nativeEvent.contentOffset.y))
-      if (next !== offset.current || (loc.view === 'quality' && next === loc.scroll)) {
-        if (!quality || ready) ui.measureReturn?.(false, next)
+      if (next !== offset.current || (delayed && next === loc.scroll)) {
+        if (!delayed || ready) ui.measureReturn?.(false, next)
         checkPosition()
       }
       offset.current = next
@@ -431,9 +442,11 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
         <Line ui={ui} heading>{join(mode, currentStage(summary), !coordination && lastWave && waveName(lastWave.key))}</Line>
         {coordination && <Line ui={ui}>{coordinationLabel(coordination, summary.next)}</Line>}
         {warning && <Line ui={ui} color={colors.statusWarning}>{warning}</Line>}
+        {pendingLabels(cut, s.mode === 'live' ? live.checkedAt : f.at).map(label =>
+          <Line key={label} ui={ui} color={colors.statusWarning}>{label}</Line>)}
         <Line ui={ui} color={current ? colors.statusSuccess : colors.statusWarning}>
           {confirmationLabel(ui, fresh)}
-          {newer > 0 ? ' · ' + newer + ' novas gerações' : ''}
+          {newer > 0 ? ' · ' + newer + (newer === 1 ? ' nova geração' : ' novas gerações') : ''}
         </Line>
       </View>
       {!!(active.length || attention.length) && <View style={rowStyle}>
@@ -445,7 +458,8 @@ function Overview({ ui, expanded }: { ui: Current, expanded: boolean }) {
           {j.state === 'active' && <Line ui={ui} muted>{join(roles[j.role], j.started && j.provider)}</Line>}
         </View>)}
       </View>}
-      {(!coordination || ui.hold || summary.group === 'decision') && <>
+      {(!coordination || ui.hold || summary.group === 'decision' ||
+        (summary.group === 'blocked' && (summary.next.verb === 'blocked' || ui.actionNotice))) && <>
         <ActionLine ui={ui} action={summary.next} />
         {local.map((action, i) => <ActionLine key={i} ui={ui} action={action} />)}
       </>}
@@ -1066,7 +1080,7 @@ export function Views(props: ViewProps): React.ReactElement {
   const inPortfolio = !!props.portfolio
   const refs = useRef(new Map<string, View>())
   const previousRecord = useRef<Fact | undefined>(undefined)
-  const recordOrigin = useRef<string | null>(null)
+  const recordOrigin = useRef<ReturnType<typeof focusOrigin> | null>(null)
   const openingFrame = useRef<number | null>(null)
   const previous = useRef({ detail: false, depth: 0 })
   const pending = useRef<string | null>(null)
@@ -1080,8 +1094,16 @@ export function Views(props: ViewProps): React.ReactElement {
   const depth = useRef(s.stack.length)
   const catalog = !s.target && loc.view === 'catalog' && inPortfolio
   const catalogReady = catalog && !props.catalogStale && !props.portfolioError
-  const reading = useRef<{ id: string, epoch: number, target: Target | null, view: Location['view'],
-    detail: boolean, host: string | null, workspace: string | null } | null>(null)
+  function focusOrigin(id: string) {
+    return { id, focus: loc.focus, target: s.target, epoch: s.epoch, view: loc.view, detail: hasDetail,
+      host: s.host, workspace: s.workspace }
+  }
+  function sameOrigin(origin: ReturnType<typeof focusOrigin>) {
+    return (origin.target ? !!s.target && same(origin.target, s.target) : catalog) &&
+      origin.host === s.host && origin.workspace === s.workspace && origin.epoch === s.epoch &&
+      origin.focus === loc.focus && origin.view === loc.view && origin.detail === hasDetail
+  }
+  const reading = useRef<ReturnType<typeof focusOrigin> | null>(null)
   const restoredOffset = useRef(0)
   const touches = useRef(0)
   const onBind = useRef<((id: string, measured?: boolean) => void) | null>(null)
@@ -1091,25 +1113,23 @@ export function Views(props: ViewProps): React.ReactElement {
     const claim = props.restoreTimelineFocus
     if (Platform.OS !== 'android' || !AccessibilityInfo?.sendAccessibilityEvent ||
         !AccessibilityInfo.isScreenReaderEnabled) return
-    // Voltar pode iniciar a leitura antes da montagem da ficha de origem.
-    if (returning && loc.focus && (s.target || catalog)) {
+    // O registro apenas oculta a origem, sem empilhar outra rota. Dois
+    // botões da mesma aba podem abrir o mesmo ponto.
+    if (previousRecord.current && !props.record && openingFrame.current === null) {
+      reading.current = recordOrigin.current
+    } else if (returning && loc.focus && (s.target || catalog)) {
       restoredOffset.current = 0
-      reading.current = { id: loc.focus, target: s.target, epoch: s.epoch, view: loc.view, detail: hasDetail,
-        host: s.host, workspace: s.workspace }
+      reading.current = focusOrigin(loc.focus)
     }
     const request = reading.current
-    if (s.suspended || error || props.record || claim || (request && (
-        (request.target ? !s.target || !same(request.target, s.target) : !catalog) ||
-        request.host !== s.host || request.workspace !== s.workspace ||
-        request.epoch !== s.epoch || request.id !== loc.focus ||
-        request.view !== loc.view || request.detail !== hasDetail))) reading.current = null
+    if (s.suspended || error || props.record || claim || (request && !sameOrigin(request))) reading.current = null
     const id = claim ? 'timeline-now' : reading.current?.id
     if (!id || s.suspended || error === 'DENIED' || (!claim && (props.busy || (catalog ? !catalogReady : !s.shown)))) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     // As provas alteram a altura dos cartões. Aguardar a estabilização da
     // lista para o leitor não anunciar o elemento que ocupava a posição anterior.
-    const quality = !claim && loc.view === 'quality'
+    const delayed = !claim && (loc.view === 'quality' || returningToSlice(s))
     const touch = touches.current
     function announce(node: View) {
       if (!active || touch !== touches.current || !(claim ? claim() : reading.current === request)) return
@@ -1151,7 +1171,7 @@ export function Views(props: ViewProps): React.ReactElement {
         if (node) announce(node)
       // A confirmação nativa de rolagem pode vir depois da primeira medição.
       // Se a lista encolheu e não alcança mais a posição, aguarde a acomodação.
-      }, !quality ? 100 : restoredOffset.current >= loc.scroll ? 250 : 1000)
+      }, !delayed ? 100 : restoredOffset.current >= loc.scroll ? 250 : 1000)
     }
     void AccessibilityInfo.isScreenReaderEnabled().then(enabled => {
       if (!active) return
@@ -1189,9 +1209,11 @@ export function Views(props: ViewProps): React.ReactElement {
   }
   useEffect(() => {
     if (Platform.OS !== 'android' || !canReturn) return
-    const subscription = BackHandler.addEventListener('hardwareBackPress', back)
-    return () => subscription.remove()
-  }, [dispatch, canReturn])
+    let active = true
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () =>
+      active && props.handlesBack?.() !== false && back())
+    return () => { active = false; subscription.remove() }
+  }, [dispatch, canReturn, props.handlesBack])
   useLayoutEffect(() => {
     const last = previousRecord.current
     previousRecord.current = props.record
@@ -1205,7 +1227,9 @@ export function Views(props: ViewProps): React.ReactElement {
       openingFrame.current = null
       return focus('time')
     }
-    if (last && s.target && s.shown && recordOrigin.current) return focus(recordOrigin.current)
+    if (last && s.target && s.shown && recordOrigin.current && sameOrigin(recordOrigin.current)) {
+      return focus(recordOrigin.current.id)
+    }
     const old = previous.current
     if (old.depth > s.stack.length) {
       if (loc.focus) focus(loc.focus)
@@ -1232,7 +1256,7 @@ export function Views(props: ViewProps): React.ReactElement {
     dispatch({ type: 'inspect', slice, job })
   }
   const ui: UI = { ...props, ...monitorTheme(theme), layout, move, bind, focus, trackTab, inspect,
-    measureReturn: loc.view === 'quality' && Platform.OS === 'android' ? (drag = false, offset?: number) => {
+    measureReturn: (Platform.OS === 'android' && loc.view === 'quality') || returningToSlice(s) ? (drag = false, offset?: number) => {
       if (offset !== undefined) restoredOffset.current = offset
       if (drag) reading.current = null
       else if (reading.current) onBind.current?.(reading.current.id, true)
@@ -1286,7 +1310,7 @@ export function Views(props: ViewProps): React.ReactElement {
       ? { ...frame, summary: cut.summary } : frame
     const hold = dispatchHold({ summary: shown.summary, veto: detail?.veto ?? cut?.veto })
     const current: Current = { ...ui, live, frame: shown, detail, cut, hold, actionNotice, openRecord(point, origin) {
-      recordOrigin.current = origin
+      recordOrigin.current = focusOrigin(origin)
       dispatch({ type: 'jump', point, record: true })
     } }
     const side = layout === 'wide' && loc.view !== 'impact'

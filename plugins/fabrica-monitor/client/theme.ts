@@ -1,5 +1,5 @@
 import type { PluginTheme } from '@getpaseo/plugin'
-import type { Action, Coordination, Coverage, Fact, Job, Phase, Reason, Role, Span, Stage, Status, Summary } from '../shared/contract'
+import type { Action, Coordination, Coverage, Fact, Job, Phase, ProductionRow, Reason, Role, Span, Stage, Status, Summary } from '../shared/contract'
 
 export function layoutFor(width: number, fontScale: number, compact: boolean): 'compact' | 'medium' | 'wide' {
   const available = width / Math.max(1, fontScale)
@@ -32,6 +32,16 @@ const coordinatedStages: Record<Coordination['stage'], string> = {
 }
 export function currentStage(s: Summary) {
   return s.coordination ? coordinatedStages[s.coordination.stage] : phases[s.phase]
+}
+
+export function pendingLabels(row: ProductionRow | undefined, until: string | null) {
+  return (row?.pendingCoordination ?? []).map(({ stage, role, status, at }) => {
+    const label = status === 'failed' ? 'Falha' : 'Aguardando'
+    const origin = [coordinatedStages[stage], roles[role], label].join(' · ')
+    if (!at) return origin + ' · início sem confirmação'
+    if (row?.summary.group === 'closed') return origin + ' no encerramento · início em ' + stamp(at)
+    return origin + (until && Date.parse(until) >= Date.parse(at) ? ' há ' + elapsed(at, until) : ' · início em ' + stamp(at))
+  })
 }
 
 export function coordinationLabel(c: Coordination, next?: Action) {
@@ -83,7 +93,7 @@ export const kinds: Record<Span['kind'], string> = {
   execution: 'Execução', correction: 'Correção',
 }
 const instructions: Record<Action['verb'], string> = {
-  answer: 'Responder ao requisito para seguir com a preparação',
+  answer: 'Responder ao requisito',
   accept: 'Avaliar o aceite dos testes antes da implementação',
   promote: 'Decidir sobre a promoção para concluir a entrega',
   resume: 'Rever a condição para retomar o trabalho', next: 'Verificar a próxima etapa disponível',
@@ -91,8 +101,12 @@ const instructions: Record<Action['verb'], string> = {
   blocked: 'Resolver o bloqueio antes de prosseguir', done: 'Fluxo encerrado',
   unknown: 'Próxima ação não reconhecida',
 }
+export function actionRole(a: Action) {
+  return a.verb === 'done' && a.role === 'unknown' ? '' : roles[a.role]
+}
 export function describe(a: Action) {
-  return [a.slice ? 'Fatia ' + a.slice : 'Demanda', roles[a.role], instructions[a.verb],
+  return [a.slice ? 'Fatia ' + a.slice : 'Demanda', actionRole(a),
+    instructions[a.verb],
     a.reason && reasons[a.reason]].filter(Boolean).join(' · ')
 }
 

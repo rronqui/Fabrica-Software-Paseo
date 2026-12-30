@@ -5,7 +5,7 @@ import { isOpen, type Portfolio, type ProductionRow as Row, type ProductionTask 
 import { normalize, type Desk as NavigationDesk, type Section } from '../shared/model'
 import { indicators } from './indicators'
 import type { UI } from './Views'
-import { coordinationLabel, coordinationWarning, coverage, currentStage, duration, elapsed, roles, stages, stamp } from './theme'
+import { coordinationLabel, coordinationWarning, pendingLabels, coverage, currentStage, duration, elapsed, roles, stages, stamp } from './theme'
 import {
   accepted, activeJobs, attention, count, deadline, demandMatch, future, groupProjects, identity, inPeriod, inQueue,
   matches, owner, phase, plan, rank, ratio, taskMatch, taskState, title, unstarted, median, blockingTask,
@@ -297,6 +297,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
       {tag(labelFor(r), tone(r))}
       {r.summary.coordination && attention(r) && line(join(coordinationLabel(r.summary.coordination, r.summary.next), 'geração ' + r.summary.coordination.generation))}
       {warning && line(warning, c.statusWarning)}
+      {pendingLabels(r, data.checkedAt).map(label => <React.Fragment key={label}>{line(label, c.statusWarning)}</React.Fragment>)}
       {(!r.summary.coordination || attention(r)) && line(actionText(r.summary.next, hold))}
       {task && line(join(task.title, task.reason))}
       {meta(join(deadline(r, data.checkedAt), isOpen(r.summary) && r.summary.waitingSince && 'Espera ' + elapsed(r.summary.waitingSince, data.checkedAt),
@@ -475,7 +476,7 @@ export function Production({ ui, data: portfolio, notice }: { ui: UI, data: Port
       </View>
       {d.options && <>
         {options('Fase', 'phase', unique(scope.map(phase)))}
-        {options('Papel', 'role', unique(scope.map(owner)))}
+        {options('Papel', 'role', unique(scope.map(owner).filter(Boolean)))}
         {kindFilter}
         {routeFilter}
         <View style={row}>{chips([['Prioridade', undefined], ['Espera', 'wait'], ['Prazo', 'deadline'], ['Nome A–Z', 'name']])}</View>

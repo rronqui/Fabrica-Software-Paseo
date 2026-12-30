@@ -8,19 +8,25 @@ import { confirmMonitorRun, readMonitorRun } from './monitor-reader.mjs';
 
 // Cada etapa responde pela própria pendência no corte. Retomar resolve uma
 // espera, mas uma falha exige aprovação mesmo depois de outra espera.
-export function outstandingStages(frames, generation) {
+export function outstandingCoordination(frames, generation) {
   const pending = new Map();
   for (const { version, value } of frames) {
     if (version > generation) break;
     const event = value.coordination;
     if (event?.generation !== version) continue;
-    const { stage, status } = event;
-    if (status === 'passed' || (status === 'running' && pending.get(stage) === 'waiting'))
+    const { stage, role, status } = event;
+    const previous = pending.get(stage)?.status;
+    if (status === 'passed' || (status === 'running' && previous === 'waiting'))
       pending.delete(stage);
-    else if (status === 'failed' || (status === 'waiting' && !pending.has(stage)))
-      pending.set(stage, status);
+    // Uma falha substitui a espera. Repetir o estado não reinicia seu relógio.
+    else if ((status === 'failed' && previous !== 'failed') || (status === 'waiting' && !previous))
+      pending.set(stage, { stage, role, status, generation: version });
   }
-  return [...pending.keys()];
+  return [...pending.values()];
+}
+
+export function outstandingStages(frames, generation) {
+  return outstandingCoordination(frames, generation).map(event => event.stage);
 }
 
 function check(value) {

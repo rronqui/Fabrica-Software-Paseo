@@ -1,6 +1,6 @@
 import { isOpen, type Action, type Detail, type Live, type Portfolio, type ProductionRow, type ProductionTask, type Target } from '../shared/contract'
 import { normalize, type Desk } from '../shared/model'
-import { currentStage, describe, roles, stamp } from './theme'
+import { actionRole, currentStage, describe, roles, stamp } from './theme'
 
 export const identity = (t: Target) => [t.project, t.run, t.edition].join('.')
 
@@ -62,10 +62,9 @@ export function blockingTask(r: ProductionRow) {
   return r.tasks.find(t => t.state === 'blocked')
 }
 export function owner(r: ProductionRow) {
-  if (r.summary.group === 'decision' || dispatchHold(r)) return roles[r.summary.next.role]
-  // Quem registrou a última atividade pode ter atuado em outra etapa.
-  const { group, coordination, next } = r.summary
-  return blockingTask(r)?.role ?? roles[(group === 'blocked' ? next : coordination ?? next).role]
+  // O papel da tarefa e a autoria do registro podem divergir de quem resolve o impedimento.
+  const { coordination, next } = r.summary
+  return coordination && !attention(r) ? roles[coordination.role] : actionRole(next)
 }
 
 // A projeção manual não tem orçamento de tentativas nem vagas. Em um plano

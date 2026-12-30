@@ -143,17 +143,19 @@ export function flowEntries(graph: Graph, expanded: boolean): Entry[] {
   groups.set('', [])
   for (const slice of slices) groups.get(membership.get(slice.key) ?? '')?.push(slice)
   const entries: Entry[] = []
-  for (const [wave, group] of groups) {
-    if (!group.length) continue
+  // No Android a lista pode chamar render depois do laço. Cada entrada
+  // precisa conservar a mesma fatia e onda usadas para definir sua chave.
+  groups.forEach((group, wave) => {
+    if (!group.length) return
     entries.push({ id: 'group-' + wave, render: () =>
       <Text accessibilityRole="header" style={{ fontSize: meta, color: colors.foregroundMuted, fontWeight: '600' }}>
         {wave ? 'Onda ' + wave.slice(1) : 'Sem onda registrada'} · {group.map(s => s.key).join(' + ')}
       </Text> })
-    for (const slice of group) entries.push({ id: slice.key, render: () =>
+    group.forEach(slice => entries.push({ id: slice.key, render: () =>
       <View style={{ paddingLeft: 8, borderLeftWidth: 2, borderColor: colors.foregroundMuted }}>
         <Node graph={graph} slice={slice} />
-      </View> })
-  }
+      </View> }))
+  })
   return entries
 }
 

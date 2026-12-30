@@ -257,7 +257,7 @@ Uma correção comprovada conserva o motivo mesmo após nova reserva por ausênc
 
 ### Acompanhar pelo Progress
 
-No Paseo, a Fábrica identifica a sessão coordenadora e o workspace de origem. Em uma demanda real da regra 2, pode abrir o painel livre, retomar a mesma edição ou usar uma reserva concedida pelo titular. O percurso normal dispensa definir `FABRICA_PROGRESS`. Em painel compartilhado, confira o ticket da demanda. O título global, o ticker e o encerramento do painel ficam com o titular.
+No Paseo, a Fábrica identifica a sessão coordenadora e o workspace de origem. Em uma demanda real da regra 2, pode abrir o painel livre, retomar a mesma edição ou usar uma reserva concedida pelo titular. O percurso normal dispensa definir `FABRICA_PROGRESS`. Em painel compartilhado, confira o ticket da demanda. O título global, o ticker e o encerramento do painel ficam com o titular. Ao substituir um plano manual, confira os itens vigentes. O Progress marca como puladas as entradas substituídas, inclusive as concluídas, e só conta os aceites válidos da versão atual. Se houver requisito pendente, a tarefa mantém o executor e indica a resposta esperada do responsável e quantas sucessoras dependem apenas dessa decisão.
 
 Acompanhe fase, responsável, dependências, bloqueios e ação atual. O modo `manual` também publica o trabalho registrado. Apenas uma nova observação de atividade pode renovar o horário sem mudança no trabalho. A coordenação externa registra os fatos com `track`. Esperar, consultar o histórico ou repetir `sync` não demonstra atividade nova. O acompanhamento preserva autonomia, vagas e saldo.
 

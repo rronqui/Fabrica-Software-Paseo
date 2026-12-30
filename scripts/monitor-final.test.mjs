@@ -50,7 +50,7 @@ function FlatList({ data, renderItem, ListHeaderComponent, ListEmptyComponent, L
   return h('List', { ref, onScroll, onContentSizeChange, onScrollBeginDrag, onHeaderLayout: ListHeaderComponent.props.onLayout }, ListHeaderComponent, data.length ? data.map((item, index) =>
     h(React.Fragment, { key: item.id ?? index }, renderItem({ item, index }))) : ListEmptyComponent, ListFooterComponent);
 }
-async function mount(t, rows, { past, os = 'web', facts = [], forecast = null, intervals = [], screenReader, holdRead, holdDetail, balance = null, legacyAbsence = false } = {}) {
+async function mount(t, rows, { past, history, os = 'web', facts = [], forecast = null, intervals = [], screenReader, holdRead, holdDetail, balance = null, legacyAbsence = false, android, panel = false } = {}) {
   const offsets = [];
   let focused;
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -64,16 +64,20 @@ async function mount(t, rows, { past, os = 'web', facts = [], forecast = null, i
     };
     const r = rows.find(r => ['project', 'run', 'edition'].every(k => r.target[k] === input.target?.[k]));
     if (!r) throw Error('Alvo não autorizado no ensaio');
-    const cut = past && input.generation === past.generation ? past : r;
+    const cut = history?.find(item => item.generation === input.generation) ?? (past && input.generation === past.generation ? past : r);
     const live = { target: r.target, checkedAt, frame: frame(cut), estimate: null };
+    if (history && input.production) {
+      const { frame: _, evidence, ...dto } = cut;
+      live.row = dto;
+    }
     if (name === 'monitor.read') return { ...live, estimate: forecast };
     if (name === 'monitor.events') {
       const events = facts.filter(f => f.point.generation > input.after && f.point.generation <= input.through &&
         (!f.production || input.production === true));
       return { target: r.target, events, through: input.through, cursor: null, coverage: 'full' };
     }
-    if (name === 'monitor.replay' && past) return { target: r.target, through: 2, first: 1, prefix: ref('P'),
-      checkedAt, frames: [frame(past), frame(r)], coverage: 'full', reused: false, cursor: null };
+    if (name === 'monitor.replay' && (past || history)) return { target: r.target, through: r.generation, first: 1, prefix: ref('P'),
+      checkedAt, frames: (history ?? [past, r]).map(frame), coverage: 'full', reused: false, cursor: null };
     if (name === 'monitor.detail') return { live, impact: null, balance,
       ...(input.production && cut.evidence ? { production: {
         planVersion: cut.planVersion, complete: cut.complete, tasks: cut.tasks, evidence: cut.evidence,
@@ -82,7 +86,18 @@ async function mount(t, rows, { past, os = 'web', facts = [], forecast = null, i
     } };
     throw Error('Consulta inesperada ' + name);
   }
-  const sdk = { useWorkspaceLayout: () => true, useSubscription: () => ({ status: 'live' }),
+  let publish;
+  const sdk = {
+    useWorkspaceLayout: (_, select) => select({ focusedTabId: 'outro', panes: [{ activeTabId: 'fabrica' }] }),
+    useSubscription(channel, input, receive) {
+      if (android && channel.name === 'monitor.watch') {
+        channel.input.parse(input);
+        publish = () => act(async () => receive(channel.event.parse({
+          version: 1, ok: true, data: response('monitor.read', input),
+        })));
+      }
+      return { status: 'live' };
+    },
     useRpc: rpc => React.useCallback(async input => {
       try {
         rpc.input.parse(input);
@@ -98,19 +113,23 @@ async function mount(t, rows, { past, os = 'web', facts = [], forecast = null, i
   const native = { Platform: { OS: os }, Text: 'Text', View: 'View', Pressable: 'Pressable',
     useWindowDimensions: () => ({ width: os === 'web' ? 1440 : 412, fontScale: 1 }),
     AccessibilityInfo: screenReader, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
-    BackHandler: { addEventListener: () => ({ remove() {} }) } };
+    BackHandler: android?.BackHandler ?? { addEventListener: () => ({ remove() {} }) } };
   const primitives = { FlatList, ScrollView: 'ScrollView', Icon: 'Icon', TextInput: 'TextInput' };
   const mod = { exports: {} };
   load(mod, mod.exports, name => name === 'react-native' ? native : name === '@getpaseo/plugin/client' ? sdk :
     name === '@getpaseo/plugin/client/ui' ? primitives : requireReact(name));
   let tree;
+  const unmount = () => act(async () => { tree?.unmount(); tree = null; });
   t.onTestFinished(async () => {
-    await act(async () => tree?.unmount());
+    await unmount();
     vi.unstubAllGlobals();
     expect(failures).toEqual([]);
   });
+  if (android) android.session ??= mod.exports.createSession();
+  const surface = panel ? { workspaceId: 'orla', tab: { id: 'fabrica' } } : {};
   await act(async () => {
-    tree = create(h(mod.exports.Monitor, { host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
+    tree = create(h(mod.exports.Monitor, { ...surface, session: android?.session,
+      host: { id: 'local' }, layout: { platform: os, compact: os === 'android' },
       theme: { colors: {} } }), { createNodeMock: ({ props }) => ({
       label: props.accessibilityLabel, focus() { focused = props.accessibilityLabel; }, scrollToOffset({ offset }) { offsets.push(offset); },
     }) });
@@ -134,7 +153,8 @@ async function mount(t, rows, { past, os = 'web', facts = [], forecast = null, i
   const measure = (height = 1900) => act(async () => list().onContentSizeChange?.(650, height));
   const header = height => act(async () => list().onHeaderLayout?.({ nativeEvent: { layout: { height, width: 412 } } }));
   const drag = () => act(async () => list().onScrollBeginDrag?.());
-  return { controls, tap, text, names, calls, scroll, measure, offsets, header, drag, focused: () => focused };
+  return { controls, tap, text, names, calls, scroll, measure, offsets, header, drag, focused: () => focused,
+    renew: () => publish(), unmount };
 }
 
 function competing(n, reverse) {
@@ -827,14 +847,362 @@ test('R9 R03 · filtro de papel conserva a tarefa e a decisão prioritárias com
   const ui = await mount(t, rows);
   await ui.tap(/^Demandas 3 · Orla$/);
   await ui.tap(/^Filtros$/);
-  for (const [role, label, action] of [
-    ['Revisor', 'Orla · D2 · Taxa', /Resolver o bloqueio antes de prosseguir · Prova/],
-    ['Responsável', 'Orla · D3 · Saldo', /Responsável · Responder ao requisito/],
-    ['Coordenador', 'Orla · D1 · Extrato', /Coordenador · Resolver o bloqueio antes de prosseguir · Correção/],
-  ]) {
-    await ui.tap(new RegExp('^' + role + '$'));
-    expect(ui.names().filter(n => n.startsWith('Orla · D'))).toEqual([label]);
-    expect(ui.text()).toMatch(action);
-    expect(ui.text().match(/Impedimento pendente/gi)).toHaveLength(1);
+  const visible = () => ui.names().filter(n => n.startsWith('Orla · D')).sort();
+  expect(ui.names()).not.toContain('Revisor');
+  await ui.tap(/^Responsável$/);
+  expect(visible()).toEqual(['Orla · D3 · Saldo']);
+  expect(ui.text()).toContain(answerAction);
+  expect(ui.text().match(/Impedimento pendente/gi)).toHaveLength(1);
+  await ui.tap(/^Coordenador$/);
+  expect(visible()).toEqual(['Orla · D1 · Extrato', 'Orla · D2 · Taxa']);
+  expect(ui.text()).toContain(proofAction);
+  expect(ui.text()).toContain(fixAction);
+  expect(ui.text().match(/Impedimento pendente/gi)).toHaveLength(2);
+  await ui.tap(/^Orla · D2 · Taxa$/);
+  expect(ui.text()).toContain('Atividade A · Prova recusada · Revisor');
+  expect(ui.text()).toContain('Coordenação externa · Desenvolvedor · Etapa concluída');
+});
+
+// O quadro do motor não traz a ação manual. A linha de produção confirma
+// a prioridade da edição e da geração, inclusive no detalhe histórico.
+const proofAction = 'Coordenador · Resolver o bloqueio antes de prosseguir · Prova';
+const fixAction = 'Coordenador · Resolver o bloqueio antes de prosseguir · Correção';
+const answerAction = 'Responsável · Responder ao requisito';
+const manual = { capacity: null, remaining: null, initialRoute: 'short', initialAutonomy: 'manual' };
+const proofHold = { ...next, verb: 'blocked', reason: 'proof', point: point(4, 1) };
+const refused = task('a'.repeat(64), 'blocked', [], { title: 'Conferir remessa 1', reason: 'Prova recusada' });
+
+for (const os of ['web', 'android']) {
+  test('R10 C04 · ação de prova recusada e papel da tarefa são independentes · ' + os, async t => {
+    const remessa = row(1, 'Remessa', [refused], { ...manual, generation: 4,
+      summary: { group: 'blocked', next: proofHold, reasons: [proofHold], waitingSince: at } });
+    const ui = await mount(t, [remessa], { os });
+    expect.soft(ui.text()).toContain('Bloqueio · Coordenador');
+    if (os === 'android') await ui.tap(/^Orla$/);
+    expect(ui.text()).toContain(proofAction);
+    await ui.tap(/^Demandas 1 · Orla$/);
+    expect.soft(ui.text()).toContain('Bloqueio · Implementação · Coordenador');
+    expect(ui.text()).toContain(proofAction);
+    await ui.tap(/^Filtros$/);
+    expect.soft(ui.names().filter(n => /^(Coordenador|Desenvolvimento)$/.test(n))).toEqual(['Coordenador']);
+    await ui.tap(/^Orla · D1 · Remessa$/);
+    expect(ui.text()).toContain(proofAction);
+    expect(ui.text()).toContain('Conferir remessa 1 · Prova recusada · Desenvolvimento');
+    await ui.tap(/^Tarefas da demanda/);
+    expect(ui.text()).toContain('Implementação · Desenvolvimento');
+  });
+
+  test('R10 R08 · coordenação preserva prova, decisão prioritária e impedimento adicional · ' + os, async t => {
+    const decision = { ...next, verb: 'answer', reason: 'requirement', role: 'owner', point: point(5, 1) };
+    const question = task('b'.repeat(64), 'blocked', [], { title: 'Definir tolerância', reason: 'Decisão pendente' });
+    const coordination = { ...approved, generation: 6 };
+    const charge = row(1, 'Taxa', [refused], { ...manual, generation: 6,
+      summary: { coordination, group: 'blocked', next: proofHold, reasons: [proofHold, correction] } });
+    const balance = row(2, 'Saldo', [refused, question], { ...manual, generation: 6,
+      summary: { coordination, group: 'decision', next: decision, reasons: [proofHold, decision, correction] } });
+    const ui = await mount(t, [charge, balance], { os });
+    await ui.tap(/^Demandas 2 · Orla$/);
+    await ui.tap(/^Filtros$/);
+    await ui.tap(/^Responsável$/);
+    const labels = () => ui.names().filter(n => n.startsWith('Orla · D'));
+    expect(labels()).toEqual(['Orla · D2 · Saldo']);
+    expect(ui.text()).toContain(answerAction);
+    expect.soft(ui.text()).not.toContain('seguir com a preparação');
+    await ui.tap(/^Orla · D2 · Saldo$/);
+    const once = text => expect.soft(ui.text().split(text).length - 1, text).toBe(1);
+    once(answerAction);
+    expect.soft(ui.text()).not.toContain('seguir com a preparação');
+    once(proofAction);
+    once(fixAction);
+    expect(ui.text().indexOf(answerAction)).toBeLessThan(ui.text().indexOf(proofAction));
+    await ui.tap(/^Voltar$/);
+    await ui.tap(/^Todos · Papel$/);
+    await ui.tap(/^Orla · D1 · Taxa$/);
+    once('Coordenação externa · Desenvolvedor · Etapa concluída');
+    once(proofAction);
+    once(fixAction);
+    expect.soft(ui.text().indexOf(proofAction)).toBeLessThan(ui.text().indexOf(fixAction));
+    await ui.tap(/^Voltar$/);
+    await ui.tap(/^Coordenador$/);
+    expect(labels()).toEqual(['Orla · D1 · Taxa']);
+  });
+
+  for (const [status, resolution] of [['failed', 'passed'], ['waiting', 'running']]) {
+    test('R10 R08 · ação da coordenação na geração consultada · ' + os + ' · ' + status, async t => {
+      const validation = { stage: 'validation', role: 'validator', status, generation: 2 };
+      const initial = row(1, 'Extrato', [], { generation: 1, started: false });
+      const pending = row(1, 'Extrato', [], { ...manual, started: null, summary: {
+        coordination: validation, group: 'blocked', impact: null, next: correction, reasons: [correction] } });
+      pending.frame = { summary: { ...initial.summary, coordination: validation, group: 'blocked' } };
+      const resolved = row(1, 'Extrato', [], { ...manual, started: null, generation: 3,
+        summary: { coordination: { ...validation, status: resolution, generation: 3 } } });
+      const history = [initial, pending, resolved];
+      const rows = [pending];
+      let wait, release;
+      const ui = await mount(t, rows, { os, history, holdDetail: () => wait });
+      await ui.tap(/^Demandas 1 · Orla$/);
+      await ui.tap(/^Filtros$/);
+      await ui.tap(/^Coordenador$/);
+      expect(ui.text()).toContain(fixAction);
+      await ui.tap(/^Orla · D1 · Extrato$/);
+      const urgent = () => {
+        expect(ui.text()).toContain('Coordenação externa · Validador · ' + (status === 'failed' ? 'Falha' : 'Aguardando'));
+        expect.soft(ui.text().split(fixAction)).toHaveLength(2);
+        expect(ui.text()).not.toContain('Verificar a próxima etapa');
+      };
+      urgent();
+      await ui.tap(/^Voltar$/);
+      await ui.tap(/^Todos · Papel$/);
+      rows[0] = resolved;
+      await ui.tap(/^Atualizar$/);
+      await ui.tap(/^Validador$/);
+      await ui.tap(/^Orla · D1 · Extrato$/);
+      const clean = () => expect(ui.text()).not.toMatch(/Resolver o bloqueio|Impedimento pendente|Verificar a próxima etapa/);
+      clean();
+      await ui.tap(/^Histórico$/);
+      wait = new Promise(done => { release = done; });
+      await ui.tap(/^Anterior$/);
+      expect(ui.text()).toContain('2 de 3');
+      expect(ui.text()).not.toMatch(/Resolver o bloqueio|Verificar a próxima etapa/);
+      await act(async () => release());
+      expect(ui.calls).toContainEqual({ name: 'monitor.detail', input: {
+        version: 1, target: pending.target, generation: 2, production: true,
+      } });
+      urgent();
+      await ui.tap(/^Voltar ao agora$/);
+      clean();
+    });
+  }
+
+  test('R10 R08 · aprovação de outra etapa preserva a ação até o encerramento administrativo · ' + os, async t => {
+    const external = (coordination, group) => row(1, 'Extrato', [], { ...manual, started: null,
+      generation: coordination.generation, summary: { coordination, group, next: correction, reasons: [correction], impact: null } });
+    const rows = [external(approved, 'blocked')];
+    const ui = await mount(t, rows, { os });
+    await openDemand(ui);
+    expect(ui.text()).toContain('Coordenação externa · Desenvolvedor · Etapa concluída');
+    expect.soft(ui.text()).toContain(fixAction);
+    await ui.tap(/^Voltar$/);
+    rows[0] = external({ stage: 'closure', role: 'coordinator', status: 'passed', generation: 4 }, 'closed');
+    await ui.tap(/^Atualizar$/);
+    await ui.tap(/^Orla · D1 · Extrato$/);
+    expect(ui.text()).toContain('Encerrada · impedimento pendente');
+    expect(ui.text()).not.toMatch(/Resolver o bloqueio|Verificar a próxima etapa/);
+  });
+}
+
+for (const os of ['web', 'android']) {
+  test('R10 R05 · etapas de coordenação pendentes no cartão e no quadro · ' + os, async t => {
+    const review = { stage: 'review', role: 'reviewer', status: 'waiting', generation: 2, at: '2026-12-28T12:00:00.000Z' };
+    const validation = { stage: 'validation', role: 'validator', status: 'failed', generation: 3, at: '2026-12-28T14:00:00.000Z' };
+    const blocked = (generation, pendingCoordination, coordination) => row(1, 'Extrato', [], {
+      generation, pendingCoordination, summary: {
+        coordination, group: 'blocked', impact: null, next: correction, reasons: [correction],
+        waitingSince: pendingCoordination[0].at,
+      },
+    });
+    const rows = [blocked(4, [review, validation], { ...approved, generation: 4 })];
+    const history = [row(1, 'Extrato', [], { generation: 1 }), blocked(2, [review], { stage: 'review', role: 'reviewer', status: 'waiting', generation: 2 }),
+      blocked(3, [review, validation], { stage: 'validation', role: 'validator', status: 'failed', generation: 3 }), rows[0]];
+    const ui = await mount(t, rows, { os, history });
+    const check = () => {
+      expect.soft(ui.text()).toContain('Revisão · Revisor · Aguardando há 11 h 59 min 59 s');
+      expect.soft(ui.text()).toContain('Validação · Validador · Falha há 9 h 59 min 59 s');
+      expect(ui.text()).toContain('Coordenação externa · Desenvolvedor · Etapa concluída');
+    };
+    await ui.tap(/^Demandas 1 · Orla$/);
+    check();
+    await ui.tap(/^Orla · D1 · Extrato$/);
+    check();
+    await ui.tap(/^Voltar$/);
+    rows[0] = blocked(5, [{ ...validation, at: null }], { stage: 'review', role: 'reviewer', status: 'passed', generation: 5 });
+    history.push(rows[0]);
+    await ui.tap(/^Atualizar$/);
+    expect(ui.text()).not.toContain('Revisão · Revisor · Aguardando');
+    expect(ui.text()).toContain('Validação · Validador · Falha · início sem confirmação');
+    await ui.tap(/^Orla · D1 · Extrato$/);
+    await ui.tap(/^Histórico$/);
+    await ui.tap(/^Anterior$/);
+    expect(ui.text()).toContain('4 de 5');
+    expect(ui.text()).toContain('Revisão · Revisor · Aguardando há 4 h');
+    expect(ui.text()).toContain('Validação · Validador · Falha há 2 h');
+    expect.soft(ui.text()).toContain('1 nova geração');
+    await ui.tap(/^Anterior$/);
+    expect(ui.text()).toContain('2 novas gerações');
+    await ui.tap(/^Voltar ao agora$/);
+    expect(ui.text()).not.toContain('Revisão · Revisor · Aguardando');
+  });
+}
+
+test('R10 C23 · entrega concluída dispensa responsável pela próxima ação', async t => {
+  const current = nativeCut(2);
+  Object.assign(current.summary, { outcome: 'delivered', phase: 'closed', group: 'closed',
+    next: { verb: 'done', role: 'unknown', point: null, slice: null, reason: null } });
+  const ui = await mount(t, [current], { os: 'android' });
+  expect(ui.text()).toContain('Entregue');
+  expect.soft(ui.text()).not.toContain('Papel não reconhecido');
+  await ui.tap(/^Demandas 1 · Orla$/);
+  await ui.tap(/^Filtros$/);
+  expect.soft(ui.names()).not.toContain('Papel não reconhecido');
+  expect.soft(ui.names()).not.toContain('');
+  await ui.tap(/^Orla · D1 · /);
+  expect(ui.text()).toContain('Fluxo encerrado');
+  expect(ui.text()).not.toContain('Demanda · Papel não reconhecido · Fluxo encerrado');
+});
+
+for (const os of ['web', 'android']) test('C23 · Registro10d · Balanço devolve o foco ao botão que abriu o mesmo registro · ' + os, async t => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  t.onTestFinished(() => vi.useRealTimers());
+  const receipt = point(81, 1);
+  const current = row(1, 'Conciliação', [task('A', 'done')], {
+    generation: 81, deliveredAt: at, summary: { outcome: 'delivered', phase: 'closed', group: 'closed' },
+  });
+  const balance = { outcome: 'delivered', waves: [], receipt, decisions: [receipt],
+    corrections: [], longest: [], question: 'coverage', coverage: 'partial' };
+  const facts = [{ point: receipt, at, type: 'finish', slice: null, job: null, reason: null, related: null }];
+  const events = [];
+  const ui = await mount(t, [current], { os, balance, facts,
+    screenReader: { isScreenReaderEnabled: async () => true,
+      sendAccessibilityEvent(node, type) { events.push([node.label, type]); } },
+  });
+  await openDemand(ui);
+  await ui.tap(/^Balanço$/);
+  for (const origin of ['Ver recibo da entrega local', 'Decisão']) {
+    const label = origin + ' · 81.1';
+    await ui.tap(new RegExp('^' + origin + ' · 81\\.1$'));
+    expect(ui.text()).toContain('Registro · 81.1');
+    expect(ui.focused()).toBe('Voltar à origem');
+    events.length = 0;
+    await ui.tap(/^Voltar à origem$/);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(ui.names()).toContain(label);
+    expect(ui.focused()).toBe(label);
+    expect.soft(events, label).toEqual(os === 'android' ? [[label, 'focus']] : []);
   }
 });
+
+for (const last of ['global', 'painel']) test('X06 · Voltar do Android mantém a última interação em ' + last + ' após publicação na outra superfície', async t => {
+  const handlers = new Set();
+  const android = { BackHandler: {
+    addEventListener(name, fn) {
+      expect(name).toBe('hardwareBackPress');
+      handlers.add(fn);
+      return { remove: () => handlers.delete(fn) };
+    },
+  } };
+  // O Android percorre os ouvintes em ordem inversa até o primeiro que consumir a tecla.
+  const back = () => act(async () => {
+    expect([...handlers].reverse().some(fn => fn())).toBe(true);
+  });
+  const current = competing(1, true);
+  current.generation = 6;
+  current.summary.next.point = point(4, 1);
+  const facts = [{ point: point(4, 1), at, type: 'wait', reason: 'requirement', job: null, slice: null, related: null }];
+  async function open(panel) {
+    const ui = await mount(t, [current], { os: 'android', android, panel, history: [current], facts,
+      screenReader: { isScreenReaderEnabled: async () => false } });
+    if (panel) await ui.tap(/^Orla · D1 · Apuração 1$/);
+    else await openDemand(ui);
+    return ui;
+  }
+  const other = await open(last !== 'painel');
+  const active = await open(last === 'painel');
+  const record = /^Ver registro · 4\.1$/;
+  const route = ui => ui.text().includes('Registro · 4.1') ? 'Registro 4.1'
+    : ui.names().includes('Orla · D1 · Apuração 1') ? 'Fila'
+      : ui.names().some(name => record.test(name)) && ui.text().includes('Geração 6') ? 'Fluxo G6' : ui.text();
+  const routes = () => [route(active), route(other)];
+  await active.tap(record);
+  expect(routes()).toEqual(['Registro 4.1', 'Fluxo G6']);
+  await other.renew();
+  expect(routes()).toEqual(['Registro 4.1', 'Fluxo G6']);
+  await back();
+  expect(routes()).toEqual(['Fluxo G6', 'Fluxo G6']);
+
+  // Mudar a origem sem remontar exige consultar a interação e a pilha atuais.
+  await other.tap(record);
+  await back();
+  expect(routes()).toEqual(['Fluxo G6', 'Fluxo G6']);
+  await other.tap(record);
+  await other.unmount();
+  await back();
+  expect(route(active)).toBe('Fila');
+  await active.unmount();
+  expect(handlers.size).toBe(0);
+});
+
+for (const path of ['fluxo', 'comparar', 'relações', 'arraste', 'web']) {
+  test('C23 · K volta à posição filtrada antes do foco do leitor · ' + path, async t => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    t.onTestFinished(() => vi.useRealTimers());
+    const os = path === 'web' ? 'web' : 'android';
+    const compare = path !== 'fluxo';
+    const slices = [...'ABCDEFGHIJKLM'].map((key, i, keys) => ({
+      key, dependsOn: i ? [keys[i - 1]] : [], state: i ? 'waiting' : 'ready',
+      reason: i ? 'dependency' : null, impact: keys.length - i - 1,
+      stages: ['RED', 'accept', 'GREEN', 'integration'], jobs: [], point: point(1, i + 2),
+    }));
+    const intervals = slices.slice(1).map(s => ({ kind: 'dependency', slice: s.key, job: null,
+      start: opened, end: null, from: s.point, to: null, ms: 30000,
+      leftClipped: false, rightClipped: false, coverage: 'full' }));
+    const events = [];
+    let wait, release;
+    const current = row(1, 'Conferência', [], { generation: 1, frame: { slices, total: slices.length } });
+    const ui = await mount(t, [current], { os, intervals, holdDetail: () => wait,
+      screenReader: { isScreenReaderEnabled: async () => true,
+        sendAccessibilityEvent(node, type) { events.push([node.label, type]); } },
+    });
+    await openDemand(ui);
+    if (compare) await ui.tap(/^Comparar$/);
+    let root = ui.controls()[0];
+    while (root.parent) root = root.parent;
+    await act(async () => root.findByProps({ accessibilityLabel: 'Procurar fatia' }).props.onChangeText('K'));
+    const label = ui.names().find(name => /^Fatia K\s+(Plano )?Depende de J/.test(name));
+    expect(label).toBeDefined();
+    expect(ui.text()).toContain('Sem onda registrada · K');
+    const offset = compare ? 2630 : 620;
+    await ui.scroll(offset);
+    await ui.tap(/^Fatia K\s+(Plano )?Depende de J/);
+    expect(ui.names()).toContain('Voltar ao contexto');
+    if (path === 'relações') {
+      for (const name of ['J', 'L']) {
+        await ui.tap(new RegExp('^Fatia ' + name + ' ·'));
+        await ui.tap(/^Voltar ao contexto$/);
+      }
+    }
+    events.length = 0;
+    if (compare) wait = new Promise(resolve => { release = resolve; });
+    await ui.tap(/^Voltar ao contexto$/);
+    expect(ui.names()).toContain(label);
+    expect(ui.text()).toContain('Sem onda registrada · K');
+    if (os === 'web') {
+      await act(async () => { release(); });
+      expect(ui.focused()).toBe(label);
+      expect(events).toEqual([]);
+      return;
+    }
+    if (compare) expect(ui.names()).not.toContain('Inspecionar · Fatia L');
+    // A lista ainda confirma a posição anterior e em seguida recua.
+    await ui.scroll(offset);
+    await ui.scroll(55);
+    ui.offsets.length = 0;
+    if (path === 'arraste') await ui.drag();
+    if (compare) {
+      await act(async () => { release(); });
+      expect(ui.names()).toContain('Inspecionar · Fatia L');
+    }
+    await ui.measure(offset + 850);
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    if (path === 'arraste') {
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(ui.offsets).toEqual([]);
+      expect(events).toEqual([]);
+      return;
+    }
+    expect.soft(events, 'Não anunciar K fora do recorte após o recuo').toEqual([]);
+    expect(ui.offsets, 'Recuperar a posição anterior de K').toContain(offset);
+    await ui.scroll(offset);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1800); });
+    expect(events).toEqual([[label, 'focus']]);
+  });
+}

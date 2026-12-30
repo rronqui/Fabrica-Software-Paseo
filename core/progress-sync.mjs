@@ -336,7 +336,8 @@ async function publish(call, book, cut, block) {
   if (terminal) requireProof(plan.end);
   const expected = new Set(plan.units.map(unit => 'unit-' + unit.name));
   for (const [name, item] of Object.entries(items)) {
-    if (name.startsWith('unit-') && !expected.has(name) && panel.items.get(item.key).status !== 'Done')
+    // O aceite anterior continua no histórico. Só a unidade vigente conta no painel.
+    if (name.startsWith('unit-') && !expected.has(name))
       await update(item.key, 'skipped', undefined);
   }
   for (const unit of plan.units) {

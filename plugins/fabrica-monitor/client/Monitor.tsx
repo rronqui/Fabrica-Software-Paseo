@@ -54,6 +54,9 @@ export function createSession(layout?: (workspace: string) => PluginWorkspaceLay
   const saved = new Map<string | null | symbol, Saved>()
   const pages = new Map<ReplayPage, symbol>()
   const clearBadges = new Set<() => void>()
+  // O Android distribui Voltar a todas as telas montadas. Uma publicação
+  // automática não transfere a navegação entre o painel e a tela global.
+  let backOrder: symbol[] = []
   const observers = new Set<(lost: boolean, interrupted?: boolean) => void>()
   let workspaces: Set<string> | undefined
   let unavailable = false
@@ -71,6 +74,11 @@ export function createSession(layout?: (workspace: string) => PluginWorkspaceLay
   }
   return {
     saved, pages, clearBadges, forget, allowed, observers,
+    activate(slot: symbol) {
+      if (Platform.OS === 'android') backOrder = [...backOrder.filter(id => id !== slot), slot]
+    },
+    deactivate(slot: symbol) { backOrder = backOrder.filter(id => id !== slot) },
+    handlesBack: (slot: symbol) => backOrder[backOrder.length - 1] === slot,
     waitingForProjects: () => unavailable,
     reconcile(ids: Set<string>, interrupted = false) {
       const lost = !!workspaces && [...workspaces].some(id => !ids.has(id))
@@ -94,7 +102,10 @@ export function createSession(layout?: (workspace: string) => PluginWorkspaceLay
       for (const check of [...observers]) check(lost || !ids.size, interrupted)
     },
     enter(id: string | null) {
-      if (host !== null && host !== id) forget()
+      if (host !== null && host !== id) {
+        backOrder = []
+        forget()
+      }
       host = id
     },
     current: (id: string | null) => !disposed && id === host && id !== null,
@@ -116,6 +127,7 @@ export function createSession(layout?: (workspace: string) => PluginWorkspaceLay
     },
     dispose() {
       disposed = true
+      backOrder = []
       for (const check of observers) check(true)
       observers.clear()
       forget()
@@ -1210,6 +1222,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
 
   function hide(interrupted = false) {
     session.observers.delete(checkWorkspace)
+    session.deactivate(slot)
     if (!visible) return
     // O Android não informa o último foco do TalkBack. Ao retomar um corte
     // pausado, use o controle estável do Histórico, após reconfirmar o quadro.
@@ -1254,6 +1267,7 @@ function controller(host: string | null, workspace: string | null, session: Sess
     visible = true
     if (!session.allowed(workspace)) return revoke('DENIED')
     if (!current()) return
+    session.activate(slot)
     const key = session.saved.has(slot) ? slot : workspace
     const saved = session.saved.get(key)
     session.saved.delete(key)
@@ -1279,6 +1293,12 @@ function controller(host: string | null, workspace: string | null, session: Sess
     },
     bind(props: Surface, queries: Queries) { surface = props; rpc = queries },
     reveal, hide, dispatch, portfolioPage, fallbackPortfolio,
+    handlesBack: () => current() && !snapshot.rescan && session.handlesBack(slot),
+    interact(action: Intent) {
+      if (!current() || snapshot.rescan) return
+      session.activate(slot)
+      dispatch(action)
+    },
     detach() {
       // Só uma desmontagem real oferece a posição a uma nova montagem.
       hide()
@@ -1442,7 +1462,7 @@ function Content({ surface, visible, session }: { surface: Surface, visible: boo
       {running.length > 0 && ' Em execução na demanda nesse corte · ' + running[0].title +
         (running.length > 1 ? ' e mais ' + (running.length - 1) : '')}
     </Text>}
-    <Views {...view} restoreTimelineFocus={windowFocused ? view.restoreTimelineFocus : undefined}
+    <Views {...view} handlesBack={control.handlesBack} restoreTimelineFocus={windowFocused ? view.restoreTimelineFocus : undefined}
       observePortfolio={control.observePortfolio} events={state.mode === 'replay' && shown
       ? view.events.filter(event => event.point.generation <= shown.frame.generation) : view.events} now={Math.max(view.now, clock())} theme={surface.theme} compact={surface.layout.compact}
       dispatch={action => {
@@ -1455,7 +1475,7 @@ function Content({ surface, visible, session }: { surface: Surface, visible: boo
           // Uma ativação tardia não confirma a geração seguinte.
           if (action.type === 'seen' && current.state.shown?.frame.generation !== shown?.frame.generation) return
         }
-        control.dispatch(action)
+        control.interact(action)
       }} />
   </>
 }

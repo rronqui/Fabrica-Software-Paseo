@@ -103,6 +103,74 @@ test('R07/C07 · só a coleta ativa confirmada publica o modelo permitido na ten
   assert.deepEqual((await api.row()).jobs, [], 'A mesma pasta não autoriza o vínculo em outro workspace');
 });
 
+async function coordinate(f, key, stage, role, status) {
+  const result = await track(f.root, f.runId, [marker + '-' + key, stage, role, status],
+    async () => ({ workspaceId: 'ws-original', monitor: true }));
+  assert.equal(result.status, 'ok');
+  return { stage, role, status, generation: result.generation, at: f.state().transition.at };
+}
+
+test('R03 R05 R08 · fila e detalhe conservam a origem e a maior espera comprovada de cada etapa', async t => {
+  const f = fixture(t);
+  f.begin();
+  await appendProduction(f.root, f.runId, {
+    type: 'plan', revision: 1, previous: null, status: 'confirmed', reason: 'Conferência manual',
+    authorization: digest('aprovação do plano'),
+    tasks: [{ id: 'A', title: 'Conferir total', phase: 'implementation', role: 'developer', dependsOn: [], criteria: [] }],
+  });
+  const review = await coordinate(f, 'espera', 'review', 'reviewer', 'waiting');
+  const failure = await coordinate(f, 'falha', 'validation', 'validator', 'failed');
+  await coordinate(f, 'outra', 'implementation', 'developer', 'passed');
+  const api = server(t, f);
+  const row = await api.row();
+  assert.equal(row.summary.waitingSince, review.at);
+  assert.deepEqual(row.pendingCoordination, [review, failure]);
+  assert.equal(row.summary.coordination.stage, 'implementation');
+  assert.deepEqual(row.summary.reasons, [row.summary.next]);
+  assert.doesNotMatch(JSON.stringify(row), /privado-criterio/);
+  await coordinate(f, 'retomar', 'review', 'reviewer', 'running');
+  await coordinate(f, 'repetir', 'validation', 'validator', 'running');
+  const held = await api.row();
+  assert.deepEqual(held.pendingCoordination, [failure]);
+  assert.equal(held.summary.waitingSince, failure.at);
+  await coordinate(f, 'aprovar', 'validation', 'validator', 'passed');
+  const cleared = await api.row();
+  assert.deepEqual([cleared.pendingCoordination, cleared.summary.waitingSince], [undefined, null]);
+  const past = await api.detail(row.target, row.generation);
+  assert.deepEqual(past.live.row, row);
+  const original = await api.detail(row.target, row.generation, false);
+  assert.deepEqual(original.live.frame, past.live.frame);
+  assert.equal(original.live.frame.summary.group, 'normal');
+  assert.equal(Object.hasOwn(original.live, 'row'), false);
+  for (const change of [{ stage: 'privado' }, { stage: 'validation' }, { key: marker },
+    { generation: cleared.generation }, { at: '2099-01-01T00:00:00.000Z' }]) {
+    const invalid = structuredClone(past);
+    Object.assign(invalid.live.row.pendingCoordination[0], change);
+    assert.equal(DetailReplySchema.safeParse({ version: 1, ok: true, data: invalid }).success, false);
+  }
+});
+
+test('R03 R05 R08 · sem plano, o encerramento conserva as origens e o relógio inseguro não mede espera', async t => {
+  const f = fixture(t);
+  f.begin();
+  const failure = await coordinate(f, 'falha', 'validation', 'validator', 'failed');
+  await coordinate(f, 'esperar', 'validation', 'validator', 'waiting');
+  const review = await coordinate(f, 'revisar', 'review', 'reviewer', 'waiting');
+  await coordinate(f, 'fim', 'closure', 'coordinator', 'passed');
+  const row = await server(t, f).row();
+  assert.deepEqual([row.summary.group, row.summary.waitingSince], ['closed', null]);
+  assert.deepEqual(row.pendingCoordination, [failure, review]);
+  const cut = structuredClone(read(f));
+  const options = { alias: 'D1', generation: review.generation };
+  const open = monitor.projectProduction(cut, options);
+  assert.equal(open.summary.waitingSince, failure.at);
+  const index = review.generation - 1;
+  cut.frames[index].value.transition.at = cut.transitions[index].at = '2000-01-01T00:00:00.000Z';
+  const uncertain = monitor.projectProduction(cut, options);
+  assert.deepEqual([uncertain.summary.coverage, uncertain.summary.waitingSince], ['partial', null]);
+  assert.deepEqual(uncertain.pendingCoordination, [failure, review].map(event => ({ ...event, at: null })));
+});
+
 for (const [event, state, pending] of [
   ['reserve', 'reserved', true], ['start', 'running', true], ['ready', 'ready', false],
 ]) test('G06 · ressalva administrativa no Monitor e no Progress após ' + event, async t => {
